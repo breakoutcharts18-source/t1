@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Project ALPHA · Quantitative Swing Research Console</title>
+  <meta name="description" content="Aggregate, holdout-sealed quantitative swing-trading research results for Indian NSE cash equities (2013–2023 discovery and validation; 2024+ sealed).">
+  <style>
+    :root {
+      --bg: #f3f5f6; --surface: #ffffff; --surface2: #f7f9fa; --ink: #12212b; --muted: #5a6d7b;
+      --line: #dbe2e8; --pos: #0c7454; --pos-bg: #e5f4ee; --neg: #b23644; --neg-bg: #fcedeF;
+      --warn: #8c5508; --warn-bg: #fcf3e1; --accent: #0d6e57;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0c1217; --surface: #121a21; --surface2: #18222b; --ink: #e5edf3; --muted: #91a4b5;
+        --line: #253441; --pos: #53d3ad; --pos-bg: rgba(83,211,173,0.14); --neg: #f3828c; --neg-bg: rgba(243,130,140,0.14);
+        --warn: #f1bc60; --warn-bg: rgba(241,188,96,0.14); --accent: #4fd1ae;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13.5px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); font-variant-numeric: tabular-nums; }
+    main { max-width: 1260px; margin: 0 auto; padding: 26px 18px 60px; display: flex; flex-direction: column; gap: 18px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -0.025em; }
+    .eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin-bottom: 4px; }
+    .sub { color: var(--muted); font-size: 12.8px; margin: 4px 0 0; max-width: 72ch; }
+    a.btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 12.4px; }
+    .seal { padding: 11px 15px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); border: 1px solid var(--line); font-size: 12.5px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
+    .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; }
+    .kpi small { color: var(--muted); font-size: 11px; font-weight: 600; display: block; }
+    .kpi strong { font-size: 20px; letter-spacing: -0.02em; display: block; margin-top: 3px; }
+    .kpi span { color: var(--muted); font-size: 11.4px; }
+    section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+    section h2 { margin: 0 0 4px; font-size: 15.5px; letter-spacing: -0.015em; }
+    section p.note { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+    .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.4px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+    th { background: var(--surface2); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 660; }
+    th.num, td.num { text-align: right; }
+    tr:last-child td { border-bottom: 0; }
+    .pos { color: var(--pos); font-weight: 650; }
+    .neg { color: var(--neg); font-weight: 650; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.8px; font-weight: 700; background: var(--surface2); color: var(--muted); }
+    .pill.PROMISING { background: var(--pos-bg); color: var(--pos); }
+    .pill.REJECTED { background: var(--neg-bg); color: var(--neg); }
+    .pill.WEAK_OR_NOISE { background: var(--warn-bg); color: var(--warn); }
+    .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+    footer { font-size: 11.6px; color: var(--muted); line-height: 1.5; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <div class="eyebrow">Project ALPHA · T1 Isolated Research Lab</div>
+      <h1>Quantitative Swing Research Console</h1>
+      <p class="sub">Aggregate-only evidence from the 2013–2023 NSE liquid-500 cash-equity archive (statutory Indian delivery costs, circuit locks, gap fills, BH-FDR, and Deflated Sharpe Ratio). Zero raw prices, tickers, or personal records published.</p>
+    </div>
+    <div><a class="btn" href="./">← Back to T1 Terminal</a></div>
+  </header>
+
+  <div id="status" class="seal">Loading aggregate research summary…</div>
+  <div id="content" hidden></div>
+
+  <footer>
+    <strong>Methodological Disclosure:</strong> Liquidity-500 monthly rebalance proxy is survivorship-bias-free within TejHQ's archive but is <em>not</em> official Nifty 500 TRI membership. Point-in-time historical sector classifications and quarterly earnings are unavailable and excluded. Statutory charges assume discount equity delivery (0 bps brokerage, 0.10% STT each side, 0.015% stamp duty buy, exchange/SEBI/GST, ₹15.93 DP sell, liquidity-tiered slippage). Exploratory research only — not investment advice.
+  </footer>
+</main>
+<script>
+(async () => {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const f = (v, d = 2) => Number.isFinite(v) ? v.toFixed(d) : '—';
+  const cls = v => Number.isFinite(v) ? (v > 0 ? 'pos' : v < 0 ? 'neg' : '') : '';
+  const status = document.getElementById('status');
+  const root = document.getElementById('content');
+  try {
+    const r = await fetch('./alpha/reports/discovery_summary.json', { cache: 'no-store' });
+    if (!r.ok) throw Error('HTTP ' + r.status);
+    const d = await r.json();
+    status.innerHTML = `<strong>HOLDOUT SEALED:</strong> ${esc(d.holdout_status)} · Source rev <code>${esc(d.source_revision.slice(0,10))}</code> · Delivery-% included: <strong>${d.delivery_data_included ? 'YES' : 'NO'}</strong> · Generated ${esc(d.generated_at_utc.slice(0,16))} UTC`;
+
+    const rb = d.random_baseline_val_30_runs;
+    const fb = d.false_breakout_model;
+    const regCounts = Object.entries(d.regime_session_counts_2013_2023 || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
+
+    const stratRows = d.strategy_battery.map(s => `
+      <tr>
+        <td><strong>${esc(s.id)}</strong></td>
+        <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span></td>
+        <td class="num ${cls(s.discovery_2013_2019.cagr_pct)}">${f(s.discovery_2013_2019.cagr_pct,1)}%</td>
+        <td class="num neg">${f(s.discovery_2013_2019.max_dd_pct,1)}%</td>
+        <td class="num">${f(s.discovery_2013_2019.sharpe,2)}</td>
+        <td class="num ${cls(s.validation_2020_2023_1x.cagr_pct)}">${f(s.validation_2020_2023_1x.cagr_pct,1)}%</td>
+        <td class="num neg">${f(s.validation_2020_2023_1x.max_dd_pct,1)}%</td>
+        <td class="num">${f(s.validation_2020_2023_1x.sharpe,2)}</td>
+        <td class="num ${cls(s.validation_2020_2023_2x.cagr_pct)}">${f(s.validation_2020_2023_2x.cagr_pct,1)}%</td>
+        <td class="num">${s.validation_2020_2023_1x.trades}</td>
+        <td class="num">${f(s.validation_2020_2023_1x.win_rate_pct,1)}%</td>
+        <td class="num">${f(s.validation_2020_2023_1x.top5_gross_win_share_pct,1)}%</td>
+        <td class="num">${f(s.val_bh_q,3)}</td>
+        <td class="num">${f(s.val_dsr,2)}</td>
+      </tr>`).join('');
+
+    const winRows = d.winner_reverse_engineering.pre_move_features.map(w => `
+      <tr>
+        <td><strong>${esc(w.feature)}</strong></td>
+        <td class="num">${f(w.disc_winner_mean,3)}</td>
+        <td class="num">${f(w.disc_loser_mean,3)}</td>
+        <td class="num ${cls(w.disc_cohens_d)}">${f(w.disc_cohens_d,3)}</td>
+        <td class="num ${cls(w.val_cohens_d)}">${f(w.val_cohens_d,3)}</td>
+        <td>${w.same_sign ? '<span class="pos">YES</span>' : '<span class="neg">NO</span>'}</td>
+        <td class="num">${f(w.bh_q_disc,4)}</td>
+      </tr>`).join('');
+
+    const ablRows = d.exit_stop_ablation_val.map(a => `
+      <tr>
+        <td><strong>${esc(a.strategy)}</strong></td>
+        <td>${esc(a.variant)}</td>
+        <td class="num ${cls(a.cagr_pct)}">${f(a.cagr_pct,1)}%</td>
+        <td class="num neg">${f(a.max_dd_pct,1)}%</td>
+        <td class="num">${f(a.sharpe,2)}</td>
+        <td class="num">${f(a.calmar,2)}</td>
+        <td class="num">${f(a.win_rate_pct,1)}%</td>
+        <td class="num">${f(a.avg_hold_days,1)}d</td>
+        <td class="num">${f(a.top5_share_pct,1)}%</td>
+      </tr>`).join('');
+
+    const regRows = d.regime_gating_val.map(r => `
+      <tr>
+        <td><strong>${esc(r.strategy)}</strong></td>
+        <td class="num">${r.ungated_disc ? `${f(r.ungated_disc.cagr_pct,1)}% / <span class="neg">${f(r.ungated_disc.max_dd_pct,1)}%</span> (Sh ${f(r.ungated_disc.sharpe,2)})` : '—'}</td>
+        <td class="num">${r.regime_gated_disc ? `${f(r.regime_gated_disc.cagr_pct,1)}% / <span class="neg">${f(r.regime_gated_disc.max_dd_pct,1)}%</span> (Sh ${f(r.regime_gated_disc.sharpe,2)})` : '—'}</td>
+        <td class="num">${f(r.ungated_val.cagr_pct,1)}% / <span class="neg">${f(r.ungated_val.max_dd_pct,1)}%</span> (Sh ${f(r.ungated_val.sharpe,2)})</td>
+        <td class="num">${f(r.regime_gated_val.cagr_pct,1)}% / <span class="neg">${f(r.regime_gated_val.max_dd_pct,1)}%</span> (Sh ${f(r.regime_gated_val.sharpe,2)})</td>
+        <td class="num">${f(r.regime_gated_val.avg_utilization_pct,1)}%</td>
+      </tr>`).join('');
+
+    const freq = d.winner_reverse_engineering.move_frequency;
+    const freqRows = Object.entries(freq).map(([h, m]) => `
+      <tr><td><strong>${esc(h)}</strong></td>${['+10%','+20%','+30%','+50%','+100%','+200%'].map(k => `<td class="num">${m[k]?.pct ?? 0}% (${m[k]?.count ?? 0})</td>`).join('')}</tr>`).join('');
+
+    root.innerHTML = `
+      <div class="kpis">
+        <div class="kpi"><small>Strategies Tested</small><strong>${d.strategy_battery.length}</strong><span>BH-FDR &amp; DSR penalized</span></div>
+        <div class="kpi"><small>Random Baseline (2020–23)</small><strong>${f(rb.median_cagr_pct,1)}%</strong><span>p95 ${f(rb.p95_cagr_pct,1)}% · Sh ${f(rb.median_sharpe,2)}</span></div>
+        <div class="kpi"><small>Winner Obs. (2013–23)</small><strong>${d.winner_reverse_engineering.observations.toLocaleString('en-IN')}</strong><span>${d.winner_reverse_engineering.winners_60d_30pct.toLocaleString('en-IN')} hit +30% in 60d</span></div>
+        <div class="kpi"><small>False-Breakout AUC</small><strong>${fb.ok ? f(fb.test_auc,3) : '—'}</strong><span>vs ext baseline ${fb.ok ? f(fb.ext_only_baseline_auc,3) : '—'}</span></div>
+        <div class="kpi"><small>Thin EQ Dates</small><strong>${d.reconciliation.thin_eq_dates.length}</strong><span>Excluded from warmup/cal</span></div>
+      </div>
+
+      <section>
+        <h2>1. Head-to-Head Cash-Ledger Strategy Battery</h2>
+        <p class="note">Exact daily integer-share cash accounting, statutory Indian delivery costs (1× normal &amp; 2× stress), circuit-lock deferral, zero right-tail truncation. <code>Top5%</code> flags fragility when a few winners dominate gross profit.</p>
+        <div class="scroll"><table>
+          <thead><tr>
+            <th>Strategy</th><th>Status</th>
+            <th class="num">Disc CAGR</th><th class="num">Disc DD</th><th class="num">Disc Sh</th>
+            <th class="num">Val CAGR 1×</th><th class="num">Val DD</th><th class="num">Val Sh</th>
+            <th class="num">Val CAGR 2×</th><th class="num">Trades</th><th class="num">Win%</th>
+            <th class="num">Top5%</th><th class="num">BH q</th><th class="num">DSR</th>
+          </tr></thead>
+          <tbody>${stratRows}</tbody>
+        </table></div>
+      </section>
+
+      <div class="grid2">
+        <section>
+          <h2>2. Winner Reverse-Engineering (60D +30% vs &lt;15%)</h2>
+          <p class="note">Observable pre-move features sorted by discovery Cohen's d. <code>Same Sign</code> checks persistence from 2013–19 into 2020–23.</p>
+          <div class="scroll"><table>
+            <thead><tr><th>Feature</th><th class="num">Win μ</th><th class="num">Non μ</th><th class="num">Disc d</th><th class="num">Val d</th><th>Sign?</th><th class="num">BH q</th></tr></thead>
+            <tbody>${winRows}</tbody>
+          </table></div>
+        </section>
+
+        <section>
+          <h2>3. Move Frequency &amp; False-Breakout Model</h2>
+          <p class="note">Monthly liquid-500 base rates for peak forward excursions (2013–2023).</p>
+          <div class="scroll"><table>
+            <thead><tr><th>Horizon</th><th class="num">+10%</th><th class="num">+20%</th><th class="num">+30%</th><th class="num">+50%</th><th class="num">+100%</th><th class="num">+200%</th></tr></thead>
+            <tbody>${freqRows}</tbody>
+          </table></div>
+          <p class="note" style="margin-top:12px"><strong>False-breakout purged logistic (2020–23):</strong> ${fb.ok ? `n=${fb.test_n}, base fail=${fb.test_fail_rate_pct}%, AUC=${f(fb.test_auc,3)} vs ext=${f(fb.ext_only_baseline_auc,3)} (${fb.auc_gain_vs_baseline >= 0 ? '+' : ''}${f(fb.auc_gain_vs_baseline,3)}), Brier=${f(fb.test_brier,4)} vs ${f(fb.base_brier,4)} → <strong>${fb.beats_baseline ? 'BEATS BASELINE' : 'DOES NOT BEAT BASELINE'}</strong>` : 'Insufficient events'}</p>
+        </section>
+      </div>
+
+      <section>
+        <h2>4. Exit &amp; Stop Architecture Ablation (Validation 2020–23)</h2>
+        <p class="note">Tests whether fixed targets (2R) or short holds cut compounding relative to trailing/trend exits.</p>
+        <div class="scroll"><table>
+          <thead><tr><th>Strategy</th><th>Variant</th><th class="num">CAGR</th><th class="num">Max DD</th><th class="num">Sharpe</th><th class="num">Calmar</th><th class="num">Win%</th><th class="num">Avg Hold</th><th class="num">Top5%</th></tr></thead>
+          <tbody>${ablRows}</tbody>
+        </table></div>
+      </section>
+
+      <section>
+        <h2>5. Causal Market Regime Gating &amp; Data Reconciliation</h2>
+        <p class="note">Session counts (2013–23): ${esc(regCounts)}. Gating caps exposure at 100% Strong/EarlyRecovery, 50% Mixed, 0% Weak.</p>
+        <div class="scroll"><table>
+          <thead><tr><th>Strategy</th><th class="num">Disc Ungated</th><th class="num">Disc Gated</th><th class="num">Val Ungated</th><th class="num">Val Gated</th><th class="num">Val Util%</th></tr></thead>
+          <tbody>${regRows}</tbody>
+        </table></div>
+        <p class="note" style="margin-top:10px">Pre-2024 series transitions observed: ${esc((d.reconciliation.series_transitions_pre2024 || []).map(x => `${x.transition}: ${x.count}`).join(' · '))}</p>
+      </section>
+    `;
+    root.hidden = false;
+  } catch (err) {
+    status.textContent = 'Could not load ./alpha/reports/discovery_summary.json: ' + err.message;
+  }
+})();
+</script>
+</body>
+</html>

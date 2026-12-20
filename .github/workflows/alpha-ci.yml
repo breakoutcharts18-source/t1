@@ -1,0 +1,48 @@
+name: Project ALPHA CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install research dependencies
+        run: python3 -m pip install -r alpha/requirements.txt
+      - name: Run Project ALPHA unit tests (v1 & v2)
+        run: |
+          python3 alpha/test_alpha.py
+          python3 alpha/test_alpha_v2.py
+      - name: Run T1 JavaScript regression tests
+        run: |
+          node --check scripts/smart_money.js
+          node scripts/test_smart_money.cjs
+          node scripts/test_trade_lab.cjs
+          node scripts/test_trade_lab_audit.cjs
+      - name: Validate aggregate report contains no raw price leak
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('alpha/reports/discovery_summary.json')
+          if p.exists():
+              d = json.loads(p.read_text())
+              assert d.get('holdout_cutoff_exclusive') == '2024-01-01', 'Holdout cutoff drift'
+              assert 'trades' not in d and 'prices' not in d, 'Raw rows must never be published'
+              print('Aggregate discovery_summary.json verified clean.')
+          PY
