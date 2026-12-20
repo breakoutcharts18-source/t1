@@ -34,6 +34,8 @@
 
     const strongSectors = new Set(snap.sectors.filter(s => s.quadrant === 'Leading' || s.quadrant === 'Improving').map(s => s.name));
     const secMap = new Map(snap.sectors.map(s => [s.name, s]));
+    const symToSector = new Map();
+    for (const s of snap.sectors) for (const m of (s.members || [])) symToSector.set(m.symbol, s.name);
     const rows = [];
 
     for (const x of snap.active) {
@@ -48,7 +50,7 @@
       const unusualVol = BC.finite(x.rvol) && x.rvol >= 2.2;
       const rsLeader = BC.finite(x.rs) && x.rs >= 80;
       const momImp = BC.finite(x.rsDelta) && x.rsDelta >= 5;
-      const secName = x.industry || '';
+      const secName = x.industry || symToSector.get(x.symbol) || '';
       const secLead = strongSectors.has(secName);
       const pullback = BC.finite(x.s20) && BC.finite(x.s50) && x.close > x.s50 && x.close >= x.s20 * 0.985 && x.close <= x.s20 * 1.03 && BC.finite(r21) && r21 > 0 && !x.failed;
       const weak = BC.finite(x.rs) && x.rs <= 25 && BC.finite(x.s50) && x.close < x.s50;

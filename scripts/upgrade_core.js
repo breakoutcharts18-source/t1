@@ -402,8 +402,10 @@
     try {
       const raw = document.getElementById('fiiOwnershipData')?.textContent;
       const fiiData = raw ? JSON.parse(raw) : null;
-      if (typeof mcFull !== 'undefined' && mcFull && mcFull.m) {
-        return { h: mcFull.h || fiiData?.h || {}, m: mcFull.m || {}, q: mcFull.q || {}, date: typeof mcDate !== 'undefined' ? mcDate : (fiiData?.date || '') };
+      const liveMc = window.__bcMc?.mc || (typeof mcFull !== 'undefined' ? mcFull : null);
+      const liveDt = window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
+      if (liveMc && liveMc.m) {
+        return { h: liveMc.h || fiiData?.h || {}, m: liveMc.m || {}, q: liveMc.q || {}, date: liveDt || fiiData?.date || '' };
       }
       return { h: fiiData?.h || {}, m: fiiData?.m || {}, q: {}, date: fiiData?.date || '' };
     } catch { return { h: {}, m: {}, q: {}, date: '' }; }

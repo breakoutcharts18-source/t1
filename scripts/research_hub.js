@@ -174,8 +174,8 @@
   }
 
   function renderDeepDive(events, snap) {
-    const mc = typeof mcFull !== 'undefined' && mcFull ? mcFull : null;
-    const mcDt = typeof mcDate !== 'undefined' ? mcDate : '';
+    const mc = window.__bcMc?.mc || (typeof mcFull !== 'undefined' && mcFull ? mcFull : null);
+    const mcDt = window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
     const pickSym = (state.company || (typeof selected !== 'undefined' ? selected : '') || snap.active[0]?.symbol || '').toUpperCase();
     const sym = pickSym;
     const mRow = mc?.m?.[sym] || null;

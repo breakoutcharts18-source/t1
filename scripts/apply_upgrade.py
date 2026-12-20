@@ -25,6 +25,9 @@ def install(html):
     if '</head>' not in html or '</body></html>' not in html:
         raise ValueError('Upgrade patch anchors missing (</head> or </body></html>)')
     html = html.replace('</head>', f'<style id="bcUpgradeCss">{css}</style></head>', 1)
+    mc_anchor = "const mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='2026-12-13';"
+    if html.count(mc_anchor) == 1:
+        html = html.replace(mc_anchor, mc_anchor + 'window.__bcMc={mc:mcFull,date:mcDate};', 1)
     scripts = ''.join(
         f'<script data-bc-mod="{name}">\n{(folder / name).read_text(encoding="utf-8")}\n</script>'
         for name in ASSETS_JS
