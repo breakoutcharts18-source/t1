@@ -64,11 +64,9 @@ const Swing = (() => {
   function enrich(a){
     const n=a.length, out=setupsAt(a);
     out.hist=[];
-    // 35 sessions: 30 classified days plus the 5-session lookback the condition rule needs.
-    for(let i=n-1;i>=Math.max(0,n-35);i--){
+    for(let i=n-1;i>=Math.max(0,n-10);i--){
       const c=a[i][4], val=k=>i+1<k?null:+(c>average(a,k,i+1));
-      const hi=i>=21?+(a[i][2]>extreme(a,i-21,i,2)):null,lo=i>=21?+(a[i][3]<extreme(a,i-21,i,3)):null;
-      out.hist.push([a[i][0],val(20),val(50),hi,lo]);
+      out.hist.push([a[i][0],val(20),val(50)]);
     }
     for(const k of [21,63,126,252])if(n>k){
       out['h'+k]=+(a[n-1][2]>extreme(a,n-1-k,n-1,2));
@@ -103,12 +101,11 @@ const Swing = (() => {
     for(const x of eligible){
       const e=x.swing;
       held+=e.held;cross+=e.cross;
-      for(const [d,p,q,u,l] of e.hist){
-        if(!days.has(d))days.set(d,{d,m:0,n:0,a:0,b:0,k:0,hi:0,lo:0});
+      for(const [d,p,q] of e.hist){
+        if(!days.has(d))days.set(d,{d,m:0,n:0,a:0,b:0});
         const r=days.get(d);
         if(p!=null){r.m++;r.a+=p}
         if(q!=null){r.n++;r.b+=q}
-        if(u!=null){r.k++;r.hi+=u;r.lo+=l}
       }
       for(const k of [21,63,126,252])if(e['h'+k]!=null){
         const r=stats[k]??={hi:0,lo:0,n:0};
@@ -119,17 +116,8 @@ const Swing = (() => {
         const g=industries.get(x.industry);g.n++;g.h+=e.h63;g.leaders+=+(x.rs>=90);
       }
     }
-    const all=[...days.values()].sort((a,b)=>b.d.localeCompare(a.d));
-    for(const d of all){d.p20=percent(d.a,d.m);d.p50=percent(d.b,d.n)}
-    // Same rule as today's card, applied per session against the session five earlier.
-    const classify=(d,p)=>{
-      if(!p||d.n<30||d.k<30||d.p20==null||p.p20==null)return 'Limited sample';
-      const delta=d.p20-p.p20;
-      return d.p20>=55&&d.p50>=50&&delta>=0&&d.hi>d.lo?'Broad strength':
-        d.p20<40&&d.p50<45&&delta<0&&d.hi<d.lo?'Weak breadth':'Mixed breadth';
-    };
-    const conditions=all.slice(0,30).map((d,i)=>({d:d.d,p20:d.p20,p50:d.p50,hi:d.hi,lo:d.lo,n:d.n,state:classify(d,all[i+5])}));
-    const history=all.slice(0,10);
+    const history=[...days.values()].sort((a,b)=>b.d.localeCompare(a.d)).slice(0,10);
+    for(const d of history){d.p20=percent(d.a,d.m);d.p50=percent(d.b,d.n)}
     const today=history[0]||{},prev=history[5];
     const change=(a,b)=>a==null||b==null?null:a-b;
     const delta=change(today.p20,prev?.p20);
@@ -138,7 +126,7 @@ const Swing = (() => {
       state=today.p20>=55&&today.p50>=50&&delta>=0&&stats[21].hi>stats[21].lo?'Broad strength':
         today.p20<40&&today.p50<45&&delta<0&&stats[21].hi<stats[21].lo?'Weak breadth':'Mixed breadth';
     }
-    return {state,eligible:eligible.length,history,conditions,today,delta,delta50:change(today.p50,prev?.p50),stats,held,cross,
+    return {state,eligible:eligible.length,history,today,delta,delta50:change(today.p50,prev?.p50),stats,held,cross,
       groups:[...industries.values()].filter(g=>g.n>=3).sort((a,b)=>b.h/b.n-a.h/a.n||b.leaders-a.leaders||b.n-a.n)};
   }
   // NSE CMTR71775, special sessions 72349 and 76941. Other years use a labelled weekday estimate.

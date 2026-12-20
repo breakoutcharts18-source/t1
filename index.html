@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Market workspace</title><style>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Breakout Charts · Indian Equity Terminal</title><meta name="description" content="Client-side NSE equity swing trading terminal with sector rotation, multi-stock comparison, portfolio risk calculator, FII/DII flows, corporate filings hub, custom screeners, and daily market briefings."><meta name="theme-color" content="#0d6e57"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" type="image/svg+xml" href="./icons/icon.svg"><link rel="apple-touch-icon" href="./icons/icon-192.png"><style>
 :root{--ink:#202624;--muted:#74807d;--line:#e7ebe9;--bg:#f6f8f7;--green:#167858;--red:#bc5353;--accent:#e7f3ed}*{box-sizing:border-box}body{margin:0;font:13px system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}button,input,select,textarea{font:inherit;color:inherit}button,select,input{border:1px solid var(--line);border-radius:6px;background:white;padding:7px 9px}button{cursor:pointer}button:hover{background:#f1f5f3}button.active{background:var(--accent);color:var(--green);border-color:#c5e0d2}button.primary{background:#166d50;color:white;border-color:#166d50}a{color:var(--green)}header{height:57px;display:flex;align-items:center;gap:16px;padding:0 18px;background:white;border-bottom:1px solid var(--line)}.logo{font-weight:850;letter-spacing:-.6px;font-size:19px}.logo span{color:var(--green)}.sub{color:var(--muted);font-size:11px;letter-spacing:.6px}.spacer{flex:1}.pill{padding:5px 9px;border-radius:20px;background:#f0f3f2;font-size:11px;font-weight:650}.demo{background:#fff1d8;color:#8d5a12}.toolbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.summary{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--line);border-bottom:1px solid var(--line)}.stat{background:white;padding:10px 15px}.stat small,.muted{color:var(--muted)}.stat b{display:block;font-size:17px;margin-top:2px}.workspace{display:grid;grid-template-columns:260px minmax(0,1fr) 300px;min-height:calc(100vh - 122px);gap:1px;background:var(--line)}.panel{background:white;min-width:0}.side{padding:12px;overflow:auto;max-height:calc(100vh - 122px)}.side h3,.right h3{font-size:11px;letter-spacing:1px;color:var(--muted);margin:0 0 10px;text-transform:uppercase}.filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}.filters select,.filters input{width:100%;min-width:0}.search{width:100%}.list{margin-top:8px}.stock{display:grid;grid-template-columns:1fr auto;gap:3px;padding:10px 7px;border-bottom:1px solid var(--line);cursor:pointer}.stock:hover,.stock.selected{background:#eef5f1}.stock b{font-size:13px}.stock small{color:var(--muted);font-size:11px}.stock .tag{color:var(--green);font-size:11px}.stock .num{text-align:right;font-variant-numeric:tabular-nums}.center{display:flex;flex-direction:column}.charthead{padding:13px 16px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.symbol{font-weight:800;font-size:18px}.price{font-size:22px;font-weight:750}.up{color:var(--green)}.down{color:var(--red)}.charttools{padding:5px 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;gap:5px;flex-wrap:wrap;align-items:center}.charttools button{font-size:11px;padding:5px 8px}.chartwrap{position:relative;height:clamp(330px,53vh,650px);touch-action:none}.chartwrap canvas{width:100%;height:100%;display:block;cursor:crosshair}.chartlegend{position:absolute;left:13px;top:8px;font-size:10px;color:var(--muted);pointer-events:none;background:#ffffffdf;padding:4px}.foot{padding:7px 13px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}.section{padding:13px 16px;border-bottom:1px solid var(--line)}.section h3{font-size:13px;margin:0 0 10px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.metric small{display:block;color:var(--muted);font-size:11px}.metric b{font-size:16px;font-variant-numeric:tabular-nums}.right{padding:15px;overflow:auto;max-height:calc(100vh - 122px)}.right h2{margin:0 0 5px;font-size:20px}.right p{line-height:1.5;margin:7px 0}.block{border-top:1px solid var(--line);padding:14px 0}.chips{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0}.chip{background:var(--accent);color:var(--green);padding:4px 7px;border-radius:4px;font-size:11px}.check{display:flex;align-items:center;gap:8px;margin:8px 0}.dot{width:8px;height:8px;border-radius:50%;background:#c7cfcb;flex-shrink:0}.dot.yes{background:var(--green)}textarea{width:100%;border:1px solid var(--line);border-radius:6px;min-height:72px;resize:vertical;padding:8px;background:#fbfcfb}.right label{font-size:11px;color:var(--muted)}.notegrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.notegrid input{width:100%}.empty{padding:24px;text-align:center;color:var(--muted)}.notice{padding:8px 12px;background:#f8f5ec;color:#795d28;font-size:12px;display:none}.notice.show{display:block}dialog{border:1px solid var(--line);border-radius:12px;max-width:560px;width:calc(100% - 24px);padding:22px;box-shadow:0 16px 70px #0002}dialog::backdrop{background:#15241b55}dialog h2{margin-top:0}dialog p{line-height:1.5}.filebox{border:1px dashed #abbdb4;padding:16px;border-radius:8px;margin:12px 0}progress{width:100%}table{border-collapse:collapse;width:100%;font-size:12px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}.mobiletabs{display:none}.status{font-size:11px;color:var(--muted);padding:8px;white-space:normal}button:disabled{opacity:.5;cursor:not-allowed}@media(max-width:1050px){.workspace{grid-template-columns:220px minmax(0,1fr) 320px}.right{padding:10px}.metrics{grid-template-columns:repeat(3,1fr)}}@media(max-width:760px){header{height:auto;min-height:56px;flex-wrap:wrap;gap:7px;padding:10px}.sub{display:none}.summary{grid-template-columns:repeat(3,1fr)}.stat{padding:8px}.stat b{font-size:14px}.workspace{display:block;min-height:70vh}.side,.right{max-height:none}.mobiletabs{display:flex;background:white;padding:6px;gap:6px;border-bottom:1px solid var(--line)}.mobiletabs button{flex:1}.workspace .panel{display:none}.workspace[data-mobile="chart"] .center,.workspace[data-mobile="radar"] .side,.workspace[data-mobile="research"] .right{display:block}.chartwrap{height:390px}.charthead{padding:10px}.metrics{grid-template-columns:repeat(3,1fr)}.list{max-height:none}}
 .radarControls{flex-shrink:0;background:white;padding-bottom:4px}.side{display:flex;flex-direction:column;overflow:hidden}.side .list{overflow:auto;min-height:0;flex:1}.side #more{flex-shrink:0}.radarControls .filters{margin:5px 0}.radarControls .search{margin-top:6px}.stageReady{color:#167858}.stageTriggered{color:#a16818}.stageExtended{color:#b24e4e}.sectorTable tbody tr{cursor:pointer}.sectorTable tbody tr:hover{background:#eef5f1}.sectorTable td,.sectorTable th{font-variant-numeric:tabular-nums}.smallNote{font-size:11px;color:var(--muted);line-height:1.5}.side .status{padding:4px 0}.stock b:first-child{overflow:hidden;text-overflow:ellipsis}.side .list{overscroll-behavior:contain}@media(max-width:760px){.side .list{max-height:55vh}.workspace[data-mobile="radar"] .side{display:flex}}
 .officialFinanceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px}.officialFinanceGrid:empty{display:none}.tradingview-widget-copyright{font-size:11px;padding:4px}.intelCard{border-top:1px solid var(--line);padding:10px 0}.intelCard h4{margin:0 0 6px;font-size:13px}.intelCard p{margin:4px 0 8px;font-size:13px;line-height:1.5}.intelCard a{font-size:12px}.intelTag{font-size:11px;color:var(--muted)}.intelTable{overflow:auto}.intelTable td,.intelTable th{white-space:nowrap;font-size:12px}.intelActions{display:flex;flex-wrap:wrap;gap:5px}.intelActions a{border:1px solid var(--line);padding:5px;border-radius:4px} </style><style>#mpPanel details{border-top:1px solid var(--line);padding:8px 0}#mpPanel summary{cursor:pointer;font-weight:650}#mpPanel .mpFields{display:grid;grid-template-columns:minmax(80px,1fr) minmax(0,1.4fr);gap:5px 8px;margin:7px 0}#mpPanel dt{color:var(--muted);overflow-wrap:anywhere}#mpPanel dd{margin:0;overflow-wrap:anywhere}#mpPanel .mpItem{border-bottom:1px solid var(--line);padding:6px 0}#mpPanel [hidden]{display:none}#mpPanel button{font-size:12px}</style><style>
@@ -118,8 +118,18 @@ async function catchUp(out,base,issues,baseline){
  }
  if(latest!==target)throw Error('Daily API did not reach '+target);return {latest,added,active,sessions,missing,target};
  }
+function archiveFreshEnough(date,out){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date||'')||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return false;
+ const today=new Date(Date.now()+19800000).toISOString().slice(0,10),age=(Date.parse(today)-Date.parse(date))/86400000;
+ return age>=0&&age<=4&&Object.values(out).every(rows=>!rows.length||rows[rows.length-1][0]<=date);
+}
+function useFreshArchive(date,out,count,active,error){
+ if(!archiveFreshEnough(date,out))throw Error('Daily refresh failed and archive is not current: '+error.message);
+ self.postMessage({status:'Daily refresh unavailable; using validated archive through '+date});
+ return {latest:date,count,active,sessions:0,missing:[],archiveOnly:true};
+}
  self.onmessage=async e=>{try{
- if(e.data.incremental){const {out,base,issues,revision}=e.data.incremental;const r=await catchUp(out,base,issues,false);const delta=Object.create(null);if(r.sessions)for(const [sym,a] of Object.entries(out)){const rows=a.filter(row=>row[0]>base);if(rows.length)delta[sym]=rows;}self.postMessage({delta,revision,bridgeIssues:issues,latest:r.latest,active:r.active,count:r.added,skipped:0,sessions:r.sessions,missing:r.missing,incremental:true});return;}
+ if(e.data.incremental){const {out,base,issues,revision}=e.data.incremental;try{const r=await catchUp(out,base,issues,false);const delta=Object.create(null);if(r.sessions)for(const [sym,a] of Object.entries(out)){const rows=a.filter(row=>row[0]>base);if(rows.length)delta[sym]=rows;}self.postMessage({delta,revision,bridgeIssues:issues,latest:r.latest,active:r.active,count:r.added,skipped:0,sessions:r.sessions,missing:r.missing,incremental:true});return;}catch(err){self.postMessage({status:'Daily refresh unavailable; rebuilding from the validated archive…'});}}
  const {parquetReadObjects}=await import('https://cdn.jsdelivr.net/npm/hyparquet@1.31.5/+esm');
 const {compressors}=await import('https://cdn.jsdelivr.net/npm/hyparquet-compressors@1.1.2/+esm');
 const out=Object.create(null),anchors=Object.create(null);let latest='',count=0,skipped=0;
@@ -138,7 +148,7 @@ self.postMessage({status:'Decoded '+year+' · '+count.toLocaleString()+' valid r
 }
 let active=0;for(const [s,a] of Object.entries(out)){a.sort((a,b)=>a[0].localeCompare(b[0]));const dedup=a.filter((r,i)=>!i||r[0]!==a[i-1][0]);if(dedup[dedup.length-1][0]!==latest)delete out[s];else{const f=anchors[s].factor;out[s]=dedup.map(r=>[r[0],r[1]/f,r[2]/f,r[3]/f,r[4]/f,r[5]]);active++}}
 if(active<100||count<10000)throw Error('Unexpectedly small source coverage; existing database preserved.');
-const bridgeIssues=Object.create(null);const r=await catchUp(out,latest,bridgeIssues,true);self.postMessage({out,latest:r.latest,count:count+r.added,skipped,active:r.active,revision,bridgeIssues,sessions:r.sessions,missing:r.missing});
+const bridgeIssues=Object.create(null);let result;try{const r=await catchUp(out,latest,bridgeIssues,true);result={latest:r.latest,count:count+r.added,active:r.active,sessions:r.sessions,missing:r.missing,archiveOnly:false};}catch(err){result=useFreshArchive(latest,out,count,active,err);}self.postMessage({out,latest:result.latest,count:result.count,skipped,active:result.active,revision,bridgeIssues,sessions:result.sessions,missing:result.missing,archiveOnly:result.archiveOnly});
 }catch(err){self.postMessage({error:err.message||String(err)})}};
 }
 
@@ -168,7 +178,7 @@ async function sync(manual=false){
    metadata=meta;
    if(mode!=='actual'){if(manual||!incremental)setMode('actual');}else{data=actual;if(result.out||result.sessions)scan();}
    const flagged=Object.keys(meta.bridgeIssues).length;
-   status((result.sessions?'Updated ':'Up to date · ')+result.latest+' · '+result.active.toLocaleString()+' stocks','ok');
+   status((result.archiveOnly?'Archive fallback · ':result.sessions?'Updated ':'Up to date · ')+result.latest+' · '+result.active.toLocaleString()+' stocks','ok');
    if(mode==='actual')notice('EOD '+result.latest+' · '+flagged+' continuity flags (excluded from rankings). Recent OHLCV is raw; verify corporate actions.'+(meta.missingWeekdays.length?' Some weekdays had no snapshot (holiday or missing data).':''));
  }catch(e){const cached=localLatest();status(cached?'Using saved '+cached+' · Sync failed':'Sync failed · No saved prices','error');syncInfo.title='Sync failed: '+e.message;notice('EOD refresh failed: '+e.message+(cached?'. Saved prices through '+cached+' retained. Click Sync to retry.':'. No new prices were saved. Click Sync to retry.'));}
  finally{if(worker)worker.terminate();if(url)URL.revokeObjectURL(url);busy=false;button.disabled=false;button.textContent='↻ Sync';prevDisabled.forEach(([el,value])=>{if(el)el.disabled=value});}
@@ -510,78 +520,179 @@ async function check(){
 }
 $('connect').onclick=check;$('open').onclick=()=>{const m=document.getElementById('utilityMenu');if(m)m.open=false;if(!$('dialog').open)$('dialog').showModal();check();};$('close').onclick=()=>$('dialog').close();
 })();
-</script><script>
-/* Yahoo EOD top-up: appends missing days to saved history through your own Worker. */
-(function(){
-const URLKEY='yahoo-proxy-url', cache=new Map(); let cacheKey='';
-const b=document.createElement('button'); b.textContent='↻ Yahoo'; b.className='primary'; b.id='syncYahoo';
-$('syncEod').before(b);
-const say=(t,kind='busy')=>{const e=$('syncInfo');e.textContent=e.title=t;e.dataset.kind=kind};
-function askUrl(){
-  const v=prompt('Your Yahoo Worker URL (https://…workers.dev)',localStorage.getItem(URLKEY)||'');
-  if(v===null)return '';
-  if(!/^https:\/\/\S+$/.test(v.trim())){say('Enter an https Worker URL','error');return ''}
-  localStorage.setItem(URLKEY,v.trim());return v.trim();
-}
-const menu=document.createElement('button');menu.textContent='Yahoo Worker URL';menu.onclick=askUrl;
-$('utilityMenu').querySelector('.utilityItems').append(menu);
-const addDays=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
-function merge(old,res,cutoff){
-  const L=last(old), rows=res.rows.filter(r=>r[0]<=cutoff), match=rows.find(r=>r[0]===L[0]);
-  const add=rows.filter(r=>r[0]>L[0]);
-  if(!add.length)return {};
-  if(!match)return {issue:'Yahoo: no overlapping day'};
-  const ratio=match[4]/L[4], f=res.splits.filter(s=>s[0]>L[0]&&s[0]<=cutoff).reduce((p,s)=>p*s[1],1);
-  if(Math.abs(ratio/f-1)>.01)return {issue:'Yahoo: close mismatch on '+L[0]};
-  const hist=f===1?old:old.map(r=>[r[0],r[1]*f,r[2]*f,r[3]*f,r[4]*f,r[5]/f]);
-  return {rows:hist.concat(add)};
-}
-b.onclick=async()=>{
-  if($('syncEod').disabled)return say('Wait for the other sync to finish','error');
-  if(!db||!storageReady)return say('Storage not ready; retry shortly','error');
-  const base=Object.values(actual).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');
-  if(!base)return say('Load history first: press Sync or Import once','error');
-  const url=localStorage.getItem(URLKEY)||askUrl(); if(!url)return;
-  const ist=new Date(Date.now()+19800000), today=ist.toISOString().slice(0,10);
-  const cutoff=ist.getUTCHours()>=16?today:addDays(today,-1); // skip the unfinished candle
-  const symbols=Object.keys(actual).filter(s=>actual[s].length&&last(actual[s])[0]>=addDays(base,-14));
-  const from=Date.parse(addDays(base,-25))/1000;
-  if(cacheKey!==base+cutoff){cache.clear();cacheKey=base+cutoff}
-  const locked=['syncYahoo','syncEod','importBtn','demoBtn','actualBtn','clearActual','runImport'].map($).filter(Boolean);
-  locked.forEach(e=>e.disabled=true);
-  try{
-    for(let pass=0;pass<3;pass++){
-      const todo=symbols.filter(s=>!cache.has(s)); if(!todo.length)break;
-      if(pass){say('Yahoo throttled some symbols; retrying in 30s…');await new Promise(r=>setTimeout(r,30000))}
-      for(let i=0;i<todo.length;i+=40){
-        say(`Yahoo ${cache.size}/${symbols.length}`);
-        const r=await fetch(url+'?from='+from+'&symbols='+encodeURIComponent(todo.slice(i,i+40).join(',')),{signal:AbortSignal.timeout(60000)});
-        if(!r.ok)throw Error('Worker HTTP '+r.status);
-        const {results}=await r.json();
-        for(const x of results)if(!x.error||x.error===404)cache.set(x.s,x);
-        if(results.every(x=>x.error===429))throw Error('Yahoo rate limit. Press ↻ Yahoo later to resume');
-        await new Promise(r=>setTimeout(r,1500));
+</script><script id="yahooQuoteClient">
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root.document) api.start(root);
+})(globalThis, function () {
+  'use strict';
+  const WORKER_URL = 'https://yahoo-proxy.breakoutcharts18.workers.dev/';
+  const REFRESH_MS = 60_000;
+
+  function yahooSymbol(symbol) {
+    const clean = String(symbol || '').trim().toUpperCase();
+    if (!/^[A-Z0-9&_.-]{1,40}$/.test(clean) || clean.startsWith('DEMO-')) return '';
+    return /\.(NS|BO)$/.test(clean) || clean.startsWith('^') ? clean : clean + '.NS';
+  }
+  function valueOf(value) {
+    if (value && typeof value === 'object' && 'raw' in value) value = value.raw;
+    if (value === null || value === undefined || value === '') return NaN;
+    return Number(value);
+  }
+  function timestampOf(value) {
+    if (value && typeof value === 'object' && 'raw' in value) value = value.raw;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      const date = new Date(value < 1e12 ? value * 1000 : value);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+    if (typeof value === 'string') {
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+    return null;
+  }
+  function parseQuote(payload, requestedSymbol) {
+    const quote =
+      payload?.chart?.result?.[0] ||
+      payload?.quoteResponse?.result?.[0] ||
+      payload?.result?.[0] ||
+      payload?.data?.quote ||
+      payload?.data?.result?.[0] ||
+      payload?.quote ||
+      payload?.data ||
+      payload;
+    if (!quote || typeof quote !== 'object' || payload?.chart?.error) {
+      throw Error(payload?.chart?.error?.description || 'Worker returned no quote');
+    }
+    const meta = quote.meta || quote;
+    const symbol = String(quote.symbol || meta.symbol || requestedSymbol).toUpperCase();
+    if (symbol !== requestedSymbol && symbol !== requestedSymbol.replace(/\.(NS|BO)$/, '')) {
+      throw Error('Worker returned a different symbol: ' + symbol);
+    }
+    const price = valueOf(meta.regularMarketPrice ?? meta.price ?? meta.lastPrice ?? quote.price);
+    const previousClose = valueOf(
+      meta.chartPreviousClose ??
+        meta.previousClose ??
+        meta.regularMarketPreviousClose ??
+        quote.previousClose,
+    );
+    if (!Number.isFinite(price) || price <= 0) throw Error('Worker response has no valid market price');
+    const timestamp = timestampOf(
+      meta.regularMarketTime ??
+        meta.timestamp ??
+        meta.time ??
+        quote.regularMarketTime ??
+        quote.timestamp,
+    );
+    return {
+      symbol,
+      price,
+      changePct:
+        Number.isFinite(previousClose) && previousClose > 0
+          ? ((price / previousClose) - 1) * 100
+          : null,
+      currency: String(meta.currency || quote.currency || 'INR').toUpperCase(),
+      timestamp,
+    };
+  }
+  function formatPrice(quote) {
+    const formatted = quote.price.toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return quote.currency === 'INR' ? '₹' + formatted : quote.currency + ' ' + formatted;
+  }
+  function formatTime(date) {
+    if (!date) return 'time unavailable';
+    return (
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(date) + ' IST'
+    );
+  }
+  function start(win) {
+    const symbolNode = win.document.getElementById('symbol');
+    const modeNode = win.document.getElementById('mode');
+    const changeNode = win.document.getElementById('change');
+    if (!symbolNode || !changeNode) return;
+    const status = win.document.createElement('span');
+    status.id = 'yahooQuote';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.style.cssText = 'font-size:10px;white-space:nowrap;color:var(--muted)';
+    changeNode.after(status);
+    let activeKey = '';
+    let requestId = 0;
+    let controller = null;
+    function context() {
+      const actual = typeof mode !== 'undefined' && mode === 'actual';
+      const symbol = typeof selected !== 'undefined' ? String(selected || '') : '';
+      return { actual, symbol, key: actual ? symbol : '' };
+    }
+    async function refresh(force = false) {
+      const current = context();
+      if (current.key === activeKey && !force) return;
+      activeKey = current.key;
+      const id = ++requestId;
+      if (controller) controller.abort();
+      controller = null;
+      const ticker = current.actual ? yahooSymbol(current.symbol) : '';
+      if (!ticker) {
+        status.textContent = '';
+        status.title = '';
+        status.hidden = true;
+        return;
+      }
+      status.hidden = false;
+      status.className = '';
+      status.textContent = 'Yahoo quote · checking…';
+      status.title = 'Quote from Yahoo Finance via the personal Cloudflare Worker; may be delayed.';
+      const nextController = new win.AbortController();
+      controller = nextController;
+      try {
+        const url = new URL(WORKER_URL);
+        url.searchParams.set('symbol', ticker);
+        const response = await win.fetch(url, {
+          cache: 'no-store',
+          credentials: 'omit',
+          signal: nextController.signal,
+        });
+        if (!response.ok) throw Error('Worker HTTP ' + response.status);
+        const quote = parseQuote(await response.json(), ticker);
+        if (id !== requestId || context().key !== current.key) return;
+        const change =
+          quote.changePct === null
+            ? ''
+            : ' · ' + (quote.changePct > 0 ? '+' : '') + quote.changePct.toFixed(2) + '%';
+        status.textContent =
+          'Yahoo ' + formatPrice(quote) + change + ' · ' + formatTime(quote.timestamp) + ' · may be delayed';
+        status.className = quote.changePct > 0 ? 'up' : quote.changePct < 0 ? 'down' : '';
+        status.title =
+          'Yahoo Finance quote for ' +
+          ticker +
+          (quote.timestamp ? ' as of ' + quote.timestamp.toISOString() : '') +
+          '. May be delayed; chart and technical indicators remain based on EOD data.';
+      } catch (error) {
+        if (error.name === 'AbortError' || id !== requestId || context().key !== current.key) return;
+        status.textContent = 'Yahoo quote unavailable · retrying';
+        status.className = '';
+        status.title = 'Quote request failed: ' + error.message;
       }
     }
-    const changes={}, issues={...(metadata.bridgeIssues||{})};
-    for(const s of symbols){
-      const res=cache.get(s); if(!res||res.error)continue;
-      const m=merge(actual[s],res,cutoff);
-      if(m.issue)issues[s]=m.issue;
-      else if(m.rows){changes[s]=m.rows;if(String(issues[s]).startsWith('Yahoo:'))delete issues[s]}
-    }
-    const latest=Object.values(changes).reduce((d,a)=>last(a)[0]>d?last(a)[0]:d,base);
-    if(!Object.keys(changes).length){
-      const bad=symbols.filter(s=>!cache.has(s)||cache.get(s).error).length;
-      return say(`No new bars after ${base}${bad?' · '+bad+' symbols failed':''}`,bad?'error':'ok');
-    }
-    const current=symbols.filter(s=>last(changes[s]||actual[s])[0]===latest).length;
-    if(current<symbols.length*.65)throw Error(`Only ${current}/${symbols.length} reached ${latest}; nothing saved. Retry later`);
-    await writeDB(changes,{...metadata,bridgeIssues:issues,latest,yahooThrough:latest,updated:new Date().toISOString()});
-    await loadDB();setMode('actual');
-    say(`Yahoo: ${current}/${symbols.length} current to ${latest}`,'ok');
-  }catch(e){say(e.message,'error')}
-  finally{locked.forEach(e=>e.disabled=false)}
-};
-})();
-</script><script src="./scripts/smart_money.js"></script></body></html>
+    const observer = new win.MutationObserver(() => refresh());
+    observer.observe(symbolNode, { childList: true, characterData: true, subtree: true });
+    if (modeNode) observer.observe(modeNode, { childList: true, characterData: true, subtree: true });
+    win.document.addEventListener('visibilitychange', () => {
+      if (!win.document.hidden) refresh(true);
+    });
+    win.setInterval(() => {
+      if (!win.document.hidden) refresh(true);
+    }, REFRESH_MS);
+    refresh();
+  }
+  return { formatPrice, parseQuote, start, yahooSymbol };
+});
+</script></body></html>

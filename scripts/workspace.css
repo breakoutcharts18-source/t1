@@ -1,0 +1,141 @@
+/* Four primary destinations. Chart and list share the Screener context. */
+.desk #deskNav{display:flex;gap:4px;padding:0;background:none;border:0}
+.desk #deskNav button{font-size:13px;line-height:1.2;letter-spacing:-.1px;border-radius:7px;padding:10px 13px;font-weight:600}
+.desk #deskNav button.active,.desk #deskNav button:is(:focus-visible,:hover){color:var(--key);background:var(--tint);box-shadow:none}
+.desk #mode{letter-spacing:.4px}
+.desk header:has(#deskNav){gap:14px}
+.desk #summary.sw-band{background:var(--edge);border-bottom:1px solid var(--edge)}
+.desk .sw-band button{padding:10px 15px;gap:4px}
+.desk #summary b{font-weight:640}
+/* Market condition stays legible without colour, including on narrow screens. */
+.desk [data-condition]{--signal:var(--faint)}
+.desk [data-condition=strong]{--signal:#09684a}
+.desk [data-condition=mixed]{--signal:#865000}
+.desk [data-condition=weak]{--signal:#af2c3f}
+html[data-theme=dark] .desk [data-condition=strong]{--signal:#64deb0}
+html[data-theme=dark] .desk [data-condition=mixed]{--signal:#ffcb68}
+html[data-theme=dark] .desk [data-condition=weak]{--signal:#ff8b94}
+.desk #summary #marketCondition,.desk #conditionReport{
+ background:var(--pane);background:color-mix(in srgb,var(--signal) 9%,var(--pane));
+}
+.desk #summary #marketCondition{color:var(--signal);box-shadow:inset 0 -2px var(--signal)}
+.desk #summary #marketCondition small{color:inherit;background:none}
+.desk #summary #marketCondition:is(:hover,:focus-visible){outline:2px solid var(--signal);outline-offset:-2px}
+.desk #marketCondition b::before,.desk #conditionReport strong::before{
+ content:"";display:inline-block;width:.55em;height:.55em;margin-right:.48em;border-radius:50%;background:currentColor;vertical-align:.08em;
+}
+.desk #conditionReport{padding:15px 18px;border-radius:10px;border-left:3px solid var(--signal);margin:12px 0}
+.desk #conditionReport strong{color:var(--signal);font-size:20px;letter-spacing:-.45px}
+.desk #conditionReport p{color:var(--fg);line-height:1.55;margin:7px 0}
+.desk #conditionReport details{margin-top:10px}
+.desk #conditionReport summary{font-size:12px;font-weight:600;color:var(--signal)}
+.desk .conditionReadings{display:flex;flex-wrap:wrap;gap:10px 28px;padding:6px 0;color:var(--faint);font-size:12px}
+.desk .conditionReadings b{display:block;margin-top:3px;font-size:16px;color:var(--fg)}
+.desk .conditionReadings em{font-size:12px}
+@media(max-width:500px){
+ .desk #summary #marketCondition b{font-size:clamp(10px,3.2vw,12px)}
+ .desk #conditionReport{padding:12px}
+ .desk #conditionReport strong{font-size:17px}
+ .desk .conditionReadings{gap:10px 16px}
+}
+.desk .side .screenTabs{gap:1px;background:var(--pad);padding:3px;border-radius:8px}
+.desk .side .screenTabs button{font-size:12px;border:0;background:transparent;color:var(--faint)}
+.desk .side .screenTabs button.active{background:var(--pane);color:var(--key);box-shadow:0 1px 3px #0001}
+.desk .side .search{font-size:13px;border-radius:7px;padding:10px 11px}
+.desk .charthead{padding-block:13px}
+.desk .side .stock{padding-block:12px}
+.desk .side .stock b{font-size:13px}
+.desk .side .stock small{font-size:11px}
+.desk :is(button,summary):focus-visible{outline:2px solid var(--key);outline-offset:1px}
+.desk #tape[open]:not(.travel){width:min(1080px,96vw)}
+/* The stock list and the chart share the exact order opened in Markets. */
+.desk .radarControls.fromMarkets>:not(.screenTabs):not(#count){display:none!important}
+.desk .radarControls.fromMarkets .screenTabs button.active{background:transparent;color:var(--faint);box-shadow:none}
+.desk .radarControls.fromMarkets #count{color:var(--key);font-weight:650;padding:9px 2px 4px}
+.desk #marketTrail:not([hidden]){display:flex;align-items:center;gap:9px;flex:none;background:var(--tint);border-bottom:1px solid var(--edge);padding:2px 12px}
+.desk #marketTrail button{background:none;border:0;color:var(--key);font-size:12px;font-weight:650;min-height:32px;padding:4px}
+.desk #marketTrail button:hover{text-decoration:underline}
+.desk #marketReturn{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.desk #marketPosition{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--fg)}
+.desk #marketTrail #marketExit{margin-left:auto;font-weight:500;color:var(--fg);flex:none}
+.desk #tape [data-inspect][aria-current=true]{background:var(--tint);box-shadow:inset 3px 0 var(--key);padding-left:10px}
+#tape .tapeNav{display:flex;align-items:center;gap:5px;padding-bottom:8px}
+#tape .tapeNav #backtest{margin-left:auto;color:var(--key)}
+#tape .tapeNav:has(>button:only-child){display:none}
+#tape .briefHero,#tape .briefColumns{display:grid;gap:14px}
+#tape .briefHero{grid-template-columns:1.28fr 1fr 1fr 1fr;padding:18px;background:var(--tint);border:1px solid var(--edge);border-radius:12px}
+#tape .briefHero>div{display:grid;gap:5px;align-content:center;min-width:0}
+#tape .briefHero h2,#tape .briefHero strong{color:var(--fg);font-size:21px;letter-spacing:-.55px;line-height:1.25;font-weight:650}
+#tape .briefHero button{justify-self:start;text-align:left;font-size:12px;padding:0;min-height:0}
+#marketOverview small,#marketOverview p{color:var(--faint);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+#tape .briefBars{display:flex;align-items:end;gap:3px;height:19px}
+#tape .briefBars i{border-radius:1px;background:var(--key);width:7px;opacity:.62}
+#tape .briefBars i:last-child{opacity:1}
+#tape .briefColumns{grid-template-columns:minmax(0,1.38fr) minmax(0,1fr);align-items:start;margin-top:14px}
+#tape .briefRail{display:grid;gap:12px;min-width:0}
+#tape .briefPanel{padding:15px 17px;border-radius:12px;border:1px solid var(--edge);min-width:0;background:var(--pane);overflow-wrap:anywhere}
+#tape .briefPanel h3{font-size:15px;color:var(--fg);margin:0;letter-spacing:-.25px}
+#tape .briefPanel p{margin:5px 0 9px}
+#briefGroups{display:grid;grid-template-columns:1fr 1.35fr 1fr;gap:3px;padding:3px;background:var(--pad);border-radius:9px;margin:12px 0 9px}
+#tape #briefGroups button{border:1px solid transparent;background:none;font-weight:600;color:var(--faint);font-size:12px;min-width:0;min-height:37px;padding:6px 2px}
+#tape #briefGroups button b{margin-left:3px;font-variant-numeric:tabular-nums}
+#tape #briefGroups [aria-pressed=true]{background:var(--pane);border-color:var(--edge);color:var(--key);box-shadow:0 1px 3px #0001}
+#tape #briefGroups [data-brief-group=Avoid][aria-pressed=true]{color:var(--coral)}
+#tape [data-market-list=Avoid] .briefTag{color:var(--coral);background:var(--pad)}
+#tape :is(.briefHeading,.briefLine){display:flex;align-items:center;justify-content:space-between;gap:5px 10px;flex-wrap:wrap}
+#tape .briefLine{padding:3px 0;font-size:12px}
+#tape .briefLine>span,#tape .briefNumbers{color:var(--faint)}
+#tape .briefPick,#tape .briefGroup,#tape .briefEvent{border-top:1px solid var(--edge);padding:9px 0}
+#tape .briefStock{color:var(--key);padding:3px 0;font-size:14px;font-weight:680;letter-spacing:-.1px;border:none;background:none}
+#tape .briefStock:hover{text-decoration:underline}
+#tape .briefLine .briefTag{color:var(--key);margin-right:auto;padding:3px 7px;font-size:11px;border-radius:5px;background:var(--tint)}
+#tape .briefPick .briefLine>b{font-size:14px}
+#tape .briefNumbers details{margin:0;padding:0;border:0}
+#tape .briefNumbers details[open]{flex-basis:100%}
+#tape .briefNumbers details[open]>div{padding:11px 13px;background:var(--pad);border-radius:8px;margin-top:6px}
+#tape .briefNumbers details b{color:var(--fg)}
+#marketOverview summary{font-weight:560;cursor:pointer;color:var(--key);font-size:12px}
+#tape .briefEvent>span{display:block;color:var(--faint);margin-top:4px}
+#tape .briefEvent time{margin-right:8px}
+.desk #syncInfo[data-kind=error]{color:var(--alert)}
+@media(min-width:761px) and (max-width:1100px){
+ .desk #deskNav button{padding:8px 9px;font-size:12px}
+ .desk header:has(#deskNav){gap:7px}
+ .desk #summary.sw-band button{padding-inline:8px}
+}
+@media(max-width:760px){
+ .desk header:has(#deskNav){gap:7px;padding:8px 9px}
+ .desk header .toolbar{flex:0 0 auto;justify-content:end;gap:5px}
+ .desk header .x-brand span{display:block;font-size:13px}
+ .desk header .x-brand{margin-right:auto}
+ .desk header #mode,.desk header .spacer{display:none}
+ .desk header #deskNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;flex:0 0 100%;order:5}
+ .desk header #deskNav button{font-size:12px;padding:10px 2px}
+ .desk .utilityItems{right:-36px}
+ .desk #summary.sw-band button{padding:6px 8px}
+ .desk #summary b{font-size:12px}
+ .desk:not([data-view=scan]) .mobiletabs{display:none}
+ .desk .mobiletabs{padding:4px 9px;gap:4px;border-bottom:1px solid var(--edge)}
+ .desk .mobiletabs button{border:0;background:none;color:var(--faint);font-size:12px;padding:8px}
+ .desk .mobiletabs button.active{background:var(--tint);color:var(--key)}
+ .desk #tape[open]:not(.travel){width:100vw;max-width:100vw;max-height:98dvh}
+ .desk #tape .sw-main{padding:10px 11px 22px}
+ .desk #tape .tapeNav{gap:2px;margin:8px 0}
+ .desk #tape .tapeNav button{font-size:11px;padding:8px 7px}
+ #tape .briefHero{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 10px;padding:12px}
+ #tape .briefHero h2,#tape .briefHero strong{font-size:17px}
+ #marketOverview small{font-size:11px}
+ #tape .briefColumns{grid-template-columns:minmax(0,1fr);gap:10px;margin-top:10px}
+ #tape .briefPanel{padding:12px}
+ #tape .briefLine{gap:5px 7px}
+ #tape .briefNumbers summary{padding-block:5px}
+ #tape .briefPanel .briefLine>b{font-size:12px}
+ .desk #swGoPlan{font-size:11px;padding:6px}
+ .desk #syncInfo[data-kind=busy]{display:block;order:6;flex:1 0 100%;max-width:none;text-align:center}
+ .desk header .toolbar:has(#syncInfo[data-kind=busy]){flex-wrap:wrap;flex:1}
+}
+@media(max-width:370px){
+ .desk header .x-brand span{display:none}
+ .desk header #deskNav button{font-size:11px}
+ #tape .briefHero{padding:9px}
+}

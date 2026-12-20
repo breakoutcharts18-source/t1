@@ -21,7 +21,7 @@
   function show(title,body){
     dialog.innerHTML=`<div class="sw-head"><h2 id="swTitle">${title}</h2><button id="swClose">Close ×</button></div><div class="sw-main">${body}</div>`;
     $('swClose').onclick=()=>dialog.close();
-    dialog.showModal();
+    if(!dialog.open)dialog.showModal();
   }
   dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren()});
   let view,latest,source,stale;
@@ -47,15 +47,27 @@
   for(const id of ['clearPreset','leaderPreset','prePreset','setup']){
     $(id).addEventListener(id==='setup'?'change':'click',explain);
   }
+  // Display names only. Saved journals and setup studies use the original breadth keys.
+  const conditions={
+    'Broad strength':{tone:'strong',title:'Strong Market'},
+    'Mixed breadth':{tone:'mixed',title:'Mixed Market'},
+    'Weak breadth':{tone:'weak',title:'Weak Market'}
+  };
+  const marketLabel=state=>conditions[state]?.title||state;
+  function condition(){
+    if(mode==='demo')return {title:'Sample only',note:'These are example prices. Sync to see the market condition for the latest close.'};
+    if(!latest)return {title:'No prices',note:'Sync to load end-of-day prices.'};
+    if(stale)return {title:'Stale data',note:eodFreshness(latest)+' · Sync to check for a newer close. Figures below are historical.'};
+    return conditions[view.state]||{title:'Limited sample',note:'Too few stocks or sessions to classify the market. The available figures are shown below.'};
+  }
   function market(){
     latest=metrics.reduce((d,x)=>x.date>d?x.date:d,'');
     source=mode==='demo'?'Synthetic':(typeof remoteSnapshot!=='undefined'&&remoteSnapshot?.source)||metadata.latestProvider||metadata.source||'Local import';
     stale=mode==='actual'&&!!eodFreshness(latest);
     view=Swing.breadth(metrics,latest);
     const {today:t,stats,held,cross}=view;
-    const state=mode==='demo'?'Sample only':!latest?'No prices':stale?'Stale data':view.state;
+    const {tone='neutral',title}=condition();
     const tiles=[
-      ['Market breadth ↗',state],
       [esc(source)+' · EOD',esc(latest)||'—'],
       ['Above SMA 20',pct(t.p20)+' '+change(view.delta)],
       ['Above SMA 50',pct(t.p50)+' '+change(view.delta50)],
@@ -63,8 +75,15 @@
       ['Held all 5 days',cross?pct(100*held/cross,0)+' <em>'+held+' / '+cross+'</em>':'—']
     ];
     $('summary').classList.add('sw-band');
-    $('summary').innerHTML=tiles.map(([a,b])=>`<button aria-haspopup="dialog"><small>${a}</small><b>${b}</b></button>`).join('');
-    $('summary').onclick=breadthDialog;
+    $('summary').innerHTML=`<button id="marketCondition" data-condition="${tone}" aria-haspopup="dialog"
+      aria-label="Market status, ${title}. Open market breadth details">
+      <small>Market status ↗</small><b>${title}</b></button>`+
+      tiles.map(([a,b])=>`<button aria-haspopup="dialog"><small>${a}</small><b>${b}</b></button>`).join('');
+    $('summary').onclick=()=>{
+      if(mode==='actual'&&stale!==!!eodFreshness(latest))market();
+      breadthDialog();
+    };
+    if(dialog.open&&$('conditionReport'))breadthDialog();
     const eligible=metrics.filter(x=>x.quality&&!x.stale);
     $('swScans').innerHTML=kinds.map(k=>{
       const count=eligible.filter(x=>x[k]&&(k!=='ready'||x.rs>=80)).length;
@@ -72,36 +91,37 @@
     }).join('');
     explain();
   }
-  const tone={'Broad strength':['broad','B'],'Mixed breadth':['mixed','M'],'Weak breadth':['weak','W'],'Limited sample':['limited','·']};
-  // Same rule as the headline card, applied to each of the last 30 loaded sessions.
-  function conditionHistory(list){
-    if(!list?.length)return '';
-    const count=Object.fromEntries(Object.keys(tone).map(k=>[k,0]));
-    for(const c of list)count[c.state]++;
-    let run=1;while(run<list.length&&list[run].state===list[0].state)run++;
-    const strip=[...list].reverse().map(c=>{
-      const label=c.d+' · '+c.state+' · SMA 20 '+pct(c.p20,0)+' · SMA 50 '+pct(c.p50,0)+' · 1M highs / lows '+c.hi+' / '+c.lo;
-      return `<span class="sw-cs sw-cs-${tone[c.state][0]}" role="img" title="${esc(label)}" aria-label="${esc(label)}">${tone[c.state][1]}</span>`;
-    }).join('');
-    const summary=Object.entries(tone).filter(([k])=>count[k]).map(([k,[t]])=>`<span><i class="sw-cs sw-cs-${t}"></i>${esc(k)} ${count[k]}</span>`).join('');
-    return `<h3>Market condition · last ${list.length} sessions</h3>
-      <div class="sw-cs-strip" aria-label="Market condition by session, oldest to newest">${strip}</div>
-      <div class="sw-cs-key"><em>${esc(list.at(-1).d)}</em><em>${esc(list[0].d)}</em></div>
-      <p class="sw-cs-sum">${summary}</p>
-      <p>${esc(list[0].state)} for ${run} ${run===1?'session':'sessions'}${run<list.length?' (since '+esc(list[run-1].d)+')':' or longer'}. Matched view of today’s eligible stocks, not a historical index.</p>
-      <details><summary>Session table</summary>
-      ${table(['Session','Condition','SMA 20','SMA 50','1M highs / lows'],list.map(c=>[esc(c.d),`<span class="sw-cs-text sw-cs-${tone[c.state][0]}">${esc(c.state)}</span>`,pct(c.p20,0),pct(c.p50,0),c.hi+' / '+c.lo]))}</details>`;
+  function conditionReport(){
+    const {tone='neutral',title,note}=condition();
+    const {today,delta,delta50,stats}=view;
+    const extremes=stats[21];
+    const trend=delta>0?'rose':delta<0?'fell':'was unchanged';
+    const balance=extremes?.hi>extremes?.lo?'More stocks made new monthly highs than lows.':
+      extremes?.hi<extremes?.lo?'More stocks made new monthly lows than highs.':'Monthly highs and lows were equal.';
+    const reason=tone==='mixed'?' The readings fall short of a full match for either direction.':'';
+    return `<section id="conditionReport" data-condition="${tone}">
+      <div class="sw-row sw-between"><strong>${title}</strong>
+        ${!note&&window.marketStudies?.openConditionEvidence?'<button id="conditionEvidence" class="sw-link">Compare setups →</button>':''}</div>
+      <p>${note?esc(note):`The share of stocks above their 20-day average ${trend} over five sessions. ${balance}${reason}`}</p>
+      ${note?'':`<div class="conditionReadings">
+        <div>Above SMA 20<b>${pct(today.p20)} ${change(delta)}</b></div>
+        <div>Above SMA 50<b>${pct(today.p50)} ${change(delta50)}</b></div>
+        <div>1M highs / lows<b>${extremes.hi} / ${extremes.lo}</b></div>
+      </div>`}
+      <details><summary>How the market is classified</summary>
+        <p><b>Strong Market</b> · At least 55% above the 20-day average and 50% above the 50-day average. The 20-day share is flat or rising over five sessions, and 1M highs exceed lows.</p>
+        <p><b>Weak Market</b> · Below 40% and 45% respectively, with a falling 20-day share over five sessions and more 1M lows than highs.</p>
+        <p><b>Mixed Market</b> · All other qualifying readings. Both the 50-day average and monthly highs and lows (21 sessions) need at least 30 stocks. We also need a five-session comparison. Changes are in percentage points (pp).</p>
+      </details>
+    </section>`;
   }
   function breadthDialog(){
     const {history,stats,groups,eligible,held,cross,state}=view;
-    const heading=mode==='demo'?'Synthetic example':stale?'Current breadth paused':state;
-    const note=mode==='demo'?'Choose Sync to load end-of-day prices.':stale?
-      esc(eodFreshness(latest))+' · Choose Sync to check for newer prices.':
-      '5-session change in percentage points for SMA 20 and SMA 50. '+(state==='Limited sample'?'Too few eligible histories to classify the market.':'');
+    const scroll=dialog.querySelector('.sw-main')?.scrollTop||0;
+    const expanded=$('conditionReport')?.querySelector('details').open;
     show('Market breadth',`
       <div class="sw-row sw-between"><span class="sw-kicker">${esc(source)} · ${esc(latest)||'No prices'}</span><em>${eligible} eligible / ${metrics.length} loaded · ${rankUniverse} RS ranked</em></div>
-      <div class="sw-call"><b>${heading}</b> <p>${note} ${change(view.delta)} ${change(view.delta50)}</p></div>
-      ${mode==='demo'?'':conditionHistory(view.conditions)}
+      ${conditionReport()}
       <div class="sw-split"><div><h3>Participation by session</h3>
       ${history.length?table(['Session','Above SMA 20','Above SMA 50','50D sample'],history.map(t=>[t.d,bar(t.p20),bar(t.p50),t.n])):'<p>No current session to compare.</p>'}
       </div><div><h3>Fresh highs and lows</h3>
@@ -112,8 +132,12 @@
       ${groups.length?table(['Industry ↗','3M high share','Highs','RS ≥ 90','Sample'],groups.map((g,i)=>[`<button class="sw-link" data-group="${i}">${esc(g.name)}</button>`,bar(g.h/g.n*100),g.h,g.leaders,g.n])):'<p>Groups need industry mapping and at least three eligible stocks with 64 sessions.</p>'}
       <details><summary>How to read breadth</summary>
       <p>The universe uses the current momentum filter (price ≥ ₹30 and 20-day average turnover ≥ ₹2 cr). Stale and flagged names are excluded. Verify instrument type. This history uses today’s survivors, so it can differ from historical index breadth. Fresh extremes compare high or low to the prior full window.</p>
-      <p>Broad strength requires at least 55% above SMA 20 and 50% above SMA 50, a non-falling 5-session SMA 20 share and more 1M highs than lows. Weak breadth requires below 40% and 45%, falling SMA 20 participation and more lows. Other readings are mixed. The sample needs 30 eligible 50-day and 1M histories.</p>
       <p>These are research filters. Test their impact in your journal. Session check uses the 2026 NSE calendar and a weekday estimate in other years. Regular close at 15:30 IST.</p></details>`);
+    if(expanded)$('conditionReport').querySelector('details').open=true;
+    dialog.querySelector('.sw-main').scrollTop=scroll;
+    if($('conditionEvidence'))$('conditionEvidence').onclick=()=>{
+      dialog.close();window.marketStudies.openConditionEvidence(state);
+    };
     dialog.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>{
       dialog.close();$('clearPreset').click();$('industryFilter').value=groups[+b.dataset.group].name;
       $('sort').value='rs';filter();select(filtered[0]?.symbol||'');mobile('radar');
@@ -434,7 +458,7 @@
     if(fromHistory)history(true);
   }
   $('journalBtn').onclick=journal;
-  window.swingUI={market,stock,readFills:async()=> (await bookTransaction()).fills};
+  window.swingUI={market,stock,readFills:async()=> (await bookTransaction()).fills,marketLabel};
   market();stock();
   let expected=Swing.expected();
   function checkDay(){

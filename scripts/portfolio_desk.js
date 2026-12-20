@@ -1,0 +1,390 @@
+/* Suite 3: Portfolio Tracker, Position Sizer, R-Multiple Calculator & Drawdown Curves */
+(() => {
+  'use strict';
+  const BC = window.BC;
+  const KEY = 'breakouts-portfolio-v1';
+  const defaultStore = () => ({ capital: 500000, positions: [], closed: [] });
+  let tab = 'positions';
+  let sizer = { symbol: '', riskPct: 1, entry: '', stop: '', target: '', charges: true };
+
+  const load = () => {
+    const p = BC.readStore(KEY, null);
+    return p && typeof p === 'object' ? { capital: +p.capital || 500000, positions: Array.isArray(p.positions) ? p.positions : [], closed: Array.isArray(p.closed) ? p.closed : [] } : defaultStore();
+  };
+  const save = store => BC.writeStore(KEY, store);
+
+  function equitySVG(values, label, color) {
+    if (values.length < 2) return `<div class="bc-empty">Close at least 2 trades to chart ${label}.</div>`;
+    const W = 540, H = 200, pad = { l: 56, r: 16, t: 16, b: 26 };
+    const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+    let lo = Math.min(...values), hi = Math.max(...values);
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const xOf = i => pad.l + (i / (values.length - 1)) * iw;
+    const yOf = v => pad.t + ih - ((v - lo) / (hi - lo)) * ih;
+    const pts = values.map((v, i) => xOf(i).toFixed(1) + ',' + yOf(v).toFixed(1)).join(' ');
+    const area = `${pad.l},${(pad.t + ih).toFixed(1)} ${pts} ${(pad.l + iw).toFixed(1)},${(pad.t + ih).toFixed(1)}`;
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const gridCol = dark ? '#243341' : '#e2e9ef';
+    const txtCol = dark ? '#93a7b8' : '#586c7b';
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${BC.esc(label)}">
+      ${[0, 0.5, 1].map(f => {
+        const v = lo + (hi - lo) * f;
+        return `<line x1="${pad.l}" y1="${yOf(v).toFixed(1)}" x2="${pad.l + iw}" y2="${yOf(v).toFixed(1)}" stroke="${gridCol}"/>
+        <text x="${pad.l - 7}" y="${(yOf(v) + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="${txtCol}">${label.includes('Drawdown') ? BC.fmt(v, 1) + '%' : BC.fmt(v / 1000, 1) + 'k'}</text>`;
+      }).join('')}
+      <polygon points="${area}" fill="${color}" opacity="0.14"/>
+      <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.1" stroke-linejoin="round"/>
+    </svg>`;
+  }
+
+  function rHistSVG(rVals) {
+    if (!rVals.length) return '<div class="bc-empty">R-multiple histogram appears once closed trades have stops recorded.</div>';
+    const bins = [
+      { label: '< -1R', fn: r => r < -1, count: 0, neg: true },
+      { label: '-1..0R', fn: r => r >= -1 && r < 0, count: 0, neg: true },
+      { label: '0..1R', fn: r => r >= 0 && r < 1, count: 0, neg: false },
+      { label: '1..2R', fn: r => r >= 1 && r < 2, count: 0, neg: false },
+      { label: '2..3R', fn: r => r >= 2 && r < 3, count: 0, neg: false },
+      { label: '3R+', fn: r => r >= 3, count: 0, neg: false },
+    ];
+    for (const r of rVals) { const b = bins.find(x => x.fn(r)); if (b) b.count++; }
+    const maxC = Math.max(1, ...bins.map(b => b.count));
+    const dark = document.documentElement.dataset.theme === 'dark';
+    return `<svg viewBox="0 0 460 170" role="img" aria-label="R-multiple distribution histogram">
+      ${bins.map((b, i) => {
+        const x = 18 + i * 72, bh = (b.count / maxC) * 112, y = 136 - bh;
+        const fill = b.neg ? (dark ? '#f4838d' : '#b93847') : (dark ? '#54d5af' : '#0d7a58');
+        return `<rect x="${x}" y="${y.toFixed(1)}" width="54" height="${Math.max(2, bh).toFixed(1)}" rx="4" fill="${fill}" opacity="${b.count ? 0.88 : 0.16}"/>
+          <text x="${x + 27}" y="${(y - 5).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="680" fill="currentColor">${b.count}</text>
+          <text x="${x + 27}" y="156" text-anchor="middle" font-size="10.5" fill="${dark ? '#93a7b8' : '#586c7b'}">${b.label}</text>`;
+      }).join('')}
+    </svg>`;
+  }
+
+  function renderPositions(host, store, snap) {
+    let deployed = 0, mtmVal = 0, heat = 0, unreal = 0;
+    const secAlloc = new Map();
+    const rows = store.positions.map((pos, idx) => {
+      const m = snap.metricsMap.get(pos.symbol);
+      const ltp = BC.finite(m?.close) ? m.close : pos.entry;
+      const cost = pos.entry * pos.qty;
+      const val = ltp * pos.qty;
+      const pnl = val - cost;
+      const pnlPct = cost > 0 ? (pnl / cost) * 100 : 0;
+      const riskPer = pos.stop > 0 && pos.entry > pos.stop ? pos.entry - pos.stop : NaN;
+      const posHeat = BC.finite(riskPer) ? Math.max(0, (ltp - pos.stop) * pos.qty) : 0;
+      const openR = BC.finite(riskPer) ? (ltp - pos.entry) / riskPer : NaN;
+      const wt = store.capital > 0 ? (val / store.capital) * 100 : 0;
+      const days = pos.date ? Math.max(0, Math.round((Date.now() - Date.parse(pos.date)) / 86400000)) : NaN;
+      const sec = m?.industry || 'Unmapped';
+      secAlloc.set(sec, (secAlloc.get(sec) || 0) + val);
+      deployed += cost; mtmVal += val; unreal += pnl; heat += posHeat;
+      return { ...pos, idx, ltp, cost, val, pnl, pnlPct, wt, openR, posHeat, days, sec, hasLive: BC.finite(m?.close) };
+    });
+    const cash = store.capital - deployed;
+    const heatPct = store.capital > 0 ? (heat / store.capital) * 100 : 0;
+    const secList = [...secAlloc.entries()].sort((a, b) => b[1] - a[1]);
+
+    return `
+      <div class="bc-kpis">
+        <div class="bc-kpi"><small>Account Capital</small><strong>${BC.fmtINR(store.capital)}</strong><span>Cash left: ${BC.fmtINR(cash)}</span></div>
+        <div class="bc-kpi"><small>Deployed (MTM)</small><strong>${BC.fmtINR(mtmVal)}</strong><span>${BC.fmt(store.capital > 0 ? (deployed / store.capital) * 100 : 0, 1)}% allocated</span></div>
+        <div class="bc-kpi"><small>Unrealized P&amp;L</small><strong class="${BC.clsSign(unreal)}">${BC.fmtINR(unreal)}</strong><span>${deployed > 0 ? BC.fmtSigned((unreal / deployed) * 100, 2, '%') : '—'}</span></div>
+        <div class="bc-kpi"><small>Open Portfolio Heat</small><strong class="${heatPct > 6 ? 'bc-neg' : heatPct > 4 ? '' : 'bc-pos'}">${BC.fmt(heatPct, 2)}%</strong><span>${BC.fmtINR(heat)} to active stops</span></div>
+      </div>
+
+      ${heatPct > 6 ? `<div class="bc-note warn"><strong>High open risk:</strong> Current stop-loss heat is ${BC.fmt(heatPct, 2)}% of capital (above 6%). Consider tightening stops or trimming size before adding new risk.</div>` : ''}
+
+      <section class="bc-panel">
+        <div class="bc-panel-head">
+          <h2>Add Open Position</h2>
+          <div class="bc-controls">
+            <label style="font-size:11.5px;color:var(--bc-muted)">Capital ₹ <input class="bc-input" id="bcPortCap" type="number" min="1000" step="1000" value="${store.capital}" style="width:120px;height:28px;margin-left:4px"></label>
+          </div>
+        </div>
+        <form id="bcPosForm" class="bc-form-grid">
+          <div class="bc-field"><label>Symbol</label><input class="bc-input" id="pfSym" required list="pfSymList" value="${BC.esc(snap.selected || '')}" placeholder="RELIANCE"><datalist id="pfSymList">${snap.active.slice(0, 400).map(x => `<option value="${BC.esc(x.symbol)}"></option>`).join('')}</datalist></div>
+          <div class="bc-field"><label>Entry Date</label><input class="bc-input" id="pfDate" type="date" value="${snap.latest || new Date().toISOString().slice(0, 10)}"></div>
+          <div class="bc-field"><label>Entry ₹</label><input class="bc-input" id="pfEntry" type="number" step="0.05" min="0.01" required value="${snap.metricsMap.get(snap.selected)?.close?.toFixed(2) || ''}"></div>
+          <div class="bc-field"><label>Qty</label><input class="bc-input" id="pfQty" type="number" step="1" min="1" required placeholder="50"></div>
+          <div class="bc-field"><label>Stop ₹</label><input class="bc-input" id="pfStop" type="number" step="0.05" min="0" placeholder="Optional"></div>
+          <div class="bc-field"><label>Target ₹</label><input class="bc-input" id="pfTarget" type="number" step="0.05" min="0" placeholder="Optional"></div>
+          <div class="bc-field"><label>Setup Tag</label><input class="bc-input" id="pfTag" placeholder="VCP / Pullback"></div>
+          <div class="bc-field"><button class="bc-btn primary" type="submit">+ Add Position</button></div>
+        </form>
+      </section>
+
+      <div class="bc-grid-2">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Open Positions (${rows.length})</h2><span class="bc-panel-meta">Stored locally in this browser</span></div>
+          ${!rows.length ? `<div class="bc-empty">No open positions yet. Add one above or send a sized trade from the Position Sizer tab.</div>` : `
+          <div class="bc-table-wrap">
+            <table class="bc-table">
+              <thead><tr>
+                <th>Symbol</th><th class="num">Qty</th><th class="num">Entry ₹</th><th class="num">LTP ₹</th><th class="num">Stop ₹</th><th class="num">Weight</th><th class="num">P&amp;L ₹</th><th class="num">R-Mult</th><th class="num">Days</th><th class="num">Manage</th>
+              </tr></thead>
+              <tbody>
+                ${rows.map(r => `<tr>
+                  <td><button class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button>${r.tag ? `<div class="muted">${BC.esc(r.tag)}</div>` : ''}</td>
+                  <td class="num">${r.qty}</td>
+                  <td class="num">${BC.fmt(r.entry, 2)}</td>
+                  <td class="num">${BC.fmt(r.ltp, 2)}${r.hasLive ? '' : '<div class="muted">at cost</div>'}</td>
+                  <td class="num">${r.stop > 0 ? BC.fmt(r.stop, 2) : '—'}</td>
+                  <td class="num">${BC.fmt(r.wt, 1)}%</td>
+                  <td class="num ${BC.clsSign(r.pnl)}">${BC.fmtINR(r.pnl)}<div class="muted">${BC.fmtSigned(r.pnlPct, 1, '%')}</div></td>
+                  <td class="num ${BC.clsSign(r.openR)}">${BC.finite(r.openR) ? BC.fmtSigned(r.openR, 2, 'R') : '—'}</td>
+                  <td class="num">${BC.finite(r.days) ? r.days : '—'}</td>
+                  <td class="num" style="white-space:nowrap">
+                    <button class="bc-btn sm" data-close-pos="${r.idx}" data-ltp="${r.ltp}">Close</button>
+                    <button class="bc-btn sm danger" data-del-pos="${r.idx}" aria-label="Delete ${BC.esc(r.symbol)}">×</button>
+                  </td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`}
+        </section>
+
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Sector Concentration</h2><span class="bc-panel-meta">% of account capital</span></div>
+          ${!secList.length ? `<div class="bc-empty">Sector exposure bars appear when positions are open.</div>` : secList.map(([sec, val]) => {
+            const pct = store.capital > 0 ? (val / store.capital) * 100 : 0;
+            return `<div style="margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;font-size:12.2px;margin-bottom:4px"><strong>${BC.esc(sec)}</strong><span>${BC.fmtINR(val)} · ${BC.fmt(pct, 1)}%</span></div>
+              <div style="height:8px;background:var(--bc-surface-3);border-radius:999px;overflow:hidden"><div style="height:100%;width:${Math.min(100, pct)}%;background:var(--bc-accent);border-radius:999px"></div></div>
+            </div>`;
+          }).join('')}
+        </section>
+      </div>`;
+  }
+
+  function renderSizer(host, store, snap) {
+    const sel = snap.metricsMap.get(sizer.symbol || snap.selected);
+    if (!sizer.entry && sel) sizer.entry = sel.close.toFixed(2);
+    if (!sizer.stop && sel) sizer.stop = (sel.close * 0.94).toFixed(2);
+    if (!sizer.symbol && snap.selected) sizer.symbol = snap.selected;
+
+    const res = BC.positionSize({
+      capital: store.capital,
+      riskPct: +sizer.riskPct,
+      entry: +sizer.entry,
+      stop: +sizer.stop,
+      target: sizer.target === '' ? NaN : +sizer.target,
+      includeCharges: sizer.charges,
+    });
+
+    return `
+      <div class="bc-grid-2">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Position Sizing Inputs</h2><span class="bc-panel-meta">Fixed-fractional risk model</span></div>
+          <div class="bc-form-grid">
+            <div class="bc-field"><label>Symbol</label><input class="bc-input" id="szSym" value="${BC.esc(sizer.symbol)}" placeholder="SYMBOL"></div>
+            <div class="bc-field"><label>Account Capital ₹</label><input class="bc-input" id="szCap" type="number" min="1000" step="1000" value="${store.capital}"></div>
+            <div class="bc-field"><label>Risk per Trade %</label><input class="bc-input" id="szRisk" type="number" min="0.1" max="10" step="0.1" value="${sizer.riskPct}"></div>
+            <div class="bc-field"><label>Entry Price ₹</label><input class="bc-input" id="szEntry" type="number" min="0.01" step="0.05" value="${sizer.entry}"></div>
+            <div class="bc-field"><label>Stop Loss ₹</label><input class="bc-input" id="szStop" type="number" min="0.01" step="0.05" value="${sizer.stop}"></div>
+            <div class="bc-field"><label>Target ₹ (optional)</label><input class="bc-input" id="szTarget" type="number" min="0.01" step="0.05" value="${sizer.target}" placeholder="e.g. 3R"></div>
+          </div>
+          <div class="bc-controls" style="margin-top:12px">
+            <label style="font-size:12.4px;display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="szCharges" ${sizer.charges ? 'checked' : ''}> Include illustrative Indian delivery charges (STT, stamp, SEBI, GST)</label>
+          </div>
+          <div class="bc-controls" style="margin-top:14px">
+            <button class="bc-btn primary" id="szAddPos" ${!res || !res.qty ? 'disabled' : ''}>Send to Open Positions</button>
+            <button class="bc-btn" id="szCopyPlan" ${!res ? 'disabled' : ''}>Copy Trade Plan</button>
+          </div>
+          <p class="bc-note" style="margin-top:12px">Illustrative delivery estimate only (0.1% STT each side + stamp/exchange/SEBI/GST, zero brokerage assumption). Verify against your broker contract note.</p>
+        </section>
+
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Sizing Output</h2><span class="bc-panel-meta">Risk-controlled quantity</span></div>
+          ${!res ? `<div class="bc-empty">Enter valid Entry and Stop prices with Entry greater than Stop.</div>` : `
+          <div class="bc-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div class="bc-kpi"><small>Suggested Quantity</small><strong>${BC.fmt(res.qty, 0)} sh</strong><span>${res.capped ? 'Capped by 100% capital (raw ' + res.rawQty + ')' : 'Exact risk-based size'}</span></div>
+            <div class="bc-kpi"><small>Position Value</small><strong>${BC.fmtINR(res.positionVal)}</strong><span>${BC.fmt(res.allocationPct, 1)}% of capital</span></div>
+            <div class="bc-kpi"><small>Max Loss (incl. charges)</small><strong class="bc-neg">${BC.fmtINR(res.actualRisk)}</strong><span>${BC.fmt(res.actualRiskPct, 2)}% of capital · Stop ${BC.fmt(res.stopPct, 2)}%</span></div>
+            <div class="bc-kpi"><small>Target R : R</small><strong>${BC.finite(res.rr) ? '1 : ' + BC.fmt(res.rr, 2) : '—'}</strong><span>Breakeven ₹${BC.fmt(res.breakeven, 2)}${BC.finite(res.targetProfit) ? ' · Net ' + BC.fmtINR(res.targetProfit) : ''}</span></div>
+          </div>
+          <div style="margin-top:14px">
+            <div style="font-size:11.6px;font-weight:660;color:var(--bc-muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.03em">R-Multiple Target Ladder</div>
+            <div class="bc-ladder">
+              ${res.ladders.map(l => `<div class="bc-ladder-step"><small>${l.r}R TARGET</small><strong>₹${BC.fmt(l.price, 2)}</strong><span>+${BC.fmt(l.pctGain, 1)}% · ${BC.fmtINR(l.profit)}</span></div>`).join('')}
+            </div>
+          </div>`}
+        </section>
+      </div>`;
+  }
+
+  function renderEquity(host, store) {
+    const stats = BC.tradeMetrics(store.closed);
+    const eq = [store.capital];
+    let cur = store.capital;
+    for (const t of store.closed) { cur += t.pnl; eq.push(cur); }
+    const dd = BC.maxDrawdown(eq);
+    const rVals = store.closed.map(t => t.r).filter(BC.finite);
+
+    return `
+      <div class="bc-kpis">
+        <div class="bc-kpi"><small>Realized P&amp;L</small><strong class="${BC.clsSign(stats.totalPnl)}">${BC.fmtINR(stats.totalPnl)}</strong><span>${stats.count} closed trades</span></div>
+        <div class="bc-kpi"><small>Win Rate</small><strong>${BC.finite(stats.winRate) ? BC.fmt(stats.winRate, 1) + '%' : '—'}</strong><span>${stats.wins}W / ${stats.losses}L · Streak ${stats.maxWinStreak}W / ${stats.maxLossStreak}L</span></div>
+        <div class="bc-kpi"><small>Profit Factor</small><strong>${stats.profitFactor === Infinity ? '∞' : BC.fmt(stats.profitFactor, 2)}</strong><span>Gross +${BC.fmtINR(stats.grossWin)} / -${BC.fmtINR(stats.grossLoss)}</span></div>
+        <div class="bc-kpi"><small>Expectancy (R)</small><strong class="${BC.clsSign(stats.expectancyR)}">${BC.finite(stats.expectancyR) ? BC.fmtSigned(stats.expectancyR, 2, 'R') : '—'}</strong><span>Avg W ${BC.fmt(stats.avgWinR, 2)}R · L ${BC.fmt(stats.avgLossR, 2)}R</span></div>
+        <div class="bc-kpi"><small>Max Drawdown</small><strong class="bc-neg">${BC.fmt(dd.maxDD, 2)}%</strong><span>Peak-to-trough closed equity</span></div>
+      </div>
+
+      <div class="bc-grid-even">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Cumulative Equity Curve</h2><span class="bc-panel-meta">₹${BC.fmt(store.capital, 0)} start</span></div>
+          <div class="bc-svg-box">${equitySVG(eq, 'Equity curve', 'var(--bc-accent)')}</div>
+        </section>
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Underwater Drawdown</h2><span class="bc-panel-meta">Max ${BC.fmt(dd.maxDD, 2)}%</span></div>
+          <div class="bc-svg-box">${equitySVG(dd.curve, 'Drawdown %', 'var(--bc-neg)')}</div>
+        </section>
+      </div>
+
+      <div class="bc-grid-2">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Closed Trades Ledger</h2><span class="bc-panel-meta">Avg hold: ${BC.finite(stats.avgDays) ? BC.fmt(stats.avgDays, 1) + ' days' : '—'}</span></div>
+          ${!store.closed.length ? `<div class="bc-empty">Close an open position to start tracking realized equity, expectancy, and drawdown.</div>` : `
+          <div class="bc-table-wrap">
+            <table class="bc-table">
+              <thead><tr><th>Symbol</th><th>Exit</th><th class="num">Qty</th><th class="num">Entry ₹</th><th class="num">Exit ₹</th><th class="num">Net P&amp;L ₹</th><th class="num">R-Mult</th><th class="num">Del</th></tr></thead>
+              <tbody>
+                ${[...store.closed].reverse().map((t, revI) => {
+                  const origIdx = store.closed.length - 1 - revI;
+                  return `<tr>
+                    <td><strong>${BC.esc(t.symbol)}</strong>${t.tag ? `<div class="muted">${BC.esc(t.tag)}</div>` : ''}</td>
+                    <td>${BC.esc(t.exitDate || '—')}</td>
+                    <td class="num">${t.qty}</td>
+                    <td class="num">${BC.fmt(t.entry, 2)}</td>
+                    <td class="num">${BC.fmt(t.exit, 2)}</td>
+                    <td class="num ${BC.clsSign(t.pnl)}">${BC.fmtINR(t.pnl)}</td>
+                    <td class="num ${BC.clsSign(t.r)}">${BC.finite(t.r) ? BC.fmtSigned(t.r, 2, 'R') : '—'}</td>
+                    <td class="num"><button class="bc-btn sm danger" data-del-closed="${origIdx}" aria-label="Delete closed trade">×</button></td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>`}
+        </section>
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>R-Multiple Distribution</h2><span class="bc-panel-meta">Best ${BC.finite(stats.bestR) ? BC.fmtSigned(stats.bestR, 2, 'R') : '—'} · Worst ${BC.finite(stats.worstR) ? BC.fmtSigned(stats.worstR, 2, 'R') : '—'}</span></div>
+          <div class="bc-svg-box">${rHistSVG(rVals)}</div>
+        </section>
+      </div>`;
+  }
+
+  function render(host) {
+    const store = load();
+    const snap = BC.snapshot();
+    const body = tab === 'positions' ? renderPositions(host, store, snap) : tab === 'sizer' ? renderSizer(host, store, snap) : renderEquity(host, store);
+
+    host.innerHTML = `<div class="bc-page">
+      <div class="bc-page-head">
+        <div>
+          <div class="bc-eyebrow">Risk &amp; Execution</div>
+          <h1>Portfolio Tracker &amp; Risk Desk</h1>
+          <p class="bc-sub">Track open swing heat, calculate exact R-multiple position sizes with Indian cash-equity charges, and monitor closed equity drawdown.</p>
+        </div>
+        <div class="bc-head-actions">
+          <button class="bc-btn" id="bcPortExport">Export JSON</button>
+          <label class="bc-btn" style="cursor:pointer">Import JSON<input type="file" id="bcPortImport" accept=".json,application/json" hidden></label>
+        </div>
+      </div>
+
+      <div class="bc-tabs">
+        <button class="${tab === 'positions' ? 'active' : ''}" data-ptab="positions">Open Positions (${store.positions.length})</button>
+        <button class="${tab === 'sizer' ? 'active' : ''}" data-ptab="sizer">Position Sizer &amp; R-Multiple</button>
+        <button class="${tab === 'equity' ? 'active' : ''}" data-ptab="equity">Equity &amp; Drawdown (${store.closed.length})</button>
+      </div>
+
+      ${body}
+    </div>`;
+
+    host.querySelectorAll('[data-ptab]').forEach(b => b.onclick = () => { tab = b.dataset.ptab; render(host); });
+    host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
+
+    host.querySelector('#bcPortExport').onclick = () => {
+      BC.downloadFile('breakout-portfolio-backup.json', JSON.stringify(store, null, 2), 'application/json');
+      BC.toast('Portfolio backup downloaded');
+    };
+    host.querySelector('#bcPortImport').onchange = async e => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const parsed = JSON.parse(await f.text());
+        if (!parsed || !Array.isArray(parsed.positions) || !Array.isArray(parsed.closed)) throw Error('Invalid portfolio schema');
+        save({ capital: +parsed.capital || store.capital, positions: parsed.positions, closed: parsed.closed });
+        BC.toast('Imported ' + parsed.positions.length + ' open & ' + parsed.closed.length + ' closed trades');
+        render(host);
+      } catch (err) { BC.toast('Import failed: ' + err.message, 'warn'); }
+    };
+
+    const capEl = host.querySelector('#bcPortCap');
+    if (capEl) capEl.onchange = () => { const v = +capEl.value; if (v > 0) { store.capital = v; save(store); render(host); } };
+
+    const form = host.querySelector('#bcPosForm');
+    if (form) form.onsubmit = e => {
+      e.preventDefault();
+      const sym = host.querySelector('#pfSym').value.trim().toUpperCase();
+      const entry = +host.querySelector('#pfEntry').value;
+      const qty = Math.floor(+host.querySelector('#pfQty').value);
+      const stop = +host.querySelector('#pfStop').value || 0;
+      const target = +host.querySelector('#pfTarget').value || 0;
+      const date = host.querySelector('#pfDate').value;
+      const tag = host.querySelector('#pfTag').value.trim();
+      if (!sym || entry <= 0 || qty <= 0) return;
+      store.positions.push({ symbol: sym, date, entry, qty, stop, target, tag });
+      save(store); BC.toast('Added ' + sym + ' (' + qty + ' sh)'); render(host);
+    };
+
+    host.querySelectorAll('[data-del-pos]').forEach(b => b.onclick = () => {
+      store.positions.splice(+b.dataset.delPos, 1); save(store); render(host);
+    });
+    host.querySelectorAll('[data-close-pos]').forEach(b => b.onclick = () => {
+      const idx = +b.dataset.closePos;
+      const pos = store.positions[idx];
+      const raw = prompt('Exit price ₹ for ' + pos.symbol + ' (' + pos.qty + ' sh):', (+b.dataset.ltp).toFixed(2));
+      if (raw === null) return;
+      const exitPx = +raw;
+      if (!BC.finite(exitPx) || exitPx <= 0) { BC.toast('Invalid exit price', 'warn'); return; }
+      const charges = BC.calcIndianCharges(pos.entry, exitPx, pos.qty, true);
+      const pnl = (exitPx - pos.entry) * pos.qty - charges;
+      const riskPer = pos.stop > 0 && pos.entry > pos.stop ? pos.entry - pos.stop : NaN;
+      const r = BC.finite(riskPer) ? pnl / (riskPer * pos.qty) : null;
+      const exitDate = snap.latest || new Date().toISOString().slice(0, 10);
+      const days = pos.date ? Math.max(1, Math.round((Date.parse(exitDate) - Date.parse(pos.date)) / 86400000)) : null;
+      store.positions.splice(idx, 1);
+      store.closed.push({ symbol: pos.symbol, entryDate: pos.date, exitDate, entry: pos.entry, exit: exitPx, qty: pos.qty, charges: Math.round(charges * 100) / 100, pnl: Math.round(pnl * 100) / 100, r: BC.finite(r) ? Math.round(r * 100) / 100 : null, days, tag: pos.tag || '' });
+      save(store); BC.toast('Closed ' + pos.symbol + ' · ' + BC.fmtINR(pnl)); render(host);
+    });
+    host.querySelectorAll('[data-del-closed]').forEach(b => b.onclick = () => {
+      store.closed.splice(+b.dataset.delClosed, 1); save(store); render(host);
+    });
+
+    // Sizer bindings
+    const bindSz = (id, fn) => { const el = host.querySelector(id); if (el) el.onchange = () => { fn(el); render(host); }; };
+    bindSz('#szSym', el => { sizer.symbol = el.value.trim().toUpperCase(); });
+    bindSz('#szCap', el => { const v = +el.value; if (v > 0) { store.capital = v; save(store); } });
+    bindSz('#szRisk', el => { sizer.riskPct = el.value; });
+    bindSz('#szEntry', el => { sizer.entry = el.value; });
+    bindSz('#szStop', el => { sizer.stop = el.value; });
+    bindSz('#szTarget', el => { sizer.target = el.value; });
+    bindSz('#szCharges', el => { sizer.charges = el.checked; });
+    const szAdd = host.querySelector('#szAddPos');
+    if (szAdd) szAdd.onclick = () => {
+      const calc = BC.positionSize({ capital: store.capital, riskPct: +sizer.riskPct, entry: +sizer.entry, stop: +sizer.stop, target: sizer.target === '' ? NaN : +sizer.target, includeCharges: sizer.charges });
+      if (!calc || !calc.qty) return;
+      store.positions.push({ symbol: sizer.symbol || snap.selected || 'TRADE', date: snap.latest || new Date().toISOString().slice(0, 10), entry: +sizer.entry, qty: calc.qty, stop: +sizer.stop, target: +sizer.target || 0, tag: 'Sized ' + sizer.riskPct + '%R' });
+      save(store); tab = 'positions'; BC.toast('Position added from sizer'); render(host);
+    };
+    const szCopy = host.querySelector('#szCopyPlan');
+    if (szCopy) szCopy.onclick = () => {
+      const calc = BC.positionSize({ capital: store.capital, riskPct: +sizer.riskPct, entry: +sizer.entry, stop: +sizer.stop, target: sizer.target === '' ? NaN : +sizer.target, includeCharges: sizer.charges });
+      if (!calc) return;
+      const text = `${sizer.symbol || 'TRADE'} Plan | Entry ₹${sizer.entry} | Stop ₹${sizer.stop} (${BC.fmt(calc.stopPct, 2)}%) | Qty ${calc.qty} (${BC.fmtINR(calc.positionVal)}, ${BC.fmt(calc.allocationPct, 1)}%) | Max Risk ${BC.fmtINR(calc.actualRisk)} | 2R ₹${BC.fmt(calc.ladders[1].price, 2)} | 3R ₹${BC.fmt(calc.ladders[2].price, 2)}`;
+      navigator.clipboard?.writeText(text).then(() => BC.toast('Trade plan copied')).catch(() => BC.toast(text));
+    };
+  }
+
+  BC.register('portfolio', { render, title: 'Portfolio' });
+})();

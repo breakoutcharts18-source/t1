@@ -1,0 +1,176 @@
+/* Responsive chart-first workspace */
+.desk{--pane:#fff;--pad:#f3f6f8;--faint:#637584;--key:#106f58;--tint:#e6f4ef;--edge:#e1e7ed;--fg:#172b38;color:var(--fg);background:var(--pad);font-family:Inter,ui-sans-serif,system-ui,Arial,sans-serif;font-variant-numeric:tabular-nums}
+html[data-theme=dark] .desk{--pane:#111820;--pad:#19232e;--faint:#9aacbd;--key:#51d2af;--tint:#173731;--edge:#273442;--fg:#e4edf7;--sheet:var(--pane);--hint:var(--pad);--soft:var(--faint)}
+.desk [hidden]{display:none!important}
+.desk button,.desk input,.desk select,.desk summary{font-family:inherit}
+.desk button{cursor:pointer}
+.desk header,.desk .panel,.desk .radarControls,.desk .researchHeader,.desk #researchBody{background:var(--pane)}
+.desk header{height:56px;padding:0 16px;gap:16px;border-bottom:1px solid var(--edge)}
+.x-brand{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:750;letter-spacing:-.6px;white-space:nowrap}
+.x-brand b{color:var(--key);font-weight:670}
+#deskNav,.x-group{display:flex;align-items:center;gap:2px}
+#deskNav{padding:3px;background:var(--pad);border:1px solid var(--edge);border-radius:8px}
+#deskNav button,.desk .charttools button,.desk .foot button{background:transparent;color:var(--faint);border:1px solid transparent;box-shadow:none;font-size:12px;line-height:1.2;font-weight:550;white-space:nowrap;padding:7px 11px}
+#deskNav button.active{background:var(--pane);color:var(--key);border-color:var(--edge);box-shadow:0 1px 3px #17273810}
+#deskNav button:hover,.desk .charttools button:hover,.desk .foot button:hover{color:var(--key);background:var(--pad)}
+.desk header .toolbar{flex-wrap:nowrap;gap:6px}
+.desk header .toolbar button,.desk .utilityMenu summary{font-weight:550;border-color:var(--edge);padding:7px 10px;white-space:nowrap}
+.desk header .utilityItems button{padding:9px 10px}
+.desk header #syncEod{background:#11765d;color:white;border:1px solid #11765d}
+.desk header #mode{font-size:10px;color:var(--faint);border:0;white-space:nowrap;padding:4px;background:transparent;max-width:185px;overflow:hidden;text-overflow:ellipsis}
+.desk header #mode.demo{color:var(--alert)}
+.desk #syncInfo:empty{display:none}
+.desk #syncInfo{font-size:11px;max-width:158px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk #notice{font-size:11px;padding:5px 16px}
+.desk #summary.sw-band{grid-template-columns:1.14fr 1.28fr repeat(4,1fr);gap:1px;background:var(--edge);border-color:var(--edge)}
+.desk .sw-band button{padding:10px 17px;gap:3px;background:var(--pane)}
+.desk .sw-band button:first-child{background:var(--tint);color:var(--key)}
+.desk .sw-band.old button:first-child,.desk .sw-band.old button:first-child small{color:var(--alert);background:var(--pane)}
+.desk .sw-band small{font-size:11px;font-weight:500;letter-spacing:0;text-overflow:ellipsis;overflow:hidden}
+.desk .sw-band b{font-weight:660;font-size:15px;letter-spacing:-.2px}
+.desk .sw-band em{margin-left:3px;font-size:11px}
+.desk .workspace{background:var(--edge);gap:1px}
+.desk .panel.side{padding:0;overflow:hidden}
+.desk .side .radarControls{padding:13px 12px 7px;max-height:64%;border-bottom:1px solid var(--edge);overflow:auto;scrollbar-width:thin}
+.desk .side h3{display:none}
+.desk .side .toolbar{flex-wrap:nowrap;display:flex;gap:5px}
+.desk .side .toolbar button{flex:1;white-space:nowrap;font-size:11px;padding:7px 6px}
+.desk .side .search{background:var(--pad);padding:9px 11px;border:1px solid var(--edge);font-size:12px;width:100%;margin-top:9px}
+.desk #swScans,.desk #xExtra{gap:5px;margin:8px 0}
+.desk .sw-scan button{font-size:11.7px;line-height:1.35;padding:7px;border-radius:6px;background:var(--pad);gap:3px;color:var(--fg)}
+.desk .sw-scan button span{display:inline;color:var(--key);font-size:11px}
+.desk .sw-scan button:hover,.desk .sw-scan button.active{background:var(--tint);color:var(--key);border-color:var(--key)}
+.desk #swHelp{font-size:11px;line-height:1.45;margin-bottom:9px}
+.desk #xFilters{padding:8px 0 4px;border:0}
+#xFilters>summary,#xSnapshot>summary{cursor:pointer;color:var(--faint);font-size:11px;font-weight:600;letter-spacing:.1px;padding:2px 0}
+.desk #count{font-size:11px;padding:2px 0 0;margin:0;color:var(--faint)}
+.desk #list{overflow-y:auto;scrollbar-width:thin;min-height:0;max-height:none}
+.desk .stock{position:relative;align-items:center;padding:11px 13px;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto auto;gap:4px;border-bottom-color:var(--edge);border-left-width:3px;cursor:pointer}
+.desk .stock:hover{background:var(--pad)}
+.desk .stock.selected{border-left-color:var(--key);background:var(--tint)}
+.desk .stock b{font-size:12.5px;letter-spacing:.02px;font-weight:660;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk .stock small{font-size:10.8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk .stock .num{grid-column:3;text-align:right}
+.desk .stock b.num{grid-row:1}
+.desk .stock small.num{grid-row:2}
+.xSpark{width:56px;grid-column:2;grid-row:1/3;margin-right:4px}
+.desk .charthead{gap:8px;padding:13px 17px 11px;min-height:68px}
+.desk .charthead .symbol{letter-spacing:-.55px;font-size:21px}
+.desk .charthead .price{font-size:21px;letter-spacing:-.5px}
+.desk .charthead #change{font-weight:600;font-size:12px}
+.desk .charthead #date{color:var(--faint)}
+.desk .charthead button{padding:6px 9px}
+.desk .charthead #yahooQuote{max-width:206px;text-overflow:ellipsis;overflow:hidden;line-height:1.4}
+.desk .charttools{gap:4px;padding:7px 10px;flex-wrap:wrap;border-color:var(--edge)}
+.desk .charttools button{font-size:11.6px;padding:6px 8px}
+.desk .charttools button.active{background:var(--tint);color:var(--key);font-weight:680}
+.desk #intervals{background:var(--pad);padding:2px;border-radius:6px}
+.desk #intervals .active{background:var(--pane);border-color:var(--edge)}
+.x-sep{height:19px;width:1px;margin:0 4px;background:var(--edge)}
+.desk #xFocus{font-size:17px;line-height:1;padding:4px 7px;border-color:var(--edge);color:var(--fg)}
+.desk .chartwrap{min-height:330px;flex:1 0 330px;position:relative;isolation:isolate}
+.desk .chartwrap canvas{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;display:block;height:100%;width:100%;cursor:crosshair}
+.desk .chartlegend,.desk #xAverages,.desk #xBadge{position:absolute;left:16px;right:8px;top:9px;color:var(--faint);font-size:11.5px;pointer-events:none;white-space:nowrap;padding:0;background:transparent;line-height:1.45;overflow:hidden;text-overflow:ellipsis}
+.desk .chartlegend span{margin-right:9px}
+.desk .chartlegend b,.desk .chartlegend strong{color:var(--fg);font-weight:590}
+.desk #xAverages{top:28px;display:flex;gap:14px;font-size:11px}
+.desk #xAverages b{font-weight:620}
+.desk #xBadge{left:auto;right:14px;font-size:10px;color:var(--key);top:29px}
+.desk .center .foot{display:flex;align-items:center;justify-content:space-between;font-size:10.8px;color:var(--faint);gap:5px;padding:4px 16px;border-color:var(--edge)}
+.desk .foot button{font-size:14px;border:1px solid var(--edge);padding:2px 9px}
+#xStats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-bottom:1px solid var(--edge);background:var(--pane);padding:11px 16px;gap:9px;flex:none}
+#xStats div{display:grid;gap:4px}
+#xStats small{color:var(--faint);font-size:10.7px}
+#xStats b{font-size:13.5px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#xStats div:first-child b{color:var(--key)}
+#xStats.historical div:first-child b{color:var(--faint)}
+#xStats.riskFlag div:first-child b,.desk .stock small.riskFlag,.desk .eqLine.loss{color:var(--red)}
+#xSnapshot{flex:none;padding:6px 16px 9px}
+#xSnapshot .section{padding:13px 0}
+.xDialog.sw-dialog[open]{width:min(454px,94vw)}
+.xDialog .sw-choice{margin:8px 0}
+.x-picks{display:grid;gap:6px}
+.x-picks button{text-align:left;padding:10px 14px}
+.sw .labGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.sw .labGrid input,.sw .labGrid select{height:35px}
+.eqLine{display:block;width:100%;height:104px;color:var(--key);background:var(--pad);border-radius:7px;margin:8px 0}
+.xTrends{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin:10px 0}
+.xTrends div{background:var(--pad);padding:7px 9px;border-radius:7px}
+.xTrends b,.xTrends small{font-size:10.5px;color:var(--faint)}
+.xTrends small{grid-column:1/-1}
+.xTrends svg{display:block;width:100%;height:46px}
+@media(min-width:761px){
+ .desk{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+ .desk .workspace{display:grid;grid-template-columns:clamp(254px,20vw,310px) minmax(0,1fr) clamp(350px,28vw,450px);grid-template-rows:minmax(0,1fr);flex:1;min-height:0;overflow:hidden}
+ .desk .panel,.desk .panel.side,.desk .panel.right{height:100%;max-height:none;min-height:0;align-self:stretch}
+ .desk .panel.center{display:flex;flex-direction:column;overflow:auto}
+ .desk .panel.right{display:flex;flex-direction:column;overflow:hidden}
+ .desk #researchBody{min-height:0;overflow:auto}
+ .desk[data-view=scan] .workspace{grid-template-columns:clamp(270px,21vw,330px) minmax(0,1fr)}
+ .desk[data-view=scan] .panel.right{display:none}
+}
+@media(min-width:761px) and (max-width:1110px){
+ .desk:not([data-view=scan]) .workspace{grid-template-columns:minmax(0,1fr) 340px}
+ .desk:not([data-view=scan]) .side{display:none}
+ .desk .x-brand span,.desk header #mode,.desk #syncInfo{display:none}
+ .desk header{gap:8px;padding:0 10px}
+ .desk #deskNav button{padding:7px}
+ .desk .sw-band button{padding:8px}
+ .desk .sw-band b{font-size:13px}
+ .desk .sw-band em{display:none}
+}
+@media(max-width:1360px){
+ .desk #syncInfo{display:none}
+ .desk .charthead #yahooQuote{max-width:125px}
+ .desk .xSpark{width:44px}
+ .desk .charttools button{padding:6px}
+}
+@media(max-width:760px){
+ .desk header{height:auto;min-height:48px;padding:9px 10px;gap:8px;flex-wrap:wrap}
+ .desk .x-brand{font-size:15px;gap:6px}
+ .desk .x-brand svg{width:24px;height:24px}
+ .desk #deskNav{display:none}
+ .desk header #mode{display:block;margin-left:auto;font-size:10px}
+ .desk header .toolbar{display:flex;justify-content:space-between;flex:1 0 100%;gap:5px}
+ .desk header .toolbar button,.desk .utilityMenu summary{padding:7px 9px;font-size:11px}
+ .desk .utilityItems{right:-28px;max-width:85vw}
+ .desk #notice{font-size:10.5px;padding:5px 10px}
+ .desk #summary.sw-band{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .desk #summary button{padding:6px 9px;gap:1px}
+ .desk #summary small{font-size:10px}
+ .desk #summary b{font-size:12.5px}
+ .desk .mobiletabs{padding:6px;gap:4px;background:var(--pane);display:flex}
+ .desk .mobiletabs button{font-size:11.5px;padding:7px 4px;flex:1;min-width:0}
+ .desk .workspace{display:block;overflow:visible}
+ .desk .workspace[data-mobile=chart] .center{display:flex;overflow:visible}
+ .desk .workspace[data-mobile=radar] .side,.desk .workspace[data-mobile=research] .right{display:flex;overflow:visible}
+ .desk .side .radarControls{max-height:none;overflow:visible}
+ .desk .side .list{max-height:none;overflow:visible}
+ .desk .sw-scan button,.desk .side .toolbar button{padding:9px;font-size:12px}
+ .desk .xSpark{width:67px}
+ .desk .charthead{padding:9px 10px;gap:5px;display:grid;grid-template-columns:1fr auto auto auto auto}
+ .desk .charthead .spacer{display:none}
+ .desk .charthead .symbol{font-size:16px;max-width:42vw;overflow:hidden;text-overflow:ellipsis}
+ .desk .charthead #date{font-size:9px}
+ .desk .charthead #yahooQuote{grid-column:3/-1;max-width:none;text-align:right;grid-row:2}
+ .desk .charthead .price{grid-row:2;font-size:17px}
+ .desk .charthead #change{grid-row:2;grid-column:2;font-size:11px}
+ .desk .charttools{padding:5px 6px;gap:2px}
+ .desk .charttools button{font-size:11px;padding:6px}
+ .desk .charttools .x-sep,.desk .charttools .spacer{display:none}
+ .desk .chartwrap{height:clamp(390px,56dvh,650px);flex:none}
+ .desk .chartlegend,.desk #xAverages{left:9px;font-size:10px;gap:8px;letter-spacing:-.1px}
+ .desk .chartlegend span{margin-right:3px}
+ .desk #xBadge{left:9px;top:44px;font-size:10px}
+ .desk .center .foot{padding:5px 9px;font-size:10px}
+ .desk .center .foot #xHint{max-width:40%}
+ .desk #xRange{max-width:40%;text-align:right}
+ .desk #xStats{grid-template-columns:repeat(3,minmax(0,1fr));padding:10px 12px}
+ .desk #xSnapshot{padding:8px 12px}
+ .sw .labGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .sw .labGrid select,.sw .labGrid input{font-size:12px}
+}
+.desk.focusChart .center{position:fixed!important;display:flex!important;flex-direction:column;inset:0;z-index:60;background:var(--pane);height:100dvh;overflow:auto}
+.desk.focusChart .chartwrap{flex:1 0 285px;height:auto;min-height:285px}
+.desk.focusChart #xStats,.desk.focusChart #xSnapshot,.desk.focusChart #quarterSection{display:none}
+.desk.focusChart{overflow:hidden}

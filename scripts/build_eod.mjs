@@ -1,0 +1,57 @@
+// Build a versioned static EOD snapshot from an explicitly authorised canonical input.
+// Reuse the terminal's actual indicator engine, not a second approximation.
+import fs from 'node:fs';
+import Swing from './swing_engine.js';
+import Lab from './lab.js';
+import path from 'node:path';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const [htmlPath,inputPath,outPath]=process.argv.slice(2);
+if(!htmlPath||!inputPath||!outPath) throw Error('Usage: node scripts/build_eod.mjs index.html input.json output/eod');
+const html=fs.readFileSync(htmlPath,'utf8');
+const start=html.indexOf('function calc(symbol,a){'),end=html.indexOf('function eodAgeDays(',start);
+assert(start>=0&&end>start,'Indicator engine anchors changed');
+const sandbox={};
+vm.createContext(sandbox);
+vm.runInContext("const mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:NaN,last=a=>a[a.length-1],finite=Number.isFinite;let referenceMaster={},instrumentMaster={},mode='actual';"+html.slice(start,end)+";globalThis.compute=calc;",sandbox,{timeout:5000});
+const input=JSON.parse(fs.readFileSync(inputPath,'utf8'));
+assert(input.format==='breakouts-eod-v1'&&typeof input.adjusted==='boolean','Canonical format/adjustment required');
+assert(typeof input.source==='string'&&input.source.trim()&&input.source.length<=120,'Explicit provider required');
+assert(input.data&&typeof input.data==='object'&&!Array.isArray(input.data),'Missing histories');
+const now=new Date(Date.now()+19800000).toISOString().slice(0,10);
+const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d&&d<=now;
+const histories=Object.create(null),metrics=[];
+let latest='';
+for(const [s,rows] of Object.entries(input.data).sort(([a],[b])=>a.localeCompare(b))){
+  assert(/^[A-Z0-9&_.-]{1,40}$/.test(s)&&!['__PROTO__','CONSTRUCTOR','PROTOTYPE','.','..'].includes(s),'Invalid symbol');
+  assert(Array.isArray(rows)&&rows.length>0&&rows.length<=3000,'Invalid history length: '+s);
+  let prev='';
+  for(const row of rows){
+    assert(Array.isArray(row)&&row.length===6&&validDate(row[0])&&row[0]>prev,'Invalid or duplicate date: '+s);
+    const [d,o,h,l,c,v]=row;
+    assert([o,h,l,c,v].every(Number.isFinite)&&Math.min(o,h,l,c)>0&&l<=Math.min(o,c)&&h>=Math.max(o,c)&&l<=h&&v>=0,'Invalid OHLCV: '+s);
+    prev=d;
+  }
+  histories[s]=rows;
+  latest=prev>latest?prev:latest;
+  metrics.push({...sandbox.compute(s,rows),swing:Swing.enrich(rows),study:Lab.signals(rows)});
+}
+const minimum=Number(process.env.EOD_MIN_SYMBOLS||'1000');
+assert(Number.isInteger(minimum)&&minimum>=1,'Invalid EOD_MIN_SYMBOLS');
+assert(metrics.length>=minimum,'Universe below configured coverage floor');
+assert(latest&&((Date.parse(now)-Date.parse(latest))/86400000)<=4,'Latest trading date is stale or absent');
+const current=metrics.filter(x=>x.date===latest);
+assert(current.length>=minimum&&current.length>=metrics.length*.8,'Insufficient latest-session coverage');
+assert(current.filter(x=>x.n>=274).length>=current.length*.7,'Insufficient history for RS and 21-day RS change');
+const version=crypto.createHash('sha256').update(JSON.stringify([input.source,input.adjusted,histories])).digest('hex').slice(0,24);
+const target=path.join(outPath,version);
+fs.mkdirSync(path.join(target,'charts'),{recursive:true});
+for(const [s,rows] of Object.entries(histories))fs.writeFileSync(path.join(target,'charts',s+'.json'),JSON.stringify(rows));
+// Browser applies user-specific classification and cross-sectional ranks to these precomputed indicators.
+const snapshot={schema:1,version,source:input.source,adjusted:input.adjusted,latest,generatedAt:new Date().toISOString(),count:metrics.length,metrics};
+const bytes=JSON.stringify(snapshot);
+assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
+fs.writeFileSync(path.join(outPath,'radar.json'),bytes);
+console.log('Built validated radar: '+metrics.length+' symbols, '+latest+'; '+Buffer.byteLength(bytes)+' bytes');

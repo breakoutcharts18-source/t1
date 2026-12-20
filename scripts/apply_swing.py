@@ -20,7 +20,7 @@ def install(html):
     swap('data-research="story">Business</button>', 'data-research="story">Business</button>'+
          '<button role="tab" aria-selected="false" aria-controls="researchPlan" data-research="plan" id="planTab">Trade Plan</button>')
     swap('<div id="researchBody">','<div id="researchBody"><section role="tabpanel" class="sw" id="researchPlan" hidden></section>')
-    swap('<button id="sectorBtn">','<button id="journalBtn">Journal</button><button id="labBtn">Edge Lab</button><button id="sectorBtn">')
+    swap('<button id="sectorBtn">','<button id="journalBtn">Journal</button><button hidden id="labBtn" type="button">Edge Lab</button><button id="sectorBtn">')
     swap('>Breakout triggered</option>', '>Pivot crossed</option>')
     swap("x.triggered?'Triggered'", "x.triggered?'Pivot crossed'")
     swap('<option value="forming">','<option value="seed">Seed stage</option><option value="pull">First pullback</option><option value="three">3 weeks tight</option><option value="forming">')

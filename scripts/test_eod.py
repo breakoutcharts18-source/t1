@@ -19,6 +19,8 @@ with tempfile.TemporaryDirectory() as tmp:
     run('node','scripts/test_swing.cjs')
     run('node','scripts/test_trade_lab.cjs')
     run('node','scripts/test_trade_lab_audit.cjs')
+    run('node','scripts/test_smart_money.cjs')
+    run('node','scripts/test_upgrade.cjs')
     run('node','scripts/test_screen.cjs')
     run('node','scripts/test_insights.cjs')
     run('node','scripts/test_daily_radar.cjs')

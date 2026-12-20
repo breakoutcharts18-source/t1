@@ -1,0 +1,140 @@
+// Recomputes an aggregate research report offline from the public market
+// checkout. The only persisted picks are one-way commitments, never OHLCV.
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
+const R=require('./entries.cjs'),Swing=require('../scripts/swing_engine.js');
+const {studyTape}=require('../scripts/insights.js'),dailyRadar=require('../scripts/daily_radar.js');
+const loadPrices=require('./prices.cjs');
+const Edge=require('./edge_forward.cjs');
+const published='https://breakoutcharts18-source.github.io/terminal/data/forward.json';
+const json=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+function source(kind,input,seconds){
+  return JSON.parse(execFileSync('python3',['validation/sources.py',kind],{encoding:'utf8',timeout:seconds*1000,
+    input:JSON.stringify(input),maxBuffer:1000000}));
+}
+function write(file,data){
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(file+'.tmp',JSON.stringify(data));
+  fs.renameSync(file+'.tmp',file);
+}
+function validate(report){
+  assert(report?.schema===1&&report.rule===R.ruleID(),'Changed rule version. Preserve prior trial.');
+  assert(/^20\d\d-\d\d-\d\d$/.test(report.end)&&report.history&&report.forward);
+  R.verify(report.ledger);
+  if(report.edge){
+    Edge.verify(report.edge);
+    assert(report.edge.through===report.end);
+  }
+  return report;
+}
+function choose(local,remote){
+  if(local)validate(local);
+  if(remote)validate(remote);
+  if(!remote||!local)return local||remote;
+  const a=local.ledger,b=remote.ledger;
+  for(let j=0;j<Math.min(a.length,b.length);j++)assert.equal(a[j].seal,b[j].seal,'Divergent records');
+  if(a.length!==b.length)return a.length>b.length?local:remote;
+  if(local.end===remote.end){
+    const left=local.edge?.last||'',right=remote.edge?.last||'';
+    if(left!==right)return left>right?local:remote;
+  }
+  return local.end>=remote.end?local:remote;
+}
+async function prior(cache){
+  const local=fs.existsSync(cache)?json(cache):null;
+  let remote=null;
+  try{
+    const res=await fetch(published,{redirect:'error',signal:AbortSignal.timeout(12000),cache:'no-store'});
+    if(res.ok){
+      const text=await res.text();assert(text.length<3000000);remote=JSON.parse(text);
+    }else if(res.status!==404)throw Error('Status '+res.status);
+  }catch(e){
+    console.log('Prior public record unavailable',e.message);
+    if(!local)throw Error('Cannot verify existing ledger');
+  }
+  return choose(local,remote);
+}
+function exchangeCalendar(repo,prior,now){
+  let fresh={};
+  try{fresh=source('calendar',null,22)}catch{}
+  const years={...prior?.calendar?.years,...fresh};
+  const special=new Set(prior?.calendar?.special||[]);
+  const today=new Date(now.getTime()+19800000).toISOString().slice(0,10);
+  // Verify exceptional sessions against a dated EQ report before overriding
+  // the weekday calendar. Previously observed reports remain recognised.
+  Swing.setCalendar({years,special:[]});
+  const kit=require('../scripts/daily.js');
+  for(const name of fs.readdirSync(path.join(repo,'bhav'))){
+    const m=/^sec_bhavdata_full_(\d\d)(\d\d)(\d{4})\.csv$/.exec(name);
+    if(!m)continue;
+    const d=m[3]+'-'+m[2]+'-'+m[1];
+    if(d>today||d<'2026-01-01'||Swing.session(d))continue;
+    const file=path.join(repo,'bhav',name);
+    if(!fs.lstatSync(file).isFile())continue;
+    try{kit.parse(kit.csv(fs.readFileSync(file,'utf8'),d).rows,d);special.add(d)}catch{}
+  }
+  const cal={years,special:[...special].sort()};
+  Swing.setCalendar(cal);
+  console.log('Cash calendar',Object.keys(years),'confirmed additional sessions',cal.special.length);
+  return cal;
+}
+function report(repo,old,health,now,revision){
+  const calendar=exchangeCalendar(repo,old,now);
+  const expected=Swing.expected(now);
+  const {segments,files}=loadPrices(repo,expected,true,health.eq_digests||{});
+  const end=files.at(-1).d;
+  assert(!old||end>=old.end,'Older market data');
+  assert.equal(files.length,405);
+  const study=studyTape(segments,end,false),picks=[];
+  const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
+  const days=picks.map(p=>p.d),today=picks.at(-1);
+  assert(today.d===end&&view.ranked>=500,'Insufficient ranking coverage');
+  assert(days.length===126&&days.every((d,i)=>d===files.at(i-126).d),'Unaligned signal calendar');
+  const current=old?.ledger||[];
+  const ledger=end===expected?R.extend(current,today,revision,new Date()):current;
+  console.log('Study through',end,'expected',expected,'ranked',view.ranked,'prospective closes',ledger.length);
+  const base={schema:1,rule:R.ruleID(),breadth:today.state,calendar,end,ledger,checked:now.toISOString(),expected,
+    verified:!!health.eq_digests?.[end],revision,ranked:view.ranked,from:days[0],fee:R.fee};
+  if(old?.end===end&&(old.edge?.last===end||end===Edge.cutoff)&&ledger.length===current.length&&old.bench===days.length&&!old.retained){
+    const edge=old.edge||Edge.empty();
+    console.log('Prospective baskets',edge.closes,'closes',edge.pending.length,'active dates',edge.closed.length,'settled');
+    return {...old,...base,edge,revision:old.revision,verified:old.verified};
+  }
+  let index={};
+  try{index=source('index',days,140)}catch(e){console.log('Index unavailable',e.message.slice(0,70))}
+  console.log('Nifty 500 exact dates',Object.keys(index).length,'of',days.length);
+  if(end>=Edge.cutoff){
+    base.edge=Edge.advance(old?.edge,today,days,segments,index,revision,new Date(),end===expected);
+    console.log('Prospective baskets',base.edge.closes,'closes',base.edge.pending.length,'active dates',base.edge.closed.length,'settled');
+  }
+  const history=R.summarize(picks,days,index,true);
+  for(const m of R.modes){
+    const v=history['vcp|10|'+m+'|All'];
+    if(v)console.log('VCP 10D',m,JSON.stringify(v));
+  }
+  const complete=old?.complete||false;
+  if(!complete&&ledger.length&&!days.includes(ledger[0].d))throw Error('Trial passed replay horizon. Keep previous report.');
+  const forward=complete?old.forward:R.summarize(R.resolve(ledger,segments),days,index);
+  const settled=ledger.length===60&&days.indexOf(ledger.at(-1).d)>=0&&days.indexOf(ledger.at(-1).d)+50<days.length;
+  const first=ledger.length?days.indexOf(ledger[0].d):-1;
+  const missed=complete?old.missed:first<0?0:(ledger.length===60?days.indexOf(ledger.at(-1).d):days.length-1)-first+1-ledger.length;
+  return {...base,history,forward,bench:Object.keys(index).length,complete:complete||settled,missed,
+    through:complete?old.through:end,counts:Object.fromEntries(R.keys.map(k=>[k,ledger.reduce((n,v)=>n+v.ids[k].length,0)]))};
+}
+async function build(){
+  const [repo,dest,cache,healthFile]=process.argv.slice(2);
+  const dry=dest==='-';
+  const old=dry?null:await prior(cache);
+  // If the runner is interrupted during a request, the previously published
+  // state is still available for deployment with its original as-of date.
+  if(old)write(dest,{...old,retained:true});
+  const health=healthFile&&fs.existsSync(healthFile)?json(healthFile):{};
+  const revision=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  assert(/^[a-f0-9]{40}$/.test(revision));
+  const next=validate(report(repo,old,health,new Date(),revision));
+  console.log('Aggregate report',JSON.stringify(next).length,'bytes, trial closed',next.complete);
+  if(!dry){write(cache,next);write(dest,next)}
+}
+if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
+module.exports={choose,validate};

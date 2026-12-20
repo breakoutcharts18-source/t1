@@ -2,14 +2,13 @@
 const ChartDesk=(()=>{
   'use strict';
   const canvas=$('chart'),wrap=$('chartwrap'),tools=document.querySelector('.charttools');
-  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,shade:true,vcol:true,style:'candle',simple:false};
+  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,shade:true};
   let cfg={...defaults},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,bars=[],lastId='',count=innerWidth<=760?58:126;
   let dragState,pinch,planning=null;
   const touches=new Map(),cache=new WeakMap();
   try{
     const v=JSON.parse(localStorage.getItem(prefs)||'{}');
     if(['D','W','M'].includes(v.tf)&&Array.isArray(v.lens)&&v.lens.length===3)cfg={...cfg,...v};
-    if(!['candle','equi'].includes(cfg.style))cfg.style='candle';
     saved=JSON.parse(localStorage.getItem(prefs+'-lines')||'{}');
   }catch{}
   const btn=(id,label,tip)=>`<button id="${id}" title="${tip}" aria-label="${tip}">${label}</button>`;
@@ -20,12 +19,10 @@ const ChartDesk=(()=>{
     ${btn('xPivot','Base','Show the 20-session price range and pivot')}
     ${btn('xRS','RS line','Compare against the reference series')}
     ${btn('xMarks','Fills','Show journal trades')}
-    ${btn('xSimple','Simple','Hide secondary chart tools')}
     <span class="spacer"></span>
     ${btn('xDraw','Draw ⌄','Drawing tools')}
     ${btn('xReset','Reset','Return to the latest bar')}
     ${btn('xFocus','⛶','Expand chart')}`;
-  tools.classList.toggle('xSimple',!!cfg.simple);
   const foot=document.querySelector('.center .foot');
   foot.innerHTML=`<span id="xHint"></span><div class="x-group">${btn('xMinus','−','Zoom out')}${btn('xPlus','+','Zoom in')}</div><span id="xRange"></span>`;
   wrap.insertAdjacentHTML('beforeend','<div id="xAverages"></div><div id="xLegend"></div><div id="xBadge"></div>');
@@ -46,7 +43,7 @@ const ChartDesk=(()=>{
   function paintControls(){
     for(const el of tools.querySelectorAll('button')){
       const on=el.dataset.tf?el.dataset.tf===cfg.tf:el.dataset.range?+el.dataset.range===period:
-        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xSimple:cfg.simple,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
+        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
       if(on!==undefined){el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on))}
     }
     $('xFocus').textContent=document.body.classList.contains('focusChart')?'Exit ⛶':'⛶';
@@ -59,12 +56,10 @@ const ChartDesk=(()=>{
   function studies(){
     dialogBox('Chart studies',`
     <div class="sw-fields">
-      <label>Chart style<select id="xStyle"><option value="candle" ${cfg.style==='candle'?'selected':''}>Candles</option><option value="equi" ${cfg.style==='equi'?'selected':''}>Equivolume (box width = volume)</option></select></label>
       <label>Average type<select id="xType">${['SMA','EMA','Off'].map(t=>`<option ${t===cfg.ma?'selected':''}>${t}</option>`).join('')}</select></label>
       ${cfg.lens.map((n,i)=>`<label>Period ${i+1} · bars<input type="number" id="xLength${i}" min="2" max="500" value="${Number(n)}"></label>`).join('')}
     </div><p>Periods follow the selected daily, weekly or monthly timeframe. The base and pivot use completed daily sessions.</p>
-    <p>Relative volume compares each bar with the 50-bar average before it: under 0.7× dry-up (faded), 1.5× surge, 2.5× climax (outlined). Equivolume keeps each bar in its time slot and scales the box width to that bar’s share of the busiest visible bar, so drawings and hover still line up.</p>
-    ${[['volume','Volume with 50-bar average'],['vcol','Colour candles and volume bars by relative volume'],['shade','Highlight five-day compression on daily charts'],['mono','Monochrome candles']].map(([k,name])=>`<label class="sw-choice"><input type="checkbox" id="x-${k}" ${(k==='mono'?monochrome:cfg[k])?'checked':''}>${name}</label>`).join('')}
+    ${[['volume','Volume with 50-bar average'],['shade','Highlight five-day compression on daily charts'],['mono','Monochrome candles']].map(([k,name])=>`<label class="sw-choice"><input type="checkbox" id="x-${k}" ${(k==='mono'?monochrome:cfg[k])?'checked':''}>${name}</label>`).join('')}
     <p id="xError" role="status"></p><button class="sw-primary" id="xApply">Apply studies</button>
     <h3>Relative strength benchmark</h3>
     <p>Using ${esc(Lab.label)}. The default basket equally weights matched daily returns in your loaded universe, excluding changes over 35%. It can have survivor bias. The RS line is the price ratio rebased to 100 at the first visible match.</p>
@@ -73,7 +68,7 @@ const ChartDesk=(()=>{
     $('xApply').onclick=()=>{
       const lens=cfg.lens.map((_,i)=>+$('xLength'+i).value);
       if(lens.some(n=>!Number.isInteger(n)||n<2||n>500)){$('xError').textContent='Use periods from 2 to 500.';return}
-      Object.assign(cfg,{lens,ma:$('xType').value,shade:$('x-shade').checked,volume:$('x-volume').checked,vcol:$('x-vcol').checked,style:$('xStyle').value});
+      Object.assign(cfg,{lens,ma:$('xType').value,shade:$('x-shade').checked,volume:$('x-volume').checked});
       monochrome=cfg.mono=$('x-mono').checked;persist();dialog.close();draw();
     };
     $('xClearBench').onclick=()=>{Lab.setBenchmark(null);localStorage.removeItem('breakouts-index-500');scan();draw();dialog.close()};
@@ -114,7 +109,6 @@ const ChartDesk=(()=>{
   $('xPivot').onclick=()=>{showPivot=!showPivot;paintControls();draw()};
   $('xRS').onclick=()=>{cfg.rs=!cfg.rs;persist();paintControls();draw()};
   $('xMarks').onclick=()=>{cfg.marks=!cfg.marks;persist();paintControls();draw()};
-  $('xSimple').onclick=()=>{cfg.simple=!cfg.simple;tools.classList.toggle('xSimple',cfg.simple);persist();paintControls()};
   $('xDraw').onclick=drawings;$('xStudies').onclick=studies;
   $('xFocus').onclick=focus;$('xReset').onclick=reset;
   $('xPlus').onclick=()=>zoom(.78);$('xMinus').onclick=()=>zoom(1.25);
@@ -254,27 +248,12 @@ const ChartDesk=(()=>{
     }
     item.lines.forEach((v,j)=>plot(v,y,palette[j],j===0?1.55:1.25));
     const cw=clamp(step*.7,1,24);
-    // Relative volume tier: 0 dry-up (<0.7×), 1 normal, 2 surge (≥1.5×), 3 climax (≥2.5×) against the prior 50-bar average.
-    const tierOf=i=>{
-      if(!cfg.vcol)return 2;
-      const prior=item.volume[i-1],ratio=prior>0?bars[i][5]/prior:1;
-      return ratio>=2.5?3:ratio>=1.5?2:ratio>=.7?1:0;
-    };
-    const tierAlpha=[.42,.72,1,1],maxVisible=Math.max(1,...visible.map(row=>row[5])),equi=cfg.style==='equi';
     for(let i=start;i<end;i++){
-      const b=bars[i],px=Math.round(x(i)*dpr)/dpr,green=b[4]>=b[1],col=green?up:down,tier=tierOf(i),alpha=tierAlpha[tier];
-      ctx.globalAlpha=alpha;line(px,y(b[2]),px,y(b[3]),col,step>5?1.25:1);ctx.globalAlpha=1;
-      if(equi){
-        const bw=Math.max(1.5,step*.94*Math.max(.14,b[5]/maxVisible)),top0=y(b[2]),hgt=Math.max(1,y(b[3])-top0);
-        rect(px-bw/2,top0,bw,hgt,col,alpha*.5);
-        ctx.globalAlpha=alpha;line(px-bw/2,y(b[4]),px+bw/2,y(b[4]),col,step>5?2:1.4);ctx.globalAlpha=1;
-        if(tier===3&&bw>2){ctx.strokeStyle=dark?'#ffffff':'#111111';ctx.lineWidth=1.2;ctx.strokeRect(px-bw/2,top0,bw,hgt)}
-        continue;
-      }
+      const b=bars[i],px=Math.round(x(i)*dpr)/dpr,green=b[4]>=b[1],col=green?up:down;
+      line(px,y(b[2]),px,y(b[3]),col,step>5?1.25:1);
       const yt=Math.min(y(b[1]),y(b[4])),bh=Math.max(1,Math.abs(y(b[1])-y(b[4])));
-      rect(px-cw/2,yt,cw,bh,col,alpha);
+      rect(px-cw/2,yt,cw,bh,col);
       if(monochrome&&green&&bh>2&&cw>2)rect(px-cw/2+1,yt+1,cw-2,bh-2,bg);
-      if(tier===3&&cw>2){ctx.strokeStyle=dark?'#ffffff':'#111111';ctx.lineWidth=1.2;ctx.strokeRect(px-cw/2-.5,yt-.5,cw+1,bh+1)}
     }
     if(showPivot&&pivot&&y(pivot)>top+13&&y(pivot)<bottom){
       const t='Pivot  '+prices(pivot);rect(l,y(pivot)-17,Math.max(96,t.length*7),16,bg,.94);label(t,l+3,y(pivot)-9,palette[1],'left',11,620);
@@ -319,14 +298,11 @@ const ChartDesk=(()=>{
       const vy=v=>volumeBase-(v/scale)*(vH-20);
       line(l,volTop,r,volTop,grid);
       for(let i=start;i<end;i++){
-        const bar=bars[i],tier=tierOf(i),shade=cfg.vcol?[.3,.55,.85,1][tier]:.55;
-        rect(x(i)-cw/2,vy(bar[5]),cw,volumeBase-vy(bar[5]),bar[4]>=bar[1]?up:down,shade);
-        if(cfg.vcol&&tier===3)rect(x(i)-cw/2,vy(bar[5]),cw,2,dark?'#ffffff':'#111111');
+        const bar=bars[i];rect(x(i)-cw/2,vy(bar[5]),cw,volumeBase-vy(bar[5]),bar[4]>=bar[1]?up:down,.55);
       }
       plot(item.volume,vy,palette[0],1.2);
       const mult=item.volume[at-1]>0?fmt(b[5]/item.volume[at-1],2)+'×':'—';
-      const kind=cfg.vcol?'  ·  '+['Dry-up','Normal','Surge','Climax'][tierOf(at)]:'';
-      label('Vol  '+short(b[5])+'    MA 50  '+short(item.volume[at])+'    vs prior avg  '+mult+kind,l+2,volTop+11,muted,'left',10.5);
+      label('Vol  '+short(b[5])+'    MA 50  '+short(item.volume[at])+'    vs prior avg  '+mult,l+2,volTop+11,muted,'left',10.5);
       label(short(scale),r+7,volTop+22,muted,'left',10);
     }
     if(cfg.rs){

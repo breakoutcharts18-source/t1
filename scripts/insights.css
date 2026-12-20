@@ -1,0 +1,171 @@
+.desk #tape[open]{width:min(1030px,96vw);background:var(--pane);color:var(--fg);border-color:var(--edge)}
+.desk #tape.travel::backdrop{background:#0e151c;backdrop-filter:none}
+#tape .sw-head{flex:none}
+#tape .sw-head h2{font-size:17px;letter-spacing:-.4px}
+#tape .sw-main{padding:15px 20px 21px}
+#tape .tapeNav{margin:12px 0 15px;border-bottom:1px solid var(--edge);padding:0 0 12px;gap:5px}
+#tape .tapeNav button{color:var(--faint);padding:8px 12px;font-size:12px;font-weight:570;border-color:transparent}
+#tape .tapeNav .sw-active{color:var(--key);background:var(--tint);border-color:var(--edge)}
+#tape .sw-scroll{max-height:44vh}
+#tape th,#tape td{padding:10px 8px}
+#tape td button{font-size:12px}
+#tape .sw-call{background:var(--tint);color:var(--fg)}
+#tape p,.liveResearch p{font-size:12px;line-height:1.55;color:var(--faint)}
+#tape h3,.liveResearch h4{font-size:13px;margin:14px 0 5px;color:var(--fg)}
+.tpBar{display:inline-block;width:38px;height:5px;border-radius:4px;background:var(--edge);overflow:hidden;vertical-align:middle}
+.tpBar i{display:block;background:var(--key);height:100%}
+.tpAlert:after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:5px;vertical-align:middle;background:#e5a348}
+#tpChart svg{display:block;width:100%;max-height:52vh;background:var(--pane);margin:9px 0 13px}
+#tpChart text{font-size:11px;fill:var(--faint)}
+#tpRead,#tpNote{font-size:12px;color:var(--faint);line-height:1.7}
+#tpRead b{color:var(--fg)}
+.tpFast{color:#338de0}.tpSlow{color:#a27ce6}
+.dataRow{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1.6fr) minmax(0,2fr);align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--edge);font-size:12px}
+.dataRow small,.liveResearch small{font-size:11px;color:var(--faint);line-height:1.4}
+.liveResearch{border-bottom:1px solid var(--edge);margin-bottom:13px;padding-bottom:5px;overflow-wrap:anywhere}
+.liveResearch .feedLine{font-size:12px;line-height:1.45;padding:7px 0;border-top:1px solid var(--edge)}
+.feedLine time{font-size:11px;color:var(--faint)}
+.liveResearch .feedLine p{margin:3px 0}
+.desk #researchBody .liveResearch .showCalls{display:block;padding:8px 0 2px;max-width:100%;text-align:left;white-space:normal;font-size:12px}
+.liveResearch .callHead{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:2px 0}
+.liveResearch .callDoc:first-of-type{border-top:1px solid var(--edge)}
+.liveResearch .callDoc .snapshotNote{padding:8px 10px;margin:8px 0 3px;background:var(--tint);border-radius:6px;color:var(--fg)}
+.liveResearch .snapshotNote strong{font-size:11px;font-weight:600;color:var(--key)}
+.liveResearch .callLibrary{margin:10px 0}
+.liveResearch details summary{font-size:12px;color:var(--key);cursor:pointer;padding:7px 0}
+.liveResearch select[data-type]{width:100%;max-width:100%;margin:4px 0 8px;font-size:12px}
+.liveResearch a,.desk #tape a{color:var(--key);text-decoration:none;font-weight:560}
+.liveResearch a:hover,.desk #tape a:hover{text-decoration:underline}
+.desk #researchBody .reportRow,.desk #researchBody .reportNotice{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.desk #researchBody .reportRow{margin:10px 0;font-size:13px;color:var(--fg);overflow-wrap:anywhere}
+.desk #researchBody .reportRow a,.desk .liveResearch a{display:inline-block;white-space:nowrap;color:var(--key);font-size:12px;font-weight:600;text-decoration:none}
+.desk #researchBody .reportRow a:hover{text-decoration:underline}
+.desk #researchBody .reportNotice{margin:8px 0;padding:9px 10px;border-radius:6px;background:var(--pad);color:var(--faint);font-size:12px;line-height:1.4}
+.desk #researchBody .reportNotice span{flex:1;overflow-wrap:anywhere}
+.desk #researchBody .reportNotice button{font-size:12px;padding:6px 9px}
+.desk #researchBody .reportSource{margin:0 0 12px;color:var(--faint);font-size:11px}
+.companyReports,.companyReports>div,#storyMount .storyBlock{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.companyReports .annualCard{margin-top:12px}
+@media(min-width:761px) and (max-width:1200px){
+ .desk header{gap:7px;padding:0 8px}.desk header #mode:not(.demo){display:none}
+ .desk #deskNav button{font-size:11px;padding:6px 7px}.desk header .toolbar button{padding:7px}
+}
+@media(min-width:761px) and (max-width:980px){
+ .desk header .x-brand span,.desk header #mode{display:none}
+ .desk header .toolbar{gap:3px}.desk header .toolbar button,.desk header .utilityMenu summary{font-size:11px;padding:5px}
+}
+@media(max-width:760px){
+ .desk .mobiletabs button{font-size:11px;padding:8px 2px}
+ .desk #tape .sw-main{padding:10px}
+ .desk #tape .tapeNav button{padding:8px 6px;font-size:11px}
+ .desk #tape .tapeNav{gap:3px}
+ .desk #tape .sw-head{padding:11px}
+ .dataRow{grid-template-columns:1fr;gap:4px}
+ .desk #tpRead,.desk #tpNote{font-size:11px}
+ .desk #tpChart text{font-size:13px}
+ .desk .charttools{flex-wrap:wrap}
+}
+.desk #researchBody .filingBrief{background:var(--tint);border-left:3px solid var(--key);border-radius:5px;margin:10px 0 14px;padding:11px 12px;color:var(--fg);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.desk #researchBody .filingBrief p{font-size:13px;line-height:1.5;margin:5px 0}
+.desk #researchBody .filingBrief .reportSource,.desk #researchBody .reportSource,.desk .mcDetails .reportSource{font-size:11px;line-height:1.5;margin:6px 0;color:var(--faint)}
+.desk #researchBody .reportSource a,.desk #researchBody .legacyResearch>summary{color:var(--key);text-decoration:none;cursor:pointer}
+.desk #researchBody .legacyResearch{border-top:1px solid var(--edge);padding:6px 0;margin:12px 0;max-width:100%}
+.desk #researchBody .legacyResearch>summary{font-size:12px;padding:9px 0}
+.desk #researchBody .filingRetry{margin-top:8px;font-size:12px}
+.desk #researchBody .callsReview{margin:10px 0 17px;padding:12px;border:1px solid var(--edge);border-radius:9px;overflow-wrap:anywhere;min-width:0}
+.callsReview .callHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.desk #researchBody .callsReview h3{font-size:14px;line-height:1.4;color:var(--fg);margin:0}
+.desk #researchBody .callsReview select{font-size:12px;padding:5px 7px;width:auto;max-width:100%}
+.desk #researchBody .callsReview p{font-size:12px;line-height:1.55;margin:5px 0;color:var(--faint)}
+.desk #researchBody .callsReview .callFact p{color:var(--fg)}
+.callsReview .callFact,.callsReview .promiseRow{border-top:1px solid var(--edge);padding:9px 0;font-size:12px;line-height:1.45}
+.callsReview .callFact b{font-size:11px;color:var(--key);letter-spacing:.2px}
+.callsReview small{display:block;color:var(--faint);margin:5px 0}
+.callsReview a,.callsReview summary{color:var(--key);cursor:pointer;text-decoration:none;font-size:12px}
+.callsReview a:hover{text-decoration:underline}
+.callsReview summary{font-weight:560;padding:9px 0;border-top:1px solid var(--edge)}
+.callsReview details.callChecks summary{padding-bottom:4px}
+.desk #researchBody .callsReview .externalCall>.reportSource{font-size:11px;color:var(--fg);border-left:2px solid var(--key);background:var(--tint);padding:6px 9px}
+#tape .dailyHead{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#tape .dailyChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:13px 0}
+#tape .dailyChoices button,#tape .dailyHead button{min-height:38px;font-size:12px}
+#tape .dailyChoices button{display:flex;align-items:center;justify-content:space-between;gap:4px;white-space:normal;text-align:left;padding:7px 10px}
+#tape .dailyChoices b{font-variant-numeric:tabular-nums;color:var(--key)}
+#tape .dailyList{display:grid;margin:10px 0 14px}
+#tape button.dailyPick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:7px 12px;align-items:center;text-align:left;width:100%;padding:11px;border:0;border-radius:0;border-top:1px solid var(--edge);font-size:12px;background:transparent;color:var(--fg);white-space:normal;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#tape .dailyPick>span:last-child{text-align:right}
+#tape .dailyPick strong{color:var(--key);font-size:14px}
+#tape .dailyPick small{color:var(--faint);font-size:11.5px}
+#tape .dailyPick small:last-child{display:block;margin-top:4px}
+#tape .dailyPick:hover,#tape .dailyPick:focus-visible{background:var(--tint)}
+#tape summary{font-size:12px;cursor:pointer;padding:12px 0;color:var(--key)}
+#tape .sw-main,#tapeContent{min-width:0;max-width:100%}
+#tape .tapeNav{display:flex;flex-wrap:wrap}
+#dailyOpen{width:100%;text-align:left;min-height:34px}
+@media(max-width:590px){
+  #tape .dailyChoices{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #tape .dailyChoices button{min-height:42px;font-size:11.8px;padding:6px}
+  #tape .dailyChoices button:last-child{grid-column:1/-1}
+  #tape button.dailyPick{grid-template-columns:1fr 1fr;padding:12px 3px;gap:6px}
+  #tape .dailyPick>span:nth-child(2){grid-column:1/-1;grid-row:2}
+  #tape .dailyPick>span:last-child{grid-row:1;grid-column:2}
+  #tape .tapeNav button{padding:8px}
+  #tape .dailyHead .sw-row{flex-wrap:wrap}
+}
+#tape .enFields{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:12px;margin:8px 0 12px}
+#tape .enFields>*{min-width:0}
+#tape .enFields select{min-height:36px;max-width:100%}
+#tape .enFields .sw-row{margin:4px 0 0;gap:4px}
+#tape .enFields button{min-height:36px;min-width:43px}
+#tape .enChart{margin:4px 0 13px;font-variant-numeric:tabular-nums}
+#tape .enRow{display:grid;grid-template-columns:minmax(105px,1fr) minmax(80px,1.65fr) 80px;align-items:center;gap:5px 14px;padding:13px 2px;border-top:1px solid var(--edge);font-size:13px}
+#tape .enRow strong{text-align:right;font-size:15px}
+#tape .enRow small,#tape .enFields small{color:var(--faint);font-size:11.5px}
+#tape .enRow small:nth-child(4){grid-column:1/3}
+#tape .enRow small:last-child{justify-self:end;white-space:nowrap}
+#tape .enStrip{background:var(--pad);height:8px;position:relative;border-radius:3px}
+#tape .enStrip:before{content:"";position:absolute;left:50%;top:-4px;height:16px;border-left:1px solid var(--faint)}
+#tape .enStrip i{position:absolute;height:100%;top:0;background:var(--key);border-radius:2px}
+@media(max-width:660px){
+  #tape .enFields{grid-template-columns:1fr 1fr;gap:7px}
+  #tape .enFields>div{grid-column:1/-1}
+  #tape .enFields button{flex:1;min-height:40px}
+  #tape .enFields select{font-size:12px;padding:5px}
+  #tape .enRow{grid-template-columns:minmax(75px,1.2fr) minmax(50px,1fr) 63px;gap:5px 7px;font-size:12px}
+  #tape .enRow small:nth-child(4),#tape .enRow small:last-child{grid-column:1/-1;justify-self:start}
+}
+#tape .histFilters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:12px;align-items:end}
+#tape .histFilters label,#tape .histFilters small{display:block;font-size:11px;color:var(--faint)}
+#tape .histFilters select{display:block;width:100%;min-width:0;margin-top:5px}
+#tape .histFilters .sw-row{margin:5px 0 0;gap:5px}
+#tape .histFilters button{min-height:35px;flex:1}
+#tape .histFilters button.sw-active{background:var(--tint);color:var(--key);border-color:var(--key)}
+#tape .histReport .sw-scroll{max-height:none}
+#tape .histReport table{font-variant-numeric:tabular-nums}
+#tape .histReport td:first-child,#tape .histReport th:first-child{position:sticky;left:0;background:var(--pane);z-index:2}
+#tape .histSummary td:nth-child(2){font-weight:680}
+@media(max-width:650px){
+ #tape .histFilters{grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);gap:10px}
+ #tape .histFilters>div{grid-column:1/-1}
+ #tape .histFilters select{padding-inline:6px;font-size:12px}
+ #tape .histReport td,#tape .histReport th{padding:9px 6px}
+ #tape .histReport td:first-child{max-width:105px;white-space:normal}
+}
+#tape .edgeSwitch button[aria-pressed=true],#tape .edgeStates button[aria-pressed=true]{background:var(--tint);color:var(--key);border-color:var(--key)}
+#tape .edgeLine{display:flex;flex-wrap:wrap;gap:6px 13px;align-items:center;padding:9px 0;border-bottom:1px solid var(--edge);font-size:12px}
+#tape .edgeLine>span{color:var(--faint)}
+#tape .edgeLine>button:last-child{margin-left:auto}
+#tape .dailyChoices .edgeGood{border-left:3px solid var(--key)}
+#tape .dailyChoices .edgeGood small{display:block;color:var(--key);font-size:10px}
+#tape .edgeView .sw-scroll{max-height:none}
+#tape .edgeView td:first-child,#tape .edgeView th:first-child{position:sticky;left:0;background:var(--pane);z-index:1}
+#tape .edgeView td button{white-space:normal;text-align:left;padding:4px 0}
+#tape .edgeView td button[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
+#tape .edgeView table{font-variant-numeric:tabular-nums}
+#tape .edgeForward{border:1px solid var(--edge);border-radius:9px;padding:12px}
+#tape .edgeForward p{margin:5px 0}
+@media(max-width:650px){
+ #tape .edgeView td,#tape .edgeView th{padding:8px 6px}
+ #tape .edgeView td:first-child{min-width:88px;max-width:106px}
+ #tape .edgeStates button,#tape .edgeSwitch button{padding:7px 8px;font-size:11px;flex:1;white-space:normal}
+}

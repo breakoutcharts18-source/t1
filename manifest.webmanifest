@@ -1,0 +1,31 @@
+{
+  "name": "Breakout Charts — Indian Equity Terminal",
+  "short_name": "Breakout Charts",
+  "description": "Client-side NSE swing trading terminal with sector rotation, multi-stock comparison, portfolio risk calculator, FII/DII flows, corporate filings hub, custom screeners, and daily market briefings.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c1318",
+  "theme_color": "#0d6e57",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

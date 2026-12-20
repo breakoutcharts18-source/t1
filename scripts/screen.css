@@ -1,0 +1,33 @@
+.desk .swingOn>:not(.screenTabs):not(#swingPanel):not(#search):not(#count){display:none!important}
+.desk .screenTabs #swingTab{font-weight:650;color:var(--key)}
+.desk #swingTab.active{background:var(--tint);border-color:var(--key)}
+#swingPanel{margin:9px 0 4px;color:var(--fg)}
+.scHeading,#swingWhy{display:flex;align-items:center;gap:8px;font-size:11.5px}
+.scHeading{justify-content:space-between;margin:10px 1px}
+.scHeading b{font-weight:600;font-variant-numeric:tabular-nums}
+#swingPanel button,#swingWhy button{font-size:11.6px}
+#scGroups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:0}
+#scGroups button{display:flex;align-items:center;justify-content:space-between;text-align:left;min-width:0}
+#scGroups button:last-child{grid-column:1/-1}
+#scGroups button span{font-weight:650}
+.scActions{margin-top:10px;display:grid;gap:6px;grid-template-columns:1fr 1fr}
+.scActions button{padding:8px 5px}
+#scSave:disabled{background:var(--pad);border-color:var(--edge);color:var(--faint);opacity:1;cursor:default}
+#scStatus{margin:8px 1px 5px;color:var(--faint);font-size:11.2px;line-height:1.45;overflow-wrap:anywhere}
+#swingWhy{background:var(--tint);color:var(--fg);border-bottom:1px solid var(--edge);padding:8px 16px;flex:none;flex-wrap:wrap;gap:5px 14px}
+#swingWhy b{color:var(--key)}
+#swingWhy button{margin-left:auto}
+.focusChart #swingWhy{display:none}
+#screenDialog:not(.wide){max-width:min(545px,95vw)}
+#screenDialog .scChecks{display:flex;flex-wrap:wrap;gap:8px 16px}
+#screenDialog .scChecks label{display:flex;align-items:center;gap:6px;color:var(--fg)}
+#screenDialog .scChecks input{width:auto;margin:0;accent-color:var(--key)}
+#screenDialog .scReturns{grid-template-columns:repeat(3,minmax(0,1fr))}
+#screenDialog .sw-metric small{white-space:normal}
+#screenDialog #scDate{width:auto;max-width:100%}
+@media(max-width:760px){
+ #scGroups button,#swingPanel .scActions button{padding:10px;font-size:12px}
+ #screenDialog .scReturns .sw-metric{padding:8px 5px}
+ #screenDialog .scReturns strong{font-size:14px}
+ #swingWhy{padding:7px 10px;font-size:11px;gap:5px 9px}
+}

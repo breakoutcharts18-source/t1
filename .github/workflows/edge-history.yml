@@ -1,0 +1,58 @@
+name: Five-year screener evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['studies/**', '.github/workflows/edge-history.yml']
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Frozen recent NSE files
+        uses: actions/checkout@v4
+        with:
+          repository: SandeepMandhan/ekdost-nse-data
+          ref: 47a630344f99add55979c636b0718111e4fa4ecd
+          path: recent
+          persist-credentials: false
+          sparse-checkout: |
+            bhav
+            meta
+      - name: Historical cash reports
+        uses: actions/checkout@v4
+        with:
+          repository: chartiny/nse-sec-bhavdata-full
+          ref: c0951d5a8816a0cd6046885b03b95f493bd1dee7
+          path: earlier
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*/*.csv
+      - name: Historical market activity reports
+        uses: actions/checkout@v4
+        with:
+          repository: chartiny/nse-market-activity-reports
+          ref: 12e0966ae7641095172db98b77b2391e0eb4043b
+          path: series
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*/*.csv
+      - name: Reconcile sessions and Nifty 500
+        run: python3 -u studies/prepare.py
+      - name: Replay five separate years without carrying positions across samples
+        run: node --max-old-space-size=7168 studies/history.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screener-evidence
+          path: edge-history.json
+          if-no-files-found: error

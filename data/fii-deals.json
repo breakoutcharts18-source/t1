@@ -1,0 +1,46 @@
+{
+  "source": "https://mcapital.in/deals",
+  "coverage": "Partial seed: four explicitly classified rows verified from MCapital's 11 Dec 2026 deal page; not an exhaustive daily or fortnightly feed.",
+  "rows": [
+    {
+      "date": "2026-12-11",
+      "symbol": "533148",
+      "name": "JSW Energy",
+      "investor": "GQG Partners Emerging Markets Equity Fund",
+      "classification": "Foreign institution",
+      "side": "sell",
+      "valueCr": 712.9,
+      "exchange": "BSE"
+    },
+    {
+      "date": "2026-12-11",
+      "symbol": "INTEGRIS",
+      "name": "Integris Medtech",
+      "investor": "BNP Paribas Financial Markets",
+      "classification": "Foreign institution",
+      "side": "sell",
+      "valueCr": 30.86,
+      "exchange": "NSE"
+    },
+    {
+      "date": "2026-12-11",
+      "symbol": "HUBTOWN",
+      "name": "Hubtown",
+      "investor": "Nomura Singapore Limited",
+      "classification": "Foreign institution",
+      "side": "buy",
+      "valueCr": 30.22,
+      "exchange": "NSE"
+    },
+    {
+      "date": "2026-12-11",
+      "symbol": "544804",
+      "name": "Riyaasat Lifestyle",
+      "investor": "Fivex Capital VCC - Fivex Emerging Star Fund",
+      "classification": "Foreign institution",
+      "side": "sell",
+      "valueCr": 0.98,
+      "exchange": "BSE"
+    }
+  ]
+}

@@ -1,0 +1,301 @@
+/* Suite 1: Sector Rotation, Industry Heatmap & Relative-Strength Rankings */
+(() => {
+  'use strict';
+  const BC = window.BC;
+  let state = { metric: 'r21', sortKey: 'r21', sortDir: -1, selectedSector: '', quadrantFilter: 'all' };
+
+  function tileColor(val, metric) {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    if (!BC.finite(val)) {
+      return dark ? 'background:#1e2933;color:#93a7b8' : 'background:#e8eef2;color:#586c7b';
+    }
+    let norm = 0;
+    if (metric === 'rs' || metric === 'above50') norm = (val - 50) / 40;
+    else if (metric === 'r1') norm = val / 3.5;
+    else if (metric === 'r5') norm = val / 7;
+    else if (metric === 'r21') norm = val / 15;
+    else norm = val / 28;
+    norm = Math.max(-1, Math.min(1, norm));
+    if (dark) {
+      if (norm >= 0) {
+        const a = 0.2 + norm * 0.58;
+        return `background:rgba(20,145,108,${a.toFixed(2)});color:${norm > 0.45 ? '#f2fff9' : '#d6f5ea'};border-color:rgba(84,213,175,0.28)`;
+      } else {
+        const a = 0.2 + Math.abs(norm) * 0.58;
+        return `background:rgba(195,62,78,${a.toFixed(2)});color:${norm < -0.45 ? '#fff2f4' : '#f9d8dc'};border-color:rgba(244,131,141,0.28)`;
+      }
+    } else {
+      if (norm >= 0) {
+        const l = Math.round(93 - norm * 48);
+        const s = Math.round(35 + norm * 32);
+        return `background:hsl(160 ${s}% ${l}%);color:${norm > 0.48 ? '#ffffff' : '#0b382b'};border-color:hsl(160 ${s}% ${Math.max(25, l - 8)}%)`;
+      } else {
+        const m = Math.abs(norm);
+        const l = Math.round(94 - m * 46);
+        const s = Math.round(42 + m * 28);
+        return `background:hsl(352 ${s}% ${l}%);color:${m > 0.48 ? '#ffffff' : '#4e121a'};border-color:hsl(352 ${s}% ${Math.max(28, l - 8)}%)`;
+      }
+    }
+  }
+
+  function formatMetric(g, metric) {
+    if (metric === 'rs') return BC.finite(g.rs) ? 'RS ' + BC.fmt(g.rs, 0) : '—';
+    if (metric === 'above50') return BC.finite(g.above50) ? BC.fmt(g.above50, 0) + '%' : '—';
+    return BC.fmtSigned(g[metric], 1, '%');
+  }
+
+  function rrgSVG(sectors, selectedName) {
+    const W = 540, H = 370, pad = { l: 46, r: 22, t: 22, b: 36 };
+    const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+    const pts = sectors.flatMap(g => g.trail.map(t => t));
+    const maxDX = Math.max(8, ...pts.map(p => Math.abs(p.ratio - 100))) * 1.15;
+    const maxDY = Math.max(8, ...pts.map(p => Math.abs(p.mom - 100))) * 1.15;
+    const xOf = v => pad.l + ((v - (100 - maxDX)) / (2 * maxDX)) * iw;
+    const yOf = v => pad.t + ih - ((v - (100 - maxDY)) / (2 * maxDY)) * ih;
+    const cx = xOf(100), cy = yOf(100);
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const qFill = {
+      lead: dark ? 'rgba(84,213,175,0.09)' : 'rgba(13,122,88,0.08)',
+      imp: dark ? 'rgba(98,197,216,0.09)' : 'rgba(21,102,122,0.07)',
+      weak: dark ? 'rgba(241,188,96,0.09)' : 'rgba(154,93,10,0.07)',
+      lag: dark ? 'rgba(244,131,141,0.09)' : 'rgba(185,56,71,0.07)',
+    };
+    const dotCol = { Leading: dark ? '#54d5af' : '#0d7a58', Improving: dark ? '#62c5d8' : '#15667a', Weakening: dark ? '#f1bc60' : '#9a5d0a', Lagging: dark ? '#f4838d' : '#b93847' };
+    const gridCol = dark ? '#2a3a4a' : '#cfdbe4';
+    const textCol = dark ? '#9bb0c2' : '#586c7b';
+    const inkCol = dark ? '#e7eff6' : '#11222f';
+
+    const nodes = sectors.slice(0, 28).map(g => {
+      const active = !selectedName || g.name === selectedName;
+      const col = dotCol[g.quadrant];
+      const op = active ? 1 : 0.25;
+      const trailPts = g.trail.map(p => xOf(p.ratio).toFixed(1) + ',' + yOf(p.mom).toFixed(1)).join(' ');
+      const end = g.trail[g.trail.length - 1];
+      const start = g.trail[0];
+      const ex = xOf(end.ratio), ey = yOf(end.mom);
+      const r = g.name === selectedName ? 7 : 5;
+      return `<g class="bc-rrg-node" data-sector="${BC.esc(g.name)}" style="cursor:pointer;opacity:${op}">
+        <polyline points="${trailPts}" fill="none" stroke="${col}" stroke-width="${g.name === selectedName ? 2.5 : 1.5}" stroke-dasharray="${g.name === selectedName ? '' : '2,2'}"/>
+        <circle cx="${xOf(start.ratio).toFixed(1)}" cy="${yOf(start.mom).toFixed(1)}" r="2.2" fill="${col}" opacity="0.55"/>
+        <circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${r}" fill="${col}" stroke="${dark ? '#121b22' : '#fff'}" stroke-width="1.5"/>
+        <text x="${(ex + 8).toFixed(1)}" y="${(ey + 4).toFixed(1)}" font-size="10.2" font-weight="${g.name === selectedName ? 700 : 560}" fill="${inkCol}">${BC.esc(g.name.length > 16 ? g.name.slice(0, 15) + '…' : g.name)}</text>
+        <title>${BC.esc(g.name)} (${g.quadrant}) · RS-Ratio ${BC.fmt(g.rsRatio, 1)} · RS-Mom ${BC.fmt(g.rsMom, 1)} · ${g.n} stocks</title>
+      </g>`;
+    }).join('');
+
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Relative rotation graph comparing sector RS-Ratio and RS-Momentum">
+      <rect x="${cx}" y="${pad.t}" width="${pad.l + iw - cx}" height="${cy - pad.t}" fill="${qFill.lead}"/>
+      <rect x="${pad.l}" y="${pad.t}" width="${cx - pad.l}" height="${cy - pad.t}" fill="${qFill.imp}"/>
+      <rect x="${cx}" y="${cy}" width="${pad.l + iw - cx}" height="${pad.t + ih - cy}" fill="${qFill.weak}"/>
+      <rect x="${pad.l}" y="${cy}" width="${cx - pad.l}" height="${pad.t + ih - cy}" fill="${qFill.lag}"/>
+      <rect x="${pad.l}" y="${pad.t}" width="${iw}" height="${ih}" fill="none" stroke="${gridCol}"/>
+      <line x1="${cx}" y1="${pad.t}" x2="${cx}" y2="${pad.t + ih}" stroke="${textCol}" stroke-width="1.1" stroke-dasharray="4,3"/>
+      <line x1="${pad.l}" y1="${cy}" x2="${pad.l + iw}" y2="${cy}" stroke="${textCol}" stroke-width="1.1" stroke-dasharray="4,3"/>
+      <text x="${pad.l + iw - 6}" y="${pad.t + 15}" text-anchor="end" font-size="10.5" font-weight="700" fill="${dotCol.Leading}">LEADING</text>
+      <text x="${pad.l + 6}" y="${pad.t + 15}" font-size="10.5" font-weight="700" fill="${dotCol.Improving}">IMPROVING</text>
+      <text x="${pad.l + iw - 6}" y="${pad.t + ih - 7}" text-anchor="end" font-size="10.5" font-weight="700" fill="${dotCol.Weakening}">WEAKENING</text>
+      <text x="${pad.l + 6}" y="${pad.t + ih - 7}" font-size="10.5" font-weight="700" fill="${dotCol.Lagging}">LAGGING</text>
+      <text x="${pad.l + iw / 2}" y="${H - 9}" text-anchor="middle" font-size="11" fill="${textCol}">RS-Ratio (vs universe median = 100)</text>
+      <text x="14" y="${pad.t + ih / 2}" text-anchor="middle" font-size="11" fill="${textCol}" transform="rotate(-90 14 ${pad.t + ih / 2})">RS-Momentum (100 = neutral)</text>
+      ${nodes}
+    </svg>`;
+  }
+
+  function render(host) {
+    const snap = BC.snapshot();
+    const allSectors = snap.sectors;
+    const filtered = state.quadrantFilter === 'all' ? allSectors : allSectors.filter(g => g.quadrant === state.quadrantFilter);
+    const sorted = [...filtered].sort((a, b) => {
+      if (state.sortKey === 'name') return state.sortDir * a.name.localeCompare(b.name);
+      const va = BC.finite(a[state.sortKey]) ? a[state.sortKey] : -1e9;
+      const vb = BC.finite(b[state.sortKey]) ? b[state.sortKey] : -1e9;
+      return state.sortDir * (va - vb);
+    });
+    const activeSector = allSectors.find(g => g.name === state.selectedSector) || sorted[0] || null;
+    const qCounts = { Leading: 0, Improving: 0, Weakening: 0, Lagging: 0 };
+    for (const g of allSectors) qCounts[g.quadrant]++;
+    const metricLabels = { r1: '1D Median %', r5: '5D Median %', r21: '21D Median %', r63: '63D Median %', rs: 'Median RS', above50: '% Above 50 DMA' };
+
+    if (!allSectors.length) {
+      host.innerHTML = `<div class="bc-page">
+        <div class="bc-page-head"><div><div class="bc-eyebrow">Market Structure</div><h1>Sector Rotation &amp; Heatmap</h1></div></div>
+        <div class="bc-empty">Sector labels are still loading or fewer than two stocks share a group. Sync EOD prices or open Sample prices to explore sector rotation.</div>
+      </div>`;
+      return;
+    }
+
+    const qPill = q => q === 'Leading' ? 'pos' : q === 'Improving' ? 'info' : q === 'Weakening' ? 'warn' : 'neg';
+    const arrow = key => (state.sortKey === key ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '');
+
+    host.innerHTML = `<div class="bc-page">
+      <div class="bc-page-head">
+        <div>
+          <div class="bc-eyebrow">Market Structure ${snap.isDemo ? '· Sample groups' : '· ' + BC.esc(snap.latest)}</div>
+          <h1>Sector Rotation &amp; RS Rankings</h1>
+          <p class="bc-sub">Cross-sectional sector performance, JdK-inspired RS-Ratio vs RS-Momentum rotation trails (10/5/0 sessions), and internal SMA breadth across ${snap.universe.count} active symbols.</p>
+        </div>
+        <div class="bc-head-actions">
+          <button class="bc-btn" id="bcSecCsv">Export CSV</button>
+          <button class="bc-btn" id="bcSecCompareTop">Compare top leaders</button>
+        </div>
+      </div>
+
+      ${snap.isDemo ? `<div class="bc-note info">Showing deterministic sample sector groupings for the bundled demo universe. Click <strong>Sync</strong> in the header to load real NSE EOD histories and live sector mappings.</div>` : ''}
+
+      <div class="bc-kpis">
+        <div class="bc-kpi"><small>Universe 21D Median</small><strong class="${BC.clsSign(snap.universe.med21)}">${BC.fmtSigned(snap.universe.med21, 1, '%')}</strong><span>5D: ${BC.fmtSigned(snap.universe.med5, 1, '%')}</span></div>
+        <div class="bc-kpi"><small>Leading Sectors</small><strong class="bc-pos">${qCounts.Leading}</strong><span>Strong ratio &amp; momentum</span></div>
+        <div class="bc-kpi"><small>Improving Sectors</small><strong style="color:var(--bc-info)">${qCounts.Improving}</strong><span>Turning up beneath 100</span></div>
+        <div class="bc-kpi"><small>Weakening / Lagging</small><strong>${qCounts.Weakening} / ${qCounts.Lagging}</strong><span>Losing relative velocity</span></div>
+        <div class="bc-kpi"><small>Market Above 50 DMA</small><strong>${BC.fmt(snap.breadth.above50, 0)}%</strong><span>20D: ${BC.fmt(snap.breadth.above20, 0)}% · 200D: ${BC.fmt(snap.breadth.above200, 0)}%</span></div>
+      </div>
+
+      <div class="bc-grid-2">
+        <section class="bc-panel">
+          <div class="bc-panel-head">
+            <h2>Industry Heatmap</h2>
+            <div class="bc-controls">
+              ${Object.entries(metricLabels).map(([k, lbl]) => `<button class="bc-btn sm ${state.metric === k ? 'active' : ''}" data-hmetric="${k}">${lbl.replace(' Median %', '').replace('Median ', '')}</button>`).join('')}
+            </div>
+          </div>
+          <div class="bc-heatmap">
+            ${allSectors.map(g => `<button class="bc-tile ${activeSector?.name === g.name ? 'selected' : ''}" style="${tileColor(g[state.metric], state.metric)}" data-sector="${BC.esc(g.name)}">
+              <div class="bc-tile-name">${BC.esc(g.name)}</div>
+              <div class="bc-tile-val">${formatMetric(g, state.metric)}</div>
+              <div class="bc-tile-meta"><span>${g.n} stocks</span><span>${BC.esc(g.quadrant)}</span></div>
+            </button>`).join('')}
+          </div>
+        </section>
+
+        <section class="bc-panel">
+          <div class="bc-panel-head">
+            <h2>Relative Rotation Graph</h2>
+            <span class="bc-panel-meta">10D → 5D → Today trail · click node</span>
+          </div>
+          <div class="bc-svg-box">${rrgSVG(allSectors, activeSector?.name)}</div>
+          <div class="bc-controls" style="margin-top:10px">
+            ${['all', 'Leading', 'Improving', 'Weakening', 'Lagging'].map(q => `<button class="bc-btn sm ${state.quadrantFilter === q ? 'active' : ''}" data-qfilter="${q}">${q === 'all' ? 'All (' + allSectors.length + ')' : q + ' (' + qCounts[q] + ')'}</button>`).join('')}
+          </div>
+        </section>
+      </div>
+
+      <section class="bc-panel">
+        <div class="bc-panel-head">
+          <h2>Sector Momentum &amp; Breadth Table</h2>
+          <span class="bc-panel-meta">Click column header to sort · click row to inspect constituents</span>
+        </div>
+        <div class="bc-table-wrap">
+          <table class="bc-table">
+            <thead><tr>
+              <th data-sort="name">Sector${arrow('name')}</th>
+              <th>Quadrant</th>
+              <th class="num" data-sort="n">Stocks${arrow('n')}</th>
+              <th class="num" data-sort="r5">5D %${arrow('r5')}</th>
+              <th class="num" data-sort="r21">21D %${arrow('r21')}</th>
+              <th class="num" data-sort="excess21">vs Univ${arrow('excess21')}</th>
+              <th class="num" data-sort="r63">63D %${arrow('r63')}</th>
+              <th class="num" data-sort="rs">Med RS${arrow('rs')}</th>
+              <th class="num" data-sort="above50">Above 50D${arrow('above50')}</th>
+              <th>Top Leader</th>
+            </tr></thead>
+            <tbody>
+              ${sorted.map(g => `<tr data-sector="${BC.esc(g.name)}" style="cursor:pointer;${activeSector?.name === g.name ? 'background:var(--bc-accent-soft)' : ''}">
+                <td><strong>${BC.esc(g.name)}</strong></td>
+                <td><span class="bc-pill ${qPill(g.quadrant)}">${g.quadrant}</span></td>
+                <td class="num">${g.n}</td>
+                <td class="num ${BC.clsSign(g.r5)}">${BC.fmtSigned(g.r5, 1, '%')}</td>
+                <td class="num ${BC.clsSign(g.r21)}">${BC.fmtSigned(g.r21, 1, '%')}</td>
+                <td class="num ${BC.clsSign(g.excess21)}">${BC.fmtSigned(g.excess21, 1, ' pp')}</td>
+                <td class="num ${BC.clsSign(g.r63)}">${BC.fmtSigned(g.r63, 1, '%')}</td>
+                <td class="num">${BC.fmt(g.rs, 0)}</td>
+                <td class="num"><span class="bc-bar"><i style="width:${Math.round(g.above50)}%"></i></span>${BC.fmt(g.above50, 0)}%</td>
+                <td>${g.leaders[0] ? `<button class="bc-link-sym" data-open="${BC.esc(g.leaders[0].symbol)}">${BC.esc(g.leaders[0].symbol)} <span class="muted">RS ${g.leaders[0].rs ?? '—'}</span></button>` : '—'}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      ${activeSector ? `<section class="bc-panel">
+        <div class="bc-panel-head">
+          <div>
+            <h2>${BC.esc(activeSector.name)} — Constituents (${activeSector.n})</h2>
+            <span class="bc-panel-meta">Above 20D: ${BC.fmt(activeSector.above20, 0)}% · 50D: ${BC.fmt(activeSector.above50, 0)}% · 200D: ${BC.fmt(activeSector.above200, 0)}% · Turnover: ${BC.fmtCr(activeSector.turnTotal)}/day</span>
+          </div>
+          <button class="bc-btn sm" id="bcSecCompareGroup">Compare top 4 in sector</button>
+        </div>
+        <div class="bc-table-wrap">
+          <table class="bc-table">
+            <thead><tr>
+              <th>Symbol</th>
+              <th>Trend</th>
+              <th class="num">Close ₹</th>
+              <th class="num">1D %</th>
+              <th class="num">5D %</th>
+              <th class="num">21D %</th>
+              <th class="num">RS</th>
+              <th class="num">RS Δ21D</th>
+              <th class="num">From 52W Hi</th>
+              <th class="num">Action</th>
+            </tr></thead>
+            <tbody>
+              ${activeSector.members.slice(0, 40).map(m => `<tr>
+                <td><button class="bc-link-sym" data-open="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button>${m.name ? `<div class="muted">${BC.esc(m.name.slice(0, 32))}</div>` : ''}</td>
+                <td>${BC.sparkSVG(snap.series(m.symbol))}</td>
+                <td class="num">${BC.fmt(m.close, 2)}</td>
+                <td class="num ${BC.clsSign(m.r1)}">${BC.fmtSigned(m.r1, 1, '%')}</td>
+                <td class="num ${BC.clsSign(m.r5)}">${BC.fmtSigned(m.r5, 1, '%')}</td>
+                <td class="num ${BC.clsSign(m.r21)}">${BC.fmtSigned(m.r21, 1, '%')}</td>
+                <td class="num"><strong>${m.rs ?? '—'}</strong></td>
+                <td class="num ${BC.clsSign(m.rsDelta)}">${BC.finite(m.rsDelta) ? (m.rsDelta > 0 ? '+' : '') + m.rsDelta : '—'}</td>
+                <td class="num">${BC.fmtSigned(m.near, 1, '%')}</td>
+                <td class="num"><button class="bc-btn sm" data-cmp="${BC.esc(m.symbol)}">+ Compare</button></td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>` : ''}
+    </div>`;
+
+    host.querySelectorAll('[data-hmetric]').forEach(b => b.onclick = () => { state.metric = b.dataset.hmetric; render(host); });
+    host.querySelectorAll('[data-qfilter]').forEach(b => b.onclick = () => { state.quadrantFilter = b.dataset.qfilter; render(host); });
+    host.querySelectorAll('[data-sort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.sort;
+      if (state.sortKey === k) state.sortDir *= -1;
+      else { state.sortKey = k; state.sortDir = k === 'name' ? 1 : -1; }
+      render(host);
+    });
+    host.querySelectorAll('[data-sector]').forEach(el => el.onclick = e => {
+      if (e.target.closest('[data-open]')) return;
+      state.selectedSector = el.dataset.sector;
+      render(host);
+    });
+    host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); BC.openStock(b.dataset.open); });
+    host.querySelectorAll('[data-cmp]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      BC.getModule('compare')?.addSymbol(b.dataset.cmp);
+      BC.toast(b.dataset.cmp + ' added to Compare');
+    });
+    const csvBtn = host.querySelector('#bcSecCsv');
+    if (csvBtn) csvBtn.onclick = () => {
+      const csv = BC.toCSV(
+        ['Sector', 'Quadrant', 'Stocks', '5D %', '21D %', '63D %', 'Excess 21D pp', 'Median RS', 'Above 50D %', 'RS-Ratio', 'RS-Momentum'],
+        sorted.map(g => [g.name, g.quadrant, g.n, BC.fmt(g.r5, 2), BC.fmt(g.r21, 2), BC.fmt(g.r63, 2), BC.fmt(g.excess21, 2), BC.fmt(g.rs, 0), BC.fmt(g.above50, 1), BC.fmt(g.rsRatio, 2), BC.fmt(g.rsMom, 2)])
+      );
+      BC.downloadFile('sector-rotation-' + (snap.latest || 'sample') + '.csv', csv, 'text/csv');
+      BC.toast('Sector rotation CSV exported');
+    };
+    const cmpTop = host.querySelector('#bcSecCompareTop');
+    if (cmpTop) cmpTop.onclick = () => {
+      const picks = [...new Set(allSectors.flatMap(g => g.leaders.slice(0, 1).map(m => m.symbol)))].slice(0, 4);
+      if (picks.length) { BC.getModule('compare')?.setSymbols(picks); window.BCHub?.open('compare'); }
+    };
+    const cmpGrp = host.querySelector('#bcSecCompareGroup');
+    if (cmpGrp && activeSector) cmpGrp.onclick = () => {
+      const picks = activeSector.members.slice(0, 4).map(m => m.symbol);
+      if (picks.length) { BC.getModule('compare')?.setSymbols(picks); window.BCHub?.open('compare'); }
+    };
+  }
+
+  BC.register('sectors', { render, title: 'Sectors' });
+})();

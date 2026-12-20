@@ -1,0 +1,211 @@
+name: NSE health and Pages
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 13 * * *' # 19:00 IST; provider must deliver final EOD
+    - cron: '45 2 * * *' # 08:15 IST; check overnight filings and late closes
+    - cron: '47 15 * * 1-5' # 21:17 IST after the evening filing batches
+    - cron: '47 19 * * *' # 01:17 IST catch-up after the late exchange mirror
+  pull_request:
+    branches: [main]
+    paths:
+      - index.html
+      - 'scripts/**'
+      - 'validation/**'
+      - .github/workflows/nse-pages.yml
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - alpha-lab.html
+      - 'alpha/**'
+      - 'data/**'
+      - 'scripts/**'
+      - 'validation/**'
+      - manifest.webmanifest
+      - sw.js
+      - 'icons/**'
+      - .github/workflows/nse-pages.yml
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install -r alpha/requirements.txt
+      - run: |
+          python3 alpha/test_alpha.py
+          python3 alpha/test_alpha_v2.py
+      - run: python3 scripts/test_nse_ingest.py
+      - run: python3 scripts/test_eod.py
+      - run: node --check scripts/fii_flows.js && node scripts/test_fii_flows.cjs
+      - run: node scripts/test_upgrade.cjs
+      - name: Verify aggregate report contains no raw price leak
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('alpha/reports/discovery_summary.json')
+          if p.exists():
+              d = json.loads(p.read_text())
+              assert d.get('holdout_cutoff_exclusive') == '2024-01-01'
+              assert 'trades' not in d and 'prices' not in d and 'equity' not in d
+              print('Aggregate discovery_summary.json verified clean.')
+          PY
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/configure-pages@v5
+      - name: Enable transcript text extraction
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get -qq update && sudo apt-get -qq install -y --no-install-recommends poppler-utils || echo "PDF reader unavailable. Keep the call directory."
+          fi
+      - name: Refresh public concall evidence
+        run: |
+          mkdir -p _site/data
+          timeout 185s python3 -u scripts/concalls.py _site/data/concall-index.json || echo "Call refresh unavailable"
+      - name: Build existing site and connection diagnostic
+        shell: bash
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
+          if [ -d data ]; then cp -a data/. _site/data/; fi
+          if [ -f manifest.webmanifest ]; then cp manifest.webmanifest _site/manifest.webmanifest; fi
+          if [ -f sw.js ]; then cp sw.js _site/sw.js; fi
+          if [ -d icons ]; then cp -a icons _site/icons; fi
+          if [ -f alpha-lab.html ]; then cp alpha-lab.html _site/alpha-lab.html; fi
+          if [ -f alpha/reports/discovery_summary.json ]; then
+            mkdir -p _site/alpha/reports
+            cp alpha/reports/discovery_summary.json _site/alpha/reports/discovery_summary.json
+          fi
+          if [ -f nse-test.html ]; then cp nse-test.html _site/nse-test.html; fi
+          python3 scripts/nse_health.py _site/nse-health.json
+      # A separate aggregate experiment never publishes the market checkout.
+      - name: Restore trial record
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: .trial/forward.json
+          key: trial-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            trial-v1-
+      - name: Fetch public cash-market reports for the entry comparison
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: SandeepMandhan/ekdost-nse-data
+          ref: main
+          path: public-market
+          persist-credentials: false
+          sparse-checkout: |
+            bhav
+            meta
+      - name: Evaluate dated entries and preserve the last verified study
+        id: trial
+        shell: bash
+        run: |
+          set -euo pipefail
+          if timeout 300s node validation/build.cjs public-market _site/data/forward.json .trial/forward.json _site/nse-health.json; then
+            echo "validated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Study update unavailable. Keeping the last verified record."
+            if [ ! -s _site/data/forward.json ] && [ -s .trial/forward.json ]; then
+              node -e "const fs=require('fs'),v=require('./validation/build.cjs').validate(require('./.trial/forward.json'));fs.writeFileSync('_site/data/forward.json',JSON.stringify({...v,retained:true}))"
+            fi
+            test -s _site/data/forward.json
+          fi
+      - name: Save verified commitments and aggregate results
+        if: steps.trial.outputs.validated == 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .trial/forward.json
+          key: trial-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Replay the last year and compare matched Nifty 500 dates
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! timeout 240s node validation/build_performance.cjs public-market _site/data/performance.json _site/data/forward.json _site/nse-health.json; then
+            echo "::warning::Historical replay unavailable. Preserving any prior dated report."
+          fi
+          rm -f _site/data/performance.json.tmp
+          if [ -s _site/data/performance.json ]; then
+            node -e "require('./validation/build_performance.cjs').validate(require('./_site/data/performance.json'))"
+          else
+            echo "::warning::No validated performance report available."
+          fi
+      - name: Build approved server EOD snapshot
+        if: vars.EOD_PUBLICATION_APPROVED == 'true'
+        env:
+          EOD_INPUT_URL: ${{ secrets.EOD_INPUT_URL }}
+          EOD_MIN_SYMBOLS: ${{ vars.EOD_MIN_SYMBOLS || '1000' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$EOD_INPUT_URL"
+          umask 077
+          input="$(mktemp)"
+          trap 'rm -f "$input"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 180 --max-filesize 250000000 "$EOD_INPUT_URL" -o "$input"
+          node scripts/build_eod.mjs index.html "$input" _site/eod
+      - name: Activate server sync only when validated data exists
+        if: vars.EOD_PUBLICATION_APPROVED == 'true'
+        run: |
+          test -s _site/eod/radar.json
+          python3 scripts/apply_eod.py _site/index.html
+      - name: Preserve theme patch
+        run: python3 scripts/apply_theme.py _site/index.html
+      - name: Add independent FII flows module
+        run: |
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          p = Path("_site/index.html")
+          s = p.read_text()
+          decoder = json.JSONDecoder()
+          match = re.search(r'const mcFull\s*=\s*', s)
+          assert match, "Missing MCapital data"
+          data, _ = decoder.raw_decode(s[match.end():])
+          date = re.search(r"mcDate\s*=\s*'([^']+)'", s)
+          assert date and data.get("h"), "Missing ownership snapshot"
+          payload = json.dumps({"h": data["h"], "m": {k: v[:1] for k,v in data["m"].items()}, "date": date.group(1)}, separators=(",", ":")).replace("<", "\\u003c")
+          assert s.count("</body></html>") == 1
+          p.write_text(s.replace("</body></html>", '<script type="application/json" id="fiiOwnershipData">'+payload+'</script></body></html>'))
+          PY
+          cp scripts/fii_flows.js _site/fii_flows.js
+          python3 -c 'from pathlib import Path; p=Path("_site/index.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script src=\"./fii_flows.js\"></script></body></html>"))'
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      # Upload finalization can precede visibility to the artifact listing used by Pages.
+      - name: Allow the Pages artifact to appear in the deployment index
+        run: sleep 15
+      - name: Publish only after successful build
+        id: deployment
+        uses: actions/deploy-pages@v4

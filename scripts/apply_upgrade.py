@@ -1,0 +1,31 @@
+"""Install the multi-suite upgrade modules, design system, and PWA shell."""
+from pathlib import Path
+
+ASSETS_JS = [
+    'upgrade_core.js',
+    'sector_rotation.js',
+    'compare_desk.js',
+    'portfolio_desk.js',
+    'flows_desk.js',
+    'research_hub.js',
+    'alerts_briefing.js',
+    'alpha_view.js',
+    'smart_money.js',
+    'upgrade_shell.js',
+    'pwa.js',
+]
+
+def install(html):
+    if 'id="bcUpgradeCss"' in html:
+        return html
+    folder = Path(__file__).parent
+    css = (folder / 'upgrade.css').read_text(encoding='utf-8')
+    if '</head>' not in html or '</body></html>' not in html:
+        raise ValueError('Upgrade patch anchors missing (</head> or </body></html>)')
+    html = html.replace('</head>', f'<style id="bcUpgradeCss">{css}</style></head>', 1)
+    scripts = ''.join(
+        f'<script data-bc-mod="{name}">\n{(folder / name).read_text(encoding="utf-8")}\n</script>'
+        for name in ASSETS_JS
+    )
+    html = html.replace('</body></html>', scripts + '</body></html>', 1)
+    return html

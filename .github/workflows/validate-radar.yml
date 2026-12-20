@@ -1,0 +1,30 @@
+name: Historical radar validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['validation/market.cjs', 'validation/sources.py', 'validation/build.cjs', 'validation/entries.cjs', 'validation/prices.cjs', '.github/workflows/validate-radar.yml']
+permissions:
+  contents: read
+jobs:
+  historical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          repository: SandeepMandhan/ekdost-nse-data
+          ref: 69314b24c2602104e435b85aa9ab609a3eb5798d
+          path: public-market
+          persist-credentials: false
+          sparse-checkout: |
+            bhav
+            meta
+      - run: node validation/market.cjs public-market
+      - run: node validation/build.cjs public-market -

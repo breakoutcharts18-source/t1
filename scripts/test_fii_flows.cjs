@@ -1,0 +1,9 @@
+const assert=require('node:assert/strict');
+const {ownership,mergeDeals,deals,bounds,shift}=require('./fii_flows.js');
+assert.equal(shift('2026-09-30',1),'2026-06-30');
+assert.deepEqual(bounds('2026-02-20'),['2026-02-16','2026-02-28']);
+const h={A:[['2026-09-30',0,12,4],['2026-06-30',0,10,3],['2026-03-31',0,9,2]],B:[['2026-09-30',0,12,4],['2026-03-31',0,9,2]],C:[['2026-09-30',0,null,4],['2026-06-30',0,0,2]]};
+assert.deepEqual(ownership(h,{},'2026-09-30',1).map(x=>[x.symbol,x.change,x.dii,x.streak]),[['A',2,1,2]]);
+const row={date:'2026-12-11',symbol:'A',investor:'X',classification:'Foreign institution',side:'buy',valueCr:3,exchange:'NSE'};
+const rows=mergeDeals([row,row,{...row,investor:'Y',side:'sell',valueCr:1},{...row,classification:'unknown'},{...row,date:'2026-12-32'}]);
+assert.equal(rows.length,2);assert.equal(deals(rows,'2026-12-01','2026-12-15')[0].net,2);assert.equal(deals(rows,'2026-12-16','2026-12-31').length,0);console.log('FII flows tests passed');

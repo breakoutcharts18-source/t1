@@ -1,0 +1,146 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const BC = require('./upgrade_core.js');
+
+// 1. Check JS syntax on every new script & service worker
+const root = path.resolve(__dirname, '..');
+const files = [
+  'scripts/upgrade_core.js',
+  'scripts/sector_rotation.js',
+  'scripts/compare_desk.js',
+  'scripts/portfolio_desk.js',
+  'scripts/flows_desk.js',
+  'scripts/research_hub.js',
+  'scripts/alerts_briefing.js',
+  'scripts/alpha_view.js',
+  'scripts/smart_money.js',
+  'scripts/upgrade_shell.js',
+  'scripts/pwa.js',
+  'sw.js',
+];
+for (const f of files) {
+  execFileSync('node', ['--check', path.join(root, f)]);
+}
+
+// 2. Pearson correlation & correlation matrix
+const xs = [0.01, 0.02, -0.01, 0.03, 0.0, -0.02, 0.04];
+const ys = xs.map(v => v * 2);
+const zs = xs.map(v => -v * 1.5);
+assert(Math.abs(BC.pearson(xs, ys) - 1) < 1e-9, 'Perfect positive correlation');
+assert(Math.abs(BC.pearson(xs, zs) + 1) < 1e-9, 'Perfect negative correlation');
+assert(Number.isNaN(BC.pearson([1, 2], [1, 2])), 'Short series returns NaN');
+
+const makeBars = rets => {
+  const out = [];
+  let px = 100;
+  for (let i = 0; i < rets.length + 1; i++) {
+    if (i > 0) px *= 1 + rets[i - 1];
+    const d = new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10);
+    out.push([d, px, px * 1.01, px * 0.99, px, 100000]);
+  }
+  return out;
+};
+const sA = makeBars(xs);
+const sB = makeBars(ys);
+const sC = makeBars(zs);
+const mat = BC.correlationMatrix(['A', 'B', 'C'], { A: sA, B: sB, C: sC }, 126);
+assert.equal(mat[0][0], 1);
+assert(mat[0][1] > 0.99, 'A-B positive corr');
+assert(mat[0][2] < -0.99, 'A-C negative corr');
+
+// 3. Normalize series
+const normPct = BC.normalizeSeries(sA, 5, true);
+assert.equal(normPct.length, 5);
+assert.equal(normPct[0].value, 0);
+const normIdx = BC.normalizeSeries(sA, 5, false);
+assert.equal(normIdx[0].value, 100);
+
+// 4. Max drawdown & trade metrics
+const dd = BC.maxDrawdown([100, 120, 90, 110, 130, 117]);
+assert(Math.abs(dd.maxDD - -25) < 1e-9, 'Max DD 120 -> 90 is -25%');
+const tm = BC.tradeMetrics([
+  { pnl: 2000, r: 2, days: 10 },
+  { pnl: -1000, r: -1, days: 4 },
+  { pnl: 3000, r: 3, days: 12 },
+  { pnl: -1000, r: -1, days: 3 },
+]);
+assert.equal(tm.count, 4);
+assert.equal(tm.winRate, 50);
+assert.equal(tm.profitFactor, 2.5);
+assert(Math.abs(tm.expectancyR - 0.75) < 1e-9);
+assert.equal(tm.bestR, 3);
+assert.equal(tm.worstR, -1);
+
+// 5. Indian charges & position sizing
+const ch = BC.calcIndianCharges(100, 110, 100, true);
+assert(ch > 20 && ch < 35, 'Illustrative delivery charge range reasonable: ' + ch);
+assert.equal(BC.calcIndianCharges(100, 110, 100, false), 0);
+const sz = BC.positionSize({ capital: 500000, riskPct: 1, entry: 1000, stop: 950, target: 1150, includeCharges: true });
+assert.equal(sz.qty, 100);
+assert.equal(sz.positionVal, 100000);
+assert.equal(sz.rr, 3);
+assert.equal(sz.ladders.length, 4);
+assert.equal(sz.ladders[1].price, 1100);
+assert.equal(BC.positionSize({ capital: 100000, riskPct: 1, entry: 100, stop: 110 }), null, 'Invalid stop >= entry');
+const capped = BC.positionSize({ capital: 100000, riskPct: 5, entry: 100, stop: 99 });
+assert.equal(capped.capped, true);
+assert.equal(capped.qty, 1000);
+
+// 6. Sector rotation & RRG coordinates
+const longBars = drift => Array.from({ length: 70 }, (_, i) => {
+  const px = 100 * Math.pow(1 + drift, i);
+  const d = new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10);
+  return [d, px, px * 1.01, px * 0.99, px, 200000];
+});
+const mList = [
+  { symbol: 'A1', industry: 'Alpha', close: 150, s20: 140, s50: 130, s200: 110, rs: 92, rsDelta: 8, turn: 10, near: -2, change: 1.5, ret21: 12.5, ret63: 24.0 },
+  { symbol: 'A2', industry: 'Alpha', close: 145, s20: 135, s50: 125, s200: 108, rs: 88, rsDelta: 6, turn: 8, near: -3, change: 1.2, ret21: 10.5, ret63: 20.0 },
+  { symbol: 'B1', industry: 'Beta', close: 80, s20: 85, s50: 90, s200: 95, rs: 22, rsDelta: -7, turn: 5, near: -28, change: -1.1, ret21: -6.0, ret63: -15.0 },
+  { symbol: 'B2', industry: 'Beta', close: 82, s20: 86, s50: 92, s200: 97, rs: 25, rsDelta: -4, turn: 4, near: -25, change: -0.9, ret21: -4.0, ret63: -12.0 },
+];
+const sMap = { A1: longBars(0.008), A2: longBars(0.007), B1: longBars(-0.004), B2: longBars(-0.003) };
+const rot = BC.computeSectorRotation(mList, sMap);
+assert.equal(rot.sectors.length, 2);
+assert.equal(rot.sectors[0].name, 'Alpha');
+assert.equal(rot.sectors[0].r21, 11.5, 'ret21 must already be treated as percentage');
+assert.equal(rot.sectors[0].r63, 22.0, 'ret63 must already be treated as percentage');
+assert.equal(rot.sectors[0].quadrant, 'Leading');
+assert.equal(rot.sectors[1].quadrant, 'Lagging');
+assert.equal(rot.sectors[0].trail.length, 3);
+
+// 7. Custom rule & alert evaluation
+assert.equal(BC.evaluateRule({ close: 150, rs: 88, turn: 5, near: -4, gap: -1, adr: 3.5, rvol: 1.8, s20: 145, s50: 140, s200: 120, industry: 'Alpha' }, { minRS: 80, minTurn: 2, maxNear: 10, above50: true, fii: 'up' }, { change: 1.2 }), true);
+assert.equal(BC.evaluateRule({ close: 150, rs: 65, turn: 5, near: -4, s50: 140 }, { minRS: 80, above50: true }, null), false);
+const mMap = new Map([['TEST', { symbol: 'TEST', close: 105, pivot: 100, rs: 85, rvol: 2.1, stale: false }]]);
+assert.equal(BC.evaluateAlert({ type: 'price_above', symbol: 'TEST', value: 104 }, mMap, new Map()).triggered, true);
+assert.equal(BC.evaluateAlert({ type: 'price_below', symbol: 'TEST', value: 100 }, mMap, new Map()).triggered, false);
+assert.equal(BC.evaluateAlert({ type: 'pivot_cross', symbol: 'TEST' }, mMap, new Map()).triggered, true);
+assert.equal(BC.evaluateAlert({ type: 'rs_above', symbol: 'TEST', value: 80 }, mMap, new Map()).triggered, true);
+assert.equal(BC.evaluateAlert({ type: 'vol_above', symbol: 'TEST', value: 2.5 }, mMap, new Map()).triggered, false);
+
+// 8. CSV escaping
+assert.equal(BC.toCSV(['A', 'B'], [['x,y', 'he "said"']]), 'A,B\n"x,y","he ""said"""');
+
+// 9. Manifest & icons exist and manifest parses
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8'));
+assert(manifest.name && manifest.icons.length >= 2);
+for (const ic of manifest.icons) {
+  assert(fs.existsSync(path.join(root, ic.src.replace(/^\.\//, ''))), 'Missing icon ' + ic.src);
+}
+
+// 10. Verify apply_upgrade.py idempotency
+const pyOut = execFileSync('python3', ['-c', `
+import sys; sys.path.insert(0, 'scripts'); import apply_upgrade
+src = '<!doctype html><html><head></head><body></body></html>'
+once = apply_upgrade.install(src)
+twice = apply_upgrade.install(once)
+assert once == twice, 'Not idempotent'
+assert 'id="bcUpgradeCss"' in once and 'upgrade_shell.js' in once
+print('OK')
+`], { cwd: root, encoding: 'utf8' });
+assert.equal(pyOut.trim(), 'OK');
+
+console.log('All upgrade suite unit tests passed.');
