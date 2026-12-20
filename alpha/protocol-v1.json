@@ -1,0 +1,24 @@
+{
+  "acceptance": "Advance only to replication if at least 36 active paired months per split, no unresolved exits, net positive candidate and positive lower 95% bound on incremental return at both costs in both splits. Otherwise reject or mark insufficient. Never promote directly.",
+  "cutoff_exclusive": "2024-01-01",
+  "execution": "Adjusted next open to tenth session close including entry day. Zero on unavailable or locked open. Carry explicitly unresolved exits as a range from total loss to flat principal, never reselect. Discard whole windows straddling research partitions before ranking.",
+  "first_signal": "2013-01-01",
+  "hold_sessions": 10,
+  "holdout": "No outcome queries from 2024 on. Require independent identity, costs, benchmark and exchange calendar checks before opening holdout.",
+  "hypothesis": "Does a tight 10-session base add net return to 63-session momentum at equal signal dates?",
+  "id": "ALPHA-001.v1",
+  "max_range": 0.06,
+  "momentum_sessions": 63,
+  "pool_size": 50,
+  "population": "TejHQ NSE monthly liquidity list as of each rebalance close, EQ with INE identifier proxy. No present-day constituent filter.",
+  "sampling": "First rebalance session of each month. Require complete history, positive volume, no locked signal bar and positive momentum. Top 50 by trailing return then ISIN. Tight sleeve takes up to 5 tight names. Control takes as many highest momentum names before the tightness filter, allowing overlap. Each slot 20%, unused cash earns zero.",
+  "side_cost_bps": [
+    25,
+    50
+  ],
+  "slots": 5,
+  "status": "exploratory-only",
+  "tight_sessions": 10,
+  "uncertainty": "Paired six-month circular moving block bootstrap, 2000 draws, fixed seed. Report discovery and later diagnostic separately.",
+  "validation_start": "2020-01-01"
+}

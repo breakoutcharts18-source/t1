@@ -1,0 +1,10 @@
+__pycache__/
+*.parquet
+*.db
+*.duckdb*
+*.jsonl
+*.csv
+candidate.json
+accepted.json
+research.json
+spill/
