@@ -9,6 +9,7 @@ const BC = require('./upgrade_core.js');
 const root = path.resolve(__dirname, '..');
 const files = [
   'scripts/upgrade_core.js',
+  'scripts/today_desk.js',
   'scripts/sector_rotation.js',
   'scripts/compare_desk.js',
   'scripts/portfolio_desk.js',
@@ -24,6 +25,11 @@ const files = [
 for (const f of files) {
   execFileSync('node', ['--check', path.join(root, f)]);
 }
+// Regression checks for ISS-002 (honest regime gating claim) & ISS-003 (failed breakouts excluded)
+const alphaSrc = fs.readFileSync(path.join(root, 'scripts/alpha_view.js'), 'utf8');
+assert(!alphaSrc.includes('Improves Sharpe in both 2013–19 &amp; 2020–23') && !alphaSrc.includes('Improves Sharpe in both 2013-19'), 'ISS-002 false Sharpe claim must stay removed');
+const briefSrc = fs.readFileSync(path.join(root, 'scripts/alerts_briefing.js'), 'utf8');
+assert(briefSrc.includes('!x.stale && !x.failed && !x.excluded'), 'ISS-003 failed breakout exclusion must remain active');
 
 // 2. Pearson correlation & correlation matrix
 const xs = [0.01, 0.02, -0.01, 0.03, 0.0, -0.02, 0.04];

@@ -198,16 +198,42 @@
       </section>
 
       <section>
-        <h2>5. Causal Market Regime Gating &amp; Data Reconciliation</h2>
-        <p class="note">Session counts (2013–23): ${esc(regCounts)}. Gating caps exposure at 100% Strong/EarlyRecovery, 50% Mixed, 0% Weak.</p>
+        <h2>5. Causal Market Regime Gating &amp; Raw vs Anomaly-Quarantined Audit</h2>
+        <p class="note">Session counts (2013–23): ${esc(regCounts)}. Gating caps exposure at 100% Strong/EarlyRecovery, 50% Mixed, 0% Weak. <strong>Audit correction (ISS-002):</strong> gating cuts max drawdown on all 4 tested strategies in 2020–23 and lifts Sharpe in 2013–19, while slightly trimming Sharpe on BASE-MOM63 and ALPHA-TIGHT10 in 2020–23.</p>
         <div class="scroll"><table>
           <thead><tr><th>Strategy</th><th class="num">Disc Ungated</th><th class="num">Disc Gated</th><th class="num">Val Ungated</th><th class="num">Val Gated</th><th class="num">Val Util%</th></tr></thead>
           <tbody>${regRows}</tbody>
         </table></div>
+        ${(d.raw_vs_quarantined_val || []).length ? `<p class="note" style="margin-top:12px"><strong>Raw vs Anomaly-Quarantined (2020–23, EQ+BE+BZ continuity):</strong></p>
+        <div class="scroll"><table>
+          <thead><tr><th>Strategy</th><th class="num">Raw CAGR</th><th class="num">Clean CAGR</th><th class="num">Raw Sh</th><th class="num">Clean Sh</th><th class="num">Raw Kurt</th><th class="num">Clean Kurt</th><th class="num">Anom Exits (V/D)</th></tr></thead>
+          <tbody>${d.raw_vs_quarantined_val.map(r => `<tr>
+            <td><strong>${esc(r.id)}</strong></td>
+            <td class="num">${f(r.raw_cagr_pct,1)}%</td>
+            <td class="num">${f(r.clean_cagr_pct,1)}%</td>
+            <td class="num">${f(r.raw_sharpe,2)}</td>
+            <td class="num">${f(r.clean_sharpe,2)}</td>
+            <td class="num">${f(r.raw_kurt,1)}</td>
+            <td class="num">${f(r.clean_kurt,1)}</td>
+            <td class="num">${r.anomaly_exits_val} / ${r.anomaly_exits_disc}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>` : ''}
         <p class="note" style="margin-top:10px">Pre-2024 series transitions observed: ${esc((d.reconciliation.series_transitions_pre2024 || []).map(x => `${x.transition}: ${x.count}`).join(' · '))}</p>
       </section>
+      <section id="healthSec" hidden></section>
     `;
     root.hidden = false;
+    try {
+      const hr = await fetch('./alpha/reports/data_health.json', { cache: 'no-store' });
+      if (hr.ok) {
+        const h = await hr.json();
+        const hs = document.getElementById('healthSec');
+        hs.innerHTML = `<h2>6. Phase 1 Data Health &amp; Integrity Gates (${h.all_gates_passed ? 'ALL PASSED' : 'ATTENTION'})</h2>
+          <p class="note">Provider: ${esc(h.provider)} · Last verified: <strong>${esc(h.coverage?.last_verified_session)}</strong> · EQ symbols: ${h.coverage?.last_session_eq_symbols} · Delivery join: ${f(h.delivery?.eq_join_coverage_pct,1)}% (bad pct: ${h.delivery?.bad_pct_rows}) · ISIN 2012+: ${f(h.coverage?.isin_coverage_post2012_pct,2)}% · Liq-500 jumps &gt;40%: ${h.integrity?.pre2024_liq500_jumps_gt_40pct}</p>
+          <div class="scroll"><table><thead><tr><th>Gate</th><th>Result</th></tr></thead><tbody>${Object.entries(h.gates||{}).map(([k,v])=>`<tr><td><code>${esc(k)}</code></td><td><span class="pill ${v?'PROMISING':'REJECTED'}">${v?'PASS':'FAIL'}</span></td></tr>`).join('')}</tbody></table></div>`;
+        hs.hidden = false;
+      }
+    } catch {}
   } catch (err) {
     status.textContent = 'Could not load ./alpha/reports/discovery_summary.json: ' + err.message;
   }

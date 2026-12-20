@@ -50,6 +50,27 @@ class PortfolioLedgerTests(unittest.TestCase):
         self.assertGreater(res['summary']['locked_exit_delays'], 0)
         self.assertGreater(res['summary']['total_return_pct'], 60.0)
 
+    def test_anomaly_gap_and_demerger_quarantine(self):
+        # Simulate a stock that sits flat, disappears for 4 months (EQ->BE->EQ gap), then reopens +522%
+        dates = [f'2020-12-{i:02d}' for i in range(1, 6)] + [f'2021-04-{i:02d}' for i in range(26, 30)]
+        bars = {}
+        for i, d in enumerate(dates):
+            if d.startswith('2020-12'):
+                bars[d] = {'A': (100.0, 102.0, 99.0, 100.0, 10000, 1.0, 100.0, 2.0, 100.0, 5e8)}
+            else:
+                px = 622.3  # +522.3% jump across 140-day gap
+                bars[d] = {'A': (px, px * 1.01, px * 0.99, px, 10000, 1.0, px, 5.0, 300.0, 5e8)}
+        sigs = {dates[0]: [{'symbol': 'A', 'sig_close': 100.0, 'atr14': 2.0}]}
+        # Raw mode reproduces the fake windfall
+        raw = simulate_portfolio(dates, bars, sigs, max_positions=1, max_pos_weight=1.0, exit_mode='time', max_hold=5, anomaly_quarantine=False)
+        self.assertGreater(raw['summary']['total_return_pct'], 400.0)
+        self.assertEqual(raw['summary']['anomaly_exits'], 0)
+        # Quarantined mode neutralizes the fake windfall and counts the anomaly exit
+        clean = simulate_portfolio(dates, bars, sigs, max_positions=1, max_pos_weight=1.0, exit_mode='time', max_hold=5, anomaly_quarantine=True)
+        self.assertEqual(clean['summary']['anomaly_exits'], 1)
+        self.assertLess(abs(clean['summary']['total_return_pct']), 5.0)
+        self.assertEqual(clean['trades'][0]['reason'], 'anomaly_gap_quarantine')
+
 
 class ValidationStatsTests(unittest.TestCase):
     def test_fdr_and_holm(self):

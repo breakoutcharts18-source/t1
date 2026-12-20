@@ -2,9 +2,10 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  const ROUTES = ['briefing', 'sectors', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha'];
+  const ROUTES = ['today', 'briefing', 'sectors', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha'];
 
   const ICONS = {
+    today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
     briefing: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>',
     sectors: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="10" rx="1"/><rect x="13" y="3" width="8" height="6" rx="1"/><rect x="13" y="11" width="8" height="10" rx="1"/><rect x="3" y="15" width="8" height="6" rx="1"/></svg>',
@@ -31,8 +32,9 @@
     bar.id = 'hubBar';
     bar.setAttribute('aria-label', 'Analytics modules');
     bar.innerHTML = `
+      <button type="button" class="hub-btn" data-hub="today" aria-label="Today stock selections">${ICONS.today}<span>Today</span></button>
       <button type="button" class="hub-btn active" data-hub="scan" aria-label="Screener terminal">${ICONS.scan}<span>Screener</span></button>
-      <button type="button" class="hub-btn" data-hub="briefing" aria-label="Daily briefing">${ICONS.briefing}<span>Briefing</span></button>
+      <button type="button" class="hub-btn hub-desktop-only" data-hub="briefing" aria-label="Daily briefing">${ICONS.briefing}<span>Briefing</span></button>
       <button type="button" class="hub-btn" data-hub="sectors" aria-label="Sector rotation">${ICONS.sectors}<span>Sectors</span></button>
       <button type="button" class="hub-btn hub-desktop-only" data-hub="compare" aria-label="Compare stocks">${ICONS.compare}<span>Compare</span></button>
       <button type="button" class="hub-btn" data-hub="portfolio" aria-label="Portfolio tracker">${ICONS.portfolio}<span>Portfolio</span></button>
@@ -74,6 +76,7 @@
         <button type="button" class="bc-btn sm" id="bcMoreClose">Close</button>
       </div>
       <div class="bc-more-grid">
+        <button type="button" data-mhub="briefing">${ICONS.briefing}<span>Briefing</span></button>
         <button type="button" data-mhub="compare">${ICONS.compare}<span>Compare</span></button>
         <button type="button" data-mhub="flows">${ICONS.flows}<span>FII / DII</span></button>
         <button type="button" data-mhub="hub">${ICONS.hub}<span>Research Hub</span></button>
@@ -97,7 +100,7 @@
       const cur = activeRoute || 'scan';
       bar.querySelectorAll('[data-hub]').forEach(b => b.classList.toggle('active', b.dataset.hub === cur));
       more.querySelectorAll('[data-mhub]').forEach(b => b.classList.toggle('active', b.dataset.mhub === cur));
-      const moreActive = ['compare', 'flows', 'hub', 'alerts', 'alpha'].includes(cur);
+      const moreActive = ['briefing', 'compare', 'flows', 'hub', 'alerts', 'alpha'].includes(cur);
       bar.querySelector('#hubMoreBtn')?.classList.toggle('active', moreActive);
     }
 
@@ -143,6 +146,7 @@
       const query = q.trim().toLowerCase();
       const snap = BC.snapshot();
       const entries = [
+        { group: 'Views', label: 'Today — Daily Stock Selections', meta: '#today', run: () => open('today') },
         { group: 'Views', label: 'Screener & Chart', meta: 'Terminal', run: () => close() },
         { group: 'Views', label: 'Daily Market Briefing', meta: '#briefing', run: () => open('briefing') },
         { group: 'Views', label: 'Sector Rotation & Heatmap', meta: '#sectors', run: () => open('sectors') },
@@ -252,9 +256,19 @@
     window.BCHub = { open, close, openCmd, updateBadge, current: () => activeRoute };
     updateBadge();
 
-    // Respect initial deep link if present (and never fight #reload/#prices test hashes)
+    // Respect initial deep link if present (and never fight #reload/#prices test hashes).
+    // When no hash is set and automated daily_picks.json exists, land directly on Today.
     const initHash = location.hash.slice(1);
-    if (ROUTES.includes(initHash)) setTimeout(() => open(initHash, false), 60);
+    if (ROUTES.includes(initHash)) {
+      setTimeout(() => open(initHash, false), 60);
+    } else if (!initHash) {
+      fetch('./data/daily_picks.json', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => {
+          if (d && d.schema === 2 && !activeRoute && !location.hash) open('today', false);
+        })
+        .catch(() => {});
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });

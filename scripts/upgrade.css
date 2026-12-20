@@ -1045,6 +1045,115 @@ html[data-theme="dark"] .bc-toast {
   }
 }
 
+/* ---------- Today Daily Stock Selection Dashboard ---------- */
+.td-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 12px;
+}
+.td-card {
+  background: var(--bc-surface-2, var(--bc-surface));
+  border: 1px solid var(--bc-line);
+  border-radius: 10px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.td-card.td-conf {
+  border-color: var(--bc-pos, #4fd1ae);
+}
+.td-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.td-sym {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+.td-price {
+  text-align: right;
+  font-size: 12px;
+  color: var(--bc-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  white-space: nowrap;
+}
+.td-price strong {
+  color: var(--bc-ink);
+  font-size: 13.5px;
+}
+.td-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  font-size: 11.6px;
+  color: var(--bc-muted);
+  padding: 6px 8px;
+  background: var(--bc-surface);
+  border: 1px solid var(--bc-line);
+  border-radius: 7px;
+}
+.td-stats strong {
+  color: var(--bc-ink);
+}
+.td-text {
+  margin: 0;
+  font-size: 12.2px;
+  line-height: 1.45;
+  color: var(--bc-ink);
+}
+.td-dna {
+  font-size: 11.6px;
+  line-height: 1.4;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bc-accent-soft, rgba(79, 209, 174, 0.08));
+  border: 1px solid var(--bc-line);
+  color: var(--bc-ink);
+}
+.td-risk {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bc-warn, #e5a93b);
+}
+.td-meta {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bc-muted);
+}
+.td-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--bc-muted);
+}
+.td-link {
+  color: var(--bc-accent, #4fd1ae);
+  text-decoration: none;
+}
+.td-link:hover {
+  text-decoration: underline;
+}
+.td-subhead {
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+@media (max-width: 760px) {
+  .td-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------- Print Stylesheet for Daily Briefing ---------- */
 @media print {
   body.desk > *:not(#hubView) {

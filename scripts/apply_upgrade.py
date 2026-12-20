@@ -3,6 +3,7 @@ from pathlib import Path
 
 ASSETS_JS = [
     'upgrade_core.js',
+    'today_desk.js',
     'sector_rotation.js',
     'compare_desk.js',
     'portfolio_desk.js',

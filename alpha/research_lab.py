@@ -57,7 +57,7 @@ def build_feature_table(con, has_delivery: bool):
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE base_eq AS
         SELECT
-          c.t, p.date, p.symbol, p.isin,
+          c.t, p.date, p.symbol, p.isin, p.series,
           p.open * p.adj_factor_cumulative AS o,
           p.high * p.adj_factor_cumulative AS h,
           p.low  * p.adj_factor_cumulative AS l,
@@ -67,7 +67,7 @@ def build_feature_table(con, has_delivery: bool):
           p.turnover AS turn,
           p.adj_factor_cumulative AS af,
           {deliv_cols}
-          CASE WHEN m.isin IS NOT NULL THEN 1 ELSE 0 END AS in_liq500,
+          CASE WHEN p.series = 'EQ' AND m.isin IS NOT NULL THEN 1 ELSE 0 END AS in_liq500,
           m.rank AS liq_rank
         FROM prices p
         JOIN cal c ON p.date = c.date
@@ -75,8 +75,12 @@ def build_feature_table(con, has_delivery: bool):
         LEFT JOIN membership m
           ON p.isin = m.isin AND p.date BETWEEN m.rebalance_date AND m.valid_to
         {deliv_join}
-        WHERE p.series = 'EQ' AND p.date < DATE '2024-01-01'
+        WHERE p.series IN ('EQ', 'BE', 'BZ') AND p.date < DATE '2024-01-01'
           AND p.high >= p.low AND p.low > 0 AND p.volume > 0 AND p.adj_close > 0
+        QUALIFY row_number() OVER (
+          PARTITION BY p.date, p.isin
+          ORDER BY CASE p.series WHEN 'EQ' THEN 1 WHEN 'BE' THEN 2 ELSE 3 END
+        ) = 1
     """)
 
     # Rolling strictly-causal indicators per ISIN (no future bars referenced)
@@ -214,6 +218,16 @@ def run_winner_study(con, has_delivery: bool) -> dict:
             f.ret21, f.ret63, f.liq_rank,
             CASE WHEN f.cl > f.sma50 AND f.sma50 > f.sma200 THEN 1.0 ELSE 0.0 END AS trend_aligned,
             r.pct_abv50 AS breadth50,
+            CASE
+              WHEN f.prev_cl > 0 AND abs(f.cl / f.prev_cl - 1.0) > 0.40 THEN 1
+              WHEN f.prev_t IS NOT NULL AND (f.t - f.prev_t) > 10 THEN 1
+              ELSE 0
+            END AS anom_bar,
+            max(CASE
+              WHEN f.prev_cl > 0 AND abs(f.cl / f.prev_cl - 1.0) > 0.40 THEN 1
+              WHEN f.prev_t IS NOT NULL AND (f.t - f.prev_t) > 10 THEN 1
+              ELSE 0
+            END) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 60 FOLLOWING) AS fwd_anom60,
             -- Forward close-to-max-high over 20, 60, 120 sessions (only inside pre-2024!)
             max(f.h) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 20 FOLLOWING) / NULLIF(f.cl, 0) - 1 AS fwd_hi20,
             max(f.h) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 60 FOLLOWING) / NULLIF(f.cl, 0) - 1 AS fwd_hi60,
@@ -230,6 +244,7 @@ def run_winner_study(con, has_delivery: bool) -> dict:
         FROM fwd
         JOIN m_dates md ON fwd.date = md.d
         WHERE fwd_cnt >= 60 AND fwd_hi60 IS NOT NULL
+          AND anom_bar = 0 AND coalesce(fwd_anom60, 0) = 0
     """).fetchall()
 
     cols = ['date', 'liq_rank', 'rs_pct', 'rng10', 'rng20', 'atr_ratio', 'vol_dry',
@@ -333,7 +348,8 @@ def load_simulation_arrays(con):
           coalesce(hi252, 0), coalesce(piv20, 0), coalesce(prev_piv20, 0),
           coalesce(prev_cl, 0), coalesce(p_h, 0), coalesce(p_l, 0),
           coalesce(low20_prev, 0), coalesce(prev_low20, 0), coalesce(prev_sma20, 0),
-          elap63, elap126, elap252
+          elap63, elap126, elap252,
+          coalesce(t, 0), coalesce(prev_t, 0)
         FROM feat
         WHERE date >= DATE '2013-01-01' AND date < DATE '2024-01-01'
         ORDER BY date, isin
@@ -403,7 +419,11 @@ def build_signals(dates, meta_by_date, regimes, has_delivery: bool):
             hi252, piv20, ppiv20 = r[30], r[31], r[32]
             pcl, ph, pl, lo20p, plo20, psma20 = r[33], r[34], r[35], r[36], r[37], r[38]
             e63, e252 = r[39], r[41]
+            t_cur, t_prev = r[42], r[43]
             if e63 != 63 or sma50 <= 0 or atr <= 0 or h <= l:
+                continue
+            # Exclude fresh entries on unadjusted jump or multi-week gap bars
+            if (pcl > 0 and abs(cl / pcl - 1.0) > 0.40) or (t_prev > 0 and (t_cur - t_prev) > 10):
                 continue
             rvol = vol / av20p if av20p > 0 else 0
             trend = cl > sma50 and sma200 > 0 and sma50 > sma200
@@ -583,11 +603,13 @@ def main():
     n_trials = len(strategies)
 
     battery = []
+    raw_vs_clean = []
     val_pvals = []
     for name, cfg in strategies.items():
-        d_res = simulate_portfolio(disc_dates, bars_by_date, sigs[name], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1)
-        v_res = simulate_portfolio(val_dates, bars_by_date, sigs[name], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1)
-        v_stress = simulate_portfolio(val_dates, bars_by_date, sigs[name], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm2)
+        d_res = simulate_portfolio(disc_dates, bars_by_date, sigs[name], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1, anomaly_quarantine=True)
+        v_res = simulate_portfolio(val_dates, bars_by_date, sigs[name], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1, anomaly_quarantine=True)
+        v_raw = simulate_portfolio(val_dates, bars_by_date, sigs[name], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1, anomaly_quarantine=False)
+        v_stress = simulate_portfolio(val_dates, bars_by_date, sigs[name], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm2, anomaly_quarantine=True)
         pv = two_sided_mean_pvalue(v_res['daily_returns'], block=15)
         dsr = deflated_sharpe_ratio(v_res['daily_returns'], n_trials=n_trials)
         val_pvals.append(pv)
@@ -600,6 +622,19 @@ def main():
             'val_p_raw': round(pv, 5),
             'val_dsr': round(dsr['dsr'], 3),
             'val_sr_star_ann': round(dsr['sr_star_ann'], 3),
+        })
+        raw_vs_clean.append({
+            'id': name,
+            'raw_cagr_pct': v_raw['summary']['cagr_pct'],
+            'clean_cagr_pct': v_res['summary']['cagr_pct'],
+            'raw_sharpe': v_raw['summary']['sharpe'],
+            'clean_sharpe': v_res['summary']['sharpe'],
+            'raw_kurt': v_raw['summary']['kurt'],
+            'clean_kurt': v_res['summary']['kurt'],
+            'raw_max_dd_pct': v_raw['summary']['max_dd_pct'],
+            'clean_max_dd_pct': v_res['summary']['max_dd_pct'],
+            'anomaly_exits_val': v_res['summary']['anomaly_exits'],
+            'anomaly_exits_disc': d_res['summary']['anomaly_exits'],
         })
 
     qs = bh_fdr(val_pvals)
@@ -615,6 +650,7 @@ def main():
             else 'REJECTED'
         )
     battery.sort(key=lambda r: r['validation_2020_2023_1x']['sharpe'], reverse=True)
+    raw_vs_clean.sort(key=lambda r: abs(r['raw_kurt'] - r['clean_kurt']), reverse=True)
 
     # Exit & Stop architecture ablation on BASE-MOM63 + best non-benchmark strategy
     print('Running exit & stop architecture ablation...', flush=True)
@@ -628,19 +664,19 @@ def main():
             ('atr_trail_atrstop', 'atr', 'atr_trail', 120, None),
             ('target2R_pct7', 'fixed_pct', 'time', 60, 2.0),
         ]:
-            v = simulate_portfolio(val_dates, bars_by_date, sigs[target_strat], max_positions=10, max_pos_weight=0.10, exit_mode=exit_m, max_hold=hold, stop_mode=stop_m, target_r=tgt_r, costs=cm1)
+            v = simulate_portfolio(val_dates, bars_by_date, sigs[target_strat], max_positions=10, max_pos_weight=0.10, exit_mode=exit_m, max_hold=hold, stop_mode=stop_m, target_r=tgt_r, costs=cm1, anomaly_quarantine=True)
             ablation.append({'strategy': target_strat, 'variant': label, 'cagr_pct': v['summary']['cagr_pct'], 'max_dd_pct': v['summary']['max_dd_pct'], 'sharpe': v['summary']['sharpe'], 'calmar': v['summary']['calmar'], 'win_rate_pct': v['summary']['win_rate_pct'], 'avg_hold_days': v['summary']['avg_hold_days'], 'top5_share_pct': v['summary']['top5_gross_win_share_pct']})
 
-    # Regime-gated cash exposure test on BASE-MOM63 and ALPHA-52WH
+    # Regime-gated cash exposure test on BASE-MOM63 and key swing strategies
     print('Running causal regime-gated exposure test...', flush=True)
     gated_exp = {d: (1.0 if regimes.get(d) in ('Strong', 'EarlyRecovery') else 0.5 if regimes.get(d) == 'Mixed' else 0.0) for d in dates}
     regime_tests = []
     for target_strat in ['BASE-MOM63', 'ALPHA-52WH', 'ALPHA-TIGHT10', 'ALPHA-DELIV']:
         cfg = strategies[target_strat]
-        ung_d = simulate_portfolio(disc_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1)
-        gat_d = simulate_portfolio(disc_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], regime_exposure=gated_exp, costs=cm1)
-        ung = simulate_portfolio(val_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1)
-        gat = simulate_portfolio(val_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], regime_exposure=gated_exp, costs=cm1)
+        ung_d = simulate_portfolio(disc_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1, anomaly_quarantine=True)
+        gat_d = simulate_portfolio(disc_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], regime_exposure=gated_exp, costs=cm1, anomaly_quarantine=True)
+        ung = simulate_portfolio(val_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1, anomaly_quarantine=True)
+        gat = simulate_portfolio(val_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], regime_exposure=gated_exp, costs=cm1, anomaly_quarantine=True)
         regime_tests.append({
             'strategy': target_strat,
             'ungated_disc': {k: ung_d['summary'][k] for k in ('cagr_pct', 'max_dd_pct', 'sharpe', 'calmar', 'avg_utilization_pct')},
@@ -649,7 +685,7 @@ def main():
             'regime_gated_val': {k: gat['summary'][k] for k in ('cagr_pct', 'max_dd_pct', 'sharpe', 'calmar', 'avg_utilization_pct')},
         })
 
-    # Randomized-entry exposure-matched baseline (50 Monte Carlo draws on validation dates)
+    # Randomized-entry exposure-matched baseline (30 Monte Carlo draws on validation dates)
     rng = random.Random(2026)
     rand_cagrs, rand_sharpes = [], []
     for _ in range(30):
@@ -662,16 +698,23 @@ def main():
                 if pool:
                     picks = rng.sample(pool, min(10, len(pool)))
                     rsig[d] = [{'symbol': r[1], 'sig_close': r[5], 'atr14': r[9]} for r in picks]
-        rr = simulate_portfolio(val_dates, bars_by_date, rsig, max_positions=10, max_pos_weight=0.10, exit_mode='time', max_hold=21, stop_mode='none', costs=cm1)
+        rr = simulate_portfolio(val_dates, bars_by_date, rsig, max_positions=10, max_pos_weight=0.10, exit_mode='time', max_hold=21, stop_mode='none', costs=cm1, anomaly_quarantine=True)
         rand_cagrs.append(rr['summary']['cagr_pct'])
         rand_sharpes.append(rr['summary']['sharpe'])
 
     report = {
+        'schema': 2,
         'generated_at_utc': datetime.now(timezone.utc).isoformat(),
         'source_revision': manifest['revision'],
         'holdout_cutoff_exclusive': HOLDOUT_CUTOFF,
         'holdout_status': 'SEALED — zero outcome queries run on 2024-01-01 onward',
         'delivery_data_included': has_delivery,
+        'anomaly_quarantine': {
+            'enabled': True,
+            'series_continuity': 'EQ+BE+BZ deduplicated for held marks/exits; EQ-only for fresh entries',
+            'entry_guard': 'Exclude bars with |1d r| > 40% or > 10-session gap',
+            'exit_guard': 'Quarantine |open/last_close - 1| > 45% or > 21-calendar-day jump at last_close',
+        },
         'reconciliation': recon,
         'regime_session_counts_2013_2023': regime_counts,
         'random_baseline_val_30_runs': {
@@ -680,6 +723,7 @@ def main():
             'median_sharpe': round(statistics.median(rand_sharpes), 3),
         },
         'strategy_battery': battery,
+        'raw_vs_quarantined_val': raw_vs_clean,
         'exit_stop_ablation_val': ablation,
         'regime_gating_val': regime_tests,
         'winner_reverse_engineering': winners,
@@ -692,7 +736,7 @@ def main():
     with (root / 'registry.jsonl').open('a', encoding='utf-8') as f:
         f.write(json.dumps({
             'at': report['generated_at_utc'],
-            'kind': 'ALPHA-LAB-BATTERY-v1',
+            'kind': 'ALPHA-LAB-BATTERY-v2-QUARANTINED',
             'revision': manifest['revision'],
             'holdout_sealed': HOLDOUT_CUTOFF,
             'delivery_included': has_delivery,

@@ -75,9 +75,13 @@
     const topSectors = snap.sectors.slice(0, 4);
     const laggingSectors = [...snap.sectors].reverse().slice(0, 3);
     const candidates = [...snap.active]
-      .filter(x => !x.stale && (x.vcp || x.ready || x.triggered || (x.rs >= 85 && x.near >= -12)))
+      .filter(x => !x.stale && !x.failed && !x.excluded && (x.vcp || x.ready || x.triggered || (x.rs >= 85 && x.near >= -12)))
       .sort((a, b) => (b.score || 0) - (a.score || 0) || (b.rs || 0) - (a.rs || 0))
       .slice(0, 12);
+    const failedList = [...snap.active]
+      .filter(x => !x.stale && !x.excluded && x.failed)
+      .sort((a, b) => (b.rs || 0) - (a.rs || 0))
+      .slice(0, 6);
     const eventsData = BC.getModule('hub')?.loadEvents?.().events || [];
     const notableEvents = eventsData
       .filter(e => e.tags.includes('order_win') || e.tags.includes('capacity_expansion') || snap.watchlist.has(e.symbol))
@@ -88,9 +92,9 @@
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Daily Digest ${snap.isDemo ? '· Sample prices' : '· ' + BC.esc(snap.latest)}</div>
+          <div class="bc-eyebrow">Daily Digest ${snap.isDemo ? '· Sample prices (NOT live market)' : '· ' + BC.esc(snap.latest)}</div>
           <h1>Market Briefing</h1>
-          <p class="bc-sub">Executive snapshot combining breadth regime, sector rotation, priority setups, triggered alerts, corporate filings, and institutional deals.</p>
+          <p class="bc-sub">Executive snapshot combining breadth regime, sector rotation, priority setups (failed breakouts strictly excluded), triggered alerts, corporate filings, and institutional deals.</p>
         </div>
         <div class="bc-head-actions bc-no-print">
           <button class="bc-btn" id="bcBriefCopy">Copy Markdown</button>
@@ -98,6 +102,7 @@
         </div>
       </div>
 
+      ${snap.isDemo ? `<div class="bc-note warn"><strong>SAMPLE DATA ONLY:</strong> Displaying synthetic demo prices. Open <strong>Today</strong> for the latest automated server-side NSE shortlist, or click <strong>Sync</strong> in the Screener.</div>` : ''}
       ${triggered.length ? `<div class="bc-note warn"><strong>${triggered.length} alert(s) triggered:</strong> ${triggered.slice(0, 4).map(a => `<button class="bc-link-sym" style="color:inherit;text-decoration:underline;margin-right:10px" data-open="${BC.esc(a.symbol || '')}">${BC.esc(a.symbol || a.screenName)} (${BC.esc(a.note)})</button>`).join('')} <button class="bc-btn sm" id="bcBriefGoAlerts" style="margin-left:6px">Manage Alerts</button></div>` : ''}
 
       <section class="bc-panel">
@@ -131,6 +136,7 @@
               <td class="num ${BC.clsSign(x.gap)}">${BC.fmtSigned(x.gap, 1, '%')}</td>
             </tr>`).join('')}</tbody>
           </table></div>`}
+          ${failedList.length ? `<div class="bc-note warn" style="margin-top:10px"><strong>Excluded (Failed Breakouts):</strong> ${failedList.map(x => `<button class="bc-link-sym" style="color:inherit;text-decoration:underline;margin-right:8px" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button>`).join('')}</div>` : ''}
         </section>
 
         <section class="bc-panel">

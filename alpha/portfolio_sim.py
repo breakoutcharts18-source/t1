@@ -9,6 +9,7 @@ Guarantees:
 - Full statutory Indian cash-equity delivery costs + liquidity-tiered slippage.
 """
 from dataclasses import dataclass
+from datetime import date as dt_date
 import math
 import statistics
 from costs import CostModel, conservative_stop_target_fill, is_tradable_bar
@@ -32,6 +33,7 @@ class Position:
     pending_exit: str | None = None
     unresolved: bool = False
     last_close: float = 0.0
+    last_date: str = ''
     exit_mode: str = 'time'
 
 
@@ -52,12 +54,18 @@ def simulate_portfolio(
     target_r: float | None = None,
     regime_exposure: dict[str, float] | None = None,
     costs: CostModel | None = None,
+    anomaly_quarantine: bool = True,
+    max_jump_pct: float = 0.45,
+    max_cal_gap_days: int = 21,
 ) -> dict:
     """Run daily simulation over sorted `dates`.
 
     bar tuple format: (open, high, low, close, volume, adj_factor, raw_close, atr14, sma20, avg_turn_20)
     All prices passed into signal & fill logic should be consistently scaled (adjusted for return continuity;
     avg_turn_20 is raw INR turnover for slippage tiering).
+    When anomaly_quarantine=True, unadjusted corporate-action jumps (|open/last_close - 1| > max_jump_pct)
+    or prolonged data gaps (> max_cal_gap_days with jump) are quarantined at last_close and counted in
+    anomaly_exits rather than silently distorting Sharpe/kurtosis.
     """
     cm = costs or CostModel()
     cash = float(initial_capital)
@@ -71,15 +79,19 @@ def simulate_portfolio(
     total_sell_notional = 0.0
     missed_entries = 0
     locked_exit_delays = 0
+    anomaly_exits = 0
     unresolved_end = 0
+    date_ord = {dt: dt_date.fromisoformat(dt).toordinal() for dt in dates}
 
     prev_eq = initial_capital
 
     for d_idx, d in enumerate(dates):
         day_bars = bars_by_date.get(d, {})
+        d_ord = date_ord[d]
         exp_cap = 1.0 if regime_exposure is None else max(0.0, min(1.0, regime_exposure.get(d, 1.0)))
 
         # 1. Execute pending exits scheduled from prior close (e.g., SMA exit, max hold, signal exit)
+        #    and quarantine unadjusted corporate-action/suspension jumps on open.
         for sym in list(positions.keys()):
             pos = positions[sym]
             bar = day_bars.get(sym)
@@ -90,9 +102,23 @@ def simulate_portfolio(
                 if pos.pending_exit:
                     locked_exit_delays += 1
                 pos.last_close = c if math.isfinite(c) and c > 0 else pos.last_close
+                pos.last_date = d
                 continue
-            if pos.pending_exit:
-                gross = o * pos.qty
+            exit_reason = pos.pending_exit
+            fill_px = o
+            if anomaly_quarantine and pos.last_close > 0:
+                jump = abs(o / pos.last_close - 1.0)
+                gap_days = d_ord - date_ord.get(pos.last_date, d_ord)
+                if jump > max_jump_pct:
+                    exit_reason = 'anomaly_gap_quarantine' if gap_days > max_cal_gap_days else 'anomaly_action_quarantine'
+                    fill_px = pos.last_close
+                    anomaly_exits += 1
+                elif gap_days > max_cal_gap_days:
+                    exit_reason = 'series_gap_exit'
+                    fill_px = o
+                    anomaly_exits += 1
+            if exit_reason:
+                gross = fill_px * pos.qty
                 fee = cm.sell_cost(gross, pos.avg_turnover)
                 cash += gross - fee
                 total_sell_notional += gross
@@ -101,9 +127,9 @@ def simulate_portfolio(
                 r_mult = net_pnl / (pos.initial_risk_per_share * pos.qty) if pos.initial_risk_per_share > 0 else None
                 closed_trades.append({
                     'symbol': sym, 'entry_date': pos.entry_date, 'exit_date': d,
-                    'qty': pos.qty, 'entry_px': pos.entry_price, 'exit_px': o,
+                    'qty': pos.qty, 'entry_px': pos.entry_price, 'exit_px': fill_px,
                     'pnl': net_pnl, 'ret': ret, 'r_mult': r_mult,
-                    'bars': pos.bars_held, 'reason': pos.pending_exit,
+                    'bars': pos.bars_held, 'reason': exit_reason,
                 })
                 del positions[sym]
 
@@ -179,7 +205,7 @@ def simulate_portfolio(
                     symbol=sym, entry_date=d, entry_price=o, entry_cost=fee, qty=qty,
                     stop_px=stop_px, target_px=target_px, peak_high=o, bars_held=1,
                     max_hold=max_hold, avg_turnover=aturn or 1e8,
-                    initial_risk_per_share=risk_per_share, last_close=o, exit_mode=exit_mode,
+                    initial_risk_per_share=risk_per_share, last_close=o, last_date=d, exit_mode=exit_mode,
                 )
         pending_entries = []
 
@@ -195,6 +221,7 @@ def simulate_portfolio(
             if not tradable:
                 if math.isfinite(c) and c > 0:
                     pos.last_close = c
+                pos.last_date = d
                 if not is_entry_bar:
                     pos.bars_held += 1
                 if pos.bars_held >= pos.max_hold:
@@ -206,6 +233,7 @@ def simulate_portfolio(
                 pos.bars_held += 1
             pos.peak_high = max(pos.peak_high, h)
             pos.last_close = c
+            pos.last_date = d
 
             reason, fill_px = conservative_stop_target_fill(o, h, l, pos.stop_px, pos.target_px, is_entry_bar=is_entry_bar)
             if reason and fill_px is not None:
@@ -259,6 +287,7 @@ def simulate_portfolio(
     summary = summarize_portfolio(
         initial_capital, equity_curve, daily_returns, closed_trades, util_samples,
         total_buy_notional, total_sell_notional, missed_entries, locked_exit_delays, unresolved_end,
+        anomaly_exits,
     )
     return {'summary': summary, 'trades': closed_trades, 'equity': equity_curve, 'daily_returns': daily_returns}
 
@@ -274,6 +303,7 @@ def summarize_portfolio(
     missed_entries: int,
     locked_exit_delays: int,
     unresolved_end: int,
+    anomaly_exits: int = 0,
 ) -> dict:
     if not equity_curve:
         return {}
@@ -386,6 +416,7 @@ def summarize_portfolio(
         'net_pnl_ex_top5': round(net_without_top5, 2),
         'missed_entries': missed_entries,
         'locked_exit_delays': locked_exit_delays,
+        'anomaly_exits': anomaly_exits,
         'unresolved_end': unresolved_end,
         'yearly_pct': yearly,
     }

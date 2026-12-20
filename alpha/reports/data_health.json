@@ -1,0 +1,147 @@
+{
+  "all_gates_passed": true,
+  "archive_manifest_sha256": "35f33d16db83fba9248c2eca0d4bc27e2978b9ba52d726aa5a87f9139c33a046",
+  "coverage": {
+    "delisted_or_vanished_liq500_pre2024": 386,
+    "first_session": "2010-01-04",
+    "identity_intervals": 5007,
+    "isin_coverage_post2012_pct": 100.0,
+    "last_session_eq_symbols": 2703,
+    "last_verified_session": "2026-10-30",
+    "membership_snapshots": 195,
+    "missing_isin_post2012": 0,
+    "missing_isin_pre2012": 13821,
+    "recent_20d_median_eq_symbols": 2694,
+    "series_rows": {
+      "BE": 573150,
+      "BZ": 68494,
+      "EQ": 6688640
+    },
+    "total_eq_symbols_seen": 4174,
+    "total_sessions": 4177
+  },
+  "delivery": {
+    "available": true,
+    "bad_pct_rows": 0,
+    "bad_qty_rows": 0,
+    "eq_join_coverage_pct": 100.0,
+    "first_session": "2010-01-04",
+    "last_session": "2026-10-30",
+    "manifest_sha256": "ce0e16656c30afa90db4c77894b560c1d438c56df9e1d8298a8587c19dcdf64c",
+    "partitions": 17,
+    "rows": 6688762,
+    "sessions": 4177
+  },
+  "gates": {
+    "delivery_bounds_valid": true,
+    "holdout_2024_sealed_in_research": true,
+    "isin_post2012_gt_99pct": true,
+    "latest_eq_coverage_healthy": true,
+    "no_thin_dates_post2012": true,
+    "zero_bad_ohlc_eq_be_bz": true,
+    "zero_duplicate_eq_keys": true
+  },
+  "generated_at_utc": "2026-12-20T19:11:06.457725+00:00",
+  "integrity": {
+    "bad_ohlc_all_series": 0,
+    "calendar_gaps_gt_5d": [
+      {
+        "calendar_days": 6,
+        "date": "2014-10-07",
+        "prev_date": "2014-10-01"
+      }
+    ],
+    "corporate_actions_by_type": {
+      "agm": 10984,
+      "bonus": 590,
+      "buyback": 352,
+      "demerger": 121,
+      "dividend": 21434,
+      "merger": 4,
+      "other": 222,
+      "rights": 352,
+      "split": 667
+    },
+    "duplicate_eq_keys": 0,
+    "pre2024_gap_driven_jumps": 28,
+    "pre2024_liq500_continuity_gaps_gt_14d": 226,
+    "pre2024_liq500_jumps_gt_40pct": 54,
+    "pre2024_liq500_jumps_gt_60pct": 27,
+    "series_transitions_pre2024": [
+      {
+        "count": 6317,
+        "transition": "EQ->BE"
+      },
+      {
+        "count": 6200,
+        "transition": "BE->EQ"
+      },
+      {
+        "count": 172,
+        "transition": "BE->BZ"
+      },
+      {
+        "count": 117,
+        "transition": "EQ->BZ"
+      },
+      {
+        "count": 38,
+        "transition": "BZ->BE"
+      },
+      {
+        "count": 28,
+        "transition": "BZ->EQ"
+      }
+    ],
+    "thin_eq_dates": [
+      {
+        "date": "2010-05-16",
+        "eq_rows": 7
+      },
+      {
+        "date": "2012-11-11",
+        "eq_rows": 14
+      }
+    ]
+  },
+  "price_separation": {
+    "executable_prices": "raw open/high/low/close/turnover (unscaled; used for turnover tiering & ticket sizing)",
+    "research_prices": "adj_close & open/high/low * adj_factor_cumulative (split/bonus/dividend scaled)",
+    "unadjusted_events_caveat": "829 demerger/rights/merger/buyback action rows are NOT scaled in TejHQ; quarantine |1d r|>40% & >14d gaps."
+  },
+  "provider": "tejhq/indian-markets (Hugging Face pinned archive)",
+  "provider_revision": "8b4159592443c6773da8aa602d93e8ba9bf046a6",
+  "provider_updated": "2026-12-18T20:28:36.000Z",
+  "providers_matrix": [
+    {
+      "cost": "Free",
+      "name": "TejHQ HuggingFace Parquet",
+      "rights": "Personal research; no raw redistribution",
+      "role": "Primary historical research (2010\u2013lagged)",
+      "status": "VERIFIED"
+    },
+    {
+      "cost": "Free",
+      "name": "EkDost NSE Bhavcopy Mirror",
+      "rights": "Public exchange bhavcopy mirror",
+      "role": "Automated daily EOD selection input",
+      "status": "ACTIVE_IN_CI"
+    },
+    {
+      "cost": "Free",
+      "name": "NSE Archives Bhavcopy",
+      "rights": "Exchange terms apply",
+      "role": "Fallback daily verification & fingerprints",
+      "status": "FALLBACK"
+    },
+    {
+      "cost": "Free",
+      "name": "Yahoo Finance Worker Proxy",
+      "rights": "Display only; never backtest or splice",
+      "role": "Selected-symbol optional display quote only",
+      "status": "OPTIONAL_DISPLAY"
+    }
+  ],
+  "redistribution_policy": "Private research archive only. Zero raw prices/trades published to GitHub.",
+  "schema": 2
+}

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*$py.class
+_site/
+.trial/
+public-market/
+.DS_Store
+*.log
+*.parquet
+accepted.json
+candidate.json
+delivery_manifest.json
+experiments.jsonl
+registry.jsonl
+spill/

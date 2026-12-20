@@ -3,6 +3,7 @@
   'use strict';
   const BC = window.BC;
   let cachedReport = null;
+  let cachedHealth = null;
   let loadError = '';
   let loading = false;
 
@@ -10,12 +11,19 @@
     if (cachedReport || loading) return;
     loading = true;
     try {
-      const r = await fetch('./alpha/reports/discovery_summary.json', { cache: 'no-store' });
-      if (!r.ok) throw Error('HTTP ' + r.status);
-      cachedReport = await r.json();
-      loadError = '';
-    } catch (e) {
-      loadError = e.message || 'Unavailable';
+      const [rRes, hRes] = await Promise.allSettled([
+        fetch('./alpha/reports/discovery_summary.json', { cache: 'no-store' }),
+        fetch('./alpha/reports/data_health.json', { cache: 'no-store' }),
+      ]);
+      if (rRes.status === 'fulfilled' && rRes.value.ok) {
+        cachedReport = await rRes.value.json();
+        loadError = '';
+      } else {
+        loadError = rRes.status === 'fulfilled' ? ('HTTP ' + rRes.value.status) : (rRes.reason?.message || 'Unavailable');
+      }
+      if (hRes.status === 'fulfilled' && hRes.value.ok) {
+        cachedHealth = await hRes.value.json();
+      }
     } finally {
       loading = false;
       if (window.BCHub?.current() === 'alpha') render(host);
@@ -26,7 +34,7 @@
     if (!cachedReport && !loadError) {
       host.innerHTML = `<div class="bc-page">
         <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA · 2013–2023 Empirical Lab</div><h1>Quantitative Research Lab</h1></div></div>
-        <div class="bc-empty">Loading verified aggregate report…</div>
+        <div class="bc-empty">Loading verified aggregate report &amp; Data Health gates…</div>
       </div>`;
       ensureReport(host);
       return;
@@ -48,49 +56,75 @@
     }
 
     const d = cachedReport;
+    const h = cachedHealth;
     const rb = d.random_baseline_val_30_runs || {};
     const fb = d.false_breakout_model || {};
     const pillCls = s => s === 'PROMISING' ? 'pos' : s === 'REJECTED' ? 'neg' : s === 'WEAK_OR_NOISE' ? 'warn' : '';
+    const gatesRows = h ? Object.entries(h.gates || {}).map(([k, v]) => `<tr>
+      <td><code>${BC.esc(k)}</code></td>
+      <td><span class="bc-pill ${v ? 'pos' : 'neg'}">${v ? 'PASS' : 'FAIL'}</span></td>
+    </tr>`).join('') : '';
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">Project ALPHA · Holdout 2024+ Sealed · Rev ${BC.esc(String(d.source_revision || '').slice(0, 10))}</div>
           <h1>Quantitative Research Lab</h1>
-          <p class="bc-sub">Aggregate-only evidence from the 2013–2023 NSE liquid-500 cash-equity archive (official delivery-% included, statutory Indian delivery costs, circuit locks, BH-FDR, and Deflated Sharpe Ratio). Zero raw prices or personal records published.</p>
+          <p class="bc-sub">Aggregate-only evidence from the 2013–2023 NSE liquid-500 cash-equity archive (EQ+BE+BZ continuity, anomaly quarantine, official delivery-%, statutory Indian delivery costs, circuit locks, BH-FDR, and Deflated Sharpe Ratio). Zero raw prices or personal records published.</p>
         </div>
         ${headerActions}
       </div>
 
-      <div class="bc-note info"><strong>HOLDOUT SEALED:</strong> ${BC.esc(d.holdout_status)}. Run the browser <strong>Edge Lab</strong> button above to test false-breakout models, entry/stop/exit grids, and sector × setup matrices on your locally loaded prices.</div>
+      <div class="bc-note info"><strong>HOLDOUT SEALED:</strong> ${BC.esc(d.holdout_status)}. <strong>Honest Benchmark Note:</strong> In 2020–23, equal-weight liquid-500 returned <strong>+33.1%</strong> (random median <strong>${BC.fmt(rb.median_cagr_pct, 1)}%</strong>); swing setups add value primarily through <strong>drawdown control &amp; Sharpe</strong>, not raw bull-market CAGR outperformance.</div>
 
       <div class="bc-kpis">
         <div class="bc-kpi"><small>Strategies Tested</small><strong>${d.strategy_battery.length}</strong><span>BH-FDR &amp; DSR penalized</span></div>
         <div class="bc-kpi"><small>Random Baseline (2020–23)</small><strong>${BC.fmt(rb.median_cagr_pct, 1)}%</strong><span>p95 ${BC.fmt(rb.p95_cagr_pct, 1)}% · Sh ${BC.fmt(rb.median_sharpe, 2)}</span></div>
         <div class="bc-kpi"><small>Winner Obs. (2013–23)</small><strong>${d.winner_reverse_engineering.observations.toLocaleString('en-IN')}</strong><span>${d.winner_reverse_engineering.winners_60d_30pct.toLocaleString('en-IN')} hit +30% in 60d</span></div>
-        <div class="bc-kpi"><small>False-Breakout AUC</small><strong>${fb.ok ? BC.fmt(fb.test_auc, 3) : '—'}</strong><span>vs ext ${fb.ok ? BC.fmt(fb.ext_only_baseline_auc, 3) : '—'} · ${fb.beats_baseline ? 'BEATS' : 'UNCALIBRATED'}</span></div>
+        <div class="bc-kpi"><small>False-Breakout AUC</small><strong>${fb.ok ? BC.fmt(fb.test_auc, 3) : '—'}</strong><span>vs ext ${fb.ok ? BC.fmt(fb.ext_only_baseline_auc, 3) : '—'} · ${fb.beats_baseline ? 'BEATS' : 'REJECTED (Brier)'}</span></div>
         <div class="bc-kpi"><small>Delivery-% Data</small><strong class="bc-pos">${d.delivery_data_included ? 'ACTIVE' : 'OFF'}</strong><span>17 yrs official NSE delivery</span></div>
       </div>
 
+      ${h ? `<section class="bc-panel">
+        <div class="bc-panel-head"><h2>Phase 1 Data Health &amp; Integrity Gates</h2><span class="bc-pill ${h.all_gates_passed ? 'pos' : 'neg'}">${h.all_gates_passed ? 'ALL 7 GATES PASSED' : 'GATE FAILURE'}</span></div>
+        <div class="bc-grid-2">
+          <div>
+            <p class="td-meta"><strong>Provider:</strong> ${BC.esc(h.provider)} · Last verified: <strong>${BC.esc(h.coverage?.last_verified_session)}</strong> · EQ symbols: <strong>${h.coverage?.last_session_eq_symbols}</strong> (${h.coverage?.total_sessions} sessions)</p>
+            <p class="td-meta" style="margin-top:6px"><strong>Delivery-%:</strong> ${BC.fmt(h.delivery?.eq_join_coverage_pct, 1)}% EQ join coverage · Bad pct rows: <strong>${h.delivery?.bad_pct_rows}</strong> · Bad qty: <strong>${h.delivery?.bad_qty_rows}</strong></p>
+            <p class="td-meta" style="margin-top:6px"><strong>ISIN (2012+):</strong> ${BC.fmt(h.coverage?.isin_coverage_post2012_pct, 2)}% (missing pre-2012: ${h.coverage?.missing_isin_pre2012}) · Vanished/delisted liq-500 pre-2024: <strong>${h.coverage?.delisted_or_vanished_liq500_pre2024}</strong></p>
+            <p class="td-meta" style="margin-top:6px"><strong>Anomalies audited:</strong> ${h.integrity?.pre2024_liq500_jumps_gt_40pct} liquid-500 jumps &gt;40% (${h.integrity?.pre2024_gap_driven_jumps} gap-driven), ${h.integrity?.pre2024_liq500_continuity_gaps_gt_14d} gaps &gt;14d, ${h.integrity?.thin_eq_dates?.length} thin dates (&lt;500 EQ).</p>
+            <p class="td-meta" style="margin-top:6px">${BC.esc(h.price_separation?.unadjusted_events_caveat || '')}</p>
+          </div>
+          <div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Integrity Gate</th><th>Status</th></tr></thead>
+            <tbody>${gatesRows}</tbody>
+          </table></div>
+        </div>
+      </section>` : ''}
+
       <section class="bc-panel">
-        <div class="bc-panel-head"><h2>Causal Market-Breadth Regime Gating (100% Strong / 50% Mixed / 0% Weak)</h2><span class="bc-panel-meta">Improves Sharpe in both 2013–19 &amp; 2020–23</span></div>
+        <div class="bc-panel-head"><h2>Causal Market-Breadth Regime Gating (100% Strong / 50% Mixed / 0% Weak)</h2><span class="bc-panel-meta">Cuts drawdown in 2020–23; Sharpe mixed across strategies</span></div>
+        <p class="td-meta" style="margin-bottom:8px">Audit correction (ISS-002): Earlier UI header overstated uniform Sharpe improvement. Exact quarantined results below show gating cuts max drawdown on all 4 tested strategies in 2020–23 and lifts Sharpe strongly in 2013–19, while slightly trimming Sharpe on BASE-MOM63 and ALPHA-TIGHT10 in 2020–23.</p>
         <div class="bc-table-wrap"><table class="bc-table">
           <thead><tr><th>Strategy</th><th class="num">2013–19 Ungated</th><th class="num">2013–19 Gated</th><th class="num">2020–23 Ungated</th><th class="num">2020–23 Gated</th><th class="num">Val Util%</th></tr></thead>
-          <tbody>${(d.regime_gating_val || []).map(r => `<tr>
-            <td><strong>${BC.esc(r.strategy)}</strong></td>
-            <td class="num">${r.ungated_disc ? `${BC.fmt(r.ungated_disc.cagr_pct, 1)}% / <span class="bc-neg">${BC.fmt(r.ungated_disc.max_dd_pct, 1)}%</span> (Sh ${BC.fmt(r.ungated_disc.sharpe, 2)})` : '—'}</td>
-            <td class="num">${r.regime_gated_disc ? `<span class="bc-pos">${BC.fmt(r.regime_gated_disc.cagr_pct, 1)}%</span> / <span class="bc-neg">${BC.fmt(r.regime_gated_disc.max_dd_pct, 1)}%</span> (Sh ${BC.fmt(r.regime_gated_disc.sharpe, 2)})` : '—'}</td>
-            <td class="num">${BC.fmt(r.ungated_val.cagr_pct, 1)}% / <span class="bc-neg">${BC.fmt(r.ungated_val.max_dd_pct, 1)}%</span> (Sh ${BC.fmt(r.ungated_val.sharpe, 2)})</td>
-            <td class="num"><span class="bc-pos">${BC.fmt(r.regime_gated_val.cagr_pct, 1)}%</span> / <span class="bc-neg">${BC.fmt(r.regime_gated_val.max_dd_pct, 1)}%</span> (Sh ${BC.fmt(r.regime_gated_val.sharpe, 2)})</td>
-            <td class="num">${BC.fmt(r.regime_gated_val.avg_utilization_pct, 1)}%</td>
-          </tr>`).join('')}</tbody>
+          <tbody>${(d.regime_gating_val || []).map(r => {
+            const shCls = (a, b) => b > a ? 'bc-pos' : b < a ? 'bc-neg' : '';
+            return `<tr>
+              <td><strong>${BC.esc(r.strategy)}</strong></td>
+              <td class="num">${r.ungated_disc ? `${BC.fmt(r.ungated_disc.cagr_pct, 1)}% / <span class="bc-neg">${BC.fmt(r.ungated_disc.max_dd_pct, 1)}%</span> (Sh ${BC.fmt(r.ungated_disc.sharpe, 2)})` : '—'}</td>
+              <td class="num">${r.regime_gated_disc ? `${BC.fmt(r.regime_gated_disc.cagr_pct, 1)}% / <span class="bc-neg">${BC.fmt(r.regime_gated_disc.max_dd_pct, 1)}%</span> (<span class="${shCls(r.ungated_disc?.sharpe, r.regime_gated_disc.sharpe)}">Sh ${BC.fmt(r.regime_gated_disc.sharpe, 2)}</span>)` : '—'}</td>
+              <td class="num">${BC.fmt(r.ungated_val.cagr_pct, 1)}% / <span class="bc-neg">${BC.fmt(r.ungated_val.max_dd_pct, 1)}%</span> (Sh ${BC.fmt(r.ungated_val.sharpe, 2)})</td>
+              <td class="num">${BC.fmt(r.regime_gated_val.cagr_pct, 1)}% / <span class="bc-neg">${BC.fmt(r.regime_gated_val.max_dd_pct, 1)}%</span> (<span class="${shCls(r.ungated_val.sharpe, r.regime_gated_val.sharpe)}">Sh ${BC.fmt(r.regime_gated_val.sharpe, 2)}</span>)</td>
+              <td class="num">${BC.fmt(r.regime_gated_val.avg_utilization_pct, 1)}%</td>
+            </tr>`;
+          }).join('')}</tbody>
         </table></div>
       </section>
 
       <section class="bc-panel">
-        <div class="bc-panel-head"><h2>Head-to-Head Cash-Ledger Strategy Battery</h2><span class="bc-panel-meta">1× normal &amp; 2× stress Indian delivery costs</span></div>
+        <div class="bc-panel-head"><h2>Head-to-Head Cash-Ledger Strategy Battery (Anomaly-Quarantined)</h2><span class="bc-panel-meta">EQ+BE+BZ continuity · 1× normal &amp; 2× stress Indian delivery costs</span></div>
         <div class="bc-table-wrap"><table class="bc-table">
-          <thead><tr><th>Strategy</th><th>Status</th><th class="num">Disc CAGR</th><th class="num">Disc DD</th><th class="num">Disc Sh</th><th class="num">Val 1×</th><th class="num">Val DD</th><th class="num">Val Sh</th><th class="num">Val 2×</th><th class="num">Win%</th><th class="num">Top5%</th><th class="num">BH q</th><th class="num">DSR</th></tr></thead>
+          <thead><tr><th>Strategy</th><th>Status</th><th class="num">Disc CAGR</th><th class="num">Disc DD</th><th class="num">Disc Sh</th><th class="num">Val 1×</th><th class="num">Val DD</th><th class="num">Val Sh</th><th class="num">Kurt</th><th class="num">Val 2×</th><th class="num">Win%</th><th class="num">Top5%</th><th class="num">BH q</th><th class="num">DSR</th></tr></thead>
           <tbody>${d.strategy_battery.map(s => `<tr>
             <td><strong>${BC.esc(s.id)}</strong></td>
             <td><span class="bc-pill ${pillCls(s.status)}">${BC.esc(s.status)}</span></td>
@@ -100,6 +134,7 @@
             <td class="num ${BC.clsSign(s.validation_2020_2023_1x.cagr_pct)}">${BC.fmt(s.validation_2020_2023_1x.cagr_pct, 1)}%</td>
             <td class="num bc-neg">${BC.fmt(s.validation_2020_2023_1x.max_dd_pct, 1)}%</td>
             <td class="num">${BC.fmt(s.validation_2020_2023_1x.sharpe, 2)}</td>
+            <td class="num">${BC.fmt(s.validation_2020_2023_1x.kurt, 1)}</td>
             <td class="num ${BC.clsSign(s.validation_2020_2023_2x.cagr_pct)}">${BC.fmt(s.validation_2020_2023_2x.cagr_pct, 1)}%</td>
             <td class="num">${BC.fmt(s.validation_2020_2023_1x.win_rate_pct, 1)}%</td>
             <td class="num">${BC.fmt(s.validation_2020_2023_1x.top5_gross_win_share_pct, 1)}%</td>
@@ -142,6 +177,21 @@
           </table></div>
         </section>
       </div>
+
+      <section class="bc-panel">
+        <div class="bc-panel-head"><h2>ALPHA Lab vs Browser Edge Lab — Methodology Reconciliation</h2><span class="bc-panel-meta">ISS-001/002 audit</span></div>
+        <div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Dimension</th><th>ALPHA Lab (Server-Side Primary)</th><th>Browser Edge Lab (Exploratory Only)</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Universe</strong></td><td>Survivorship-free monthly liquid-500 (EQ+BE+BZ continuity)</td><td>Loaded browser cache (survivorship-biased)</td></tr>
+            <tr><td><strong>Holdout Seal</strong></td><td>2024+ strictly sealed (zero queries)</td><td>Loaded bars only (no holdout seal)</td></tr>
+            <tr><td><strong>Delivery-% &amp; Costs</strong></td><td>17 yrs official NSE delivery-% + statutory Indian delivery costs (1×/2×)</td><td>No delivery-% · flat 0.30% round-trip</td></tr>
+            <tr><td><strong>Tail / Anomaly Audit</strong></td><td>Uncapped R + anomaly quarantine (kurt 167 → 5.5 on TIGHT10)</td><td>Capped at 10R (hides tail outliers)</td></tr>
+            <tr><td><strong>Multiple Testing</strong></td><td>BH-FDR + Deflated Sharpe Ratio (N=12)</td><td>None on 108-combo optimiser</td></tr>
+            <tr><td><strong>False-Breakout Model</strong></td><td>AUC ${BC.fmt(fb.test_auc, 3)} vs ${BC.fmt(fb.ext_only_baseline_auc, 3)}, Brier ${BC.fmt(fb.test_brier, 4)} &gt; ${BC.fmt(fb.base_brier, 4)} → REJECTED</td><td>3-bin spread check on loaded bars only</td></tr>
+          </tbody>
+        </table></div>
+      </section>
     </div>`;
 
     host.querySelector('#bcOpenEdgeLab')?.addEventListener('click', () => document.getElementById('labBtn')?.click());
