@@ -232,6 +232,12 @@
       const above20 = (members.filter(m => finite(m.x.s20) && m.x.close > m.x.s20).length / members.length) * 100;
       const above50 = (members.filter(m => finite(m.x.s50) && m.x.close > m.x.s50).length / members.length) * 100;
       const above200 = (members.filter(m => finite(m.x.s200) && m.x.close > m.x.s200).length / members.length) * 100;
+      const adv = members.filter(m => finite(m.r1) && m.r1 > 0).length;
+      const dec = members.filter(m => finite(m.r1) && m.r1 < 0).length;
+      const pctAdv = members.length ? (adv / members.length) * 100 : 0;
+      const breakoutCount = members.filter(m => m.x.triggered || m.x.ready || m.x.vcp).length;
+      const near52Count = members.filter(m => finite(m.x.near) && m.x.near >= -5).length;
+      const volExpCount = members.filter(m => finite(m.x.rvol) && m.x.rvol >= 1.5).length;
       const turnTotal = members.reduce((s, m) => s + (finite(m.x.turn) ? m.x.turn : 0), 0);
       // Approximate JdK-inspired RS-Ratio (centered at 100) & RS-Momentum (centered at 100)
       const rel63 = finite(g63) && finite(med63) ? g63 - med63 : 0;
@@ -262,17 +268,23 @@
         rsRatio < 100 && rsMom >= 100 ? 'Improving' :
         rsRatio >= 100 && rsMom < 100 ? 'Weakening' : 'Lagging';
       const sorted = [...members].sort((a, b) => (b.x.rs || 0) - (a.x.rs || 0));
+      const byRet21 = [...members].sort((a, b) => (finite(b.r21) ? b.r21 : -999) - (finite(a.r21) ? a.r21 : -999));
       const rising = [...members].filter(m => finite(m.x.rsDelta) && m.x.rsDelta > 0).sort((a, b) => b.x.rsDelta - a.x.rsDelta)[0]?.x || null;
       out.push({
         name,
         n: members.length,
         r1: g1, r5: g5, r21: g21, r63: g63,
+        excess1: finite(g1) && finite(med1) ? g1 - med1 : NaN,
+        excess5: finite(g5) && finite(med5) ? g5 - med5 : NaN,
         excess21: finite(g21) && finite(med21) ? g21 - med21 : NaN,
+        excess63: finite(g63) && finite(med63) ? g63 - med63 : NaN,
         rs: gRS,
         above20, above50, above200,
+        adv, dec, pctAdv, breakoutCount, near52Count, volExpCount,
         turnTotal,
         rsRatio, rsMom, quadrant, trail,
         leaders: sorted.slice(0, 3).map(m => m.x),
+        laggards: byRet21.slice(-3).reverse().map(m => m.x),
         rising,
         members: sorted.map(m => ({ ...m.x, r1: m.r1, r5: m.r5, r21: m.r21, r63: m.r63 })),
       });

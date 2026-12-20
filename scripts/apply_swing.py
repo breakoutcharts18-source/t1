@@ -40,6 +40,6 @@ def install(html):
     swap("if(!accepted)throw Error('No valid rows. '", "if(errors.length)throw Error('Import cancelled. '+errors.join(' · '));if(!accepted)throw Error('No valid rows. '")
     if remote:
         swap("remoteCharts[sym]=rows;if(selected===sym)draw();","remoteCharts[sym]=rows;if(selected===sym){draw();window.swingUI?.stock();}")
-    swap('</body></html>', '<script id="swingDesk">'+read('swing_desk.js')+'</script><script id="tradeLab">'+read('trade_lab_ui.js')+'</script></body></html>')
+    swap('</body></html>', '<script id="swingDesk">'+read('swing_desk.js')+'</script><script id="edgeBt">'+read('edge_bt.js')+'</script><script id="tradeLab">'+read('trade_lab_ui.js')+'</script></body></html>')
     from apply_studio import studio
     return studio(html,remote)

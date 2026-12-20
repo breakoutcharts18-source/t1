@@ -2,13 +2,13 @@
 const ChartDesk=(()=>{
   'use strict';
   const canvas=$('chart'),wrap=$('chartwrap'),tools=document.querySelector('.charttools');
-  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,shade:true};
-  let cfg={...defaults},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,bars=[],lastId='',count=innerWidth<=760?58:126;
+  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,shade:true,smc:{ob:false,fvg:false,swings:false,bos:false,liq:false}};
+  let cfg={...defaults,smc:{...defaults.smc}},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,bars=[],lastId='',count=innerWidth<=760?58:126;
   let dragState,pinch,planning=null;
   const touches=new Map(),cache=new WeakMap();
   try{
     const v=JSON.parse(localStorage.getItem(prefs)||'{}');
-    if(['D','W','M'].includes(v.tf)&&Array.isArray(v.lens)&&v.lens.length===3)cfg={...cfg,...v};
+    if(['D','W','M'].includes(v.tf)&&Array.isArray(v.lens)&&v.lens.length===3)cfg={...cfg,...v,smc:{...defaults.smc,...(v.smc||{})}};
     saved=JSON.parse(localStorage.getItem(prefs+'-lines')||'{}');
   }catch{}
   const btn=(id,label,tip)=>`<button id="${id}" title="${tip}" aria-label="${tip}">${label}</button>`;
@@ -16,6 +16,7 @@ const ChartDesk=(()=>{
     <div class="x-group" id="ranges">${[[63,'3M'],[126,'6M'],[252,'1Y'],[99999,'All']].map(([r,name])=>`<button data-range="${r}">${name}</button>`).join('')}</div>
     <span class="x-sep"></span>
     ${btn('xStudies','Studies ⌄','Chart studies and settings')}
+    ${btn('xSMC','SMC ⌄','Optional structure & zone overlays (OB, FVG, Swings, BOS/CHoCH, Liquidity)')}
     ${btn('xPivot','Base','Show the 20-session price range and pivot')}
     ${btn('xRS','RS line','Compare against the reference series')}
     ${btn('xMarks','Fills','Show journal trades')}
@@ -41,13 +42,38 @@ const ChartDesk=(()=>{
     catch{hint('Could not store chart settings on this device.')}
   }
   function paintControls(){
+    const anySmc=Object.values(cfg.smc||{}).some(Boolean);
     for(const el of tools.querySelectorAll('button')){
       const on=el.dataset.tf?el.dataset.tf===cfg.tf:el.dataset.range?+el.dataset.range===period:
-        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
+        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xSMC:anySmc,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
       if(on!==undefined){el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on))}
     }
     $('xFocus').textContent=document.body.classList.contains('focusChart')?'Exit ⛶':'⛶';
     $('xDraw').textContent=tool==='pan'?'Draw ⌄':'Cancel ×';
+  }
+  function smcMenu(){
+    const opts=[
+      ['ob','Order Blocks (Demand / Supply)','Last opposing candle before a confirmed BOS/CHoCH break.'],
+      ['fvg','Fair Value Gaps (unfilled)','3-bar price imbalance where bar[i].low > bar[i−2].high (bull) or vice versa.'],
+      ['swings','Swing Highs & Lows (H / L)','2-bar right-confirmed pivot points (no look-ahead).'],
+      ['bos','Break of Structure / CHoCH','First close beyond prior confirmed swing high/low.'],
+      ['liq','Liquidity Levels & Sweeps','Equal-high/low clusters (±0.15%) and wick-sweep closes.'],
+    ];
+    dialogBox('Chart Intelligence Overlays',`<p>All overlays are <strong>off by default</strong> to keep charts clean. Toggle each layer independently using the active D/W/M OHLCV bars:</p>
+      ${opts.map(([k,lbl,desc])=>`<label class="sw-choice" style="display:block;margin:8px 0"><input type="checkbox" id="xsmc-${k}" ${cfg.smc[k]?'checked':''}> <strong>${lbl}</strong><div class="muted" style="font-size:11px;margin-left:20px">${desc}</div></label>`).join('')}
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="sw-primary" id="xSmcApply">Apply overlays</button>
+        <button type="button" id="xSmcClear">Hide all</button>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin-top:10px">Educational technical-analysis heuristics derived solely from OHLCV history — not confirmed institutional order flow or guaranteed predictions. Requires ≥35 bars.</p>`);
+    $('xSmcApply').onclick=()=>{
+      for(const [k] of opts) cfg.smc[k]=$('xsmc-'+k).checked;
+      persist();dialog.close();paintControls();draw();
+    };
+    $('xSmcClear').onclick=()=>{
+      for(const [k] of opts) cfg.smc[k]=false;
+      persist();dialog.close();paintControls();draw();
+    };
   }
   function dialogBox(title,main){
     dialog.innerHTML=`<div class="sw-head"><h2>${title}</h2><button id="xDone">Close ×</button></div><div class="sw-main">${main}</div>`;
@@ -109,6 +135,7 @@ const ChartDesk=(()=>{
   $('xPivot').onclick=()=>{showPivot=!showPivot;paintControls();draw()};
   $('xRS').onclick=()=>{cfg.rs=!cfg.rs;persist();paintControls();draw()};
   $('xMarks').onclick=()=>{cfg.marks=!cfg.marks;persist();paintControls();draw()};
+  $('xSMC').onclick=smcMenu;
   $('xDraw').onclick=drawings;$('xStudies').onclick=studies;
   $('xFocus').onclick=focus;$('xReset').onclick=reset;
   $('xPlus').onclick=()=>zoom(.78);$('xMinus').onclick=()=>zoom(1.25);
@@ -286,6 +313,55 @@ const ChartDesk=(()=>{
       const py=clamp(y(bars[i][buy?3:2])+(buy?13:-13),top+9,bottom-9);
       ctx.beginPath();ctx.arc(x(i),py,8,0,Math.PI*2);ctx.fillStyle=buy?up:down;ctx.fill();
       label(buy?'B':'S',x(i),py,'white','center',9,700);
+    }
+    if(cfg.smc&&Object.values(cfg.smc).some(Boolean)&&typeof SmartMoney!=='undefined'&&bars.length>=35){
+      const sm=SmartMoney.analyze(bars);
+      if(!sm.error){
+        const smOffset=bars.length-sm.bars.length;
+        const smX=i=>x(i+smOffset);
+        if(cfg.smc.ob){
+          for(const z of (sm.allBlocks||[])){
+            const bx=Math.max(l,smX(z.i)),col=z.side==='Demand'?(dark?'#22d3ee':'#0891b2'):(dark?'#a78bfa':'#7c3aed');
+            rect(bx,y(z.high),r-bx,y(z.low)-y(z.high),col,dark?.14:.11);
+            ctx.strokeStyle=col;ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.strokeRect(bx,y(z.high),r-bx,y(z.low)-y(z.high));ctx.setLineDash([]);
+            label(z.side==='Demand'?'OB+':'OB−',bx+4,y(z.high)+9,col,'left',9.5,650);
+          }
+        }
+        if(cfg.smc.fvg){
+          for(const z of (sm.activeFvg||[])){
+            const bx=Math.max(l,smX(z.i)),col=z.side==='Bullish'?(dark?'#38bdf8':'#0284c7'):(dark?'#f472b6':'#db2777');
+            rect(bx,y(z.high),r-bx,y(z.low)-y(z.high),col,dark?.13:.10);
+            label(z.side==='Bullish'?'FVG+':'FVG−',bx+4,y((z.high+z.low)/2),col,'left',9,600);
+          }
+        }
+        if(cfg.smc.liq){
+          for(const z of (sm.activeEq||[])){
+            const bx=Math.max(l,smX(z.i)),col=dark?'#fbbf24':'#b45309';
+            line(bx,y(z.price),r,y(z.price),col,1.1,[2,4]);
+            label(z.type==='Equal highs'?'EQH':'EQL',r-6,y(z.price)-7,col,'right',9,650);
+          }
+          for(const z of (sm.sweeps||[])){
+            const sx=smX(sm.bars.length-1),sy=y(z.price);
+            label('⚡',sx,sy,dark?'#fbbf24':'#b45309','center',12,700);
+          }
+        }
+        if(cfg.smc.bos){
+          for(const ev of (sm.allEvents||[])){
+            if(ev.toI+smOffset<start-2)continue;
+            const col=ev.side==='Bullish'?up:down;
+            const x1=Math.max(l,smX(ev.fromI)),x2=smX(ev.toI),ey=y(ev.price);
+            line(x1,ey,x2,ey,col,1.25,[5,3]);
+            label(ev.kind,(x1+x2)/2,ey+(ev.side==='Bullish'?-7:9),col,'center',9.5,700);
+          }
+        }
+        if(cfg.smc.swings){
+          for(const sw of (sm.swings||[])){
+            const gi=sw.i+smOffset;if(gi<start||gi>=end)continue;
+            const sy=y(sw.price)+(sw.type==='H'?-10:11);
+            label(sw.type,x(gi),clamp(sy,top+8,bottom-8),sw.type==='H'?(dark?'#f4838d':'#b93847'):(dark?'#54d5af':'#0d7a58'),'center',9,700);
+          }
+        }
+      }
     }
     ctx.restore();
     badge(prices(lastBar[4]),y(lastBar[4]),lastCol,dark?'#0e1721':'#fff');

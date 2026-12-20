@@ -12,6 +12,7 @@ ASSETS_JS = [
     'alerts_briefing.js',
     'alpha_view.js',
     'smart_money.js',
+    'smart_radar.js',
     'upgrade_shell.js',
     'pwa.js',
 ]

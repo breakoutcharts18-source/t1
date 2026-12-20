@@ -104,7 +104,65 @@
       return {s:'SAMPLE'+(k+1),g,a};
     });
   }
-  const api={renderFalse,renderOptimise,renderSector,sample};
+  function btEquitySVG(curve, initCap){
+    if(!curve||curve.length<2)return '';
+    const W=680,H=185,pl=56,pr=16,pt=14,pb=24,iw=W-pl-pr,ih=H-pt-pb;
+    const vals=curve.map(c=>c.eq),lo=Math.min(initCap,...vals),hi=Math.max(initCap,...vals);
+    const span=hi-lo||initCap*.05;
+    const x=i=>pl+(i/(curve.length-1))*iw,y=v=>pt+ih-((v-lo)/span)*ih;
+    const path=curve.map((c,i)=>(i?'L':'M')+x(i).toFixed(1)+','+y(c.eq).toFixed(1)).join(' ');
+    const up=curve.at(-1).eq>=initCap,col=up?'#4fd1ae':'#f3828c';
+    const by=y(initCap).toFixed(1);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px;background:var(--bg)" role="img" aria-label="Backtest equity curve">
+      <line x1="${pl}" y1="${by}" x2="${W-pr}" y2="${by}" stroke="var(--muted)" stroke-dasharray="4,3" opacity=".55"/>
+      <path d="${path}" fill="none" stroke="${col}" stroke-width="2"/>
+      <text x="${pl-6}" y="${pt+6}" text-anchor="end" font-size="10" fill="var(--muted)">₹${Math.round(hi).toLocaleString('en-IN')}</text>
+      <text x="${pl-6}" y="${pt+ih}" text-anchor="end" font-size="10" fill="var(--muted)">₹${Math.round(lo).toLocaleString('en-IN')}</text>
+      <text x="${pl}" y="${H-6}" font-size="10" fill="var(--muted)">${escape(curve[0].d)}</text>
+      <text x="${W-pr}" y="${H-6}" text-anchor="end" font-size="10" fill="var(--muted)">${escape(curve.at(-1).d)}</text>
+    </svg>`;
+  }
+
+  function renderBacktest(res,cfg,symList,btLib){
+    const controls=`<div class="sw-fields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:12px">
+      <label>Strategy<select id="btStrat">${Object.entries(btLib.STRATEGIES).map(([k,v])=>`<option value="${k}" ${k===cfg.strategy?'selected':''}>${escape(v)}</option>`).join('')}</select></label>
+      <label>Universe<select id="btScope"><option value="single" ${cfg.scope==='single'?'selected':''}>Selected (${escape(symList.active||'—')})</option><option value="universe" ${cfg.scope==='universe'?'selected':''}>All loaded (${symList.count})</option></select></label>
+      <label>Period<select id="btPeriod">${[[252,'1 Year'],[504,'2 Years'],[756,'3 Years'],[0,'All loaded']].map(([v,t])=>`<option value="${v}" ${+cfg.periodDays===v?'selected':''}>${t}</option>`).join('')}</select></label>
+      <label>Entry<select id="btEntry"><option value="next_open" ${cfg.entryMode==='next_open'?'selected':''}>Next open (no look-ahead)</option><option value="signal_close" ${cfg.entryMode==='signal_close'?'selected':''}>Signal close (optimistic)</option></select></label>
+      <label>Exit<select id="btExit"><option value="sma20" ${cfg.exitMode==='sma20'?'selected':''}>Close &lt; SMA20</option><option value="sma50" ${cfg.exitMode==='sma50'?'selected':''}>Close &lt; SMA50</option><option value="time" ${cfg.exitMode==='time'?'selected':''}>Max hold only</option></select></label>
+      <label>Stop-loss %<input type="number" id="btStop" min="0" max="35" step="0.5" value="${cfg.stopPct}"></label>
+      <label>Target (R, 0=off)<input type="number" id="btTgt" min="0" max="15" step="0.5" value="${cfg.targetR}"></label>
+      <label>Max hold (bars)<input type="number" id="btHold" min="5" max="250" value="${cfg.maxHold}"></label>
+      <label>Capital (₹)<input type="number" id="btCap" min="10000" step="10000" value="${cfg.initialCapital}"></label>
+      <label>Size %<input type="number" id="btSize" min="0.5" max="100" step="0.5" value="${cfg.sizeVal}"></label>
+      <label>Cost bps/side<input type="number" id="btCost" min="0" max="150" value="${cfg.costBps}"></label>
+      <label>Slippage bps/side<input type="number" id="btSlip" min="0" max="100" value="${cfg.slipBps}"></label>
+    </div><button type="button" class="sw-primary" id="btRunBtn" style="margin-bottom:14px">Run Backtest</button>`;
+    if(!res||!res.ok) return controls + call('Ready to test',escape(res?.reason||'Choose parameters and click Run Backtest.'));
+    const warn=res.entryMode==='signal_close'?call('Look-ahead caution','Signal-close entry assumes exact close fills when the signal fires. Switch to Next open for realistic execution.'):'';
+    const kpis=`<div class="sw-metrics">
+      <div class="sw-metric"><small>Net Return</small><strong class="${tone(res.netReturnPct)}">${sign(res.netReturnPct,1)}%</strong></div>
+      <div class="sw-metric"><small>Max Drawdown</small><strong class="sw-down">${num(res.maxDdPct,1)}%</strong></div>
+      <div class="sw-metric"><small>Trades (W / L)</small><strong>${res.totalTrades} (${res.wins}/${res.losses})</strong></div>
+      <div class="sw-metric"><small>Win Rate</small><strong>${pct(res.winRatePct,1)}</strong></div>
+      <div class="sw-metric"><small>Profit Factor</small><strong>${Number.isFinite(res.profitFactor)?num(res.profitFactor,2):'∞'}</strong></div>
+      <div class="sw-metric"><small>Avg Win / Loss</small><strong>${sign(res.avgWinPct,1)}% / ${num(res.avgLossPct,1)}%</strong></div>
+      <div class="sw-metric"><small>Risk / Reward</small><strong>${Number.isFinite(res.rr)?num(res.rr,2):'∞'}</strong></div>
+      <div class="sw-metric"><small>Final Equity</small><strong>₹${Math.round(res.finalEquity).toLocaleString('en-IN')}</strong></div>
+    </div>`;
+    const eqSvg=btEquitySVG(res.equityCurve,res.initialCapital);
+    const tRows=res.trades.slice(-60).reverse().map(t=>[
+      escape(t.symbol),escape(t.entryDate),escape(t.exitDate),t.qty,num(t.entryPx,2),num(t.exitPx,2),
+      `<span class="${tone(t.pnl)}">₹${Math.round(t.pnl).toLocaleString('en-IN')} (${sign(t.retPct,1)}%)</span>`,
+      Number.isFinite(t.rMult)?sign(t.rMult,2)+'R':'—',escape(t.reason)
+    ]);
+    return `${controls}${warn}${kpis}${eqSvg}
+      <h3>Trade History (${res.trades.length} total${res.trades.length>60?' · latest 60 shown':''})</h3>
+      ${tRows.length?table(['Symbol','Entry','Exit','Qty','Entry ₹','Exit ₹','Net P&L','R','Reason'],tRows):'<p>No trades triggered inside this period.</p>'}
+      ${note(`${escape(res.strategyLabel)} · ${escape(res.startDate)} → ${escape(res.endDate)} (${res.barsCount} sessions, ${res.universeCount} symbol(s)). Conservative rules: signal at t close → next-open fill, stop beats target on same bar, gaps fill at open, costs + slippage deducted each side. Uses currently loaded stocks (survivorship bias applies — see server-side ALPHA Lab for survivorship-free 2013–2023 evidence).`)}`;
+  }
+
+  const api={renderFalse,renderOptimise,renderSector,renderBacktest,sample};
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof document==='undefined'||!document.getElementById('labBtn'))return;
 
@@ -112,15 +170,16 @@
   const dialog=document.createElement('dialog');
   dialog.className='sw sw-dialog';dialog.setAttribute('aria-labelledby','labTitle');document.body.append(dialog);
   dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren()});
-  const tabs=[['false','False breakouts'],['optimise','Entry · stop · exit'],['sector','Sector × setup']];
-  let current='false',token=0,cache={key:'',universe:null,events:null,model:null,optimise:null,sector:null};
+  const tabs=[['backtest','Backtester (5 strategies)'],['false','False breakouts'],['optimise','Entry · stop · exit'],['sector','Sector × setup']];
+  let current='backtest',token=0,cache={key:'',universe:null,events:null,model:null,optimise:null,sector:null,btRes:null};
+  const btCfg={strategy:'ma_trend',scope:'universe',periodDays:504,entryMode:'next_open',exitMode:'sma20',stopPct:7,targetR:0,maxHold:60,initialCapital:500000,sizeMode:'fixed_pct',sizeVal:12.5,costBps:15,slipBps:10};
   function universe(){
     const rows=metrics.filter(x=>x.quality&&!x.stale&&data[x.symbol]?.length>=130);
     const latest=rows.reduce((d,x)=>x.date>d?x.date:d,'')||new Date().toISOString().slice(0,10);
     const key=mode+'|'+latest+'|'+rows.length;
     if(cache.key!==key){
       const list=mode==='demo'?sample(latest):rows.map(x=>({s:x.symbol,g:x.industry||'',a:data[x.symbol].slice(-800)}));
-      cache={key,universe:list,events:null,model:null,optimise:null,sector:null,latest:list[0]?.a.at(-1)?.[0]||latest};
+      cache={key,universe:list,events:null,model:null,optimise:null,sector:null,btRes:null,latest:list[0]?.a.at(-1)?.[0]||latest};
     }
     return cache;
   }
@@ -131,15 +190,40 @@
     dialog.innerHTML=frame(body);
     $('labClose').onclick=()=>dialog.close();
     dialog.querySelectorAll('[data-lab]').forEach(b=>b.onclick=()=>{current=b.dataset.lab;open()});
+    const runBtn=$('btRunBtn');
+    if(runBtn&&typeof EdgeBT!=='undefined'){
+      runBtn.onclick=()=>{
+        Object.assign(btCfg,{
+          strategy:$('btStrat').value,scope:$('btScope').value,periodDays:+$('btPeriod').value,
+          entryMode:$('btEntry').value,exitMode:$('btExit').value,stopPct:+$('btStop').value,
+          targetR:+$('btTgt').value,maxHold:+$('btHold').value,initialCapital:+$('btCap').value,
+          sizeVal:+$('btSize').value,costBps:+$('btCost').value,slipBps:+$('btSlip').value,
+        });
+        const u=universe(),activeSym=typeof selected!=='undefined'?selected:'';
+        const sub=btCfg.scope==='single'?u.universe.filter(x=>x.s===activeSym):(u.universe.slice(0,120));
+        cache.btRes=sub.length?EdgeBT.run(sub,btCfg):{ok:false,reason:'Selected symbol lacks 130+ bars in loaded universe.'};
+        open();
+      };
+    }
   }
   const later=()=>new Promise(r=>setTimeout(r,30));
   async function open(){
     const mine=++token,u=universe();
     paint('<p>Running on '+u.universe.length+' loaded stocks…</p>');
     if(!dialog.open)dialog.showModal();
-    if(u.universe.length<20){paint(call('Load more prices first','Edge Lab needs at least 20 stocks with 130 sessions of history. Choose Sync, then try again.'));return}
+    if(u.universe.length<20&&current!=='backtest'){paint(call('Load more prices first','Edge Lab needs at least 20 stocks with 130 sessions of history. Choose Sync, then try again.'));return}
     await later();
     try{
+      if(current==='backtest'){
+        if(typeof EdgeBT==='undefined'){paint(call('Module unavailable','EdgeBT backtester failed to load.'));return;}
+        const activeSym=typeof selected!=='undefined'?selected:'';
+        if(!cache.btRes){
+          const sub=btCfg.scope==='single'?u.universe.filter(x=>x.s===activeSym):u.universe.slice(0,120);
+          cache.btRes=sub.length?EdgeBT.run(sub,btCfg):{ok:false,reason:'Select a stock with loaded bars or switch Universe to All loaded.'};
+        }
+        if(mine===token)paint((mode==='demo'?call('Sample data, not the market','Running on 168 generated stocks to demonstrate strategy mechanics. Sync real EOD prices for actual market results.'):'')+renderBacktest(cache.btRes,btCfg,{active:activeSym,count:u.universe.length},EdgeBT));
+        return;
+      }
       if(!u.events)u.events=Lab.breakouts(u.universe);
       let html;
       if(current==='false'){

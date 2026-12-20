@@ -102,11 +102,39 @@
       if(level.type==='Equal highs' && last[2]>level.edge && last[4]<level.price) sweeps.push({...level,side:'Buy-side liquidity sweep'});
       if(level.type==='Equal lows' && last[3]<level.edge && last[4]>level.price) sweeps.push({...level,side:'Sell-side liquidity sweep'});
     }
+    const allEvents=[];
+    let runBias='Neutral', lastSwingH=null, lastSwingL=null, prevSwingH=null, prevSwingL=null, swPtr=0;
+    for(let i=1;i<bars.length;i++){
+      while(swPtr<swings.length && swings[swPtr].i+2<=i){
+        const sw=swings[swPtr++];
+        if(sw.type==='H'){prevSwingH=lastSwingH;lastSwingH=sw;}
+        else{prevSwingL=lastSwingL;lastSwingL=sw;}
+        if(lastSwingH&&prevSwingH&&lastSwingL&&prevSwingL){
+          if(lastSwingH.price>prevSwingH.price&&lastSwingL.price>prevSwingL.price)runBias='Bullish structure';
+          else if(lastSwingH.price<prevSwingH.price&&lastSwingL.price<prevSwingL.price)runBias='Bearish structure';
+        }
+      }
+      if(lastSwingH && bars[i][4]>lastSwingH.price && bars[i-1][4]<=lastSwingH.price){
+        allEvents.push({side:'Bullish',kind:runBias==='Bearish structure'?'CHoCH':'BOS',price:lastSwingH.price,fromI:lastSwingH.i,toI:i,date:bars[i][0]});
+      }
+      if(lastSwingL && bars[i][4]<lastSwingL.price && bars[i-1][4]>=lastSwingL.price){
+        allEvents.push({side:'Bearish',kind:runBias==='Bullish structure'?'CHoCH':'BOS',price:lastSwingL.price,fromI:lastSwingL.i,toI:i,date:bars[i][0]});
+      }
+    }
+    const allBlocks=[];
+    for(const ev of allEvents.slice(-6)){
+      const bull=ev.side==='Bullish';
+      for(let k=ev.toI-1;k>=Math.max(0,ev.fromI);k--){
+        const b=bars[k], opp=bull?b[4]<b[1]:b[4]>b[1];
+        if(opp){allBlocks.push({side:bull?'Demand':'Supply',low:b[3],high:b[2],date:b[0],i:k});break;}
+      }
+    }
     const activeFvg=fvg.filter(z=>bars.slice(z.i+1).every(bar=>z.side==='Bullish'?bar[3]>z.low:bar[2]<z.high)).slice(-4).reverse();
     const activeEq=eq.slice(-4).reverse();
     const avgRange=bars.slice(-20).reduce((s,b)=>s+(b[2]-b[3]),0)/Math.min(20,bars.length);
-    return {bars,last,bias,event,recentHigh,recentLow,activeFvg,openBlocks,activeEq,sweeps,avgRange};
+    return {bars,last,bias,event,recentHigh,recentLow,swings,allEvents:allEvents.slice(-10),allBlocks:allBlocks.slice(-4),activeFvg,openBlocks,activeEq,sweeps,avgRange};
   }
+  if (typeof window !== 'undefined') window.SmartMoney = {analyze, completed};
   // Match T1's conservative 16:00 IST cutoff for daily imports.
   function completed(rows, now=Date.now()){
     const ist=new Date(now+19800000);

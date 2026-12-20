@@ -181,15 +181,18 @@
 
       <section class="bc-panel">
         <div class="bc-panel-head">
-          <h2>Sector Momentum &amp; Breadth Table</h2>
-          <span class="bc-panel-meta">Click column header to sort · click row to inspect constituents</span>
+          <h2>Market Intelligence — Sector Momentum &amp; Breadth</h2>
+          <span class="bc-panel-meta">Click column to sort · click row to drill down</span>
         </div>
+        <div class="bc-note info" style="margin-bottom:10px"><strong>Rotation formula (transparent):</strong> <code>RS-Ratio = 100 + 0.45·(63D−univ) + 0.55·(21D−univ)</code> · <code>RS-Mom = 100 + 0.40·(21D−univ) + 0.90·(5D−univ) − 0.15·(63D−univ)</code>. Benchmark is the active universe median (not official Nifty 50 TRI). Classifications reflect relative price strength, <em>not</em> institutional fund flows.</div>
         <div class="bc-table-wrap">
           <table class="bc-table">
             <thead><tr>
               <th data-sort="name">Sector${arrow('name')}</th>
               <th>Quadrant</th>
               <th class="num" data-sort="n">Stocks${arrow('n')}</th>
+              <th class="num" data-sort="pctAdv">Adv / Dec${arrow('pctAdv')}</th>
+              <th class="num" data-sort="r1">1D %${arrow('r1')}</th>
               <th class="num" data-sort="r5">5D %${arrow('r5')}</th>
               <th class="num" data-sort="r21">21D %${arrow('r21')}</th>
               <th class="num" data-sort="excess21">vs Univ${arrow('excess21')}</th>
@@ -203,6 +206,8 @@
                 <td><strong>${BC.esc(g.name)}</strong></td>
                 <td><span class="bc-pill ${qPill(g.quadrant)}">${g.quadrant}</span></td>
                 <td class="num">${g.n}</td>
+                <td class="num"><span class="bc-pos">${g.adv ?? 0}</span> / <span class="bc-neg">${g.dec ?? 0}</span></td>
+                <td class="num ${BC.clsSign(g.r1)}">${BC.fmtSigned(g.r1, 1, '%')}</td>
                 <td class="num ${BC.clsSign(g.r5)}">${BC.fmtSigned(g.r5, 1, '%')}</td>
                 <td class="num ${BC.clsSign(g.r21)}">${BC.fmtSigned(g.r21, 1, '%')}</td>
                 <td class="num ${BC.clsSign(g.excess21)}">${BC.fmtSigned(g.excess21, 1, ' pp')}</td>
@@ -216,13 +221,32 @@
         </div>
       </section>
 
-      ${activeSector ? `<section class="bc-panel">
+      ${activeSector ? (() => {
+        const mf = state.memberFilter || 'all';
+        const filteredMembers = activeSector.members.filter(m => {
+          if (mf === 'breakout') return m.triggered || m.ready || m.vcp;
+          if (mf === 'near52') return BC.finite(m.near) && m.near >= -5;
+          if (mf === 'volexp') return BC.finite(m.rvol) && m.rvol >= 1.5;
+          if (mf === 'abv50') return BC.finite(m.s50) && m.close > m.s50;
+          if (mf === 'blw50') return BC.finite(m.s50) && m.close < m.s50;
+          return true;
+        });
+        return `<section class="bc-panel">
         <div class="bc-panel-head">
           <div>
-            <h2>${BC.esc(activeSector.name)} — Constituents (${activeSector.n})</h2>
-            <span class="bc-panel-meta">Above 20D: ${BC.fmt(activeSector.above20, 0)}% · 50D: ${BC.fmt(activeSector.above50, 0)}% · 200D: ${BC.fmt(activeSector.above200, 0)}% · Turnover: ${BC.fmtCr(activeSector.turnTotal)}/day</span>
+            <h2>${BC.esc(activeSector.name)} — Drill-Down (${activeSector.n})</h2>
+            <span class="bc-panel-meta">Adv/Dec: ${activeSector.adv ?? 0}/${activeSector.dec ?? 0} · &gt;20D: ${BC.fmt(activeSector.above20, 0)}% · &gt;50D: ${BC.fmt(activeSector.above50, 0)}% · &gt;200D: ${BC.fmt(activeSector.above200, 0)}% · Breakouts: ${activeSector.breakoutCount ?? 0} · Near 52W: ${activeSector.near52Count ?? 0} · Vol ≥1.5×: ${activeSector.volExpCount ?? 0}</span>
           </div>
           <button class="bc-btn sm" id="bcSecCompareGroup">Compare top 4 in sector</button>
+        </div>
+        <div class="bc-controls" style="justify-content:space-between;margin-bottom:10px">
+          <div class="bc-controls">
+            ${[['all', 'All (' + activeSector.members.length + ')'], ['breakout', 'Breakouts (' + (activeSector.breakoutCount ?? 0) + ')'], ['near52', 'Near 52W (' + (activeSector.near52Count ?? 0) + ')'], ['volexp', 'Vol ≥1.5× (' + (activeSector.volExpCount ?? 0) + ')'], ['abv50', '> 50 DMA'], ['blw50', '< 50 DMA']].map(([k, lbl]) => `<button class="bc-btn sm ${mf === k ? 'active' : ''}" data-mfilter="${k}">${lbl}</button>`).join('')}
+          </div>
+          <div class="muted" style="font-size:11.6px">
+            Best: ${(activeSector.leaders || []).slice(0, 2).map(m => `<button class="bc-link-sym" data-open="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button>`).join(', ') || '—'}
+            · Weakest: ${(activeSector.laggards || []).slice(0, 2).map(m => `<button class="bc-link-sym" style="color:var(--bc-neg)" data-open="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button>`).join(', ') || '—'}
+          </div>
         </div>
         <div class="bc-table-wrap">
           <table class="bc-table">
@@ -233,32 +257,36 @@
               <th class="num">1D %</th>
               <th class="num">5D %</th>
               <th class="num">21D %</th>
+              <th class="num">RVOL</th>
               <th class="num">RS</th>
-              <th class="num">RS Δ21D</th>
               <th class="num">From 52W Hi</th>
+              <th>Signal</th>
               <th class="num">Action</th>
             </tr></thead>
             <tbody>
-              ${activeSector.members.slice(0, 40).map(m => `<tr>
+              ${filteredMembers.slice(0, 50).map(m => `<tr>
                 <td><button class="bc-link-sym" data-open="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button>${m.name ? `<div class="muted">${BC.esc(m.name.slice(0, 32))}</div>` : ''}</td>
                 <td>${BC.sparkSVG(snap.series(m.symbol))}</td>
                 <td class="num">${BC.fmt(m.close, 2)}</td>
                 <td class="num ${BC.clsSign(m.r1)}">${BC.fmtSigned(m.r1, 1, '%')}</td>
                 <td class="num ${BC.clsSign(m.r5)}">${BC.fmtSigned(m.r5, 1, '%')}</td>
                 <td class="num ${BC.clsSign(m.r21)}">${BC.fmtSigned(m.r21, 1, '%')}</td>
+                <td class="num ${BC.finite(m.rvol) && m.rvol >= 1.5 ? 'bc-pos' : ''}">${BC.finite(m.rvol) ? BC.fmt(m.rvol, 2) + '×' : '—'}</td>
                 <td class="num"><strong>${m.rs ?? '—'}</strong></td>
-                <td class="num ${BC.clsSign(m.rsDelta)}">${BC.finite(m.rsDelta) ? (m.rsDelta > 0 ? '+' : '') + m.rsDelta : '—'}</td>
                 <td class="num">${BC.fmtSigned(m.near, 1, '%')}</td>
+                <td>${m.vcp ? '<span class="bc-pill pos">VCP</span>' : m.triggered ? '<span class="bc-pill pos">BO</span>' : m.ready ? '<span class="bc-pill info">Ready</span>' : m.failed ? '<span class="bc-pill neg">Failed</span>' : '—'}</td>
                 <td class="num"><button class="bc-btn sm" data-cmp="${BC.esc(m.symbol)}">+ Compare</button></td>
-              </tr>`).join('')}
+              </tr>`).join('') || '<tr><td colspan="11" class="muted" style="text-align:center;padding:14px">No constituents match this filter.</td></tr>'}
             </tbody>
           </table>
         </div>
-      </section>` : ''}
+      </section>`;
+      })() : ''}
     </div>`;
 
     host.querySelectorAll('[data-hmetric]').forEach(b => b.onclick = () => { state.metric = b.dataset.hmetric; render(host); });
     host.querySelectorAll('[data-qfilter]').forEach(b => b.onclick = () => { state.quadrantFilter = b.dataset.qfilter; render(host); });
+    host.querySelectorAll('[data-mfilter]').forEach(b => b.onclick = () => { state.memberFilter = b.dataset.mfilter; render(host); });
     host.querySelectorAll('[data-sort]').forEach(th => th.onclick = () => {
       const k = th.dataset.sort;
       if (state.sortKey === k) state.sortDir *= -1;
@@ -268,6 +296,7 @@
     host.querySelectorAll('[data-sector]').forEach(el => el.onclick = e => {
       if (e.target.closest('[data-open]')) return;
       state.selectedSector = el.dataset.sector;
+      state.memberFilter = 'all';
       render(host);
     });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); BC.openStock(b.dataset.open); });
@@ -279,8 +308,8 @@
     const csvBtn = host.querySelector('#bcSecCsv');
     if (csvBtn) csvBtn.onclick = () => {
       const csv = BC.toCSV(
-        ['Sector', 'Quadrant', 'Stocks', '5D %', '21D %', '63D %', 'Excess 21D pp', 'Median RS', 'Above 50D %', 'RS-Ratio', 'RS-Momentum'],
-        sorted.map(g => [g.name, g.quadrant, g.n, BC.fmt(g.r5, 2), BC.fmt(g.r21, 2), BC.fmt(g.r63, 2), BC.fmt(g.excess21, 2), BC.fmt(g.rs, 0), BC.fmt(g.above50, 1), BC.fmt(g.rsRatio, 2), BC.fmt(g.rsMom, 2)])
+        ['Sector', 'Quadrant', 'Stocks', 'Adv', 'Dec', '1D %', '5D %', '21D %', '63D %', 'Excess 21D pp', 'Median RS', 'Above 50D %', 'RS-Ratio', 'RS-Momentum'],
+        sorted.map(g => [g.name, g.quadrant, g.n, g.adv ?? 0, g.dec ?? 0, BC.fmt(g.r1, 2), BC.fmt(g.r5, 2), BC.fmt(g.r21, 2), BC.fmt(g.r63, 2), BC.fmt(g.excess21, 2), BC.fmt(g.rs, 0), BC.fmt(g.above50, 1), BC.fmt(g.rsRatio, 2), BC.fmt(g.rsMom, 2)])
       );
       BC.downloadFile('sector-rotation-' + (snap.latest || 'sample') + '.csv', csv, 'text/csv');
       BC.toast('Sector rotation CSV exported');

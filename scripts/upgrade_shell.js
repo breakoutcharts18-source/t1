@@ -2,10 +2,11 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  const ROUTES = ['today', 'briefing', 'sectors', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha'];
+  const ROUTES = ['today', 'radar', 'briefing', 'sectors', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha'];
 
   const ICONS = {
     today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>',
     scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
     briefing: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>',
     sectors: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="10" rx="1"/><rect x="13" y="3" width="8" height="6" rx="1"/><rect x="13" y="11" width="8" height="10" rx="1"/><rect x="3" y="15" width="8" height="6" rx="1"/></svg>',
@@ -34,13 +35,14 @@
     bar.innerHTML = `
       <button type="button" class="hub-btn" data-hub="today" aria-label="Today stock selections">${ICONS.today}<span>Today</span></button>
       <button type="button" class="hub-btn active" data-hub="scan" aria-label="Screener terminal">${ICONS.scan}<span>Screener</span></button>
-      <button type="button" class="hub-btn hub-desktop-only" data-hub="briefing" aria-label="Daily briefing">${ICONS.briefing}<span>Briefing</span></button>
+      <button type="button" class="hub-btn hub-desktop-only" data-hub="radar" aria-label="Smart Money Radar">${ICONS.radar}<span>Radar</span></button>
       <button type="button" class="hub-btn" data-hub="sectors" aria-label="Sector rotation">${ICONS.sectors}<span>Sectors</span></button>
+      <button type="button" class="hub-btn hub-desktop-only" data-hub="briefing" aria-label="Daily briefing">${ICONS.briefing}<span>Briefing</span></button>
       <button type="button" class="hub-btn hub-desktop-only" data-hub="compare" aria-label="Compare stocks">${ICONS.compare}<span>Compare</span></button>
       <button type="button" class="hub-btn" data-hub="portfolio" aria-label="Portfolio tracker">${ICONS.portfolio}<span>Portfolio</span></button>
       <button type="button" class="hub-btn hub-desktop-only" data-hub="flows" aria-label="FII and DII flows">${ICONS.flows}<span>FII / DII</span></button>
       <button type="button" class="hub-btn hub-desktop-only" data-hub="hub" aria-label="Research hub">${ICONS.hub}<span>Research Hub</span></button>
-      <button type="button" class="hub-btn hub-desktop-only" data-hub="alerts" aria-label="Custom screens and alerts">${ICONS.alerts}<span>Screens &amp; Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
+      <button type="button" class="hub-btn hub-desktop-only" data-hub="alerts" aria-label="Custom screens and alerts">${ICONS.alerts}<span>Screens</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
       <button type="button" class="hub-btn hub-desktop-only" data-hub="alpha" aria-label="Project ALPHA lab">${ICONS.alpha}<span>ALPHA Lab</span></button>
       <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="More modules">${ICONS.more}<span>More</span></button>
       <div class="hub-spacer"></div>
@@ -76,6 +78,7 @@
         <button type="button" class="bc-btn sm" id="bcMoreClose">Close</button>
       </div>
       <div class="bc-more-grid">
+        <button type="button" data-mhub="radar">${ICONS.radar}<span>Radar</span></button>
         <button type="button" data-mhub="briefing">${ICONS.briefing}<span>Briefing</span></button>
         <button type="button" data-mhub="compare">${ICONS.compare}<span>Compare</span></button>
         <button type="button" data-mhub="flows">${ICONS.flows}<span>FII / DII</span></button>
@@ -100,7 +103,7 @@
       const cur = activeRoute || 'scan';
       bar.querySelectorAll('[data-hub]').forEach(b => b.classList.toggle('active', b.dataset.hub === cur));
       more.querySelectorAll('[data-mhub]').forEach(b => b.classList.toggle('active', b.dataset.mhub === cur));
-      const moreActive = ['briefing', 'compare', 'flows', 'hub', 'alerts', 'alpha'].includes(cur);
+      const moreActive = ['radar', 'briefing', 'compare', 'flows', 'hub', 'alerts', 'alpha'].includes(cur);
       bar.querySelector('#hubMoreBtn')?.classList.toggle('active', moreActive);
     }
 
@@ -147,6 +150,7 @@
       const snap = BC.snapshot();
       const entries = [
         { group: 'Views', label: 'Today — Daily Stock Selections', meta: '#today', run: () => open('today') },
+        { group: 'Views', label: 'Smart Money Radar (Price-Vol + SMC)', meta: '#radar', run: () => open('radar') },
         { group: 'Views', label: 'Screener & Chart', meta: 'Terminal', run: () => close() },
         { group: 'Views', label: 'Daily Market Briefing', meta: '#briefing', run: () => open('briefing') },
         { group: 'Views', label: 'Sector Rotation & Heatmap', meta: '#sectors', run: () => open('sectors') },
