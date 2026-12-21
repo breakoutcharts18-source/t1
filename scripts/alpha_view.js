@@ -120,8 +120,10 @@
           <div><small>High-confluence</small><strong>${confluence.length}</strong><span>Technical + fundamental</span></div>
           <div><small>Early discovery</small><strong>${emerging.length}</strong><span>Before breakout</span></div>
           <div><small>Recently invalidated</small><strong>${invalidated.length}</strong><span>Failure tracking matters</span></div>
+          <div><small>Forward records</small><strong>${Number(p.selection_history?.total_recorded || 0).toLocaleString('en-IN')}</strong><span>Immutable dated selections</span></div>
         </div>` : `<div class="bc-note warn">Live daily shortlist unavailable (${BC.esc(picksError)}). Advanced historical research remains available below. No stale candidate list is presented as live.</div>`}
         ${p && candidateCards ? `<div class="alpha-candidate-grid">${candidateCards}</div>` : ''}
+        ${p && invalidated.length ? `<details class="alpha-failures"><summary>Failed / invalidated setups · ${invalidated.length} · inspect what did not work</summary><div class="alpha-failure-list">${invalidated.slice(0, 8).map(x => `<button type="button" data-alpha-stock="${BC.esc(x.symbol)}"><strong>${BC.esc(x.symbol)}</strong><span>${BC.esc(x.reason || 'Setup invalidated')}</span></button>`).join('')}</div></details>` : ''}
         ${p ? `<div class="alpha-live-foot"><span>Selection model ${BC.esc(p.model_version || '—')} · ${Number(p.sessions_loaded || 0).toLocaleString('en-IN')} sessions · ${Number(p.eq_symbols_latest || 0).toLocaleString('en-IN')} EQ symbols</span><button type="button" class="bc-btn sm" id="bcAlphaOpenScanner">Open full 5-pillar scanner →</button></div>` : ''}
         <p class="alpha-caveat">Historical +100% figures are analogue touch rates, not predicted returns or guaranteed executable gains. Sample size and drawdown distribution matter; inspect each candidate's risks and invalidation.</p>
       </section>
