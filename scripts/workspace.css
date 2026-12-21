@@ -139,3 +139,60 @@ html[data-theme=dark] .desk [data-condition=weak]{--signal:#f43f5e}
  .desk header #deskNav button{font-size:11px}
  #tape .briefHero{padding:9px}
 }
+
+
+/* Market Overview — clearer hierarchy, calmer density, and resilient sizing. */
+#tape #marketOverview{width:100%;max-width:100%;min-width:0;color:var(--fg)}
+#tape #marketOverview *{min-width:0}
+#tape #marketOverview .briefHero{
+  grid-template-columns:minmax(220px,1.45fr) repeat(3,minmax(0,1fr));
+  gap:0;padding:0;overflow:hidden;background:var(--pane);
+}
+#tape #marketOverview .briefHero>div{padding:17px 18px;gap:6px;align-content:center}
+#tape #marketOverview .briefHero>div+div{border-left:1px solid var(--edge)}
+#tape #marketOverview .briefHero>div:first-child{background:var(--tint)}
+#tape #marketOverview .briefHero h2{font-size:clamp(18px,2vw,23px);line-height:1.15;overflow-wrap:anywhere}
+#tape #marketOverview .briefHero strong{font-size:clamp(19px,2vw,23px);font-variant-numeric:tabular-nums}
+#tape #marketOverview .briefBars{height:22px;gap:3px;align-items:end}
+#tape #marketOverview .briefBars i{flex:1 1 0;width:auto;max-width:10px;min-height:2px}
+#tape #marketOverview .briefColumns{grid-template-columns:minmax(0,1.25fr) minmax(280px,.9fr);gap:12px;margin-top:12px}
+#tape #marketOverview .briefPanel{padding:16px;background:var(--pane);border-radius:10px}
+#tape #marketOverview .briefPanel>p:first-of-type{margin-top:7px}
+#tape #marketOverview .briefHeading{min-height:25px;gap:8px}
+#tape #marketOverview .briefHeading h3{font-size:14px;font-weight:680;letter-spacing:-.2px}
+#tape #marketOverview .briefHeading .sw-link{white-space:nowrap;flex:none}
+#tape #marketOverview #briefGroups{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:12px 0;padding:4px}
+#tape #marketOverview #briefGroups button{display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;padding:7px 5px;min-height:36px;border-radius:6px}
+#tape #marketOverview .briefPick{padding:11px 0}
+#tape #marketOverview .briefLine{gap:6px 10px}
+#tape #marketOverview .briefLine .briefTag{margin-right:auto;white-space:normal}
+#tape #marketOverview .briefPick .briefLine>b{white-space:nowrap;font-variant-numeric:tabular-nums}
+#tape #marketOverview .briefNumbers{align-items:center}
+#tape #marketOverview .briefRail{gap:12px}
+#tape #marketOverview .briefGroup{padding:10px 0}
+#tape #marketOverview .briefGroup .briefLine{justify-content:space-between}
+#tape #marketOverview .briefGroup .briefLine:first-child b{font-weight:650;color:var(--fg)}
+#tape #marketOverview .briefEvent{line-height:1.5}
+#tape #marketOverview details>div{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:900px){
+  #tape #marketOverview .briefHero{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #tape #marketOverview .briefHero>div{padding:13px 14px}
+  #tape #marketOverview .briefHero>div:nth-child(3){border-left:0}
+  #tape #marketOverview .briefHero>div:nth-child(n+3){border-top:1px solid var(--edge)}
+  #tape #marketOverview .briefColumns{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:760px){
+  #tape #marketOverview .briefHero{gap:0}
+  #tape #marketOverview .briefHero>div{padding:12px}
+  #tape #marketOverview .briefColumns{gap:9px}
+  #tape #marketOverview .briefPanel{padding:12px}
+  #tape #marketOverview .briefHeading h3{font-size:13px}
+  #tape #marketOverview #briefGroups button{font-size:11px;gap:3px}
+}
+@media(max-width:390px){
+  #tape #marketOverview .briefHero{grid-template-columns:minmax(0,1fr)}
+  #tape #marketOverview .briefHero>div+div{border-left:0;border-top:1px solid var(--edge)}
+  #tape #marketOverview .briefHero>div:nth-child(3){border-top:1px solid var(--edge)}
+  #tape #marketOverview #briefGroups{grid-template-columns:1fr}
+  #tape #marketOverview #briefGroups button{justify-content:space-between;padding-inline:10px}
+}
