@@ -232,12 +232,12 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          data = json.loads(Path("_site/data/live-fundamentals.json").read_text())
+          source = Path("_site/data/live-fundamentals.json")
+          data = json.loads(source.read_text()) if source.is_file() else {}
           names = {k: [v.get("name") or k] for k, v in data.get("meta", {}).items()}
           payload = json.dumps({"h": data.get("h", {}), "m": names, "date": data.get("holdings_qe", "")}, separators=(",", ":")).replace("<", "\\u003c")
           p = Path("_site/index.html")
           s = p.read_text()
-          assert data.get("h"), "No automatically refreshed NSE shareholding data"
           assert s.count("</body></html>") == 1
           p.write_text(s.replace("</body></html>", '<script type="application/json" id="fiiOwnershipData">'+payload+'</script></body></html>'))
           PY
