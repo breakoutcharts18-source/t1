@@ -4,6 +4,8 @@
   const BC = window.BC;
   let cachedReport = null;
   let cachedHealth = null;
+  let cachedPicks = null;
+  let picksError = '';
   let loadError = '';
   let loading = false;
 
@@ -11,9 +13,10 @@
     if (cachedReport || loading) return;
     loading = true;
     try {
-      const [rRes, hRes] = await Promise.allSettled([
+      const [rRes, hRes, pRes] = await Promise.allSettled([
         fetch('./alpha/reports/discovery_summary.json', { cache: 'no-store' }),
         fetch('./alpha/reports/data_health.json', { cache: 'no-store' }),
+        fetch('./data/daily_picks.json', { cache: 'no-store' }),
       ]);
       if (rRes.status === 'fulfilled' && rRes.value.ok) {
         cachedReport = await rRes.value.json();
@@ -23,6 +26,13 @@
       }
       if (hRes.status === 'fulfilled' && hRes.value.ok) {
         cachedHealth = await hRes.value.json();
+      }
+      if (pRes.status === 'fulfilled' && pRes.value.ok) {
+        const p = await pRes.value.json();
+        if (p && p.schema === 2) { cachedPicks = p; picksError = ''; }
+        else picksError = 'Unsupported daily discovery data format';
+      } else {
+        picksError = pRes.status === 'fulfilled' ? ('HTTP ' + pRes.value.status) : (pRes.reason?.message || 'Unavailable');
       }
     } finally {
       loading = false;
@@ -57,6 +67,27 @@
 
     const d = cachedReport;
     const h = cachedHealth;
+    const p = cachedPicks;
+    const confluence = p?.high_confluence?.picks || [];
+    const emerging = p?.emerging_before_breakout || [];
+    const invalidated = p?.recently_invalidated || [];
+    const candidateRows = confluence.length ? confluence : (p?.technical_alpha?.picks || []);
+    const candidateSymbols = candidateRows.map(x => x.symbol).filter(Boolean);
+    const asOf = p?.session_date || '—';
+    const healthAge = p?.data_health?.age_days;
+    const freshness = p?.data_status || 'UNAVAILABLE';
+    const candidateCards = candidateRows.slice(0, 6).map((x, i) => {
+      const ev = x.historical_evidence || {};
+      const evidence = Number.isFinite(ev.hit_100_252d) ? `${BC.fmt(ev.hit_100_252d, 1)}% historical +100% touch rate` : 'Historical analogue evidence unavailable';
+      const n = Number.isFinite(ev.n) ? ` · n=${ev.n.toLocaleString('en-IN')}` : '';
+      return `<button type="button" class="alpha-candidate" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
+        <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="bc-pill">${BC.esc(x.primary_setup || x.lifecycle || 'Candidate')}</span></span>
+        <span class="alpha-candidate-name">${BC.esc(x.name || x.symbol)} · ${BC.fmtINR(x.close, 2)}</span>
+        <span class="alpha-candidate-why">${BC.esc(x.why || x.why_now || 'Qualified by the current ALPHA research filters.')}</span>
+        <span class="alpha-candidate-evidence">${evidence}${n}</span>
+        <span class="alpha-candidate-risk">Invalidation: ${BC.esc(x.invalidation || 'Review chart structure and latest filings.')}</span>
+      </button>`;
+    }).join('');
     const rb = d.random_baseline_val_30_runs || {};
     const fb = d.false_breakout_model || {};
     const pillCls = s => s === 'PROMISING' ? 'pos' : s === 'REJECTED' ? 'neg' : s === 'WEAK_OR_NOISE' ? 'warn' : '';
@@ -78,6 +109,22 @@
       </div>
 
       <div class="bc-note info"><strong>Research integrity:</strong> ${BC.esc(d.holdout_status)}. Historical research is evidence, not a forecast or a promise of multibagger returns.</div>
+      <section class="bc-panel alpha-live">
+        <div class="alpha-live-head">
+          <div><div class="bc-eyebrow">LIVE DISCOVERY · ALL-NSE CASH EQUITIES</div><h2>Today's highest-confluence candidates</h2><p class="bc-sub">Plain-English shortlist combining technical structure, fundamentals, market regime and historical analogues. This is a research queue, not a buy list.</p></div>
+          <div class="alpha-live-status"><span class="bc-pill ${freshness === 'FRESH' ? 'pos' : 'warn'}">${BC.esc(freshness)}</span><strong>${BC.esc(asOf)}</strong><small>${Number.isFinite(healthAge) ? `Data age ${healthAge} day(s)` : 'Data age unavailable'}</small></div>
+        </div>
+        ${p ? `<div class="alpha-regime-grid">
+          <div><small>Market regime</small><strong>${BC.esc(p.market_regime?.label || '—')}</strong><span>${BC.esc(p.market_regime?.guidance || '')}</span></div>
+          <div><small>Above 50-day average</small><strong>${BC.fmt(p.market_regime?.pct_abv50, 1)}%</strong><span>Market breadth</span></div>
+          <div><small>High-confluence</small><strong>${confluence.length}</strong><span>Technical + fundamental</span></div>
+          <div><small>Early discovery</small><strong>${emerging.length}</strong><span>Before breakout</span></div>
+          <div><small>Recently invalidated</small><strong>${invalidated.length}</strong><span>Failure tracking matters</span></div>
+        </div>` : `<div class="bc-note warn">Live daily shortlist unavailable (${BC.esc(picksError)}). Advanced historical research remains available below. No stale candidate list is presented as live.</div>`}
+        ${p && candidateCards ? `<div class="alpha-candidate-grid">${candidateCards}</div>` : ''}
+        ${p ? `<div class="alpha-live-foot"><span>Selection model ${BC.esc(p.model_version || '—')} · ${Number(p.sessions_loaded || 0).toLocaleString('en-IN')} sessions · ${Number(p.eq_symbols_latest || 0).toLocaleString('en-IN')} EQ symbols</span><button type="button" class="bc-btn sm" id="bcAlphaOpenScanner">Open full 5-pillar scanner →</button></div>` : ''}
+        <p class="alpha-caveat">Historical +100% figures are analogue touch rates, not predicted returns or guaranteed executable gains. Sample size and drawdown distribution matter; inspect each candidate's risks and invalidation.</p>
+      </section>
       <section class="bc-panel alpha-command">
         <div class="bc-eyebrow">THE DISCOVERY WORKFLOW</div>
         <h2 style="margin:5px 0 7px">Find candidates. Understand the setup. Verify the evidence.</h2>
@@ -211,6 +258,12 @@
 
     host.querySelector('#bcOpenEdgeLab')?.addEventListener('click', () => document.getElementById('labBtn')?.click());
     host.querySelector('#bcAlphaOpenDiscovery')?.addEventListener('click', () => window.BCHub?.open('genesis'));
+    host.querySelector('#bcAlphaOpenScanner')?.addEventListener('click', () => window.BCHub?.open('genesis'));
+    host.querySelectorAll('[data-alpha-stock]').forEach(b => b.addEventListener('click', () => {
+      const symbol = b.dataset.alphaStock;
+      if (!symbol) return;
+      BC.openStock(symbol, { list: candidateSymbols.length ? candidateSymbols : [symbol], label: 'ALPHA · High Confluence', originRoute: 'alpha', originTitle: 'ALPHA Discovery', targetRoute: 'hub' });
+    }));
   }
 
   BC.register('alpha', { render, title: 'ALPHA Lab' });
