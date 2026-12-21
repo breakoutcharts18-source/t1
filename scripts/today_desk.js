@@ -109,7 +109,7 @@
         </div>
         <div class="td-price">
           <strong>${p.close != null ? '₹' + BC.fmt(p.close, 2) : '₹' + BC.fmt(p.mcap_cr, 0) + ' cr'}</strong>
-          <span>${p.close != null ? 'MCap ₹' + BC.fmt(p.mcap_cr, 0) + ' cr' : BC.esc(p.cap_tier || '')}</span>
+          <span>${p.close != null ? (p.mcap_cr != null ? 'Market cap ₹' + BC.fmt(p.mcap_cr, 0) + ' cr' : 'Market cap unavailable from validated feed') : BC.esc(p.cap_tier || '')}</span>
         </div>
       </div>
       <div class="td-stats">
@@ -125,7 +125,7 @@
       <p class="td-text"><strong>Why:</strong> ${BC.esc(p.why)} <strong>What changed:</strong> ${BC.esc(p.what_changed)}</p>
       ${cats ? `<div class="td-cats"><strong>Filings:</strong> ${cats}</div>` : ''}
       <p class="td-risk"><strong>Risks:</strong> ${BC.esc((p.risks || []).join(' · '))}</p>
-      <p class="td-meta"><strong>Invalidation:</strong> ${BC.esc(p.invalidation)} · Snapshot ${BC.esc(p.mc_date || '')}</p>
+      <p class="td-meta"><strong>Invalidation:</strong> ${BC.esc(p.invalidation)} · NSE filing ${BC.esc(p.mc_date || '')}</p>
     </article>`;
   }
 
