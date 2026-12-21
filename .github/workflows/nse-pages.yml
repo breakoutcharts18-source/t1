@@ -55,8 +55,7 @@ jobs:
           python3 alpha/test_daily_picker.py
       - run: python3 -m py_compile alpha/daily_picker.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py
       - run: python3 scripts/test_nse_ingest.py
-      - run: python3 scripts/test_refresh_live_data.py
-          python3 scripts/test_refresh_deals.py
+      - run: python3 scripts/test_refresh_live_data.py && python3 scripts/test_refresh_deals.py
       - run: python3 scripts/test_eod.py
       - run: python3 scripts/test_prepare_eod.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs
