@@ -53,9 +53,10 @@ jobs:
           python3 alpha/test_alpha_v2.py
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
-      - run: python3 -m py_compile alpha/daily_picker.py scripts/refresh_live_data.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py
+      - run: python3 -m py_compile alpha/daily_picker.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py
       - run: python3 scripts/test_nse_ingest.py
       - run: python3 scripts/test_refresh_live_data.py
+          python3 scripts/test_refresh_deals.py
       - run: python3 scripts/test_eod.py
       - run: python3 scripts/test_prepare_eod.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs
@@ -153,6 +154,15 @@ jobs:
         run: |
           mkdir -p _site/data
           timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
+
+      - name: Refresh official NSE bulk and block deal history
+        shell: bash
+        run: |
+          mkdir -p _site/data
+          timeout 180s python3 -u scripts/refresh_deals.py _site/data || {
+            echo "::warning::Official NSE deal refresh failed; retaining any previously published snapshot."
+            if [ -s data/live-deals.json ]; then cp data/live-deals.json _site/data/live-deals.json; fi
+          }
 
       - name: Replace embedded MCapital snapshots with live NSE XBRL
         run: python3 scripts/apply_live_fundamentals.py _site/index.html

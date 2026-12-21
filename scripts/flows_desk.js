@@ -9,21 +9,17 @@
   let fetchedSeed = null;
   let fetchDone = false;
 
-  const EMBEDDED_DEAL_SEED = [
-    { date: '2026-12-11', symbol: '533148', name: 'JSW Energy', investor: 'GQG Partners Emerging Markets Equity Fund', classification: 'Foreign institution', side: 'sell', valueCr: 712.9, exchange: 'BSE' },
-    { date: '2026-12-11', symbol: 'INTEGRIS', name: 'Integris Medtech', investor: 'BNP Paribas Financial Markets', classification: 'Foreign institution', side: 'sell', valueCr: 30.86, exchange: 'NSE' },
-    { date: '2026-12-11', symbol: 'HUBTOWN', name: 'Hubtown', investor: 'Nomura Singapore Limited', classification: 'Foreign institution', side: 'buy', valueCr: 30.22, exchange: 'NSE' },
-    { date: '2026-12-11', symbol: '544804', name: 'Riyaasat Lifestyle', investor: 'Fivex Capital VCC - Fivex Emerging Star Fund', classification: 'Foreign institution', side: 'sell', valueCr: 0.98, exchange: 'BSE' },
-  ];
+  let dealMeta = null;
 
   async function ensureSeedDeals(host) {
     if (fetchDone) return;
     fetchDone = true;
     try {
-      const r = await fetch('./data/fii-deals.json', { cache: 'no-store' });
+      const r = await fetch('./data/live-deals.json', { cache: 'no-store' });
       if (r.ok) {
         const j = await r.json();
         if (Array.isArray(j.rows)) fetchedSeed = j.rows;
+        dealMeta = j;
         if (window.BCHub?.current() === 'flows') render(host);
       }
     } catch {}
@@ -40,12 +36,12 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !symbol || !investor || !['buy', 'sell'].includes(side) || !BC.finite(valueCr) || valueCr <= 0 || !['NSE', 'BSE'].includes(exchange)) {
       return null;
     }
-    return { date, symbol, name: String(row.name || symbol), investor, classification: String(row.classification || 'Foreign institution'), side, valueCr, exchange };
+    return { date, symbol, name: String(row.name || symbol), investor, classification: String(row.classification || 'Unclassified disclosed client'), dealType: String(row.dealType || 'Imported'), side, valueCr, exchange };
   }
 
   function getAllDeals() {
     const saved = BC.readStore(DEALS_KEY, []);
-    const seed = fetchedSeed || EMBEDDED_DEAL_SEED;
+    const seed = fetchedSeed || [];
     const map = new Map();
     for (const r of [...seed, ...(Array.isArray(saved) ? saved : [])]) {
       const x = cleanDeal(r);
@@ -243,7 +239,7 @@
       body = `
         <div class="bc-grid-2">
           <section class="bc-panel">
-            <div class="bc-panel-head"><h2>Net Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">Verified seed + local imports</span></div>
+            <div class="bc-panel-head"><h2>Net Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">NSE official feed + local imports</span></div>
             <div class="bc-svg-box">${divergingBarsSVG(agg)}</div>
           </section>
           <section class="bc-panel">
@@ -254,7 +250,7 @@
               <button class="bc-btn" id="bcDealsExport">Export Saved</button>
               <button class="bc-btn danger sm" id="bcDealsClear">Clear Local</button>
             </div>
-            <p class="bc-note" style="margin-top:12px">Built-in seed rows are verified from MCapital's 11 Dec 2026 deal page (partial seed, not an exhaustive daily feed).</p>
+            <p class="bc-note" style="margin-top:12px">Official NSE historical CSV feed, rolling 366 days. BSE historical page identified but automated ingestion not active. Counterparties are not presumed to be FII/DII.</p>
           </section>
         </div>
         <section class="bc-panel">
@@ -272,8 +268,8 @@
               <thead><tr><th>Stock</th><th class="num">Deals</th><th class="num">Buy ₹ cr</th><th class="num">Sell ₹ cr</th><th class="num">Net ₹ cr</th><th>Last Date</th></tr></thead>
               <tbody>${agg.map(x => `<tr><td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button><div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td>${x.lastDate}</td></tr>`).join('')}</tbody>
             </table>` : `<table class="bc-table">
-              <thead><tr><th>Date</th><th>Stock</th><th>Investor</th><th>Exch</th><th>Side</th><th class="num">Value ₹ cr</th></tr></thead>
-              <tbody>${filteredDeals.map(d => `<tr><td>${d.date}</td><td><strong>${BC.esc(d.symbol)}</strong><div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td>${d.exchange}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side.toUpperCase()}</span></td><td class="num">${BC.fmt(d.valueCr, 2)}</td></tr>`).join('')}</tbody>
+              <thead><tr><th>Date</th><th>Type</th><th>Stock</th><th>Disclosed client</th><th>Exch</th><th>Side</th><th class="num">Value ₹ cr</th></tr></thead>
+              <tbody>${filteredDeals.map(d => `<tr><td>${d.date}</td><td>${BC.esc(d.dealType)}</td><td><strong>${BC.esc(d.symbol)}</strong><div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td>${d.exchange}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side.toUpperCase()}</span></td><td class="num">${BC.fmt(d.valueCr, 2)}</td></tr>`).join('')}</tbody>
             </table>`}
           </div>
         </section>`;
@@ -338,7 +334,7 @@
         <div class="bc-kpi"><small>FII Increased (${ownState.horizon}Q)</small><strong class="bc-pos">${fiiUp.toLocaleString('en-IN')}</strong><span>vs ${fiiDown.toLocaleString('en-IN')} decreased</span></div>
         <div class="bc-kpi"><small>Dual FII + DII Increased</small><strong class="bc-pos">${dualUp.toLocaleString('en-IN')}</strong><span>Simultaneous accumulation</span></div>
         <div class="bc-kpi"><small>Streaks (≥ 3 Quarters)</small><strong style="color:var(--bc-info)">${streaks.toLocaleString('en-IN')}</strong><span>Consecutive FII raises</span></div>
-        <div class="bc-kpi"><small>Bulk Deal Net Flow · Partial sample</small><strong class="${BC.clsSign(netFlow)}">${BC.fmtSigned(netFlow, 1)} cr</strong><span>Sample only · Buy ₹${BC.fmt(totalBuy, 1)} / Sell ₹${BC.fmt(totalSell, 1)} cr</span></div>
+        <div class="bc-kpi"><small>Bulk / Block Net Flow · NSE rolling 1Y</small><strong class="${BC.clsSign(netFlow)}">${BC.fmtSigned(netFlow, 1)} cr</strong><span>NSE disclosed rows only · BSE pending · Buy ₹${BC.fmt(totalBuy, 1)} / Sell ₹${BC.fmt(totalSell, 1)} cr</span></div>
       </div>
 
       <div class="bc-tabs">
