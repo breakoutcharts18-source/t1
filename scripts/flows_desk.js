@@ -70,7 +70,15 @@
       const diiCur = valid(a[3]) ? a[3] : null;
       const diiDelta = valid(a[3]) && valid(b[3]) ? Math.round((a[3] - b[3]) * 100) / 100 : null;
       let streak = 0;
+      const priorQuarter = qe => {
+        const year = Number(qe.slice(0, 4)), month = Number(qe.slice(5, 7));
+        const previousMonth = month === 3 ? 12 : month - 3;
+        const previousYear = month === 3 ? year - 1 : year;
+        const day = previousMonth === 3 || previousMonth === 12 ? '31' : '30';
+        return previousYear + '-' + String(previousMonth).padStart(2, '0') + '-' + day;
+      };
       for (let i = 0; i < hist.length - 1; i++) {
+        if (priorQuarter(hist[i][0]) !== hist[i + 1][0]) break;
         if (valid(hist[i][2]) && valid(hist[i + 1][2]) && hist[i][2] > hist[i + 1][2]) streak++;
         else break;
       }
@@ -89,7 +97,9 @@
         hist,
       });
     }
-    return { rows, date: snap.date };
+    const rawSymbols = Object.keys(h).length;
+    const historySymbols = Object.values(h).filter(v => Array.isArray(v) && v.length > horizon).length;
+    return { rows, date: snap.date, rawSymbols, historySymbols };
   }
 
   function miniTrendSVG(hist) {
@@ -140,7 +150,7 @@
 
   function render(host) {
     ensureSeedDeals(host);
-    const { rows: allOwn, date: mcDate } = computeOwnershipRows(ownState.horizon);
+    const { rows: allOwn, date: mcDate, rawSymbols, historySymbols } = computeOwnershipRows(ownState.horizon);
     const allDeals = getAllDeals();
     const totalBuy = allDeals.filter(d => d.side === 'buy').reduce((s, d) => s + d.valueCr, 0);
     const totalSell = allDeals.filter(d => d.side === 'sell').reduce((s, d) => s + d.valueCr, 0);
@@ -182,7 +192,7 @@
             <button class="bc-btn sm" id="bcOwnCsv">CSV</button>
           </div>
         </div>
-        <div class="bc-panel-meta" style="margin-bottom:10px">${filtered.length.toLocaleString('en-IN')} matching stocks · Archive snapshot ${BC.esc(mcDate || '—')} · Changes in percentage points (pp). Click row to view quarterly history.</div>
+        <div class="bc-panel-meta" style="margin-bottom:10px">${filtered.length.toLocaleString('en-IN')} matching stocks · ${allOwn.length.toLocaleString('en-IN')} comparable of ${rawSymbols.toLocaleString('en-IN')} companies · ${historySymbols.toLocaleString('en-IN')} with sufficient quarter history · Snapshot ${BC.esc(mcDate || '—')} · Changes in percentage points (pp). Click row to view quarterly history.${allOwn.length ? '' : ' No comparable filings are available; zero results are not evidence of zero institutional activity.'}</div>
         <div class="bc-table-wrap">
           <table class="bc-table">
             <thead><tr>
@@ -328,7 +338,7 @@
         <div class="bc-kpi"><small>FII Increased (${ownState.horizon}Q)</small><strong class="bc-pos">${fiiUp.toLocaleString('en-IN')}</strong><span>vs ${fiiDown.toLocaleString('en-IN')} decreased</span></div>
         <div class="bc-kpi"><small>Dual FII + DII Increased</small><strong class="bc-pos">${dualUp.toLocaleString('en-IN')}</strong><span>Simultaneous accumulation</span></div>
         <div class="bc-kpi"><small>Streaks (≥ 3 Quarters)</small><strong style="color:var(--bc-info)">${streaks.toLocaleString('en-IN')}</strong><span>Consecutive FII raises</span></div>
-        <div class="bc-kpi"><small>Bulk Deal Net Flow</small><strong class="${BC.clsSign(netFlow)}">${BC.fmtSigned(netFlow, 1)} cr</strong><span>Buy ₹${BC.fmt(totalBuy, 1)} / Sell ₹${BC.fmt(totalSell, 1)} cr</span></div>
+        <div class="bc-kpi"><small>Bulk Deal Net Flow · Partial sample</small><strong class="${BC.clsSign(netFlow)}">${BC.fmtSigned(netFlow, 1)} cr</strong><span>Sample only · Buy ₹${BC.fmt(totalBuy, 1)} / Sell ₹${BC.fmt(totalSell, 1)} cr</span></div>
       </div>
 
       <div class="bc-tabs">

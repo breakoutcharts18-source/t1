@@ -95,8 +95,10 @@ class TestRefreshLiveData(unittest.TestCase):
         h = R.parse_holdings_doc(doc, "2026-09-30", "2026-12-20")
         self.assertIn("360ONE", h)
         # Retail/other = 100 - 6.18 - 53.97 - 23.67 = 16.18 (NOT 93.82!)
-        self.assertAlmostEqual(h["360ONE"][4], 16.18, places=2)
-        self.assertEqual(h["360ONE"][9], 18.41)
+        self.assertEqual(len(h["360ONE"]), 1)
+        self.assertEqual(h["360ONE"][0][0], "2026-09-30")
+        self.assertAlmostEqual(h["360ONE"][0][4], 16.18, places=2)
+        self.assertEqual(h["360ONE"][0][9], 18.41)
 
     def test_parse_holdings_preserves_missing_buckets_as_unknown(self):
         doc = {
@@ -114,10 +116,10 @@ class TestRefreshLiveData(unittest.TestCase):
             },
         }
         h = R.parse_holdings_doc(doc, "2026-09-30", "2026-12-20")
-        self.assertEqual(h["ABC"][1], 40.0)
-        self.assertEqual(h["ABC"][2], 12.5)
-        self.assertIsNone(h["ABC"][3])
-        self.assertIsNone(h["ABC"][4])
+        self.assertEqual(h["ABC"][0][1], 40.0)
+        self.assertEqual(h["ABC"][0][2], 12.5)
+        self.assertIsNone(h["ABC"][0][3])
+        self.assertIsNone(h["ABC"][0][4])
 
     def test_parse_pledge_csv(self):
         txt = "symbol,date,promoter_pct,pledged_pct_of_promoter,pledged_pct_of_total\n360ONE,2026-09-30,6.18,12.5,0.77\n"

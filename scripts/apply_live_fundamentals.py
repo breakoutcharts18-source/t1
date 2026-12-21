@@ -69,7 +69,7 @@ hydrate = r"""
       m[sym]=[v.name||sym,marketCap,pe,null,null,null,null,null,holding?.[1]??null,''];
     }
     mcFull={q:qOut,h,m,p:{},s:{},i:[]};
-    mcDate=d.latest_filed||d.results_qe||'';
+    mcDate=d.holdings_qe||d.latest_filed||d.results_qe||'';
     if(er?.ok){
       const ev=await er.json(), map={};
       for(const x of ev.events||[])if(x?.symbol){

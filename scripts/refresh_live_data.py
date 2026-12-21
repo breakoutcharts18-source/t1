@@ -283,13 +283,13 @@ def parse_fund_shard(doc: Any, today: str) -> tuple[dict[str, list[list[Any]]], 
     return q_out, meta_out
 
 
-def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[Any]]:
+def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[list[Any]]]:
     """Return normalized [qe, promoter, fii, dii, non_inst_public, null, null, null, filed, mf] per symbol.
 
     Note: NSE SHP XBRL `public` equals (100 - promoter) inclusive of FII/DII.
     Normalise the reported ownership buckets and derive residual non-institutional public holding.
     """
-    out: dict[str, list[Any]] = {}
+    out: dict[str, list[list[Any]]] = {}
     if not isinstance(doc, dict) or doc.get("qe") != qe or not isinstance(doc.get("rows"), dict):
         return out
     for sym, r in doc["rows"].items():
@@ -315,7 +315,7 @@ def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[Any]]:
             continue
         other_pub = round(max(0.0, 100.0 - known_total), 2) if all(x is not None for x in raw) else None
         mf_val = round(float(r["mf"]), 2) if _finite(r.get("mf")) and 0 <= r["mf"] <= 100 else None
-        out[sym] = [qe, p_val, f_val, d_val, other_pub, None, None, None, filed, mf_val]
+        out[sym] = [[qe, p_val, f_val, d_val, other_pub, None, None, None, filed, mf_val]]
     return out
 
 
@@ -431,11 +431,15 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
 
     if isinstance(desk_index, dict) and isinstance(desk_index.get("holdings_qe"), list):
         valid_qes = sorted({x for x in desk_index["holdings_qe"] if isinstance(x, str) and QE_RE.match(x) and x <= today}, reverse=True)
-        for qe in valid_qes[:1]:
+        # Keep five reporting periods so the terminal can calculate 1Q,
+        # 2Q, 4Q and genuine consecutive-quarter streaks from filing rows.
+        for qe in valid_qes[:5]:
             try:
                 h_doc = _fetch_json(DESK_BASE + f"holdings/{qe}.json", timeout=18)
-                h_all = parse_holdings_doc(h_doc, qe, today)
-                if h_all:
+                period_rows = parse_holdings_doc(h_doc, qe, today)
+                for sym, rows in period_rows.items():
+                    h_all.setdefault(sym, []).extend(rows)
+                if period_rows and (not holdings_qe or qe > holdings_qe):
                     holdings_qe = qe
             except Exception as e:
                 errors.append(f"holdings/{qe}: {type(e).__name__}")
@@ -450,9 +454,10 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
     for m in meta_all.values():
         if m.get("filed", "") > latest_filed:
             latest_filed = m["filed"]
-    for hv in h_all.values():
-        if len(hv) > 8 and hv[8] > latest_filed:
-            latest_filed = hv[8]
+    for history in h_all.values():
+        for hv in history:
+            if len(hv) > 8 and hv[8] > latest_filed:
+                latest_filed = hv[8]
 
     payload = {
         "schema": 1,
