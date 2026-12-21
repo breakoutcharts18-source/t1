@@ -210,3 +210,31 @@ html[data-theme=dark] .desk [data-condition=weak]{--signal:#f43f5e}
 #alpha .alpha-evidence[open]>summary:after{content:"−"}
 #alpha .alpha-evidence[open]>summary{padding-bottom:12px;border-bottom:1px solid var(--edge)}
 @media(max-width:650px){#alpha .alpha-command{padding:15px}#alpha .alpha-command .bc-head-actions{align-items:stretch}#alpha .alpha-evidence{padding:13px}}
+
+
+/* ALPHA live discovery: concise candidate cards, market regime and explicit risk context. */
+#alpha .alpha-live{padding:18px}
+#alpha .alpha-live-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px}
+#alpha .alpha-live-head h2{font-size:clamp(19px,2vw,25px);letter-spacing:-.035em;margin:5px 0}
+#alpha .alpha-live-head .bc-sub{max-width:740px;line-height:1.55}
+#alpha .alpha-live-status{display:grid;justify-items:end;gap:4px;flex:none}
+#alpha .alpha-live-status strong{font-size:14px;font-variant-numeric:tabular-nums}
+#alpha .alpha-live-status small{color:var(--muted);font-size:11px}
+#alpha .alpha-regime-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:16px 0}
+#alpha .alpha-regime-grid>div{padding:11px 12px;background:var(--tint);border:1px solid var(--edge);border-radius:8px;display:grid;gap:4px}
+#alpha .alpha-regime-grid small{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+#alpha .alpha-regime-grid strong{font-size:19px;font-variant-numeric:tabular-nums}
+#alpha .alpha-regime-grid span{font-size:10px;color:var(--muted);line-height:1.35}
+#alpha .alpha-candidate-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#alpha .alpha-candidate{appearance:none;text-align:left;display:flex;flex-direction:column;gap:7px;min-width:0;padding:13px;border:1px solid var(--edge);border-radius:9px;background:var(--pane);color:var(--fg);cursor:pointer;transition:border-color .15s,transform .15s}
+#alpha .alpha-candidate:hover{border-color:var(--accent);transform:translateY(-1px)}
+#alpha .alpha-candidate-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#alpha .alpha-candidate-top>strong{font-size:15px;letter-spacing:-.02em}
+#alpha .alpha-candidate-name{font-size:11px;color:var(--muted)}
+#alpha .alpha-candidate-why{font-size:12px;line-height:1.5;min-height:36px}
+#alpha .alpha-candidate-evidence{font-size:11px;font-weight:650;color:var(--accent)}
+#alpha .alpha-candidate-risk{font-size:10px;line-height:1.45;color:var(--muted);border-top:1px solid var(--edge);padding-top:7px}
+#alpha .alpha-live-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:10px;color:var(--muted)}
+#alpha .alpha-caveat{font-size:10px;line-height:1.5;color:var(--muted);margin:10px 0 0}
+@media(max-width:1000px){#alpha .alpha-regime-grid{grid-template-columns:repeat(3,minmax(0,1fr))}#alpha .alpha-candidate-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){#alpha .alpha-live{padding:13px}#alpha .alpha-live-head{flex-direction:column;gap:9px}#alpha .alpha-live-status{justify-items:start;grid-template-columns:auto auto;align-items:center}#alpha .alpha-live-status small{grid-column:1/-1}#alpha .alpha-regime-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#alpha .alpha-candidate-grid{grid-template-columns:minmax(0,1fr)}#alpha .alpha-live-foot{align-items:flex-start;flex-direction:column}}
