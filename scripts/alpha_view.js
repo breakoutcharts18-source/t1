@@ -33,7 +33,7 @@
   function render(host) {
     if (!cachedReport && !loadError) {
       host.innerHTML = `<div class="bc-page">
-        <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA · 2013–2023 Empirical Lab</div><h1>Quantitative Research Lab</h1></div></div>
+        <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA · 2013–2023 Empirical Lab</div><h1>ALPHA Research &amp; Evidence</h1></div></div>
         <div class="bc-empty">Loading verified aggregate report &amp; Data Health gates…</div>
       </div>`;
       ensureReport(host);
@@ -60,6 +60,8 @@
     const rb = d.random_baseline_val_30_runs || {};
     const fb = d.false_breakout_model || {};
     const pillCls = s => s === 'PROMISING' ? 'pos' : s === 'REJECTED' ? 'neg' : s === 'WEAK_OR_NOISE' ? 'warn' : '';
+    const validatedStrategies = (d.strategy_battery || []).filter(x => x.status === 'PROMISING').length;
+    const winnerObs = d.winner_reverse_engineering?.observations || 0;
     const gatesRows = h ? Object.entries(h.gates || {}).map(([k, v]) => `<tr>
       <td><code>${BC.esc(k)}</code></td>
       <td><span class="bc-pill ${v ? 'pos' : 'neg'}">${v ? 'PASS' : 'FAIL'}</span></td>
@@ -75,8 +77,20 @@
         ${headerActions}
       </div>
 
-      <div class="bc-note info"><strong>HOLDOUT SEALED:</strong> ${BC.esc(d.holdout_status)}. <strong>Honest Benchmark Note:</strong> In 2020–23, equal-weight liquid-500 returned <strong>+33.1%</strong> (random median <strong>${BC.fmt(rb.median_cagr_pct, 1)}%</strong>); swing setups add value primarily through <strong>drawdown control &amp; Sharpe</strong>, not raw bull-market CAGR outperformance.</div>
-
+      <div class="bc-note info"><strong>Research integrity:</strong> ${BC.esc(d.holdout_status)}. Historical research is evidence, not a forecast or a promise of multibagger returns.</div>
+      <section class="bc-panel alpha-command">
+        <div class="bc-eyebrow">THE DISCOVERY WORKFLOW</div>
+        <h2 style="margin:5px 0 7px">Find candidates. Understand the setup. Verify the evidence.</h2>
+        <p class="bc-sub">The live multibagger scanner is the action workspace. This page explains which historical patterns survived testing, where they failed, and how reliable the underlying data is.</p>
+        <div class="bc-head-actions" style="margin-top:12px">
+          <button class="bc-btn primary" id="bcAlphaOpenDiscovery">Open Multibagger Discovery →</button>
+          <span class="bc-pill ${validatedStrategies ? 'pos' : 'warn'}">${validatedStrategies} promising historical strategies</span>
+          <span class="bc-pill">${winnerObs.toLocaleString('en-IN')} historical observations</span>
+        </div>
+      </section>
+      <details class="bc-panel alpha-evidence" style="margin-top:12px">
+        <summary style="cursor:pointer;font-weight:700;padding:4px 0">Advanced Research Evidence · Backtests, validation, failure analysis &amp; data gates</summary>
+        <p class="td-meta" style="margin:10px 0">Technical tables are retained for auditability and kept secondary to daily discovery.</p>
       <div class="bc-kpis">
         <div class="bc-kpi"><small>Strategies Tested</small><strong>${d.strategy_battery.length}</strong><span>BH-FDR &amp; DSR penalized</span></div>
         <div class="bc-kpi"><small>Random Baseline (2020–23)</small><strong>${BC.fmt(rb.median_cagr_pct, 1)}%</strong><span>p95 ${BC.fmt(rb.p95_cagr_pct, 1)}% · Sh ${BC.fmt(rb.median_sharpe, 2)}</span></div>
@@ -192,9 +206,11 @@
           </tbody>
         </table></div>
       </section>
+      </details>
     </div>`;
 
     host.querySelector('#bcOpenEdgeLab')?.addEventListener('click', () => document.getElementById('labBtn')?.click());
+    host.querySelector('#bcAlphaOpenDiscovery')?.addEventListener('click', () => window.BCHub?.open('genesis'));
   }
 
   BC.register('alpha', { render, title: 'ALPHA Lab' });
