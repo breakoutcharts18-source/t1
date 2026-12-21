@@ -145,6 +145,13 @@ jobs:
           sparse-checkout: |
             bhav
             meta
+      - name: Refresh live corporate events and XBRL fundamentals
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p _site/data
+          timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
+
       - name: Generate autonomous daily stock selections
         id: picker
         shell: bash
@@ -156,12 +163,6 @@ jobs:
           else
             echo "::warning::Daily picker unavailable. Retaining last valid data/daily_picks.json if present."
           fi
-      - name: Refresh live corporate events and XBRL fundamentals
-        shell: bash
-        continue-on-error: true
-        run: |
-          mkdir -p _site/data
-          timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
       - name: Save immutable daily selection history
         if: steps.picker.outputs.picked == 'true'
         uses: actions/cache/save@v4
@@ -227,17 +228,14 @@ jobs:
       - name: Add independent FII flows module
         run: |
           python3 - <<'PY'
-          import json, re
+          import json
           from pathlib import Path
+          data = json.loads(Path("_site/data/live-fundamentals.json").read_text())
+          names = {k: [v.get("name") or k] for k, v in data.get("meta", {}).items()}
+          payload = json.dumps({"h": data.get("h", {}), "m": names, "date": data.get("holdings_qe", "")}, separators=(",", ":")).replace("<", "\\u003c")
           p = Path("_site/index.html")
           s = p.read_text()
-          decoder = json.JSONDecoder()
-          match = re.search(r'const mcFull\s*=\s*', s)
-          assert match, "Missing MCapital data"
-          data, _ = decoder.raw_decode(s[match.end():])
-          date = re.search(r"mcDate\s*=\s*'([^']+)'", s)
-          assert date and data.get("h"), "Missing ownership snapshot"
-          payload = json.dumps({"h": data["h"], "m": {k: v[:1] for k,v in data["m"].items()}, "date": date.group(1)}, separators=(",", ":")).replace("<", "\\u003c")
+          assert data.get("h"), "No automatically refreshed NSE shareholding data"
           assert s.count("</body></html>") == 1
           p.write_text(s.replace("</body></html>", '<script type="application/json" id="fiiOwnershipData">'+payload+'</script></body></html>'))
           PY
