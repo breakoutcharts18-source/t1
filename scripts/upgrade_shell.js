@@ -111,8 +111,8 @@
       </div>
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">ALPHA · Multibagger Research</div>
-        <button type="button" class="hub-btn" data-hub="genesis" title="Multibagger Discovery" aria-label="ALPHA multibagger discovery engine">${ICONS.genesis}<span>Multibagger</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="alpha" title="ALPHA Research & Evidence" aria-label="ALPHA research evidence">${ICONS.alpha}<span>ALPHA Research</span></button>
+        <button type="button" class="hub-btn" data-hub="genesis" title="Advanced 5-Pillar Scanner" aria-label="Advanced 5-pillar fundamental scanner">${ICONS.genesis}<span>5-Pillar</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="alpha" title="ALPHA Multibagger Discovery & Research" aria-label="ALPHA multibagger discovery and research">${ICONS.alpha}<span>ALPHA</span></button>
       </div>
       <div class="hub-group hub-desktop-only">
         <div class="hub-group-label">Trading</div>
