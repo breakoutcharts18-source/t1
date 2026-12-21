@@ -221,7 +221,7 @@
         </div>
         ${filtered.length > ownState.limit ? `<div style="text-align:center;margin-top:12px"><button class="bc-btn sm" id="bcOwnMore">Show more (${filtered.length - ownState.limit} remaining)</button></div>` : ''}
       </section>`;
-    } else {
+    } else if (tab === 'deals') {
       const q = dealState.search.trim().toLowerCase();
       const filteredDeals = allDeals.filter(d => {
         if (dealState.side !== 'all' && d.side !== dealState.side) return false;
@@ -267,14 +267,57 @@
             </table>`}
           </div>
         </section>`;
+    } else if (tab === 'accum') {
+      const snap = BC.snapshot();
+      const I = window.BCIntel;
+      const ownBySym = new Map(allOwn.map(r => [r.symbol, r]));
+      const dealNetBySym = new Map();
+      for (const d of allDeals) dealNetBySym.set(d.symbol, (dealNetBySym.get(d.symbol) || 0) + (d.side === 'buy' ? d.valueCr : -d.valueCr));
+      const evidenceRows = snap.active.map(x => {
+        const bars = snap.series(x.symbol) || [];
+        const ind = I?.indicatorSnapshot ? I.indicatorSnapshot(bars) : { obv: 0, off52Hi: x.near };
+        const own = ownBySym.get(x.symbol);
+        const dealNet = dealNetBySym.get(x.symbol) || 0;
+        const signals = [];
+        let biasScore = 0;
+        if (BC.finite(x.rvol) && x.rvol >= 1.5 && BC.finite(x.change) && x.change > 0) { biasScore += 2; signals.push(`Up-day vol ${BC.fmt(x.rvol, 2)}×`); }
+        if (BC.finite(x.rvol) && x.rvol >= 1.5 && BC.finite(x.change) && x.change < 0) { biasScore -= 2; signals.push(`Down-day vol ${BC.fmt(x.rvol, 2)}×`); }
+        if (ind.obv > 0) { biasScore += 1; signals.push('OBV rising'); }
+        else if (ind.obv < 0) { biasScore -= 1; signals.push('OBV falling'); }
+        if (own && own.fiiDelta > 0 && own.diiDelta > 0) { biasScore += 2; signals.push(`FII+DII ↑ (${BC.fmtSigned(own.fiiDelta, 1)}/${BC.fmtSigned(own.diiDelta, 1)} pp)`); }
+        else if (own && own.fiiDelta > 0) { biasScore += 1; signals.push(`FII ↑ ${BC.fmtSigned(own.fiiDelta, 1)} pp`); }
+        else if (own && own.fiiDelta < -0.5) { biasScore -= 1; signals.push(`FII ↓ ${BC.fmtSigned(own.fiiDelta, 1)} pp`); }
+        if (dealNet > 0) { biasScore += 1; signals.push(`Net bulk +₹${BC.fmt(dealNet, 1)}cr`); }
+        else if (dealNet < 0) { biasScore -= 1; signals.push(`Net bulk ₹${BC.fmt(dealNet, 1)}cr`); }
+        const label = biasScore >= 2 ? 'Possible accumulation' : biasScore <= -2 ? 'Possible distribution' : 'Neutral / mixed';
+        return { symbol: x.symbol, close: x.close, rvol: x.rvol, obv: ind.obv, near: x.near, fiiD: own?.fiiDelta, diiD: own?.diiDelta, dealNet, biasScore, label, signals };
+      }).sort((a, b) => Math.abs(b.biasScore) - Math.abs(a.biasScore) || b.biasScore - a.biasScore);
+
+      body = `<div class="bc-note info" style="margin-bottom:10px"><strong>Evidence disclosure:</strong> Combines price-volume proxies (RVOL, OBV), reported quarterly FII/DII ownership changes, and verified bulk deals. OHLCV data alone <em>cannot</em> prove institutional intent.</div>
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Accumulation &amp; Distribution Evidence (${evidenceRows.length})</h2><span class="bc-panel-meta">Active universe tape + quarterly filings</span></div>
+          <div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Symbol</th><th>Assessment</th><th class="num">Close ₹</th><th class="num">RVOL</th><th>OBV</th><th class="num">Off 52W</th><th class="num">FII Δ</th><th>Supporting Evidence</th></tr></thead>
+            <tbody>${evidenceRows.slice(0, 60).map(r => `<tr>
+              <td><button class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
+              <td><span class="bc-pill ${r.biasScore >= 2 ? 'pos' : r.biasScore <= -2 ? 'neg' : ''}">${BC.esc(r.label)}</span></td>
+              <td class="num">${BC.fmt(r.close, 2)}</td>
+              <td class="num">${BC.finite(r.rvol) ? BC.fmt(r.rvol, 2) + '×' : '—'}</td>
+              <td class="${r.obv > 0 ? 'bc-pos' : r.obv < 0 ? 'bc-neg' : 'muted'}">${r.obv > 0 ? 'Rising' : r.obv < 0 ? 'Falling' : 'Flat'}</td>
+              <td class="num">${BC.fmtSigned(r.near, 1, '%')}</td>
+              <td class="num ${BC.clsSign(r.fiiD)}">${BC.finite(r.fiiD) ? BC.fmtSigned(r.fiiD, 2, ' pp') : '—'}</td>
+              <td class="muted" style="white-space:normal;min-width:190px">${BC.esc(r.signals.join(' · ') || 'No strong signal')}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>
+        </section>`;
     }
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">Smart Money &amp; Ownership</div>
-          <h1>FII / DII Flows &amp; Shareholding Explorer</h1>
-          <p class="bc-sub">Screen ${allOwn.length.toLocaleString('en-IN')} companies for institutional accumulation, dual FII+DII buying, multi-quarter streaks, and bulk/block deals.</p>
+          <h1>FII / DII Flows &amp; Institutional Activity</h1>
+          <p class="bc-sub">Screen ${allOwn.length.toLocaleString('en-IN')} companies for quarterly institutional ownership changes, bulk/block deals, and combined price-volume accumulation/distribution evidence.</p>
         </div>
         <div class="bc-head-actions">
           <button class="bc-btn" id="bcOpenLegacyFii">Live Filing Dialog</button>
@@ -291,6 +334,7 @@
       <div class="bc-tabs">
         <button class="${tab === 'ownership' ? 'active' : ''}" data-ftab="ownership">Shareholding Explorer</button>
         <button class="${tab === 'deals' ? 'active' : ''}" data-ftab="deals">Bulk &amp; Block Deals (${allDeals.length})</button>
+        <button class="${tab === 'accum' ? 'active' : ''}" data-ftab="accum">Accumulation / Distribution</button>
       </div>
 
       ${body}

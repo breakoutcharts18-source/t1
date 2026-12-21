@@ -1357,3 +1357,89 @@ body.desk[data-hub]:not([data-hub="scan"]) #deskNav button.active {
   .bc-head-actions, .bc-no-print, #hubBar, #bcToast { display: none !important; }
   .bc-panel { break-inside: avoid; border-color: #ccc !important; }
 }
+
+/* ---------- Events Calendar (#events) & Multi-Factor Sliders ---------- */
+.mf-weights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px 14px;
+}
+.mf-w-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.4px;
+  color: var(--bc-ink-2);
+}
+.mf-w-item span { display: flex; justify-content: space-between; }
+.mf-w-item strong { color: var(--bc-ink); font-family: var(--bc-mono); }
+.mf-w-item input[type="range"] { width: 100%; accent-color: var(--bc-accent); cursor: pointer; }
+
+.ev-dow {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--bc-line);
+  border: 1px solid var(--bc-line);
+  border-bottom: 0;
+  border-radius: var(--bc-radius-sm) var(--bc-radius-sm) 0 0;
+  overflow: hidden;
+}
+.ev-dow div {
+  background: var(--bc-workspace);
+  padding: 6px 8px;
+  font-size: 10.2px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--bc-muted);
+}
+.ev-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--bc-line);
+  border: 1px solid var(--bc-line);
+  border-radius: 0 0 var(--bc-radius-sm) var(--bc-radius-sm);
+  overflow: hidden;
+}
+.ev-cell {
+  min-height: 78px;
+  background: var(--bc-surface);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ev-cell.ev-empty { background: var(--bc-bg); opacity: 0.55; }
+.ev-day {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.8px;
+  font-weight: 600;
+  color: var(--bc-muted);
+  font-family: var(--bc-mono);
+}
+.ev-day span { color: var(--bc-accent); font-size: 10px; }
+.ev-chip {
+  border: 1px solid var(--bc-line);
+  background: var(--bc-surface-2);
+  color: var(--bc-ink-2);
+  font-size: 9.8px;
+  line-height: 1.25;
+  padding: 2px 4px;
+  border-radius: 3px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ev-chip b { color: var(--bc-ink); }
+.ev-chip:hover { border-color: var(--bc-accent); color: var(--bc-ink); }
+.ev-more { font-size: 9.8px; color: var(--bc-muted); }
+@media (max-width: 760px) {
+  .ev-cell { min-height: 52px; padding: 4px; }
+  .ev-chip { display: none; }
+}

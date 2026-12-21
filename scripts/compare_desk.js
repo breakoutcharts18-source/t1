@@ -149,8 +149,24 @@
       { label: 'Turnover (₹ cr/d)', fn: s => snap.metricsMap.get(s)?.turn, fmt: v => BC.fmtCr(v), best: 'max' },
       { label: 'Market Cap', fn: s => mc.m[s]?.[1], fmt: v => BC.fmtCr(v), best: null },
       { label: 'P/E Ratio', fn: s => mc.m[s]?.[2], fmt: v => BC.fmt(v, 1) + '×', best: 'min' },
+      { label: 'P/B Ratio', fn: s => mc.m[s]?.[3], fmt: v => BC.fmt(v, 2) + '×', best: 'min' },
+      { label: 'ROE %', fn: s => mc.m[s]?.[5], fmt: v => BC.fmt(v, 1) + '%', best: 'max' },
       { label: 'ROCE %', fn: s => mc.m[s]?.[6], fmt: v => BC.fmt(v, 1) + '%', best: 'max' },
       { label: 'Debt / Equity', fn: s => mc.m[s]?.[7], fmt: v => BC.fmt(v, 2), best: 'min' },
+      { label: 'Sales YoY %', fn: s => {
+        const q = (mc.q?.[s] || []).filter(r => r && r[0]).sort((a, b) => b[0].localeCompare(a[0]));
+        const yoy = q[0] ? q.find(r => r[0].slice(0, 7) === `${Number(q[0][0].slice(0, 4)) - 1}${q[0][0].slice(4, 7)}`) : null;
+        return q[0] && yoy && yoy[1] > 0 ? ((q[0][1] / yoy[1]) - 1) * 100 : NaN;
+      }, fmt: v => BC.fmtSigned(v, 1, '%'), best: 'max', sign: true },
+      { label: 'PAT YoY %', fn: s => {
+        const q = (mc.q?.[s] || []).filter(r => r && r[0]).sort((a, b) => b[0].localeCompare(a[0]));
+        const yoy = q[0] ? q.find(r => r[0].slice(0, 7) === `${Number(q[0][0].slice(0, 4)) - 1}${q[0][0].slice(4, 7)}`) : null;
+        return q[0] && yoy && yoy[2] > 0 ? ((q[0][2] / yoy[2]) - 1) * 100 : NaN;
+      }, fmt: v => BC.fmtSigned(v, 1, '%'), best: 'max', sign: true },
+      { label: 'RSI (14)', fn: s => window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(snap.series(s)).rsi14 : NaN, fmt: v => BC.fmt(v, 1), best: null },
+      { label: 'MACD Hist', fn: s => window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(snap.series(s)).macd?.hist : NaN, fmt: v => BC.fmtSigned(v, 2), best: 'max', sign: true },
+      { label: 'ATR 14 %', fn: s => window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(snap.series(s)).atr14Pct : NaN, fmt: v => BC.fmt(v, 2) + '%', best: 'min' },
+      { label: 'Sector', fn: s => snap.metricsMap.get(s)?.industry || '', fmt: v => BC.esc(v || '—'), best: null },
       { label: 'FII % (Δ QoQ)', fn: s => own.get(s)?.current, fmt: (v, s) => BC.finite(v) ? BC.fmt(v, 2) + '% (' + BC.fmtSigned(own.get(s)?.change, 2) + ')' : '—', best: null },
       { label: 'DII % (Δ QoQ)', fn: s => own.get(s)?.diiCurrent, fmt: (v, s) => BC.finite(v) ? BC.fmt(v, 2) + '% (' + BC.fmtSigned(own.get(s)?.dii, 2) + ')' : '—', best: null },
     ];

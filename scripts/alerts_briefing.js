@@ -28,25 +28,62 @@
   };
   const saveAlerts = list => BC.writeStore(ALERTS_KEY, list);
 
+  const ALERT_HIST_KEY = 'breakouts-alert-history-v1';
+  const loadAlertHistory = () => { const h = BC.readStore(ALERT_HIST_KEY, []); return Array.isArray(h) ? h : []; };
+  const saveAlertHistory = list => BC.writeStore(ALERT_HIST_KEY, list.slice(-120));
+
+  function evaluateExtendedAlert(a, snap, sMap) {
+    if (a.snoozed) return { triggered: false, note: 'Snoozed' };
+    const baseTypes = new Set(['price_above', 'price_below', 'pivot_cross', 'rs_above', 'vol_above', 'screen']);
+    if (baseTypes.has(a.type)) return BC.evaluateAlert(a, snap.metricsMap, sMap);
+    const m = snap.metricsMap.get(a.symbol);
+    if (!m) return { triggered: false, note: 'Symbol not in loaded tape' };
+    if (a.watchOnly && !snap.watchlist.has(a.symbol)) return { triggered: false, note: 'Not in watchlist' };
+    const I = window.BCIntel;
+    const ind = I?.indicatorSnapshot ? I.indicatorSnapshot(snap.series(a.symbol)) : null;
+    const th = Number(a.value);
+    if (a.type === 'breakdown_20d') {
+      const ok = ind && BC.finite(ind.lo20Prev) && m.close < ind.lo20Prev;
+      return { triggered: !!ok, note: ind && BC.finite(ind.lo20Prev) ? `Close ₹${BC.fmt(m.close, 2)} vs 20D low ₹${BC.fmt(ind.lo20Prev, 2)}` : 'Need ≥21 bars' };
+    }
+    if (a.type === 'rs_below') return { triggered: BC.finite(m.rs) && m.rs <= th, note: `RS ${m.rs ?? '—'} (threshold ≤ ${th})` };
+    if (a.type === 'rsi_above') return { triggered: !!(ind && BC.finite(ind.rsi14) && ind.rsi14 >= th), note: `RSI(14) ${BC.fmt(ind?.rsi14, 1)} (≥ ${th})` };
+    if (a.type === 'rsi_below') return { triggered: !!(ind && BC.finite(ind.rsi14) && ind.rsi14 <= th), note: `RSI(14) ${BC.fmt(ind?.rsi14, 1)} (≤ ${th})` };
+    if (a.type === 'macd_bull') return { triggered: ind?.macd?.cross === 'bullish', note: `MACD cross: ${ind?.macd?.cross || 'none'} (hist ${BC.fmtSigned(ind?.macd?.hist, 2)})` };
+    if (a.type === 'macd_bear') return { triggered: ind?.macd?.cross === 'bearish', note: `MACD cross: ${ind?.macd?.cross || 'none'} (hist ${BC.fmtSigned(ind?.macd?.hist, 2)})` };
+    if (a.type === 'ma_cross_up') return { triggered: ind?.cross20_50 === 'bullish', note: `SMA 20/50 cross: ${ind?.cross20_50 || 'none'}` };
+    if (a.type === 'ma_cross_dn') return { triggered: ind?.cross20_50 === 'bearish', note: `SMA 20/50 cross: ${ind?.cross20_50 || 'none'}` };
+    if (a.type === 'near_52w_high') return { triggered: !!(ind && BC.finite(ind.off52Hi) && ind.off52Hi >= -Math.abs(th || 5)), note: `${BC.fmtSigned(ind?.off52Hi, 1, '%')} from 52W high` };
+    if (a.type === 'near_52w_low') return { triggered: !!(ind && BC.finite(ind.off52Lo) && ind.off52Lo <= Math.abs(th || 5)), note: `${BC.fmtSigned(ind?.off52Lo, 1, '%')} above 52W low` };
+    return { triggered: false, note: 'Unsupported rule' };
+  }
+
   function evaluateAllAlerts() {
     const snap = BC.snapshot();
     const screens = loadScreens();
     const sMap = new Map(screens.map(s => [s.id, s]));
     const alerts = loadAlerts();
-    const evaluated = alerts.map(a => {
-      const res = a.snoozed ? { triggered: false, note: 'Snoozed' } : BC.evaluateAlert(a, snap.metricsMap, sMap);
-      return { ...a, ...res };
-    });
+    const evaluated = alerts.map(a => ({ ...a, ...evaluateExtendedAlert(a, snap, sMap) }));
     const triggeredCount = evaluated.filter(a => a.triggered).length;
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      for (const a of evaluated) {
-        if (a.triggered && !lastNotified.has(a.id)) {
-          lastNotified.add(a.id);
-          try { new Notification('Breakout Charts Alert', { body: (a.symbol || a.screenName || 'Screen') + ': ' + a.note }); } catch {}
-        }
+    const hist = loadAlertHistory();
+    const seen = new Set(hist.map(h => h.dedupeKey));
+    const sess = snap.latest || new Date().toISOString().slice(0, 10);
+    let histChanged = false;
+    for (const a of evaluated) {
+      if (!a.triggered) continue;
+      const dedupeKey = `${a.id}|${sess}`;
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        hist.push({ dedupeKey, ts: new Date().toISOString(), session: sess, target: a.symbol || a.screenName || 'Screen', type: a.type, note: a.note });
+        histChanged = true;
+      }
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && !lastNotified.has(dedupeKey)) {
+        lastNotified.add(dedupeKey);
+        try { new Notification('Breakout Charts Alert (Signal, not advice)', { body: (a.symbol || a.screenName || 'Screen') + ': ' + a.note }); } catch {}
       }
     }
-    return { evaluated, triggeredCount };
+    if (histChanged) saveAlertHistory(hist);
+    return { evaluated, triggeredCount, history: hist };
   }
 
   function buildBriefingMarkdown(snap, triggered, topSectors, candidates, events, deals) {
@@ -250,6 +287,7 @@
           </table></div>`}
         </section>`;
     } else {
+      const histRows = loadAlertHistory().slice().reverse().slice(0, 20);
       body = `
         <section class="bc-panel">
           <div class="bc-panel-head">
@@ -260,26 +298,37 @@
             <div class="bc-field"><label>Condition</label><select class="bc-select" id="alType">
               <option value="price_above">Price ≥ ₹</option>
               <option value="price_below">Price ≤ ₹</option>
-              <option value="pivot_cross">Crosses 20D Pivot</option>
+              <option value="pivot_cross">Crosses 20D Pivot (Breakout)</option>
+              <option value="breakdown_20d">Breaks 20D Low (Breakdown)</option>
               <option value="rs_above">RS ≥</option>
-              <option value="vol_above">Vol Ratio ≥</option>
-              <option value="screen">Custom Screen Match</option>
+              <option value="rs_below">RS ≤</option>
+              <option value="vol_above">RVOL ≥</option>
+              <option value="rsi_above">RSI(14) ≥</option>
+              <option value="rsi_below">RSI(14) ≤</option>
+              <option value="macd_bull">MACD Bullish Cross</option>
+              <option value="macd_bear">MACD Bearish Cross</option>
+              <option value="ma_cross_up">SMA 20/50 Bull Cross</option>
+              <option value="ma_cross_dn">SMA 20/50 Bear Cross</option>
+              <option value="near_52w_high">Within % of 52W High</option>
+              <option value="near_52w_low">Within % of 52W Low</option>
+              <option value="screen">Custom Multi-Condition Screen</option>
             </select></div>
             <div class="bc-field" id="alSymWrap"><label>Symbol</label><input class="bc-input" id="alSym" list="alSymList" value="${BC.esc(snap.selected || '')}" placeholder="RELIANCE"><datalist id="alSymList">${snap.active.slice(0, 400).map(x => `<option value="${BC.esc(x.symbol)}"></option>`).join('')}</datalist></div>
             <div class="bc-field" id="alScrWrap" hidden><label>Screen</label><select class="bc-select" id="alScr">${screens.map(s => `<option value="${BC.esc(s.id)}">${BC.esc(s.name)}</option>`).join('')}</select></div>
-            <div class="bc-field" id="alValWrap"><label>Threshold</label><input class="bc-input" id="alVal" type="number" step="0.05" placeholder="e.g. 1500"></div>
+            <div class="bc-field" id="alValWrap"><label>Threshold</label><input class="bc-input" id="alVal" type="number" step="0.05" placeholder="e.g. 1500 or 60"></div>
+            <div class="bc-field"><label style="display:flex;align-items:center;gap:6px;margin-top:18px;cursor:pointer"><input type="checkbox" id="alWatchOnly"> Watchlist only</label></div>
             <div class="bc-field"><button class="bc-btn primary" type="submit">+ Add Alert</button></div>
           </form>
         </section>
 
         <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Active Alerts (${evaluated.length})</h2><span class="bc-panel-meta">${triggeredCount} triggered right now</span></div>
-          ${!evaluated.length ? `<div class="bc-empty">No alerts configured yet. Alerts evaluate automatically in your browser every time prices load or sync.</div>` : `<div class="bc-table-wrap"><table class="bc-table">
+          <div class="bc-panel-head"><h2>Active Alerts (${evaluated.length})</h2><span class="bc-panel-meta">${triggeredCount} triggered · signals are informational, not recommendations</span></div>
+          ${!evaluated.length ? `<div class="bc-empty">No alerts configured yet. Alerts evaluate locally whenever prices load or sync, with duplicate suppression per session date.</div>` : `<div class="bc-table-wrap"><table class="bc-table">
             <thead><tr><th>Status</th><th>Target</th><th>Rule</th><th>Current Reading</th><th class="num">Actions</th></tr></thead>
             <tbody>${evaluated.map((a, idx) => `<tr>
               <td><span class="bc-pill ${a.snoozed ? '' : a.triggered ? 'neg' : 'pos'}">${a.snoozed ? 'Snoozed' : a.triggered ? 'TRIGGERED' : 'Watching'}</span></td>
-              <td>${a.symbol ? `<button class="bc-link-sym" data-open="${BC.esc(a.symbol)}">${BC.esc(a.symbol)}</button>` : `<strong>${BC.esc(a.screenName || 'Screen')}</strong>`}</td>
-              <td>${BC.esc(a.type.replace('_', ' '))}${a.value !== undefined && a.value !== '' ? ' ' + BC.esc(a.value) : ''}</td>
+              <td>${a.symbol ? `<button class="bc-link-sym" data-open="${BC.esc(a.symbol)}">${BC.esc(a.symbol)}</button>` : `<strong>${BC.esc(a.screenName || 'Screen')}</strong>`}${a.watchOnly ? ' <span class="bc-pill">WL</span>' : ''}</td>
+              <td>${BC.esc(a.type.replace(/_/g, ' '))}${a.value !== undefined && a.value !== '' ? ' ' + BC.esc(a.value) : ''}</td>
               <td class="muted">${BC.esc(a.note)}</td>
               <td class="num" style="white-space:nowrap">
                 <button class="bc-btn sm" data-al-snooze="${idx}">${a.snoozed ? 'Resume' : 'Snooze'}</button>
@@ -287,7 +336,17 @@
               </td>
             </tr>`).join('')}</tbody>
           </table></div>`}
-        </section>`;
+        </section>
+
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Alert History (${histRows.length} recent)</h2><button class="bc-btn sm" id="bcHistClear" ${histRows.length ? '' : 'disabled'}>Clear Log</button></div>
+          ${!histRows.length ? '<div class="bc-note">Triggered alerts are logged once per session date (duplicate-alert suppression active).</div>' : `<div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Session</th><th>Target</th><th>Condition</th><th>Reading</th></tr></thead>
+            <tbody>${histRows.map(h => `<tr><td class="muted">${BC.esc(h.session)}</td><td><strong>${BC.esc(h.target)}</strong></td><td>${BC.esc((h.type || '').replace(/_/g, ' '))}</td><td class="muted">${BC.esc(h.note)}</td></tr>`).join('')}</tbody>
+          </table></div>`}
+        </section>
+
+        <div class="bc-note info"><strong>Background &amp; Telegram monitoring:</strong> Because Breakout Charts runs statically on GitHub Pages with zero backend server, user-specific browser alerts evaluate when the app loads/syncs. For unattended post-market alerts without a browser open, configure optional GitHub Actions repository secrets (<code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_ID</code>) — never store tokens in frontend code or public repos.</div>`;
     }
 
     host.innerHTML = `<div class="bc-page">
@@ -361,29 +420,32 @@
     };
 
     const alType = host.querySelector('#alType');
+    const noValTypes = new Set(['screen', 'pivot_cross', 'breakdown_20d', 'macd_bull', 'macd_bear', 'ma_cross_up', 'ma_cross_dn']);
     if (alType) alType.onchange = () => {
       const isScr = alType.value === 'screen';
       host.querySelector('#alSymWrap').hidden = isScr;
       host.querySelector('#alScrWrap').hidden = !isScr;
-      host.querySelector('#alValWrap').hidden = isScr || alType.value === 'pivot_cross';
+      host.querySelector('#alValWrap').hidden = noValTypes.has(alType.value);
     };
     const alForm = host.querySelector('#bcAlertForm');
     if (alForm) alForm.onsubmit = e => {
       e.preventDefault();
       const type = host.querySelector('#alType').value;
+      const watchOnly = !!host.querySelector('#alWatchOnly')?.checked;
       const list = loadAlerts();
       if (type === 'screen') {
         const sid = host.querySelector('#alScr').value;
         const sc = screens.find(s => s.id === sid);
-        list.push({ id: 'al-' + Date.now(), type, screenId: sid, screenName: sc?.name || sid, snoozed: false });
+        list.push({ id: 'al-' + Date.now(), type, screenId: sid, screenName: sc?.name || sid, watchOnly, snoozed: false });
       } else {
         const sym = host.querySelector('#alSym').value.trim().toUpperCase();
         const val = host.querySelector('#alVal').value;
         if (!sym) return;
-        list.push({ id: 'al-' + Date.now(), type, symbol: sym, value: type === 'pivot_cross' ? '' : val, snoozed: false });
+        list.push({ id: 'al-' + Date.now(), type, symbol: sym, value: noValTypes.has(type) ? '' : val, watchOnly, snoozed: false });
       }
       saveAlerts(list); window.BCHub?.updateBadge(); BC.toast('Alert created'); renderAlertsDesk(host);
     };
+    host.querySelector('#bcHistClear')?.addEventListener('click', () => { saveAlertHistory([]); renderAlertsDesk(host); });
     host.querySelectorAll('[data-al-snooze]').forEach(b => b.onclick = () => {
       const list = loadAlerts(); const it = list[+b.dataset.alSnooze];
       if (it) { it.snoozed = !it.snoozed; saveAlerts(list); window.BCHub?.updateBadge(); renderAlertsDesk(host); }

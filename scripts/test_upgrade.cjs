@@ -9,6 +9,7 @@ const BC = require('./upgrade_core.js');
 const root = path.resolve(__dirname, '..');
 const files = [
   'scripts/upgrade_core.js',
+  'scripts/intelligence_engine.js',
   'scripts/today_desk.js',
   'scripts/sector_rotation.js',
   'scripts/compare_desk.js',
@@ -19,6 +20,7 @@ const files = [
   'scripts/alpha_view.js',
   'scripts/smart_money.js',
   'scripts/smart_radar.js',
+  'scripts/intel_desks.js',
   'scripts/edge_bt.js',
   'scripts/chart.js',
   'scripts/upgrade_shell.js',

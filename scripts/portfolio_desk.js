@@ -3,15 +3,39 @@
   'use strict';
   const BC = window.BC;
   const KEY = 'breakouts-portfolio-v1';
+  const MULTI_KEY = 'breakouts-portfolios-v2';
   const defaultStore = () => ({ capital: 500000, positions: [], closed: [] });
   let tab = 'positions';
+  let activePortId = 'default';
   let sizer = { symbol: '', riskPct: 1, entry: '', stop: '', target: '', charges: true };
 
-  const load = () => {
-    const p = BC.readStore(KEY, null);
-    return p && typeof p === 'object' ? { capital: +p.capital || 500000, positions: Array.isArray(p.positions) ? p.positions : [], closed: Array.isArray(p.closed) ? p.closed : [] } : defaultStore();
+  function loadAllPortfolios() {
+    const multi = BC.readStore(MULTI_KEY, null);
+    if (multi && typeof multi === 'object' && Array.isArray(multi.list) && multi.list.length) {
+      if (!multi.list.some(p => p.id === activePortId)) activePortId = multi.activeId || multi.list[0].id;
+      return multi;
+    }
+    const leg = BC.readStore(KEY, null);
+    const base = leg && typeof leg === 'object' ? { capital: +leg.capital || 500000, positions: Array.isArray(leg.positions) ? leg.positions : [], closed: Array.isArray(leg.closed) ? leg.closed : [] } : defaultStore();
+    return { activeId: 'default', list: [{ id: 'default', name: 'Primary Portfolio', ...base }] };
+  }
+  const saveAllPortfolios = multi => {
+    BC.writeStore(MULTI_KEY, multi);
+    const cur = multi.list.find(p => p.id === multi.activeId) || multi.list[0];
+    if (cur) BC.writeStore(KEY, { capital: cur.capital, positions: cur.positions, closed: cur.closed });
   };
-  const save = store => BC.writeStore(KEY, store);
+  const load = () => {
+    const multi = loadAllPortfolios();
+    return multi.list.find(p => p.id === activePortId) || multi.list[0];
+  };
+  const save = store => {
+    const multi = loadAllPortfolios();
+    const idx = multi.list.findIndex(p => p.id === store.id);
+    if (idx >= 0) multi.list[idx] = { ...multi.list[idx], capital: store.capital, positions: store.positions, closed: store.closed };
+    multi.activeId = store.id || activePortId;
+    saveAllPortfolios(multi);
+  };
+  const getActivePortfolio = () => load();
 
   function equitySVG(values, label, color) {
     if (values.length < 2) return `<div class="bc-empty">Close at least 2 trades to chart ${label}.</div>`;
@@ -274,22 +298,46 @@
   }
 
   function render(host) {
-    const store = load();
+    const multi = loadAllPortfolios();
+    const store = multi.list.find(p => p.id === activePortId) || multi.list[0];
     const snap = BC.snapshot();
-    const body = tab === 'positions' ? renderPositions(host, store, snap) : tab === 'sizer' ? renderSizer(host, store, snap) : renderEquity(host, store);
+    const posSyms = [...new Set(store.positions.map(p => p.symbol))].slice(0, 5);
+    let corrNote = '';
+    if (posSyms.length >= 2) {
+      const mat = BC.correlationMatrix(posSyms, snap.seriesMap, 126);
+      let hi = null;
+      for (let i = 0; i < posSyms.length; i++) for (let j = i + 1; j < posSyms.length; j++) {
+        const r = mat[i][j];
+        if (BC.finite(r) && (!hi || r > hi.r)) hi = { a: posSyms[i], b: posSyms[j], r };
+      }
+      if (hi) corrNote = `<div class="bc-note ${hi.r > 0.7 ? 'warn' : 'info'}" style="margin-bottom:10px"><strong>Overlapping exposure check (126D):</strong> Highest pairwise correlation in open positions is <strong>${BC.esc(hi.a)} &amp; ${BC.esc(hi.b)}</strong> (r = ${BC.fmt(hi.r, 2)})${hi.r > 0.7 ? ' — elevated cluster risk.' : ' — diversified.'} <em>Benchmark note: Nifty 50 TRI is not bundled; all data is strictly manual/local.</em></div>`;
+    }
+    const body = tab === 'positions' ? corrNote + renderPositions(host, store, snap) : tab === 'sizer' ? renderSizer(host, store, snap) : renderEquity(host, store);
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Risk &amp; Execution</div>
-          <h1>Portfolio Tracker &amp; Risk Desk</h1>
-          <p class="bc-sub">Track open swing heat, calculate exact R-multiple position sizes with Indian cash-equity charges, and monitor closed equity drawdown.</p>
+          <div class="bc-eyebrow">Risk &amp; Execution · Manually Entered Local Data</div>
+          <h1>Portfolio Intelligence &amp; Risk Desk</h1>
+          <p class="bc-sub">Manage multiple portfolios, track open swing heat and overlapping correlation, size positions with Indian charges, and monitor closed equity drawdown.</p>
         </div>
         <div class="bc-head-actions">
-          <button class="bc-btn" id="bcPortExport">Export JSON</button>
-          <label class="bc-btn" style="cursor:pointer">Import JSON<input type="file" id="bcPortImport" accept=".json,application/json" hidden></label>
+          <button class="bc-btn sm" id="bcPortExport">Export JSON</button>
+          <label class="bc-btn sm" style="cursor:pointer">Import JSON<input type="file" id="bcPortImport" accept=".json,application/json" hidden></label>
         </div>
       </div>
+
+      <section class="bc-panel" style="padding:10px 14px">
+        <div class="bc-controls" style="justify-content:space-between">
+          <div class="bc-controls">
+            <span style="font-size:11px;font-weight:600;color:var(--bc-muted);text-transform:uppercase;letter-spacing:0.04em">Portfolio</span>
+            <select class="bc-select" id="bcPortPick" style="min-width:170px">${multi.list.map(p => `<option value="${BC.esc(p.id)}" ${p.id === store.id ? 'selected' : ''}>${BC.esc(p.name)} (${p.positions.length} open)</option>`).join('')}</select>
+            <button type="button" class="bc-btn sm" id="bcPortNew">+ New</button>
+            ${multi.list.length > 1 ? '<button type="button" class="bc-btn sm danger" id="bcPortDel">Delete</button>' : ''}
+          </div>
+          <button type="button" class="bc-btn sm" id="bcPortFromWl" ${snap.watchlist.size ? '' : 'disabled'}>Add from Watchlist (${snap.watchlist.size})</button>
+        </div>
+      </section>
 
       <div class="bc-tabs">
         <button class="${tab === 'positions' ? 'active' : ''}" data-ptab="positions">Open Positions (${store.positions.length})</button>
@@ -302,6 +350,42 @@
 
     host.querySelectorAll('[data-ptab]').forEach(b => b.onclick = () => { tab = b.dataset.ptab; render(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
+    host.querySelector('#bcPortPick')?.addEventListener('change', e => {
+      activePortId = e.target.value;
+      multi.activeId = activePortId;
+      saveAllPortfolios(multi);
+      render(host);
+    });
+    host.querySelector('#bcPortNew')?.addEventListener('click', () => {
+      const name = prompt('New portfolio name:', 'Swing Book ' + (multi.list.length + 1));
+      if (!name || !name.trim()) return;
+      const id = 'pf-' + Date.now();
+      multi.list.push({ id, name: name.trim(), capital: 500000, positions: [], closed: [] });
+      multi.activeId = activePortId = id;
+      saveAllPortfolios(multi);
+      render(host);
+    });
+    host.querySelector('#bcPortDel')?.addEventListener('click', () => {
+      if (multi.list.length <= 1 || !confirm(`Delete portfolio "${store.name}"?`)) return;
+      multi.list = multi.list.filter(p => p.id !== store.id);
+      multi.activeId = activePortId = multi.list[0].id;
+      saveAllPortfolios(multi);
+      render(host);
+    });
+    host.querySelector('#bcPortFromWl')?.addEventListener('click', () => {
+      let added = 0;
+      const existing = new Set(store.positions.map(p => p.symbol));
+      for (const sym of snap.watchlist) {
+        if (existing.has(sym)) continue;
+        const m = snap.metricsMap.get(sym);
+        if (!m || !BC.finite(m.close)) continue;
+        store.positions.push({ symbol: sym, date: snap.latest || new Date().toISOString().slice(0, 10), entry: Number(m.close.toFixed(2)), qty: 1, stop: 0, target: 0, tag: 'From Watchlist' });
+        added++;
+      }
+      save(store);
+      BC.toast(added ? `Added ${added} watchlist stock(s) (qty 1 placeholder — edit stop/qty)` : 'All watchlist stocks already in portfolio');
+      render(host);
+    });
 
     host.querySelector('#bcPortExport').onclick = () => {
       BC.downloadFile('breakout-portfolio-backup.json', JSON.stringify(store, null, 2), 'application/json');
@@ -313,7 +397,7 @@
       try {
         const parsed = JSON.parse(await f.text());
         if (!parsed || !Array.isArray(parsed.positions) || !Array.isArray(parsed.closed)) throw Error('Invalid portfolio schema');
-        save({ capital: +parsed.capital || store.capital, positions: parsed.positions, closed: parsed.closed });
+        save({ id: store.id, name: store.name, capital: +parsed.capital || store.capital, positions: parsed.positions, closed: parsed.closed });
         BC.toast('Imported ' + parsed.positions.length + ' open & ' + parsed.closed.length + ' closed trades');
         render(host);
       } catch (err) { BC.toast('Import failed: ' + err.message, 'warn'); }
@@ -386,5 +470,5 @@
     };
   }
 
-  BC.register('portfolio', { render, title: 'Portfolio' });
+  BC.register('portfolio', { render, getActivePortfolio, title: 'Portfolio' });
 })();

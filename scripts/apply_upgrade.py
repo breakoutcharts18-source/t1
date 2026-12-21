@@ -3,6 +3,7 @@ from pathlib import Path
 
 ASSETS_JS = [
     'upgrade_core.js',
+    'intelligence_engine.js',
     'today_desk.js',
     'sector_rotation.js',
     'compare_desk.js',
@@ -13,6 +14,7 @@ ASSETS_JS = [
     'alpha_view.js',
     'smart_money.js',
     'smart_radar.js',
+    'intel_desks.js',
     'upgrade_shell.js',
     'pwa.js',
 ]

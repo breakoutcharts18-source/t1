@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  const ROUTES = ['today', 'radar', 'briefing', 'sectors', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha'];
+  const ROUTES = ['today', 'radar', 'briefing', 'sectors', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'];
 
   const ICONS = {
     today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -17,6 +17,10 @@
     flows: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7M7 7l-3 3M7 7l3 3M17 7v10M17 17l-3-3M17 17l3-3"/></svg>',
     alerts: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>',
     alpha: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5 9a2 2 0 001.7 3h10.6A2 2 0 0019 18l-5-9V3"/></svg>',
+    events: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+    datahealth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
+    assistant: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>',
+    journal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>',
     more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>',
     star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.8-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/></svg>',
@@ -88,14 +92,18 @@
         <button type="button" class="hub-btn active" data-hub="scan" title="Chart" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
         <button type="button" class="hub-btn hub-desktop-only" data-hub="hub" title="Research" aria-label="Research hub">${ICONS.hub}<span>Research</span></button>
         <button type="button" class="hub-btn hub-desktop-only" data-action="edgelab" title="Edge Lab" aria-label="Edge Lab backtesting">${ICONS.edgelab}<span>Edge Lab</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="portfolio" title="Portfolio" aria-label="Portfolio and sizing">${ICONS.portfolio}<span>Portfolio</span></button>
       </div>
       <div class="hub-group hub-desktop-only">
-        <div class="hub-group-label">Analytics</div>
-        <button type="button" class="hub-btn" data-hub="briefing" title="Briefing" aria-label="Daily briefing">${ICONS.briefing}<span>Briefing</span></button>
+        <div class="hub-group-label">Intelligence</div>
+        <button type="button" class="hub-btn" data-hub="alerts" title="Alerts & Screens" aria-label="Alerts and custom screens">${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
+        <button type="button" class="hub-btn" data-hub="events" title="Events Calendar" aria-label="Corporate events calendar">${ICONS.events}<span>Events</span></button>
         <button type="button" class="hub-btn" data-hub="compare" title="Compare" aria-label="Compare stocks">${ICONS.compare}<span>Compare</span></button>
-        <button type="button" class="hub-btn" data-hub="portfolio" title="Portfolio" aria-label="Portfolio and sizing">${ICONS.portfolio}<span>Portfolio</span></button>
         <button type="button" class="hub-btn" data-hub="flows" title="FII / DII" aria-label="FII and DII flows">${ICONS.flows}<span>FII / DII</span></button>
-        <button type="button" class="hub-btn" data-hub="alerts" title="Screens & Alerts" aria-label="Custom screens and alerts">${ICONS.alerts}<span>Screens</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
+        <button type="button" class="hub-btn" data-hub="briefing" title="Briefing" aria-label="Daily briefing">${ICONS.briefing}<span>Briefing</span></button>
+        <button type="button" class="hub-btn" data-action="journal" title="Journal" aria-label="Trade journal">${ICONS.journal}<span>Journal</span></button>
+        <button type="button" class="hub-btn" data-hub="assistant" title="Research Assistant" aria-label="Grounded research assistant">${ICONS.assistant}<span>Assistant</span></button>
+        <button type="button" class="hub-btn" data-hub="datahealth" title="Data Health" aria-label="Data integrity centre">${ICONS.datahealth}<span>Data Health</span></button>
         <button type="button" class="hub-btn" data-hub="alpha" title="ALPHA Lab" aria-label="Project ALPHA Lab">${ICONS.alpha}<span>ALPHA Lab</span></button>
       </div>
       <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="More modules">${ICONS.more}<span>More</span></button>
@@ -209,11 +217,15 @@
       <div class="bc-more-grid">
         <button type="button" data-mhub="hub">${ICONS.hub}<span>Research Hub</span></button>
         <button type="button" id="bcMoreEdgeLab">${ICONS.edgelab}<span>Edge Lab</span></button>
-        <button type="button" data-mhub="briefing">${ICONS.briefing}<span>Briefing</span></button>
-        <button type="button" data-mhub="compare">${ICONS.compare}<span>Compare</span></button>
         <button type="button" data-mhub="portfolio">${ICONS.portfolio}<span>Portfolio</span></button>
+        <button type="button" data-mhub="alerts">${ICONS.alerts}<span>Alerts &amp; Screens</span></button>
+        <button type="button" data-mhub="events">${ICONS.events}<span>Events Calendar</span></button>
+        <button type="button" data-mhub="compare">${ICONS.compare}<span>Compare</span></button>
         <button type="button" data-mhub="flows">${ICONS.flows}<span>FII / DII</span></button>
-        <button type="button" data-mhub="alerts">${ICONS.alerts}<span>Screens &amp; Alerts</span></button>
+        <button type="button" data-mhub="briefing">${ICONS.briefing}<span>Briefing</span></button>
+        <button type="button" id="bcMoreJournal">${ICONS.journal}<span>Journal</span></button>
+        <button type="button" data-mhub="assistant">${ICONS.assistant}<span>Assistant</span></button>
+        <button type="button" data-mhub="datahealth">${ICONS.datahealth}<span>Data Health</span></button>
         <button type="button" data-mhub="alpha">${ICONS.alpha}<span>ALPHA Lab</span></button>
         <button type="button" id="bcMoreCmd">${ICONS.search}<span>Quick Jump</span></button>
         <button type="button" id="bcMoreTheme">◐ <span>Switch Theme</span></button>
@@ -232,7 +244,7 @@
       const cur = activeRoute || 'scan';
       bar.querySelectorAll('[data-hub]').forEach(b => b.classList.toggle('active', b.dataset.hub === cur));
       more.querySelectorAll('[data-mhub]').forEach(b => b.classList.toggle('active', b.dataset.mhub === cur));
-      const moreActive = ['briefing', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha'].includes(cur);
+      const moreActive = ['briefing', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
       bar.querySelector('#hubMoreBtn')?.classList.toggle('active', moreActive);
       document.body.dataset.hub = cur;
     }
@@ -280,20 +292,23 @@
       const snap = BC.snapshot();
       const entries = [
         { group: 'Workspace', label: 'Overview — Market Regime & Selections', meta: '#today', run: () => open('today') },
-        { group: 'Workspace', label: 'Radar — Stock Discovery & Structure', meta: '#radar', run: () => open('radar') },
+        { group: 'Workspace', label: 'Radar — Discovery, SMC & 12-Factor Scores', meta: '#radar', run: () => open('radar') },
         { group: 'Workspace', label: 'Markets — Sector Rotation & Heatmap', meta: '#sectors', run: () => open('sectors') },
         { group: 'Workspace', label: 'Chart — Price Terminal & Watchlist', meta: 'Terminal', run: () => close() },
         { group: 'Workspace', label: 'Research — Company Dossier & Filings', meta: '#hub', run: () => open('hub') },
         { group: 'Workspace', label: 'Edge Lab — Strategy Backtester', meta: 'Quant', run: () => { close(); document.getElementById('labBtn')?.click(); } },
+        { group: 'Workspace', label: 'Portfolio Intelligence & Risk Desk', meta: '#portfolio', run: () => open('portfolio') },
+        { group: 'Intel', label: 'Alerts Engine & Custom Screens', meta: '#alerts', run: () => open('alerts') },
+        { group: 'Intel', label: 'Corporate Events & Earnings Calendar', meta: '#events', run: () => open('events') },
+        { group: 'Intel', label: 'Research Assistant (Local Grounded)', meta: '#assistant', run: () => open('assistant') },
+        { group: 'Intel', label: 'Data Integrity & System Health Centre', meta: '#datahealth', run: () => open('datahealth') },
         { group: 'Analytics', label: 'Daily Market Briefing', meta: '#briefing', run: () => open('briefing') },
-        { group: 'Analytics', label: 'Multi-Stock Comparison', meta: '#compare', run: () => open('compare') },
-        { group: 'Analytics', label: 'Portfolio & Position Sizer', meta: '#portfolio', run: () => open('portfolio') },
-        { group: 'Analytics', label: 'FII / DII Flows & Ownership', meta: '#flows', run: () => open('flows') },
-        { group: 'Analytics', label: 'Custom Screens & Alerts', meta: '#alerts', run: () => open('alerts') },
+        { group: 'Analytics', label: 'Multi-Stock Comparison (up to 5)', meta: '#compare', run: () => open('compare') },
+        { group: 'Analytics', label: 'FII / DII Flows & Accumulation/Dist.', meta: '#flows', run: () => open('flows') },
         { group: 'Analytics', label: 'Project ALPHA Research Lab', meta: '#alpha', run: () => open('alpha') },
         { group: 'Action', label: 'Toggle Light / Dark Theme', meta: 'Theme', run: () => document.getElementById('themeToggle')?.click() },
         { group: 'Action', label: 'Open Trade Journal', meta: 'Journal', run: () => { close(); document.getElementById('journalBtn')?.click(); } },
-        { group: 'Action', label: 'Open Data Health', meta: 'Tools', run: () => { close(); document.getElementById('healthOpen')?.click(); } },
+        { group: 'Action', label: 'Open Legacy Data Health Dialog', meta: 'Tools', run: () => { close(); document.getElementById('healthOpen')?.click(); } },
         { group: 'Action', label: 'Open Markets Tape', meta: 'Markets', run: () => { close(); document.getElementById('insights')?.click(); } },
         { group: 'Action', label: 'Sync EOD Prices', meta: 'Data', run: () => { close(); document.getElementById('syncEod')?.click(); } },
       ];
@@ -347,6 +362,7 @@
     /* ---------- Wire Events ---------- */
     bar.querySelectorAll('[data-hub]').forEach(b => b.onclick = () => open(b.dataset.hub));
     bar.querySelector('[data-action="edgelab"]')?.addEventListener('click', () => { close(true); document.getElementById('labBtn')?.click(); });
+    bar.querySelector('[data-action="journal"]')?.addEventListener('click', () => { close(true); document.getElementById('journalBtn')?.click(); });
     bar.querySelector('#hubMoreBtn').onclick = () => { if (!more.open) more.showModal(); };
     bar.querySelector('#bcCmdOpen')?.addEventListener('click', openCmd);
     bar.querySelector('#bcRailToggle')?.addEventListener('click', () => {
@@ -359,6 +375,7 @@
     more.querySelector('#bcMoreClose').onclick = () => more.close();
     more.querySelectorAll('[data-mhub]').forEach(b => b.onclick = () => { more.close(); open(b.dataset.mhub); });
     more.querySelector('#bcMoreEdgeLab')?.addEventListener('click', () => { more.close(); close(true); document.getElementById('labBtn')?.click(); });
+    more.querySelector('#bcMoreJournal')?.addEventListener('click', () => { more.close(); close(true); document.getElementById('journalBtn')?.click(); });
     more.querySelector('#bcMoreCmd').onclick = () => { more.close(); openCmd(); };
     more.querySelector('#bcMoreTheme').onclick = () => { more.close(); document.getElementById('themeToggle')?.click(); };
     more.onclick = e => { if (e.target === more) more.close(); };

@@ -235,6 +235,86 @@
     const failCount = d.rows.filter(r => r.failed).length;
     const activeFilterCount = (state.sector ? 1 : 0) + (state.minRs > 0 ? 1 : 0) + (state.minRvol > 0 ? 1 : 0);
 
+    const I = window.BCIntel;
+    const regime = I?.classifyRegime ? I.classifyRegime(snap) : null;
+    const regimeStrip = regime ? `<section class="bc-panel" style="padding:10px 14px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--bc-muted)">Market Regime (6-State)</span>
+          <span class="bc-pill ${regime.tone}">${BC.esc(regime.label)}</span>
+          <span class="bc-panel-meta">Evidence ${regime.evidenceScore}/100 · Adv/Dec ${regime.advCount}/${regime.decCount} · Med Vol ${BC.finite(regime.medVol) ? BC.fmt(regime.medVol, 1) + '%' : '—'}</span>
+        </div>
+        <span class="bc-panel-meta">Leading: ${BC.esc(regime.leadingSectors.slice(0, 3).join(', ') || 'None')} · Weak: ${BC.esc(regime.weakeningSectors.slice(0, 2).join(', ') || 'None')}</span>
+      </div>
+    </section>` : '';
+
+    const modeTabs = `<div class="bc-tabs" style="margin-bottom:2px">
+      <button type="button" class="${state.view !== 'factors' ? 'active' : ''}" data-rview="discovery">Discovery &amp; SMC</button>
+      <button type="button" class="${state.view === 'factors' ? 'active' : ''}" data-rview="factors">Multi-Factor Ranking (12 Factors)</button>
+    </div>`;
+
+    if (state.view === 'factors' && I?.scoreUniverse) {
+      const savedW = BC.readStore('bc-factor-weights-v1', null) || {};
+      const weights = { ...I.DEFAULT_WEIGHTS, ...savedW };
+      const mc = BC.getMcSnapshot();
+      const ranked = I.scoreUniverse(snap, weights, mc);
+      host.innerHTML = `<div class="bc-page">
+        <div class="bc-page-head">
+          <div>
+            <div class="bc-eyebrow">BCIntel Engine · ${snap.isDemo ? 'Sample Universe' : BC.esc(snap.latest || 'Loaded EOD')}</div>
+            <h1>Multi-Factor Stock Scoring Engine</h1>
+            <p class="bc-sub">Transparent 12-factor composite ranking across ${ranked.length} active stocks. Re-weights strictly over available factors and flags missing fundamental/technical data explicitly — zero invented values.</p>
+          </div>
+          <div class="bc-head-actions">
+            <button type="button" class="bc-btn sm" id="mfResetW">Reset Weights</button>
+            <button type="button" class="bc-btn sm" id="smrOpenSectors">Markets →</button>
+          </div>
+        </div>
+        ${regimeStrip}
+        ${modeTabs}
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Custom Factor Weights</h2><span class="bc-panel-meta">Saved locally · adjusts market &amp; sector ranks live</span></div>
+          <div class="mf-weights-grid">
+            ${Object.entries(I.FACTOR_LABELS).map(([k, lbl]) => `<label class="mf-w-item">
+              <span>${BC.esc(lbl)} <strong>${weights[k]}</strong></span>
+              <input type="range" min="0" max="30" step="1" value="${weights[k]}" data-mfw="${k}">
+            </label>`).join('')}
+          </div>
+        </section>
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Ranked Universe (${ranked.length})</h2><span class="bc-panel-meta">High score ≠ guaranteed future return</span></div>
+          <div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th class="num">#</th><th>Symbol</th><th>Sector</th><th class="num">Sec Rank</th><th class="num">Score</th><th class="num">Coverage</th><th class="num">Trend</th><th class="num">RS</th><th class="num">Mom</th><th class="num">Vol</th><th class="num">BO</th><th class="num">Growth</th><th>Missing</th></tr></thead>
+            <tbody>${ranked.slice(0, 80).map(r => `<tr>
+              <td class="num muted">${r.marketRank ?? '—'}</td>
+              <td class="smr-nowrap"><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
+              <td class="muted smr-nowrap">${BC.esc(r.sector || '—')}</td>
+              <td class="num muted">${r.sectorRank ? `${r.sectorRank}/${r.sectorSize}` : '—'}</td>
+              <td class="num"><strong>${BC.finite(r.overall) ? r.overall.toFixed(1) : '—'}</strong></td>
+              <td class="num"><span class="bc-pill ${r.coveragePct >= 80 ? 'pos' : r.coveragePct >= 55 ? 'warn' : 'neg'}">${r.coveragePct}%</span></td>
+              <td class="num">${BC.finite(r.factors.trend) ? Math.round(r.factors.trend) : '—'}</td>
+              <td class="num">${BC.finite(r.factors.rsMarket) ? Math.round(r.factors.rsMarket) : '—'}</td>
+              <td class="num">${BC.finite(r.factors.momentum) ? Math.round(r.factors.momentum) : '—'}</td>
+              <td class="num">${BC.finite(r.factors.volume) ? Math.round(r.factors.volume) : '—'}</td>
+              <td class="num">${BC.finite(r.factors.breakout) ? Math.round(r.factors.breakout) : '—'}</td>
+              <td class="num">${BC.finite(r.factors.growth) ? Math.round(r.factors.growth) : '—'}</td>
+              <td class="muted" style="font-size:10.5px">${r.missing.length ? BC.esc(r.missing.slice(0, 3).join(', ')) + (r.missing.length > 3 ? ` +${r.missing.length - 3}` : '') : 'None'}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>
+        </section>
+      </div>`;
+      host.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { state.view = b.dataset.rview; render(host); });
+      host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
+      host.querySelector('#smrOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
+      host.querySelector('#mfResetW')?.addEventListener('click', () => { BC.writeStore('bc-factor-weights-v1', {}); render(host); });
+      host.querySelectorAll('[data-mfw]').forEach(inp => inp.onchange = () => {
+        const next = { ...weights, [inp.dataset.mfw]: Number(inp.value) || 0 };
+        BC.writeStore('bc-factor-weights-v1', next);
+        render(host);
+      });
+      return;
+    }
+
     const maxAbs = Math.max(1, ...d.strongest.map(x => Math.abs(x.r1)), ...d.weakest.map(x => Math.abs(x.r1)));
     const barRow = (x, isPos) => `<button type="button" class="smr-wf-row" data-pick="${BC.esc(x.symbol)}">
       <span class="smr-wf-sym">${BC.esc(x.symbol)}</span>
@@ -257,6 +337,9 @@
           <button type="button" class="bc-btn sm" id="smrOpenSectors">Markets →</button>
         </div>
       </div>
+
+      ${regimeStrip}
+      ${modeTabs}
 
       <div class="smr-summary-strip">
         <div class="smr-stat"><small>Scanned</small><strong>${d.rows.length}</strong></div>
@@ -356,6 +439,7 @@
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); BC.openStock(b.dataset.open); });
     host.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { state.selected = el.dataset.pick; render(host); });
     host.querySelectorAll('[data-rsec]').forEach(b => b.onclick = () => { state.sector = b.dataset.rsec; state.limit = 60; render(host); });
+    host.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { state.view = b.dataset.rview; render(host); });
     host.querySelectorAll('[data-rfilt]').forEach(b => b.onclick = () => { state.filter = b.dataset.rfilt; state.limit = 60; render(host); });
     host.querySelectorAll('[data-rsort]').forEach(th => th.onclick = () => {
       const k = th.dataset.rsort;
