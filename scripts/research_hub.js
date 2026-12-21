@@ -10,17 +10,31 @@
   let cachedTags = null;
 
   function loadEvents() {
+    BC.ensureLiveOverlays?.();
     if (cachedEvents) return { events: cachedEvents, tags: cachedTags };
     const raw = BC.getMcapitalData();
+    const live = BC.getLiveEvents?.()?.events || [];
     const events = [];
+    const seen = new Set();
     const tagCounts = new Map();
+    const pushEv = ev => {
+      if (!ev || !ev.date || !ev.symbol) return;
+      const urlKey = ev.url ? String(ev.url).replace('nsearchives.nseindia.in/', 'nsearchives.nseindia.com/') : '';
+      const k = urlKey || `${ev.symbol}|${ev.date}|${String(ev.summary || '').slice(0, 60)}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      const tags = Array.isArray(ev.tags) ? ev.tags : [];
+      for (const t of tags) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+      events.push(ev);
+    };
+    for (const ev of live) {
+      pushEv({ symbol: ev.symbol, date: ev.date, tags: ev.tags || [], summary: String(ev.summary || ''), url: String(ev.url || ''), title: String(ev.title || ''), source: ev.source || 'Live NSE' });
+    }
     for (const [symbol, rows] of Object.entries(raw || {})) {
       if (!Array.isArray(rows)) continue;
       for (const r of rows) {
         if (!Array.isArray(r) || !r[0]) continue;
-        const tags = Array.isArray(r[1]) ? r[1] : [];
-        for (const t of tags) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
-        events.push({ symbol, date: r[0], tags, summary: String(r[2] || ''), url: String(r[3] || ''), title: String(r[4] || '') });
+        pushEv({ symbol, date: r[0], tags: Array.isArray(r[1]) ? r[1] : [], summary: String(r[2] || ''), url: String(r[3] || ''), title: String(r[4] || ''), source: 'Archive' });
       }
     }
     events.sort((a, b) => b.date.localeCompare(a.date));
@@ -28,6 +42,12 @@
     cachedTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]);
     return { events, tags: cachedTags };
   }
+  window.addEventListener('bc-live-data', () => {
+    cachedEvents = null;
+    cachedTags = null;
+    const hv = document.getElementById('hubView');
+    if (hv && window.BCHub?.current() === 'hub') render(hv);
+  });
 
   async function ensureConcalls(host) {
     if (concallFetched) return;
@@ -176,8 +196,8 @@
   let ddSubTab = 'overview';
 
   function renderDeepDive(events, snap) {
-    const mc = window.__bcMc?.mc || (typeof mcFull !== 'undefined' && mcFull ? mcFull : null);
-    const mcDt = window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
+    const mc = BC.getMcSnapshot();
+    const mcDt = mc.date || window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
     const pickSym = (state.company || (typeof selected !== 'undefined' ? selected : '') || snap.active[0]?.symbol || '').toUpperCase();
     const sym = pickSym;
     const mRow = mc?.m?.[sym] || null;
@@ -233,10 +253,14 @@
       <tbody>${[...qRows].reverse().map(r => `<tr><td>${BC.esc(r[0])}</td><td class="num">${BC.fmt(r[1], 1)}</td><td class="num ${BC.clsSign(r[2])}">${BC.fmt(r[2], 1)}</td><td class="num">${BC.fmt(r[3], 2)}</td><td class="num">${BC.fmt(r[5], 1)}%</td></tr>`).join('')}</tbody>
     </table></div>` : '<div class="bc-empty">No quarterly financial series available for this symbol.</div>';
 
+    const pl = mc?.pledge?.[sym];
+    const hNote = Array.isArray(pl) && Number.isFinite(pl[1])
+      ? `<p class="bc-panel-meta" style="margin:6px 0 0">Promoter pledge (${BC.esc(pl[0])}): <strong>${BC.fmt(pl[1], 2)}%</strong> of promoter stake${Number.isFinite(pl[2]) ? ` · ${BC.fmt(pl[2], 2)}% of total` : ''}</p>`
+      : '';
     const hTable = hRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
-      <thead><tr><th>Quarter</th><th class="num">Prom. %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Public %</th></tr></thead>
+      <thead><tr><th>Quarter</th><th class="num">Prom. %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Retail / Other %</th></tr></thead>
       <tbody>${hRows.slice(0, 6).map(r => `<tr><td>${BC.esc(r[0])}</td><td class="num">${BC.fmt(r[1], 2)}</td><td class="num">${BC.fmt(r[2], 2)}</td><td class="num">${BC.fmt(r[3], 2)}</td><td class="num">${BC.fmt(r[4], 2)}</td></tr>`).join('')}</tbody>
-    </table></div>` : '<div class="bc-note">No shareholding history loaded for this symbol.</div>';
+    </table></div>${hNote}` : `<div class="bc-note">No shareholding history loaded for this symbol.</div>${hNote}`;
 
     const pTable = peers.length ? `<div class="bc-table-wrap"><table class="bc-table">
       <thead><tr><th>Peer</th><th class="num">RS</th><th class="num">21D %</th><th class="num">P/E</th><th class="num">ROE %</th><th class="num">ROCE %</th></tr></thead>
@@ -310,7 +334,14 @@
       </div>
 
       ${subBody}
-      <p class="bc-panel-meta" style="margin:12px 0 0">Strictly reported figures from snapshot ${BC.esc(mcDt || '—')} and linked exchange filings. Zero estimated or fabricated financial data.</p>
+      <p class="bc-panel-meta" style="margin:12px 0 0">${(() => {
+        const lm = BC.getLiveMeta?.()?.fundamentals;
+        const xMeta = mc.xbrlMeta?.[sym];
+        const xLink = xMeta?.url && safeUrl(xMeta.url) ? ` · <a href="${BC.esc(safeUrl(xMeta.url))}" target="_blank" rel="noopener noreferrer" style="color:var(--bc-accent)">NSE iXBRL ↗</a>` : '';
+        if (xMeta) return `Quarterly &amp; shareholding: official NSE XBRL (basis: ${BC.esc(xMeta.basis)}, filed ${BC.esc(xMeta.filed)})${xLink}. Balance-sheet ratios (ROE/ROCE/D/E/P/B): MCapital baseline ${BC.esc(mcDt || '—')}. Zero fabricated figures.`;
+        if (lm) return `Live NSE XBRL feed active (${BC.esc(lm.results_qe || '—')}, updated ${BC.esc((lm.updated || '').slice(0, 10))}). Balance-sheet ratios: MCapital baseline ${BC.esc(mcDt || '—')}. Zero fabricated figures.`;
+        return `Strictly reported figures from snapshot ${BC.esc(mcDt || '—')} and linked exchange filings. Zero estimated or fabricated financial data.`;
+      })()}</p>
     </section>`;
   }
 

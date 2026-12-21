@@ -1633,3 +1633,29 @@ body.desk[data-hub]:not([data-hub="scan"]) #deskNav button.active {
 /* 6. Research filing action alignment */
 .bc-event-actions { align-self: flex-start; padding-top: 1px; }
 
+/* 7. Data Health: zero horizontal clipping on Dataset & Provider Status */
+.dh-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.38fr); gap: 12px; }
+.dh-status-table { table-layout: fixed; width: 100%; }
+.dh-status-table col.dh-col-ds { width: 25%; }
+.dh-status-table col.dh-col-src { width: 30%; }
+.dh-status-table col.dh-col-cov { width: 45%; }
+.dh-status-table thead th,
+.dh-status-table tbody td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  height: auto;
+  padding: 8px 10px;
+  line-height: 1.38;
+}
+.dh-status-table .bc-pill {
+  white-space: normal;
+  line-height: 1.25;
+  text-align: left;
+  height: auto;
+  padding: 2px 7px;
+}
+@media (max-width: 1120px) {
+  .dh-grid-2 { grid-template-columns: minmax(0, 1fr); }
+}
+

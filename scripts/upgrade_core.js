@@ -389,6 +389,64 @@
   }
 
   let _mcdCache = null;
+  let _liveEvents = null;
+  let _liveFund = null;
+  let _liveStarted = false;
+  let _mergedMcCache = null;
+  let _mergedBaseRef = null;
+
+  function ensureLiveOverlays() {
+    if (_liveStarted || typeof fetch !== 'function') return;
+    _liveStarted = true;
+    const loadOne = (url, cb) =>
+      fetch(url, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => {
+          if (!d) return false;
+          cb(d);
+          return true;
+        })
+        .catch(() => false);
+    Promise.all([
+      loadOne('./data/live-events.json', d => {
+        if (Array.isArray(d?.events) && d.events.length) _liveEvents = d;
+      }),
+      loadOne('./data/live-fundamentals.json', d => {
+        if (d?.q || d?.h) {
+          _liveFund = d;
+          _mergedMcCache = null;
+        }
+      }),
+    ]).then(flags => {
+      if (flags.some(Boolean) && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bc-live-data', { detail: { events: flags[0], fundamentals: flags[1] } }));
+      }
+    });
+  }
+  function getLiveEvents() { return _liveEvents; }
+  function getLiveMeta() {
+    return {
+      events: _liveEvents ? {
+        count: _liveEvents.count || _liveEvents.events?.length || 0,
+        latest_date: _liveEvents.latest_date || '',
+        ekdost_updated: _liveEvents.ekdost_updated || '',
+        desk_updated: _liveEvents.desk_updated || '',
+        checked_at_utc: _liveEvents.checked_at_utc || '',
+      } : null,
+      fundamentals: _liveFund ? {
+        updated: _liveFund.updated || '',
+        results_qe: _liveFund.results_qe || '',
+        holdings_qe: _liveFund.holdings_qe || '',
+        latest_filed: _liveFund.latest_filed || '',
+        fund_count: _liveFund.fund_count || Object.keys(_liveFund.q || {}).length,
+        holdings_count: _liveFund.holdings_count || Object.keys(_liveFund.h || {}).length,
+        pledge_count: _liveFund.pledge_count || Object.keys(_liveFund.pledge || {}).length,
+        source: _liveFund.source || 'NSE XBRL',
+        checked_at_utc: _liveFund.checked_at_utc || '',
+      } : null,
+    };
+  }
+
   function getMcapitalData() {
     if (_mcdCache) return _mcdCache;
     try {
@@ -400,15 +458,48 @@
 
   function getMcSnapshot() {
     try {
+      ensureLiveOverlays();
       const raw = document.getElementById('fiiOwnershipData')?.textContent;
       const fiiData = raw ? JSON.parse(raw) : null;
       const liveMc = window.__bcMc?.mc || (typeof mcFull !== 'undefined' ? mcFull : null);
       const liveDt = window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
-      if (liveMc && liveMc.m) {
-        return { h: liveMc.h || fiiData?.h || {}, m: liveMc.m || {}, q: liveMc.q || {}, date: liveDt || fiiData?.date || '' };
+      const baseH = (liveMc && liveMc.m ? liveMc.h : fiiData?.h) || {};
+      const baseM = (liveMc && liveMc.m ? liveMc.m : fiiData?.m) || {};
+      const baseQ = (liveMc && liveMc.m ? liveMc.q : {}) || {};
+      const baseDt = liveDt || fiiData?.date || '';
+      if (!_liveFund) {
+        return { h: baseH, m: baseM, q: baseQ, pledge: {}, date: baseDt, liveMeta: null };
       }
-      return { h: fiiData?.h || {}, m: fiiData?.m || {}, q: {}, date: fiiData?.date || '' };
-    } catch { return { h: {}, m: {}, q: {}, date: '' }; }
+      if (_mergedMcCache && _mergedBaseRef === baseM) return _mergedMcCache;
+      const mergedQ = { ...baseQ };
+      for (const [sym, lRows] of Object.entries(_liveFund.q || {})) {
+        if (!Array.isArray(lRows) || !lRows.length) continue;
+        const byQe = new Map();
+        for (const r of (baseQ[sym] || [])) if (Array.isArray(r) && r[0]) byQe.set(r[0], r);
+        for (const r of lRows) if (Array.isArray(r) && r[0]) byQe.set(r[0], r); // Live official XBRL wins on same/newer QE
+        mergedQ[sym] = [...byQe.values()].sort((a, b) => b[0].localeCompare(a[0]));
+      }
+      const mergedH = { ...baseH };
+      for (const [sym, lh] of Object.entries(_liveFund.h || {})) {
+        if (!Array.isArray(lh) || !lh[0]) continue;
+        const prev = Array.isArray(baseH[sym]) ? baseH[sym] : [];
+        const byQe = new Map();
+        for (const r of prev) if (Array.isArray(r) && r[0]) byQe.set(r[0], r);
+        byQe.set(lh[0], lh); // Live official SHP XBRL wins on same/newer QE
+        mergedH[sym] = [...byQe.values()].sort((a, b) => b[0].localeCompare(a[0]));
+      }
+      _mergedBaseRef = baseM;
+      _mergedMcCache = {
+        h: mergedH,
+        m: baseM,
+        q: mergedQ,
+        pledge: _liveFund.pledge || {},
+        date: baseDt,
+        xbrlMeta: _liveFund.meta || {},
+        liveMeta: getLiveMeta().fundamentals,
+      };
+      return _mergedMcCache;
+    } catch { return { h: {}, m: {}, q: {}, pledge: {}, date: '', liveMeta: null }; }
   }
 
   function getOwnershipDeltaMap() {
@@ -523,6 +614,7 @@
     computeSectorRotation, evaluateRule, evaluateAlert,
     readStore, writeStore, downloadFile, toCSV, toast,
     getMcapitalData, getMcSnapshot, getOwnershipDeltaMap,
+    ensureLiveOverlays, getLiveEvents, getLiveMeta,
     getWatchlist, addToWatchlist, snapshot, openStock, sparkSVG,
     register(id, mod) { modules[id] = mod; },
     getModule(id) { return modules[id]; },

@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Deterministic unit tests for scripts/refresh_live_data.py."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import refresh_live_data as R
+
+
+class TestRefreshLiveData(unittest.TestCase):
+    def test_parse_ann_csv_filters_bad_links_and_future(self):
+        csv_text = (
+            "date,symbol,subject,text,link\n"
+            "2026-12-20,ZENTEC,Press Release,Zen order win received,https://nsearchives.nseindia.com/corporate/ZENTEC.pdf\n"
+            "2026-12-20,BADSYM,Notice,Phishing,https://evil.example.com/a.pdf\n"
+            "2099-01-01,FUTURE,Notice,Future row,https://nsearchives.nseindia.com/a.pdf\n"
+        )
+        rows = R.parse_ann_csv(csv_text, "2026-12-01", "2026-12-20")
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["symbol"], "ZENTEC")
+        self.assertIn("order_win", rows[0]["tags"])
+        self.assertEqual(rows[1]["url"], "")
+
+    def test_parse_events_csv_board_and_ex(self):
+        csv_text = (
+            "date,symbol,kind,text\n"
+            "2026-12-24,RELIANCE,board,To consider Q3 results\n"
+            "2026-12-26,TCS,ex,Interim Dividend Rs 10\n"
+            "2026-12-26,NOPE,other,Ignored\n"
+        )
+        rows = R.parse_events_csv(csv_text, "2026-12-15")
+        self.assertEqual(len(rows), 2)
+        self.assertIn("board_meeting", rows[0]["tags"])
+        self.assertIn("dividend", rows[1]["tags"])
+
+    def test_dedupe_events_prefers_latest_and_unique_url(self):
+        evs = [
+            {"symbol": "A", "date": "2026-12-19", "title": "S", "summary": "T", "url": "https://nsearchives.nseindia.in/x.pdf"},
+            {"symbol": "A", "date": "2026-12-19", "title": "S", "summary": "T", "url": "https://nsearchives.nseindia.com/x.pdf"},
+            {"symbol": "B", "date": "2026-12-20", "title": "S", "summary": "T2", "url": ""},
+        ]
+        out = R.dedupe_events(evs)
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out[0]["symbol"], "B")
+
+    def test_parse_fund_shard_validates_xbrl_and_computes_opm(self):
+        doc = {
+            "RELIANCE": {
+                "n": "Reliance Industries",
+                "qe": "2026-09-30",
+                "nat": "Consolidated",
+                "filed": "30-Oct-2026 21:32:55",
+                "x": "https://nsearchives.nseindia.com/corporate/ixbrl/TEST.html",
+                "finco": False,
+                "q": {"rev": 1000.0, "op": 200.0, "pat": 100.0, "eps": 5.5, "e": "2026-09-30"},
+                "qs": [{"e": "2026-06-30", "rev": 900.0, "op": 180.0, "pat": 90.0, "eps": 5.0}],
+                "ttm": {"eps": 20.1},
+                "sh": 1000000,
+            },
+            "FAKE": {
+                "n": "Bad URL",
+                "qe": "2026-09-30",
+                "nat": "Consolidated",
+                "filed": "30-Oct-2026",
+                "x": "https://example.com/fake.xml",
+                "q": {"rev": 100.0, "pat": 10.0},
+            },
+        }
+        q, m = R.parse_fund_shard(doc, "2026-12-20")
+        self.assertIn("RELIANCE", q)
+        self.assertNotIn("FAKE", q)
+        self.assertEqual(q["RELIANCE"][0], ["2026-09-30", 1000.0, 100.0, 5.5, 200.0, 20.0])
+        self.assertEqual(m["RELIANCE"]["ttm_eps"], 20.1)
+
+    def test_parse_holdings_doc_normalizes_retail_other(self):
+        doc = {
+            "qe": "2026-09-30",
+            "rows": {
+                "360ONE": {
+                    "sym": "360ONE",
+                    "qe": "2026-09-30",
+                    "filed": "19-OCT-2026 19:14:41",
+                    "xbrl": "https://nsearchives.nseindia.com/corporate/xbrl/SHP_1.xml",
+                    "promoter": 6.18,
+                    "fii": 53.97,
+                    "dii": 23.67,
+                    "mf": 18.41,
+                    "public": 93.82,
+                }
+            },
+        }
+        h = R.parse_holdings_doc(doc, "2026-09-30", "2026-12-20")
+        self.assertIn("360ONE", h)
+        # Retail/other = 100 - 6.18 - 53.97 - 23.67 = 16.18 (NOT 93.82!)
+        self.assertAlmostEqual(h["360ONE"][4], 16.18, places=2)
+        self.assertEqual(h["360ONE"][9], 18.41)
+
+    def test_parse_pledge_csv(self):
+        txt = "symbol,date,promoter_pct,pledged_pct_of_promoter,pledged_pct_of_total\n360ONE,2026-09-30,6.18,12.5,0.77\n"
+        out = R.parse_pledge_csv(txt, "2026-12-20")
+        self.assertEqual(out["360ONE"], ["2026-09-30", 12.5, 0.77])
+
+
+if __name__ == "__main__":
+    unittest.main()

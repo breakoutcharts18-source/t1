@@ -9,10 +9,12 @@
   const I = window.BCIntel;
 
   /* ================= 1. Corporate Events & Earnings Calendar (#events) ================= */
-  const evState = { view: 'calendar', month: '', cat: 'All', watchOnly: false, search: '', limit: 80 };
+  const evState = { view: 'calendar', month: '', userPickedMonth: false, cat: 'All', watchOnly: false, search: '', limit: 80 };
   const CATS = ['All', 'Results', 'Dividend', 'Bonus / Split', 'Rights / Buyback', 'Board Meeting', 'Shareholding', 'Order Win', 'Capex', 'Announcement'];
 
   function renderEvents(host) {
+    BC.ensureLiveOverlays?.();
+    const lmEv = BC.getLiveMeta?.()?.events;
     const snap = BC.snapshot();
     const raw = BC.getModule('hub')?.loadEvents?.().events || [];
     const deals = (BC.getModule('flows')?.getAllDeals?.() || []).map(d => ({
@@ -24,11 +26,20 @@
       source: 'MCapital deals seed',
     }));
     const enriched = [
-      ...raw.map(e => ({ ...e, category: I?.categorizeEvent ? I.categorizeEvent(e) : 'Announcement', source: 'Exchange Filing' })),
+      ...raw.map(e => ({ ...e, category: I?.categorizeEvent ? I.categorizeEvent(e) : 'Announcement', source: e.source || 'Exchange Filing' })),
       ...deals,
     ].filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date)).sort((a, b) => b.date.localeCompare(a.date));
 
-    if (!evState.month) evState.month = enriched[0]?.date?.slice(0, 7) || new Date().toISOString().slice(0, 7);
+    const catCounts = new Map();
+    for (const e of enriched) catCounts.set(e.category, (catCounts.get(e.category) || 0) + 1);
+    const months = [...new Set(enriched.map(e => e.date.slice(0, 7)))].sort().reverse().slice(0, 12);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const curYm = todayIso.slice(0, 7);
+    if (!evState.userPickedMonth || !evState.month || !months.includes(evState.month)) {
+      evState.month = months.includes(curYm)
+        ? curYm
+        : (enriched.find(e => e.date <= todayIso)?.date?.slice(0, 7) || enriched[0]?.date?.slice(0, 7) || curYm);
+    }
     const q = evState.search.trim().toLowerCase();
     const filtered = enriched.filter(e => {
       if (evState.cat !== 'All' && e.category !== evState.cat) return false;
@@ -36,10 +47,6 @@
       if (q && !(e.symbol + ' ' + (e.summary || '') + ' ' + e.category).toLowerCase().includes(q)) return false;
       return true;
     });
-
-    const catCounts = new Map();
-    for (const e of enriched) catCounts.set(e.category, (catCounts.get(e.category) || 0) + 1);
-    const months = [...new Set(enriched.map(e => e.date.slice(0, 7)))].sort().reverse().slice(0, 12);
 
     let body = '';
     if (evState.view === 'calendar') {
@@ -79,7 +86,7 @@
         <div class="bc-panel-head"><h2>Chronological Feed (${filtered.length})</h2><span class="bc-panel-meta">Showing latest ${Math.min(evState.limit, filtered.length)}</span></div>
         <div class="bc-timeline">
           ${filtered.slice(0, evState.limit).map(e => {
-            const url = /^https?:\/\//i.test(e.url || '') ? e.url : '';
+            const url = /^https:\/\//i.test(e.url || '') ? e.url : '';
             return `<article class="bc-event">
               <div class="bc-event-date">${BC.esc(e.date)}</div>
               <div>
@@ -98,12 +105,17 @@
       </section>`;
     }
 
+    const latestFiling = raw[0]?.date || '—';
+    const liveNote = lmEv
+      ? `Live through ${BC.esc(lmEv.latest_date || latestFiling)} · EkDost + NSE Desk + Archive`
+      : `Archive baseline through ${BC.esc(latestFiling)}`;
+
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Corporate Events &amp; Disclosures</div>
+          <div class="bc-eyebrow">Corporate Events &amp; Disclosures · ${liveNote}</div>
           <h1>Events &amp; Earnings Calendar</h1>
-          <p class="bc-sub">Categorized exchange filings (${raw.length.toLocaleString('en-IN')} events) and recorded institutional bulk/block deals with direct filing PDFs. No fabricated forward dates.</p>
+          <p class="bc-sub">Categorized exchange filings (${raw.length.toLocaleString('en-IN')} events) and recorded institutional bulk/block deals with direct filing PDFs. Only exchange-published dates — zero fabricated forecasts.</p>
         </div>
         <div class="bc-tabs">
           <button type="button" class="${evState.view === 'calendar' ? 'active' : ''}" data-evv="calendar">Calendar Grid</button>
@@ -137,7 +149,7 @@
     host.querySelectorAll('[data-evv]').forEach(b => b.onclick = () => { evState.view = b.dataset.evv; renderEvents(host); });
     host.querySelectorAll('[data-evc]').forEach(b => b.onclick = () => { evState.cat = b.dataset.evc; evState.limit = 80; renderEvents(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
-    host.querySelector('#evMonth')?.addEventListener('change', e => { evState.month = e.target.value; renderEvents(host); });
+    host.querySelector('#evMonth')?.addEventListener('change', e => { evState.month = e.target.value; evState.userPickedMonth = true; renderEvents(host); });
     host.querySelector('#evWatch')?.addEventListener('click', () => { evState.watchOnly = !evState.watchOnly; renderEvents(host); });
     host.querySelector('#evMore')?.addEventListener('click', () => { evState.limit += 80; renderEvents(host); });
     const sr = host.querySelector('#evSearch');
@@ -169,23 +181,28 @@
   }
 
   function renderDataHealth(host) {
+    BC.ensureLiveOverlays?.();
     if (!dhCache.loaded) loadHealthFeeds(host);
     const snap = BC.snapshot();
     const audit = I?.auditTape ? I.auditTape(snap) : { ok: true, symbols: snap.metrics.length, totalBars: 0, badOHLC: [], duplicates: [], stale: [], bigGaps: [] };
     const mc = BC.getMcSnapshot();
+    const lm = BC.getLiveMeta?.() || {};
+    const lmEv = lm.events || null;
+    const lmFn = lm.fundamentals || null;
     const ah = dhCache.archiveHealth;
     const ph = dhCache.picksHealth?.data_health;
     const sh = dhCache.serverHealth;
     const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'EkDost mirror' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
     const phProviderShort = ph?.provider ? String(ph.provider).split(' (')[0] : '';
     const allOk = audit.ok && (!ah || ah.all_gates_passed);
+    const mcBaseCount = Object.keys(mc.m || {}).length.toLocaleString('en-IN');
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">System Monitoring &amp; Provenance</div>
           <h1>Data Integrity Centre</h1>
-          <p class="bc-sub">Live audit of browser OHLCV bars, server-side NSE feed health, research archive integrity gates, corporate fundamentals coverage, and explicit provider disclosures.</p>
+          <p class="bc-sub">Live audit of browser OHLCV bars, server-side NSE feed health, research archive integrity gates, live corporate events &amp; XBRL fundamentals (auto-refreshed 4× daily in GitHub Actions), and explicit provider disclosures.</p>
         </div>
         <div class="bc-head-actions">
           <button type="button" class="bc-btn sm" id="dhRefresh">Re-run Checks</button>
@@ -198,10 +215,10 @@
         <div class="bc-kpi"><small>Browser Tape</small><strong>${snap.isDemo ? 'SAMPLE' : 'LIVE EOD'}</strong><span>${audit.symbols} syms · ${audit.totalBars.toLocaleString('en-IN')} bars</span></div>
         <div class="bc-kpi"><small>Daily Picker EOD</small><strong>${BC.esc(ph?.latest_session || '—')}</strong><span>${ph ? `${ph.eq_symbols || 0} EQ syms · ${BC.esc(dhCache.picksHealth?.data_status || '')}` : 'Unavailable'}</span></div>
         <div class="bc-kpi"><small>Archive Gates</small><strong class="${ah?.all_gates_passed ? 'bc-pos' : ''}">${ah ? (ah.all_gates_passed ? '7/7 PASSED' : 'FLAGGED') : 'PENDING'}</strong><span>${ah ? `Last ${BC.esc(ah.coverage?.last_verified_session || '—')}` : 'Loading…'}</span></div>
-        <div class="bc-kpi"><small>Fundamentals</small><strong>${BC.esc(mc.date || '—')}</strong><span>${Object.keys(mc.m || {}).length.toLocaleString('en-IN')} companies</span></div>
+        <div class="bc-kpi"><small>Fundamentals (XBRL)</small><strong>${BC.esc(lmFn ? (lmFn.holdings_qe || lmFn.results_qe || 'LIVE') : (mc.date || '—'))}</strong><span>${lmFn ? `${lmFn.fund_count.toLocaleString('en-IN')} Q · ${lmFn.holdings_count.toLocaleString('en-IN')} SHP` : `${mcBaseCount} baseline cos`}</span></div>
       </div>
 
-      <div class="bc-grid-2">
+      <div class="dh-grid-2">
         <section class="bc-panel">
           <div class="bc-panel-head"><h2>Active Browser Tape OHLCV Audit</h2><span class="bc-pill ${audit.ok ? 'pos' : 'neg'}">${audit.ok ? 'CLEAN' : 'ISSUES'}</span></div>
           <div class="bc-table-wrap"><table class="bc-table">
@@ -217,14 +234,17 @@
 
         <section class="bc-panel">
           <div class="bc-panel-head"><h2>Dataset &amp; Provider Status</h2><span class="bc-panel-meta">Zero secrets in frontend</span></div>
-          <div class="bc-table-wrap"><table class="bc-table">
+          <div class="bc-table-wrap"><table class="bc-table dh-status-table">
+            <colgroup><col class="dh-col-ds"><col class="dh-col-src"><col class="dh-col-cov"></colgroup>
             <thead><tr><th>Dataset</th><th>Source / Status</th><th>Coverage</th></tr></thead>
             <tbody>
               <tr><td>NSE EOD Daily Picker</td><td>${ph ? `<span class="bc-pill ${ph.ok ? 'pos' : 'warn'}" title="${BC.esc(ph.provider || '')}">${BC.esc(phLabel)}</span>` : '<span class="bc-pill">Pending</span>'}</td><td class="muted" title="${BC.esc(ph?.provider || '')}">${ph ? `${ph.eq_symbols} EQ · Deliv ${ph.delivery_available ? 'ON' : 'OFF'}${phProviderShort ? ` · ${BC.esc(phProviderShort)}` : ''}` : '—'}</td></tr>
-              <tr><td>Historical Research Archive</td><td>${ah ? `<span class="bc-pill ${ah.all_gates_passed ? 'pos' : 'neg'}">Private TejHQ CAS</span>` : '<span class="bc-pill">Loading</span>'}</td><td class="muted">${ah ? `${ah.coverage?.total_sessions} sessions · ${ah.coverage?.isin_coverage_post2012_pct}% ISIN` : '—'}</td></tr>
-              <tr><td>NSE Feed Diagnostic</td><td>${sh ? `<span class="bc-pill info">${BC.esc(sh.status || 'Checked')}</span>` : '<span class="bc-pill">See logs</span>'}</td><td class="muted">${sh?.checked_at || sh?.updated || 'GitHub Actions job'}</td></tr>
-              <tr><td>Benchmark Indices (Nifty/Sensex)</td><td><span class="bc-pill warn">Not bundled</span></td><td class="muted">No live index API — never fabricated</td></tr>
-              <tr><td>Corporate Fundamentals</td><td><span class="bc-pill pos">MCapital snapshot</span></td><td class="muted">${BC.esc(mc.date || '—')} (contemporary only)</td></tr>
+              <tr><td>Live Events &amp; Filings</td><td>${lmEv ? '<span class="bc-pill pos">EkDost + Desk</span>' : '<span class="bc-pill warn">Archive only</span>'}</td><td class="muted">${lmEv ? `${lmEv.count.toLocaleString('en-IN')} live · latest ${BC.esc(lmEv.latest_date || '—')}${lmEv.ekdost_updated ? ` · EkDost ${BC.esc(lmEv.ekdost_updated)}` : ''}` : 'Awaiting live-events.json overlay'}</td></tr>
+              <tr><td>Fundamentals (XBRL)</td><td>${lmFn ? '<span class="bc-pill pos">NSE XBRL</span>' : '<span class="bc-pill warn">Baseline only</span>'}</td><td class="muted">${lmFn ? `${lmFn.fund_count.toLocaleString('en-IN')} Q (${BC.esc(lmFn.results_qe || '—')}) · ${lmFn.holdings_count.toLocaleString('en-IN')} SHP (${BC.esc(lmFn.holdings_qe || '—')}) · ${lmFn.pledge_count.toLocaleString('en-IN')} pledge · Filed ${BC.esc(lmFn.latest_filed || '—')}` : 'MCapital snapshot fallback'}</td></tr>
+              <tr><td>Ratios Baseline</td><td><span class="bc-pill info">MCapital ${BC.esc(mc.date || '—')}</span></td><td class="muted">${mcBaseCount} cos · ROE/ROCE/D/E/P/B/MCap (not in quarterly XBRL)</td></tr>
+              <tr><td>Historical Research Archive</td><td>${ah ? `<span class="bc-pill ${ah.all_gates_passed ? 'pos' : 'neg'}">Private TejHQ CAS</span>` : '<span class="bc-pill">Loading</span>'}</td><td class="muted">${ah ? `${ah.coverage?.total_sessions} sessions · ${ah.coverage?.isin_coverage_post2012_pct}% ISIN · Last ${BC.esc(ah.coverage?.last_verified_session || '—')}` : '—'}</td></tr>
+              <tr><td>NSE Feed Diagnostic</td><td>${sh ? `<span class="bc-pill info">${BC.esc(sh.status || 'Checked')}</span>` : '<span class="bc-pill">See logs</span>'}</td><td class="muted">${BC.esc(sh?.checked_at || sh?.updated || 'GitHub Actions job')}</td></tr>
+              <tr><td>Benchmark Indices</td><td><span class="bc-pill warn">Not bundled</span></td><td class="muted">No live Nifty/Sensex index API — never fabricated</td></tr>
             </tbody>
           </table></div>
           ${dhCache.errors.length ? `<div class="bc-note warn" style="margin-top:10px"><strong>Feed notices:</strong> ${BC.esc(dhCache.errors.join(' · '))}</div>` : ''}
@@ -238,7 +258,7 @@
           <tbody>
             <tr><td><strong>Overview (#today)</strong></td><td><code>data/daily_picks.json</code></td><td class="muted">Explicit unavailable banner; zero synthetic picks</td></tr>
             <tr><td><strong>Radar / Markets / Chart</strong></td><td>Browser EOD tape (or labeled Sample)</td><td class="muted">Stale/sample banner shown clearly; prior valid cache kept</td></tr>
-            <tr><td><strong>Research / Events / Flows</strong></td><td>MCapital snapshot + Exchange Filings</td><td class="muted">Missing quarters/peers left blank (never zero-filled)</td></tr>
+            <tr><td><strong>Research / Events / Flows</strong></td><td>NSE XBRL + MCapital baseline + Live EkDost/Desk Filings</td><td class="muted">Missing quarters/peers left blank (never zero-filled)</td></tr>
             <tr><td><strong>Portfolio / Alerts / Journal</strong></td><td>Browser <code>localStorage</code> / IndexedDB</td><td class="muted">Strictly local &amp; private; unaffected by API outages</td></tr>
           </tbody>
         </table></div>
@@ -248,6 +268,14 @@
     host.querySelector('#dhRefresh')?.addEventListener('click', () => { dhCache.loaded = false; renderDataHealth(host); });
     host.querySelector('#dhSync')?.addEventListener('click', () => { window.BCHub?.close(true); document.getElementById('syncEod')?.click(); });
   }
+
+  window.addEventListener('bc-live-data', () => {
+    const hv = document.getElementById('hubView');
+    const cur = window.BCHub?.current();
+    if (!hv || hv.hidden) return;
+    if (cur === 'events') renderEvents(hv);
+    else if (cur === 'datahealth') renderDataHealth(hv);
+  });
 
   /* ================= 3. Grounded Local Research Assistant (#assistant) ================= */
   const chatHistory = [];

@@ -54,6 +54,7 @@ jobs:
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
       - run: python3 scripts/test_nse_ingest.py
+      - run: python3 scripts/test_refresh_live_data.py
       - run: python3 scripts/test_eod.py
       - run: node --check scripts/fii_flows.js && node scripts/test_fii_flows.cjs
       - run: node scripts/test_upgrade.cjs
@@ -153,6 +154,12 @@ jobs:
           else
             echo "::warning::Daily picker unavailable. Retaining last valid data/daily_picks.json if present."
           fi
+      - name: Refresh live corporate events and XBRL fundamentals
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p _site/data
+          timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
       - name: Save immutable daily selection history
         if: steps.picker.outputs.picked == 'true'
         uses: actions/cache/save@v4
