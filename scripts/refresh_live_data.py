@@ -300,16 +300,20 @@ def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[Any]]:
         if not filed or not xurl:
             continue
         prom, fii, dii = r.get("promoter"), r.get("fii"), r.get("dii")
-        if not all(_finite(x) and 0 <= x <= 100 for x in [prom or 0, fii or 0, dii or 0]):
+        # Missing XBRL buckets are unknown, not zero. Preserve nulls so a
+        # partial filing cannot manufacture an ownership change.
+        raw = [prom, fii, dii]
+        if any(x is not None and (not _finite(x) or not 0 <= x <= 100) for x in raw):
             continue
-        if prom is None and fii is None and dii is None:
+        if all(x is None for x in raw):
             continue
-        p_val = round(float(prom or 0), 2)
-        f_val = round(float(fii or 0), 2)
-        d_val = round(float(dii or 0), 2)
-        if p_val + f_val + d_val > 100.15:
+        p_val = round(float(prom), 2) if prom is not None else None
+        f_val = round(float(fii), 2) if fii is not None else None
+        d_val = round(float(dii), 2) if dii is not None else None
+        known_total = sum(float(x) for x in raw if x is not None)
+        if known_total > 100.15:
             continue
-        other_pub = round(max(0.0, 100.0 - p_val - f_val - d_val), 2)
+        other_pub = round(max(0.0, 100.0 - known_total), 2) if all(x is not None for x in raw) else None
         mf_val = round(float(r["mf"]), 2) if _finite(r.get("mf")) and 0 <= r["mf"] <= 100 else None
         out[sym] = [qe, p_val, f_val, d_val, other_pub, None, None, None, filed, mf_val]
     return out

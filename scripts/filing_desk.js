@@ -18,7 +18,7 @@ const reports=(()=>{
     if(type==='index'){
       const dates=json.holdings_qe;
       if(!Array.isArray(dates)||!dates.some(kit.end))throw Error('No ownership periods');
-      return [...new Set(dates.filter(d=>kit.end(d)&&d<=day))].sort().reverse().slice(0,2);
+      return [...new Set(dates.filter(d=>kit.end(d)&&d<=day))].sort().reverse().slice(0,5);
     }
     const own=type==='holdings';
     if(own&&json.qe!==id)throw Error('Wrong holding period');
@@ -128,7 +128,8 @@ const reports=(()=>{
         if(v.checked<checked)checked=v.checked;
       }
     }
-    return {h,dates,saved,checked};
+    const quarterCounts=dates.map(qe=>({qe,count:quarters.get(qe)?.size||0}));
+    return {h,dates,saved,checked,quarterCounts};
   }
   function load(s,kind,force=false){
     return read(kind+'/'+kit.shard(s),force);

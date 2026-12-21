@@ -102,7 +102,10 @@ async function refresh(){
   if(next.length){
     note.append(source('NSE via Fundamentals Desk','https://github.com/vs916491-maker/NSE-fundamentals-desk'),
       (live.saved?' · Includes saved data · checked from ':' · Checked ')+live.checked);
-    note.append(' · Uses the provider’s quarterly change when the prior filing is missing.');
+    const coverage=(live.quarterCounts||[]).map(x=>x.qe+': '+x.count).join(' · ');
+    note.append(' · '+live.dates.length+' quarterly periods loaded'+(coverage?' · '+coverage:''));
+    if(live.dates.length<5)note.append(' · Limited history: four-quarter comparisons and long streaks are incomplete.');
+    note.append(' · Uses the provider’s reported quarterly change only when a prior filing is missing.');
   }else{
     const archive=snapshot.h||{};
     period=Object.values(archive).flatMap(history=>history.map(r=>r[0]).filter(quarter)).sort().at(-1);
