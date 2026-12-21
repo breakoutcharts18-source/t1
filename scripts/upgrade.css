@@ -1443,3 +1443,193 @@ body.desk[data-hub]:not([data-hub="scan"]) #deskNav button.active {
   .ev-cell { min-height: 52px; padding: 4px; }
   .ev-chip { display: none; }
 }
+
+/* ---------- Premium Terminal Polish Pass ---------- */
+/* 1. Tablet header: preserve crisp brand wordmark alongside search & controls */
+@media (min-width: 761px) and (max-width: 1110px) {
+  body.desk header .x-brand span { display: inline !important; font-size: 12.5px; white-space: nowrap; }
+  body.desk header .x-brand svg { width: 22px; height: 22px; flex-shrink: 0; }
+  .bc-hdr-search { min-width: 34px; max-width: 120px; flex: 0 1 78px; padding: 0 6px; justify-content: center; }
+  .bc-hdr-search kbd { margin-left: 2px; }
+  .desk #deskNav button { padding: 4px 6px; font-size: 11.2px; }
+}
+
+/* 2. Edge Lab modal: wider desktop canvas, crisp 6-col config grid, Equity + Drawdown above the fold */
+.sw-dialog[aria-labelledby="labTitle"],
+.sw-dialog[aria-labelledby="labTitle"][open] {
+  width: min(1160px, 95vw);
+  max-width: 95vw;
+  max-height: 92dvh;
+  background: var(--bc-workspace);
+  border: 1px solid var(--bc-line-strong);
+  border-radius: var(--bc-radius-lg);
+}
+.sw-dialog[aria-labelledby="labTitle"] .sw-head { padding: 12px 18px; border-bottom: 1px solid var(--bc-line); background: var(--bc-surface); }
+.sw-dialog[aria-labelledby="labTitle"] .sw-main { padding: 14px 18px 18px; }
+.sw-dialog[aria-labelledby="labTitle"] .sw-call {
+  padding: 7px 12px;
+  margin: 0 0 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  border-radius: var(--bc-radius-sm);
+}
+.sw-dialog[aria-labelledby="labTitle"] .sw-call strong { font-size: 11.5px; margin: 0; }
+.sw-dialog[aria-labelledby="labTitle"] .sw-call p { margin: 0; font-size: 11.3px; }
+.sw.sw-dialog[aria-labelledby="labTitle"] .sw-fields.bt-fields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.sw.sw-dialog[aria-labelledby="labTitle"] .sw-fields.bt-fields .bt-span2 { grid-column: span 2; }
+.sw.sw-dialog[aria-labelledby="labTitle"] .sw-fields.bt-fields label { min-width: 0; }
+.bt-run-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.bt-run-row .bt-inline-num {
+  display: grid;
+  gap: 3px;
+  width: 96px;
+  font-size: 10.8px;
+  color: var(--bc-muted);
+}
+.bt-run-row .sw-primary { height: 32px; padding: 0 18px; border-radius: var(--bc-radius-sm); font-weight: 600; }
+.bt-run-hint { font-size: 11px; color: var(--bc-muted); margin-left: auto; align-self: center; }
+.sw-dialog[aria-labelledby="labTitle"] .sw-metrics {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 8px;
+  background: var(--bc-line);
+  border: 1px solid var(--bc-line);
+  border-radius: var(--bc-radius-sm);
+  overflow: hidden;
+}
+.sw-dialog[aria-labelledby="labTitle"] .sw-metric { padding: 7px 10px; gap: 2px; background: var(--bc-surface); }
+.sw-dialog[aria-labelledby="labTitle"] .sw-metric small { font-size: 9.6px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--bc-muted); }
+.sw-dialog[aria-labelledby="labTitle"] .sw-metric strong { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+@media (max-width: 1040px) {
+  .sw.sw-dialog[aria-labelledby="labTitle"] .sw-fields.bt-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sw.sw-dialog[aria-labelledby="labTitle"] .sw-fields.bt-fields .bt-span2 { grid-column: span 3; }
+  .sw-dialog[aria-labelledby="labTitle"] .sw-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .sw.sw-dialog[aria-labelledby="labTitle"] .sw-fields.bt-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sw.sw-dialog[aria-labelledby="labTitle"] .sw-fields.bt-fields .bt-span2 { grid-column: span 2; }
+  .sw-dialog[aria-labelledby="labTitle"] .sw-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bt-run-hint { margin-left: 0; width: 100%; }
+}
+
+/* 3. Radar single-line preset strip, uniform 38px rows, zero 1366px right-edge slice */
+.smr-preset-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.smr-preset-bar .bc-input {
+  width: 210px;
+  flex: 0 0 210px;
+  height: 30px;
+}
+.smr-presets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+.smr-presets::-webkit-scrollbar { display: none; }
+.smr-presets .bc-btn.sm {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.2px;
+  white-space: nowrap;
+}
+.smr-why {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 210px;
+  font-size: 11.4px;
+}
+.smr-shell .bc-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bc-surface-2);
+}
+.smr-shell .bc-table tbody td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  vertical-align: middle;
+}
+.smr-shell .bc-table tbody tr.is-selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--bc-accent);
+}
+@media (max-width: 1420px) {
+  .smr-shell { grid-template-columns: minmax(0, 1fr) 268px; gap: 10px; }
+  .smr-why { max-width: 140px; }
+  .smr-shell .bc-table th,
+  .smr-shell .bc-table td { padding-left: 7px; padding-right: 7px; }
+  .smr-preset-bar .bc-input { width: 175px; flex: 0 0 175px; }
+}
+@media (max-width: 1120px) {
+  .smr-shell { grid-template-columns: minmax(0, 1fr); }
+  .smr-detail { position: static; }
+}
+@media (max-width: 680px) {
+  .smr-preset-bar { flex-direction: column; align-items: stretch; gap: 6px; }
+  .smr-preset-bar .bc-input { width: 100%; flex: none; }
+}
+
+/* 4. Overview dossier micro-pills & clean single-line mobile eyebrow */
+.td-stats span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--bc-radius-xs);
+  background: var(--bc-surface-2);
+  border: 1px solid var(--bc-line);
+  font-variant-numeric: tabular-nums;
+}
+.td-stats { gap: 5px 6px; }
+.bc-page-head > div { min-width: 0; max-width: 100%; }
+@media (max-width: 600px) {
+  .bc-eyebrow {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    display: block;
+  }
+}
+
+/* 5. Chart workspace vertical allocation: tighter summary chrome, taller candlesticks */
+@media (min-width: 761px) {
+  .desk #summary.sw-band button { padding: 6px 12px; gap: 1px; }
+  .desk #summary.sw-band b { font-size: 13px; }
+  .desk .chartwrap { min-height: 410px; }
+}
+@media (max-width: 1080px) {
+  .desk #xStats { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .desk #xStats div { min-width: 0; }
+}
+@media (max-width: 760px) {
+  .desk #summary.sw-band button { padding: 4px 7px; gap: 1px; }
+}
+
+/* 6. Research filing action alignment */
+.bc-event-actions { align-self: flex-start; padding-top: 1px; }
+

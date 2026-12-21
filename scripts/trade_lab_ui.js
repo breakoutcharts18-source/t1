@@ -106,7 +106,7 @@
   }
   function btEquitySVG(curve, initCap){
     if(!curve||curve.length<2)return '';
-    const W=700,H=230,pl=60,pr=16,pt=16,midGap=18,eqH=124,ddH=48,iw=W-pl-pr;
+    const W=920,H=232,pl=68,pr=18,pt=18,midGap=22,eqH=122,ddH=50,iw=W-pl-pr;
     const vals=curve.map(c=>c.eq),lo=Math.min(initCap,...vals),hi=Math.max(initCap,...vals);
     const span=hi-lo||initCap*.05;
     let peak=initCap;
@@ -116,40 +116,61 @@
     const yEq=v=>pt+eqH-((v-lo)/span)*eqH;
     const ddTop=pt+eqH+midGap;
     const yDd=d=>ddTop+((0-d)/Math.abs(minDd))*ddH;
-    const path=curve.map((c,i)=>(i?'L':'M')+x(i).toFixed(1)+','+yEq(c.eq).toFixed(1)).join(' ');
-    const ddPath='M'+x(0).toFixed(1)+','+ddTop+' '+dds.map((d,i)=>'L'+x(i).toFixed(1)+','+yDd(d).toFixed(1)).join(' ')+' L'+x(dds.length-1).toFixed(1)+','+ddTop+' Z';
+    const eqPts=curve.map((c,i)=>(i?'L':'M')+x(i).toFixed(1)+','+yEq(c.eq).toFixed(1)).join(' ');
+    const eqArea=eqPts+' L'+x(curve.length-1).toFixed(1)+','+(pt+eqH)+' L'+pl+','+(pt+eqH)+' Z';
+    const ddLine=dds.map((d,i)=>(i?'L':'M')+x(i).toFixed(1)+','+yDd(d).toFixed(1)).join(' ');
+    const ddArea='M'+pl+','+ddTop+' '+dds.map((d,i)=>'L'+x(i).toFixed(1)+','+yDd(d).toFixed(1)).join(' ')+' L'+x(dds.length-1).toFixed(1)+','+ddTop+' Z';
     const up=curve.at(-1).eq>=initCap,col=up?'#20c997':'#f16d78';
     const by=yEq(initCap).toFixed(1);
-    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;border:1px solid var(--edge,var(--line));border-radius:6px;background:var(--pad,var(--bg));margin:10px 0" role="img" aria-label="Backtest equity curve and underwater drawdown">
-      <line x1="${pl}" y1="${by}" x2="${W-pr}" y2="${by}" stroke="var(--faint,var(--muted))" stroke-dasharray="3,3" opacity=".5"/>
-      <path d="${path}" fill="none" stroke="${col}" stroke-width="1.8"/>
-      <text x="${pl-6}" y="${pt+5}" text-anchor="end" font-size="9.5" fill="var(--faint,var(--muted))">₹${Math.round(hi).toLocaleString('en-IN')}</text>
-      <text x="${pl-6}" y="${pt+eqH}" text-anchor="end" font-size="9.5" fill="var(--faint,var(--muted))">₹${Math.round(lo).toLocaleString('en-IN')}</text>
-      <text x="${pl}" y="${pt-4}" font-size="9.5" font-weight="600" fill="var(--faint,var(--muted))">EQUITY CURVE</text>
-      <line x1="${pl}" y1="${ddTop}" x2="${W-pr}" y2="${ddTop}" stroke="var(--edge,var(--line))"/>
-      <path d="${ddPath}" fill="#f16d78" fill-opacity="0.22" stroke="#f16d78" stroke-width="1.1"/>
-      <text x="${pl}" y="${ddTop-4}" font-size="9" font-weight="600" fill="var(--faint,var(--muted))">DRAWDOWN (%)</text>
-      <text x="${pl-6}" y="${ddTop+ddH}" text-anchor="end" font-size="9.5" fill="#f16d78">${minDd.toFixed(1)}%</text>
-      <text x="${pl}" y="${H-6}" font-size="9.5" fill="var(--faint,var(--muted))">${escape(curve[0].d)}</text>
-      <text x="${W-pr}" y="${H-6}" text-anchor="end" font-size="9.5" fill="var(--faint,var(--muted))">${escape(curve.at(-1).d)}</text>
+    const midV=(hi+lo)/2;
+    const yMid=yEq(midV).toFixed(1);
+    const gid='bcEqGrad'+Math.round(initCap%997);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;border:1px solid var(--bc-line,var(--edge,var(--line)));border-radius:8px;background:var(--bc-bg,var(--pad,var(--bg)));margin:8px 0 12px" role="img" aria-label="Backtest equity curve and underwater drawdown">
+      <defs>
+        <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${col}" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="${col}" stop-opacity="0.0"/>
+        </linearGradient>
+      </defs>
+      <line x1="${pl}" y1="${pt}" x2="${W-pr}" y2="${pt}" stroke="var(--bc-line,var(--edge))" stroke-opacity="0.5"/>
+      <line x1="${pl}" y1="${yMid}" x2="${W-pr}" y2="${yMid}" stroke="var(--bc-line,var(--edge))" stroke-opacity="0.45"/>
+      <line x1="${pl}" y1="${pt+eqH}" x2="${W-pr}" y2="${pt+eqH}" stroke="var(--bc-line,var(--edge))" stroke-opacity="0.6"/>
+      <line x1="${pl}" y1="${by}" x2="${W-pr}" y2="${by}" stroke="var(--bc-muted,var(--faint))" stroke-dasharray="3,3" opacity=".65"/>
+      <path d="${eqArea}" fill="url(#${gid})" stroke="none"/>
+      <path d="${eqPts}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round"/>
+      <text x="${pl-8}" y="${pt+4}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">₹${Math.round(hi).toLocaleString('en-IN')}</text>
+      <text x="${pl-8}" y="${(+yMid+3).toFixed(1)}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">₹${Math.round(midV).toLocaleString('en-IN')}</text>
+      <text x="${pl-8}" y="${pt+eqH+2}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">₹${Math.round(lo).toLocaleString('en-IN')}</text>
+      <text x="${pl}" y="${pt-6}" font-size="9.5" font-weight="650" letter-spacing="0.05em" fill="var(--bc-ink-2,var(--faint))">EQUITY CURVE</text>
+      <line x1="${pl}" y1="${ddTop}" x2="${W-pr}" y2="${ddTop}" stroke="var(--bc-line,var(--edge))"/>
+      <path d="${ddArea}" fill="#f16d78" fill-opacity="0.18" stroke="none"/>
+      <path d="${ddLine}" fill="none" stroke="#f16d78" stroke-width="1.25" stroke-linejoin="round"/>
+      <text x="${pl}" y="${ddTop-5}" font-size="9" font-weight="650" letter-spacing="0.05em" fill="var(--bc-ink-2,var(--faint))">DRAWDOWN (%)</text>
+      <text x="${pl-8}" y="${ddTop+8}" text-anchor="end" font-size="9" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">0.0%</text>
+      <text x="${pl-8}" y="${ddTop+ddH+2}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="#f16d78">${minDd.toFixed(1)}%</text>
+      <text x="${pl}" y="${H-5}" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">${escape(curve[0].d)}</text>
+      <text x="${W-pr}" y="${H-5}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">${escape(curve.at(-1).d)}</text>
     </svg>`;
   }
 
   function renderBacktest(res,cfg,symList,btLib){
-    const controls=`<div class="sw-fields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:12px">
-      <label>Strategy<select id="btStrat">${Object.entries(btLib.STRATEGIES).map(([k,v])=>`<option value="${k}" ${k===cfg.strategy?'selected':''}>${escape(v)}</option>`).join('')}</select></label>
+    const controls=`<div class="sw-fields bt-fields">
+      <label class="bt-span2">Strategy<select id="btStrat">${Object.entries(btLib.STRATEGIES).map(([k,v])=>`<option value="${k}" ${k===cfg.strategy?'selected':''}>${escape(v)}</option>`).join('')}</select></label>
       <label>Universe<select id="btScope"><option value="single" ${cfg.scope==='single'?'selected':''}>Selected (${escape(symList.active||'—')})</option><option value="universe" ${cfg.scope==='universe'?'selected':''}>All loaded (${symList.count})</option></select></label>
       <label>Period<select id="btPeriod">${[[252,'1 Year'],[504,'2 Years'],[756,'3 Years'],[0,'All loaded']].map(([v,t])=>`<option value="${v}" ${+cfg.periodDays===v?'selected':''}>${t}</option>`).join('')}</select></label>
-      <label>Entry<select id="btEntry"><option value="next_open" ${cfg.entryMode==='next_open'?'selected':''}>Next open (no look-ahead)</option><option value="signal_close" ${cfg.entryMode==='signal_close'?'selected':''}>Signal close (optimistic)</option></select></label>
+      <label class="bt-span2">Entry<select id="btEntry"><option value="next_open" ${cfg.entryMode==='next_open'?'selected':''}>Next open (no look-ahead)</option><option value="signal_close" ${cfg.entryMode==='signal_close'?'selected':''}>Signal close (optimistic)</option></select></label>
       <label>Exit<select id="btExit"><option value="sma20" ${cfg.exitMode==='sma20'?'selected':''}>Close &lt; SMA20</option><option value="sma50" ${cfg.exitMode==='sma50'?'selected':''}>Close &lt; SMA50</option><option value="time" ${cfg.exitMode==='time'?'selected':''}>Max hold only</option></select></label>
       <label>Stop-loss %<input type="number" id="btStop" min="0" max="35" step="0.5" value="${cfg.stopPct}"></label>
-      <label>Target (R, 0=off)<input type="number" id="btTgt" min="0" max="15" step="0.5" value="${cfg.targetR}"></label>
-      <label>Max hold (bars)<input type="number" id="btHold" min="5" max="250" value="${cfg.maxHold}"></label>
+      <label>Target (R)<input type="number" id="btTgt" min="0" max="15" step="0.5" value="${cfg.targetR}"></label>
+      <label>Max hold<input type="number" id="btHold" min="5" max="250" value="${cfg.maxHold}"></label>
       <label>Capital (₹)<input type="number" id="btCap" min="10000" step="10000" value="${cfg.initialCapital}"></label>
       <label>Size %<input type="number" id="btSize" min="0.5" max="100" step="0.5" value="${cfg.sizeVal}"></label>
-      <label>Cost bps/side<input type="number" id="btCost" min="0" max="150" value="${cfg.costBps}"></label>
-      <label>Slippage bps/side<input type="number" id="btSlip" min="0" max="100" value="${cfg.slipBps}"></label>
-    </div><button type="button" class="sw-primary" id="btRunBtn" style="margin-bottom:14px">Run Backtest</button>`;
+    </div><div class="bt-run-row">
+      <label class="bt-inline-num">Cost bps<input type="number" id="btCost" min="0" max="150" value="${cfg.costBps}"></label>
+      <label class="bt-inline-num">Slip bps<input type="number" id="btSlip" min="0" max="100" value="${cfg.slipBps}"></label>
+      <button type="button" class="sw-primary" id="btRunBtn">Run Backtest</button>
+      <span class="bt-run-hint">Strict causal fills · next-session open · conservative stop-first ordering</span>
+    </div>`;
     if(!res||!res.ok) return controls + call('Ready to test',escape(res?.reason||'Choose parameters and click Run Backtest.'));
     const warn=res.entryMode==='signal_close'?call('Look-ahead caution','Signal-close entry assumes exact close fills when the signal fires. Switch to Next open for realistic execution.'):'';
     const kpis=`<div class="sw-metrics">

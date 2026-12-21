@@ -361,9 +361,9 @@
         </section>
       </div>` : ''}
 
-      <div class="bc-controls" style="justify-content:space-between">
-        <div class="bc-controls">
-          <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, sector, signal…" style="width:230px">
+      <div class="smr-preset-bar">
+        <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, sector, signal…">
+        <div class="smr-presets" role="group" aria-label="Screening presets">
           ${PRESETS.map(([k, lbl]) => `<button type="button" class="bc-btn sm ${state.filter === k ? 'active' : ''}" data-rfilt="${k}">${lbl}</button>`).join('')}
         </div>
       </div>
@@ -424,7 +424,7 @@
                     ${r.hasOb ? '<span class="bc-pill">OB</span> ' : ''}
                     ${r.hasFvg ? '<span class="bc-pill">FVG</span>' : ''}
                   </td>` : ''}
-                  ${cols.why ? `<td class="muted" style="white-space:normal;min-width:170px;max-width:260px">${BC.esc(r.why)}</td>` : ''}
+                  ${cols.why ? `<td class="muted smr-why" title="${BC.esc(r.why)}">${BC.esc(r.why)}</td>` : ''}
                 </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">No stocks match the selected presets and filters.</td></tr>`}
               </tbody>
             </table>
