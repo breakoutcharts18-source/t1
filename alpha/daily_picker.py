@@ -494,11 +494,33 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             struct_stop = round(cl * 0.94, 2)
         risk_pct = round((cl / struct_stop - 1.0) * 100.0, 1)
 
-        # Transparent, inspectable ranking tuple (NO fabricated AI score!)
-        # Prefers: clean tight setups (VCP/TIGHT10/RETEST/DELIV), empirical analogue median 60d return, RS, tightness, delivery delta
-        hist_edge = analogue['med_ret_60d'] if (analogue and analogue.get('med_ret_60d') is not None) else 0.0
+        # Explainable rule-based quality rank. Historical analogue returns are deliberately
+        # excluded from the ranking: they are displayed as contextual evidence, not treated
+        # as a forecast or allowed to dominate current price/volume behaviour.
         setup_tier = 3 if primary in ('VCP', 'TIGHT10') else (2 if primary in ('DELIV_ACCUM', '52WH_BREAKOUT', 'RETEST') else 1)
-        rank_key = (setup_tier, round(hist_edge, 1), rs, -r['rng10'], r['deliv_delta'] or 0.0)
+        setup_score = {'VCP': 96, 'TIGHT10': 92, '52WH_BREAKOUT': 94,
+                       'RETEST': 90, 'DELIV_ACCUM': 86, 'EARLY_LEADER': 78,
+                       'INSIDE_BAR': 72, 'PULLBACK20': 82}.get(primary, 65)
+        trend_score = (45 if cl > sma50 else 0) + (30 if sma200 and sma50 > sma200 else 12) + (25 if r['rising200'] else 0)
+        momentum_score = max(0.0, min(100.0, 0.50 * rs
+            + 0.25 * max(0.0, min(100.0, 50.0 + r['ret21'] * 2.0))
+            + 0.25 * max(0.0, min(100.0, 50.0 + r['ret63']))))
+        tightness_score = max(0.0, min(100.0, 100.0 - r['rng10'] * 6.0))
+        if primary in ('VCP', 'TIGHT10'):
+            participation_score = max(0.0, min(100.0, 75.0 + (0.75 - r['vol_dry']) * 35.0))
+        else:
+            participation_score = max(0.0, min(100.0, 45.0 + r['rvol'] * 25.0))
+        if r['deliv_delta'] is not None:
+            participation_score = max(0.0, min(100.0, participation_score + max(-15.0, min(15.0, r['deliv_delta'] * 1.2))))
+        liquidity_score = max(0.0, min(100.0, 35.0 + math.log10(max(r['aturn20_cr'], 0.1) / 2.0 + 1.0) * 38.0))
+        risk_penalty = (min(15.0, max(0.0, (r['atr_pct'] - 3.0) * 2.0))
+                        + (8.0 if r['deliv_delta'] is not None and r['deliv_delta'] < -3.0 else 0.0)
+                        + (8.0 if r['ret21'] < 0 else 0.0))
+        quality_score = round(max(0.0, min(100.0,
+            setup_score * 0.25 + trend_score * 0.20 + momentum_score * 0.20
+            + tightness_score * 0.15 + participation_score * 0.10
+            + liquidity_score * 0.10 - risk_penalty)), 1)
+        rank_key = (quality_score, setup_tier, rs, -r['rng10'])
 
         # Risk flags (honest warnings)
         risks = []
