@@ -6,13 +6,14 @@ const cacheKey='breakouts-server-radar-v1';let busy=false,lastAttempt=0;
 const status=(s,kind='')=>{info.textContent=s;info.title=s;info.dataset.kind=kind;};
 function validate(j){
  if(!j||j.schema!==1||!/^[a-f0-9]{24}$/.test(j.version)||typeof j.source!=='string'||!j.source.trim()||j.source.length>120||typeof j.adjusted!=='boolean'||eodDateError(j.latest)||!j.provenance||typeof j.provenance.official_refresh!=='boolean'||typeof j.provenance.history_source!=='string'||!Number.isInteger(j.provenance.history_sessions)||!Number.isInteger(j.provenance.symbols_with_274_sessions)||!Array.isArray(j.metrics)||j.count!==j.metrics.length||!j.count||j.count>15000)throw Error('Invalid radar manifest');
+ const p=j.provenance;if(p.latest_session!==j.latest||p.latest_source!==(p.official_refresh?'NSE official archive':'Public NSE-report mirror fallback')||!Number.isInteger(p.history_sessions)||p.history_sessions<1||!Number.isInteger(p.symbols_with_274_sessions)||p.symbols_with_274_sessions<1||(p.official_refresh&&typeof p.official_url!=='string')||(!p.official_refresh&&p.official_url!==null))throw Error('Invalid source provenance');
  const seen=new Set();let latest='';
  for(const x of j.metrics){if(!x||typeof x.symbol!=='string'||!/^[A-Z0-9&_.-]{1,40}$/.test(x.symbol)||['__PROTO__','CONSTRUCTOR','PROTOTYPE','.','..'].includes(x.symbol)||seen.has(x.symbol)||eodDateError(x.date)||x.date>j.latest||!Number.isFinite(x.close)||x.close<=0||!Number.isInteger(x.n)||x.n<1||x.n>3000||typeof x.name!=='string'||typeof x.industry!=='string')throw Error('Invalid radar row');seen.add(x.symbol);if(x.date>latest)latest=x.date;}
  if(latest!==j.latest)throw Error('Radar date mismatch');return j;
 }
 const stored=()=>{try{return validate(JSON.parse(localStorage.getItem(cacheKey)||'null'))}catch{return null}};
-function sourceLabel(j){return j.provenance.official_refresh?'NSE official latest-session refresh':'PUBLIC MIRROR FALLBACK · direct NSE refresh unavailable';}
-function sourceDetail(j){return sourceLabel(j)+' · History: public NSE-report mirror ('+j.provenance.history_sessions+' sessions) · '+j.latest+' · '+j.count+' symbols'+(j.adjusted?' · provider-declared adjusted':' · unadjusted prices');}
+function sourceLabel(j){return j.provenance.official_refresh?'LATEST SESSION: NSE OFFICIAL ARCHIVE':'LATEST SESSION: PUBLIC MIRROR FALLBACK · direct NSE refresh unavailable';}
+function sourceDetail(j){return sourceLabel(j)+' · History: '+j.provenance.history_source+' ('+j.provenance.history_sessions+' sessions) · '+j.latest+' · '+j.count+' symbols'+(j.adjusted?' · provider-declared adjusted':' · unadjusted prices');}
 function activate(j){if(remoteSnapshot?.version!==j.version){remoteCharts=Object.create(null);remoteSnapshot=j;}else remoteSnapshot=j;if(mode==='actual'){data=remoteCharts;scan()}else setMode('actual');status(sourceDetail(j),eodFreshness(j.latest)?'error':j.provenance.official_refresh?'ok':'warning');info.title=sourceDetail(j);}
 function localLatest(){return Object.values(actual).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');}
 async function sync(manual=false){
