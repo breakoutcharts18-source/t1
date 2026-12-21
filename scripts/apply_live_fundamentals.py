@@ -32,6 +32,15 @@ s = s.replace('MCapital', 'NSE XBRL')
 s = s.replace('https://mcapital.in/tools/financial-market-data-downloader', 'https://www.nseindia.com/companies-listing/corporate-integrated-filing')
 s = s.replace("No matching NSE record in the MCapital snapshot (6 Oct–13 Dec 2026).",
               "No matching NSE filing was found in the automatically refreshed dataset.")
+
+s, n = re.subn(r'const storySeed=.*?;\nconst storyRecords=new Map\(\);',
+               'const storySeed={schema:"business-story-v1",asOf:"",records:{}};\nconst storyRecords=new Map();',
+               s, count=1, flags=re.S)
+if n != 1:
+    raise SystemExit("Expected static company-story seed not found")
+s = re.sub(r"fetch\('./data/quarterly\.json'.*?\.catch\(\(\)=>\{\}\);", "", s, count=1, flags=re.S)
+s = re.sub(r"fetch\('./data/business-story\.json'.*?\.catch\(\(\)=>\{\}\);", "", s, count=1, flags=re.S)
+
 # Hydrate all company-level fundamentals and events after the page's own data structures exist.
 hydrate = r"""
 <script id="liveNseFundamentals">
