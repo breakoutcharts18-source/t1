@@ -1659,3 +1659,119 @@ body.desk[data-hub]:not([data-hub="scan"]) #deskNav button.active {
   .dh-grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* 8. Project Genesis — Persistent Stock Research Context Strip (#bcCtxBar) */
+#bcCtxBar {
+  position: fixed;
+  top: 48px;
+  left: var(--bc-sidebar-w, 192px);
+  right: 0;
+  height: 34px;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  background: var(--bc-workspace);
+  border-bottom: 1px solid var(--bc-line-strong);
+  font-size: 11.5px;
+  color: var(--bc-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+#bcCtxBar[hidden] { display: none !important; }
+body[data-sidebar="collapsed"] #bcCtxBar { left: 56px; }
+body[data-sidebar="mobile"] #bcCtxBar { left: 0; }
+body.desk[data-ctx="on"]:not([data-sidebar="mobile"]) { padding-top: 82px !important; }
+body.desk[data-ctx="on"]:not([data-sidebar="mobile"]) > header { height: 48px; }
+.ctx-left, .ctx-mid, .ctx-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ctx-label {
+  color: var(--bc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.ctx-label strong { color: var(--bc-ink); font-weight: 600; }
+.ctx-sym {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bc-ink);
+  letter-spacing: 0.01em;
+}
+.ctx-name {
+  color: var(--bc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+.ctx-btn {
+  appearance: none;
+  border: 1px solid var(--bc-line);
+  background: var(--bc-surface);
+  color: var(--bc-ink-2);
+  border-radius: 5px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 560;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--bc-ease), color var(--bc-ease), border-color var(--bc-ease);
+}
+.ctx-btn:hover { background: var(--bc-hover); color: var(--bc-ink); border-color: var(--bc-line-strong); }
+.ctx-btn.active { background: var(--bc-accent-bg, color-mix(in srgb, var(--bc-accent) 16%, transparent)); color: var(--bc-accent); border-color: color-mix(in srgb, var(--bc-accent) 45%, var(--bc-line)); }
+.ctx-btn.is-star { color: var(--bc-warn); }
+.ctx-btn.ctx-close { padding: 0 6px; font-size: 13px; line-height: 1; }
+@media (max-width: 900px) {
+  .ctx-name, .ctx-label { display: none; }
+}
+@media (max-width: 600px) {
+  #bcCtxBar { padding: 0 8px; gap: 4px; }
+  .ctx-btn { padding: 0 6px; font-size: 10.5px; }
+  #ctxCmp { display: none; }
+}
+
+/* 9. Project Genesis — 2X Winner Discovery Engine */
+.gen-weights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bc-line);
+}
+.gen-weights-grid label { font-size: 10.5px; font-weight: 600; color: var(--bc-muted); letter-spacing: 0.03em; }
+.gen-weights-grid input[type="range"] { width: 100%; accent-color: var(--bc-accent); }
+.gen-pillars { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.gen-pbar-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--bc-ink-2); margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.gen-pbar-head strong { color: var(--bc-ink); }
+.gen-pbar-track { height: 5px; border-radius: 3px; background: var(--bc-workspace); border: 1px solid var(--bc-line); overflow: hidden; }
+.gen-pbar-track i { display: block; height: 100%; border-radius: 2px; transition: width 160ms ease; }
+.gen-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.gen-kv-grid > div {
+  background: var(--bc-workspace);
+  border: 1px solid var(--bc-line);
+  border-radius: var(--bc-radius-xs);
+  padding: 6px 8px;
+}
+.gen-kv-grid small { display: block; font-size: 10px; color: var(--bc-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.gen-kv-grid strong { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--bc-ink); }
+.gen-sec { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--bc-line); }
+.gen-sec h4 { margin: 0 0 4px; font-size: 10.6px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bc-muted); }
+.gen-sec ul { margin: 0; padding-left: 16px; font-size: 11.4px; line-height: 1.48; color: var(--bc-ink-2); }
+.gen-sec li.bc-pos-li { color: var(--bc-pos); }
+.gen-sec li.bc-neg-li { color: var(--bc-neg); }
+
+/* Sidebar tight spacing for 5 Genesis groups (fits neatly on laptop viewports) */
+#hubBar .hub-group + .hub-group { margin-top: 3px; padding-top: 3px; border-top: 1px solid color-mix(in srgb, var(--bc-line) 55%, transparent); }
+#hubBar .hub-group-label { padding-top: 2px; padding-bottom: 2px; font-size: 9.2px; }
+#hubBar .hub-btn { min-height: 25px; height: 26px; padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
+
+

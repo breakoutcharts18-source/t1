@@ -14,6 +14,7 @@ ASSETS_JS = [
     'alpha_view.js',
     'smart_money.js',
     'smart_radar.js',
+    'genesis_2x.js',
     'intel_desks.js',
     'upgrade_shell.js',
     'pwa.js',

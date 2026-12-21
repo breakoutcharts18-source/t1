@@ -1,5 +1,5 @@
 /* Breakout Charts — Offline-Resilient Service Worker */
-const CACHE = 'bc-shell-v7';
+const CACHE = 'bc-shell-v8';
 const STATIC_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', event => {

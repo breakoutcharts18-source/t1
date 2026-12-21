@@ -342,7 +342,16 @@
 
     host.querySelector('#bcOpenLegacyFii').onclick = () => document.getElementById('fiiOpen')?.click();
     host.querySelectorAll('[data-ftab]').forEach(b => b.onclick = () => { tab = b.dataset.ftab; render(host); });
-    host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); BC.openStock(b.dataset.open); });
+    host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const syms = [...new Set([...host.querySelectorAll('tbody [data-open]')].map(x => x.dataset.open))];
+      BC.openStock(b.dataset.open, {
+        list: syms.length ? syms : [b.dataset.open],
+        label: `FII / DII · ${tab}`,
+        originRoute: 'flows',
+        originTitle: 'FII / DII',
+      });
+    });
     host.querySelectorAll('[data-ofilter]').forEach(b => b.onclick = () => { ownState.filter = b.dataset.ofilter; ownState.limit = 80; render(host); });
     host.querySelectorAll('[data-osort]').forEach(th => th.onclick = () => {
       const k = th.dataset.osort;

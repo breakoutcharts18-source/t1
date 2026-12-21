@@ -385,7 +385,7 @@
     host.querySelectorAll('[data-rtab]').forEach(b => b.onclick = () => { tab = b.dataset.rtab; render(host); });
     host.querySelectorAll('[data-ddsub]').forEach(b => b.onclick = () => { ddSubTab = b.dataset.ddsub; render(host); });
     host.querySelectorAll('[data-htag]').forEach(b => b.onclick = () => { state.tag = b.dataset.htag; state.limit = 60; render(host); });
-    host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
+    host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open, { keepCtx: true, forceChart: true, targetRoute: 'scan' }));
     host.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => { state.company = b.dataset.comp; render(host); });
     const goC = host.querySelector('#bcCompGo'), inpC = host.querySelector('#bcCompInput');
     if (goC && inpC) {
@@ -419,11 +419,12 @@
     };
   }
 
-  function openCompany(sym) {
+  function openCompany(sym, keepSubTab = true) {
     if (!sym) return;
+    const wasDeep = tab === 'company';
     tab = 'company';
     state.company = String(sym).toUpperCase();
-    ddSubTab = 'overview';
+    if (!keepSubTab || !wasDeep) ddSubTab = 'overview';
     window.BCHub?.open('hub');
   }
 

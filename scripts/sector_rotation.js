@@ -313,7 +313,17 @@
       state.memberFilter = 'all';
       render(host);
     });
-    host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); BC.openStock(b.dataset.open); });
+    host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const tblSyms = [...host.querySelectorAll('tbody [data-open]')].map(x => x.dataset.open);
+      const secName = activeSector?.name || state.selectedSector || '';
+      BC.openStock(b.dataset.open, {
+        list: tblSyms.length ? tblSyms : [b.dataset.open],
+        label: secName ? `Sector · ${secName}` : 'Markets',
+        originRoute: 'sectors',
+        originTitle: secName ? `${secName}` : 'Markets',
+      });
+    });
     host.querySelectorAll('[data-cmp]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       BC.getModule('compare')?.addSymbol(b.dataset.cmp);
@@ -340,5 +350,11 @@
     };
   }
 
-  BC.register('sectors', { render, title: 'Sectors' });
+  function selectSector(name) {
+    if (!name) return;
+    state.selectedSector = name;
+    state.memberFilter = 'all';
+  }
+
+  BC.register('sectors', { render, selectSector, title: 'Sectors' });
 })();

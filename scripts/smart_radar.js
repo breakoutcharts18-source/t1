@@ -480,7 +480,16 @@
       </div>
     </div>`;
 
-    host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); BC.openStock(b.dataset.open); });
+    host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const ordered = [...new Set(filtered.slice(0, 200).map(r => r.symbol))];
+      BC.openStock(b.dataset.open, {
+        list: ordered.length ? ordered : [b.dataset.open],
+        label: `Radar · ${state.filter}`,
+        originRoute: 'radar',
+        originTitle: 'Radar',
+      });
+    });
     host.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { state.selected = el.dataset.pick; render(host); });
     host.querySelectorAll('[data-rsec]').forEach(b => b.onclick = () => { state.sector = b.dataset.rsec; state.limit = 60; render(host); });
     host.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { state.view = b.dataset.rview; render(host); });

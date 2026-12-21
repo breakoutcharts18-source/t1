@@ -467,8 +467,9 @@
       const baseM = (liveMc && liveMc.m ? liveMc.m : fiiData?.m) || {};
       const baseQ = (liveMc && liveMc.m ? liveMc.q : {}) || {};
       const baseDt = liveDt || fiiData?.date || '';
+      const baseInd = Array.isArray(liveMc?.i) ? liveMc.i : [];
       if (!_liveFund) {
-        return { h: baseH, m: baseM, q: baseQ, pledge: {}, date: baseDt, liveMeta: null };
+        return { h: baseH, m: baseM, q: baseQ, i: baseInd, pledge: {}, date: baseDt, liveMeta: null };
       }
       if (_mergedMcCache && _mergedBaseRef === baseM) return _mergedMcCache;
       const mergedQ = { ...baseQ };
@@ -493,13 +494,14 @@
         h: mergedH,
         m: baseM,
         q: mergedQ,
+        i: baseInd,
         pledge: _liveFund.pledge || {},
         date: baseDt,
         xbrlMeta: _liveFund.meta || {},
         liveMeta: getLiveMeta().fundamentals,
       };
       return _mergedMcCache;
-    } catch { return { h: {}, m: {}, q: {}, pledge: {}, date: '', liveMeta: null }; }
+    } catch { return { h: {}, m: {}, q: {}, i: [], pledge: {}, date: '', liveMeta: null }; }
   }
 
   function getOwnershipDeltaMap() {
@@ -544,6 +546,64 @@
     return true;
   }
 
+  /* ---------- Persistent Unified Stock Research Context (Project Genesis) ---------- */
+  const CTX_KEY = 'bc-stock-ctx-v1';
+  let _ctx = (() => {
+    try {
+      const s = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(CTX_KEY) : null;
+      const parsed = s ? JSON.parse(s) : null;
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.list)) return parsed;
+    } catch {}
+    return { symbol: '', list: [], index: -1, label: '', originRoute: '', originTitle: '', updatedAt: 0 };
+  })();
+
+  function _saveCtx() {
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(CTX_KEY, JSON.stringify(_ctx));
+    } catch {}
+    if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bc-ctx-change', { detail: { ..._ctx } }));
+    }
+  }
+
+  const ctx = {
+    get() { return { ..._ctx, list: [...(_ctx.list || [])] }; },
+    set(patch) {
+      if (!patch || typeof patch !== 'object') return this.get();
+      const nextList = Array.isArray(patch.list)
+        ? [...new Set(patch.list.map(x => String(x || '').trim().toUpperCase()).filter(Boolean))].slice(0, 500)
+        : (_ctx.list || []);
+      const sym = String(patch.symbol ?? _ctx.symbol ?? '').trim().toUpperCase();
+      const idx = sym ? nextList.indexOf(sym) : -1;
+      _ctx = {
+        symbol: sym,
+        list: nextList,
+        index: idx,
+        label: patch.label !== undefined ? String(patch.label || '') : (_ctx.label || ''),
+        originRoute: patch.originRoute !== undefined ? String(patch.originRoute || '') : (_ctx.originRoute || ''),
+        originTitle: patch.originTitle !== undefined ? String(patch.originTitle || '') : (_ctx.originTitle || ''),
+        updatedAt: Date.now(),
+      };
+      _saveCtx();
+      return this.get();
+    },
+    clear() {
+      _ctx = { symbol: '', list: [], index: -1, label: '', originRoute: '', originTitle: '', updatedAt: 0 };
+      _saveCtx();
+    },
+    step(delta, targetRoute) {
+      const list = _ctx.list || [];
+      if (!list.length) return null;
+      const curIdx = _ctx.index >= 0 ? _ctx.index : list.indexOf(_ctx.symbol);
+      const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length;
+      const nextSym = list[nextIdx];
+      _ctx = { ..._ctx, symbol: nextSym, index: nextIdx, updatedAt: Date.now() };
+      _saveCtx();
+      if (targetRoute !== false) openStock(nextSym, { targetRoute: targetRoute || undefined, keepCtx: true });
+      return nextSym;
+    },
+  };
+
   function snapshot() {
     const curMode = typeof mode !== 'undefined' ? mode : 'demo';
     const list = typeof metrics !== 'undefined' && Array.isArray(metrics) ? metrics : [];
@@ -580,18 +640,51 @@
     };
   }
 
-  function openStock(sym) {
+  function openStock(rawSym, opts = {}) {
+    const sym = String(rawSym || '').trim().toUpperCase();
     if (!sym) return;
     const snap = snapshot();
-    window.BCHub?.close();
-    if (snap.metricsMap.has(sym) && typeof select === 'function') {
-      select(sym);
-      window.studio?.view('scan');
-      if (matchMedia('(max-width:760px)').matches) {
-        document.querySelector('.mobiletabs [data-mobile="chart"]')?.click();
-      }
+    const curRoute = typeof window !== 'undefined' ? (window.BCHub?.current?.() || '') : '';
+    const hasCtxList = Array.isArray(opts.list) && opts.list.length > 0;
+    if (hasCtxList) {
+      ctx.set({
+        symbol: sym,
+        list: opts.list,
+        label: opts.label || '',
+        originRoute: opts.originRoute !== undefined ? opts.originRoute : curRoute,
+        originTitle: opts.originTitle || opts.label || curRoute,
+      });
+    } else if (opts.keepCtx || (_ctx.list?.length && _ctx.list.includes(sym))) {
+      ctx.set({ symbol: sym });
     } else {
-      toast(sym + ' is not in the loaded price dataset (' + (snap.isDemo ? 'sync EOD prices first' : 'check universe') + ').', 'warn');
+      ctx.set({ symbol: sym, list: _ctx.list?.length ? _ctx.list : [sym], label: _ctx.label || '', originRoute: _ctx.originRoute || curRoute, originTitle: _ctx.originTitle || '' });
+    }
+
+    const inTape = snap.metricsMap.has(sym);
+    const want = opts.targetRoute || (curRoute === 'hub' && !opts.forceChart ? 'hub' : 'scan');
+    if (want === 'hub' || (!inTape && want === 'scan')) {
+      const hubMod = modules.hub;
+      if (hubMod?.openCompany) hubMod.openCompany(sym);
+      else if (typeof window !== 'undefined') window.BCHub?.open('hub');
+      if (!inTape && want === 'scan') {
+        toast(sym + ' opened in Research Hub (not in loaded price tape — sync EOD for live chart).', 'info');
+      }
+      return;
+    }
+    if (want === 'compare') {
+      modules.compare?.addSymbol?.(sym);
+      if (typeof window !== 'undefined') window.BCHub?.open('compare');
+      return;
+    }
+    if (typeof window !== 'undefined') window.BCHub?.close();
+    if (inTape && typeof select === 'function') {
+      select(sym);
+      if (typeof window !== 'undefined') {
+        window.studio?.view('scan');
+        if (matchMedia('(max-width:760px)').matches) {
+          document.querySelector('.mobiletabs [data-mobile="chart"]')?.click();
+        }
+      }
     }
   }
 
@@ -615,7 +708,7 @@
     readStore, writeStore, downloadFile, toCSV, toast,
     getMcapitalData, getMcSnapshot, getOwnershipDeltaMap,
     ensureLiveOverlays, getLiveEvents, getLiveMeta,
-    getWatchlist, addToWatchlist, snapshot, openStock, sparkSVG,
+    getWatchlist, addToWatchlist, snapshot, ctx, openStock, sparkSVG,
     register(id, mod) { modules[id] = mod; },
     getModule(id) { return modules[id]; },
     modules,
