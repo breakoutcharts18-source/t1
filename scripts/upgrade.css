@@ -2142,3 +2142,67 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
 
 
 
+
+
+/* T1 chart-review continuity and calmer responsive navigation */
+#bcCtxBar{
+  min-height:40px;height:40px;padding:0 16px;
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  gap:12px;border-bottom:1px solid var(--bc-line-strong);
+}
+#bcCtxBar .ctx-left,#bcCtxBar .ctx-mid,#bcCtxBar .ctx-right{min-width:0}
+#bcCtxBar .ctx-left .ctx-label{display:block;max-width:300px}
+#bcCtxBar .ctx-mid{gap:8px}
+#bcCtxBar .ctx-position{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:42px;padding:3px 7px;border-radius:999px;
+  background:var(--bc-surface-2);color:var(--bc-ink-2);
+  font:600 10px/1.2 var(--bc-mono);font-variant-numeric:tabular-nums;
+}
+#bcCtxBar .ctx-step{
+  height:27px;min-width:58px;padding:0 11px;
+  border-color:var(--bc-line-strong);background:var(--bc-surface);
+  color:var(--bc-ink);font-weight:620;
+}
+#bcCtxBar .ctx-step:hover:not(:disabled){
+  background:var(--bc-accent);color:var(--bc-accent-ink);
+  border-color:var(--bc-accent);
+}
+#bcCtxBar .ctx-sym{font-size:12px;letter-spacing:.035em}
+#bcCtxBar .ctx-right{gap:5px}
+#bcCtxBar .ctx-right .ctx-btn{height:26px}
+.bc-page{width:100%;min-width:0}
+.bc-page>*{min-width:0}
+.bc-page-head{gap:12px 20px}
+.bc-tabs{
+  display:flex;align-items:center;gap:3px;max-width:100%;
+  overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;
+}
+.bc-tabs button{flex:0 0 auto;white-space:nowrap}
+.bc-table-wrap{max-width:100%;overflow:auto;overscroll-behavior-x:contain}
+.bc-panel{min-width:0}
+@media(max-width:900px){
+  #bcCtxBar .ctx-name{display:none}
+  #bcCtxBar .ctx-left .ctx-label{display:block;max-width:180px}
+}
+@media(max-width:760px){
+  #bcCtxBar{
+    min-height:42px;height:42px;padding:0 8px;
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:6px;z-index:54;
+  }
+  #bcCtxBar .ctx-left{justify-self:start;min-width:0}
+  #bcCtxBar .ctx-left .ctx-label{display:none}
+  #bcCtxBar .ctx-mid{justify-self:end;gap:5px}
+  #bcCtxBar .ctx-step{height:28px;min-width:50px;padding:0 8px;font-size:10.5px}
+  #bcCtxBar .ctx-position{min-width:35px;padding:3px 5px;font-size:9px}
+  #bcCtxBar .ctx-sym{font-size:11px}
+  #bcCtxBar .ctx-right{display:none}
+  body.desk[data-ctx="on"][data-sidebar="mobile"] .summary{margin-top:42px}
+  .bc-page{padding:14px 12px 30px;gap:13px}
+  .bc-page-head{align-items:flex-start;flex-direction:column;gap:8px}
+  .bc-page-head h1{font-size:21px}
+  .bc-tabs{width:100%;padding:3px;border-radius:10px}
+  .bc-tabs button{height:30px;padding:0 11px;font-size:11.5px}
+  .bc-panel{padding:13px}
+}
