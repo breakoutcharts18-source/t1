@@ -282,10 +282,11 @@
           ${c.label ? `<span class="ctx-label" title="${BC.esc(c.label)}">${BC.esc(c.label)}${posTxt ? ` · <strong>${posTxt}</strong>` : ''}</span>` : (posTxt ? `<span class="ctx-label"><strong>${posTxt}</strong></span>` : '')}
         </div>
         <div class="ctx-mid">
-          ${hasList ? `<button type="button" class="ctx-btn ctx-step" id="ctxPrev" title="Previous stock ([)">‹ Prev</button>` : ''}
+          ${hasList ? `<button type="button" class="ctx-btn ctx-step" id="ctxPrev" title="Previous stock ([)" aria-label="Previous stock">‹ Prev</button>` : ''}
           <strong class="ctx-sym">${BC.esc(c.symbol)}</strong>
+          ${hasList ? `<span class="ctx-position" aria-live="polite">${posTxt}</span>` : ''}
           ${nm ? `<span class="ctx-name">${BC.esc(nm.slice(0, 26))}</span>` : ''}
-          ${hasList ? `<button type="button" class="ctx-btn ctx-step" id="ctxNext" title="Next stock (])">Next ›</button>` : ''}
+          ${hasList ? `<button type="button" class="ctx-btn ctx-step" id="ctxNext" title="Next stock (])" aria-label="Next stock">Next ›</button>` : ''}
         </div>
         <div class="ctx-right">
           <button type="button" class="ctx-btn ${(!activeRoute || activeRoute === 'scan') ? 'active' : ''}" id="ctxChart" ${inTape ? '' : 'title="Not in price tape — opens Research"'}>Chart</button>
