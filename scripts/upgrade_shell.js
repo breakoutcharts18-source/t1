@@ -96,7 +96,6 @@
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Overview</div>
         <button type="button" class="hub-btn" data-hub="today" title="Market Overview" aria-label="Market overview dashboard">${ICONS.today}<span>Overview</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="briefing" title="Daily Briefing" aria-label="Daily market briefing">${ICONS.briefing}<span>Briefing</span></button>
       </div>
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Market Intelligence</div>
