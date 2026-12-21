@@ -287,8 +287,7 @@ def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[Any]]:
     """Return normalized [qe, promoter, fii, dii, non_inst_public, null, null, null, filed, mf] per symbol.
 
     Note: NSE SHP XBRL `public` equals (100 - promoter) inclusive of FII/DII.
-    To match MCapital `mcFull.h` tuple convention [qe, prom, fii, dii, retail_other],
-    we compute retail_other = max(0, 100 - prom - fii - dii).
+    Normalise the reported ownership buckets and derive residual non-institutional public holding.
     """
     out: dict[str, list[Any]] = {}
     if not isinstance(doc, dict) or doc.get("qe") != qe or not isinstance(doc.get("rows"), dict):
