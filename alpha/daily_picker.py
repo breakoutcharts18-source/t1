@@ -26,7 +26,7 @@ import sys
 
 MONTHS = {m: i + 1 for i, m in enumerate(['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'])}
 HORIZONS = (5, 10, 20, 40, 60, 120, 252)
-MODEL_VERSION = 'ALPHA-PICKER-v2.0'
+MODEL_VERSION = 'ALPHA-PICKER-v2.1'
 BAD_SYMS = {'__PROTO__', 'CONSTRUCTOR', 'PROTOTYPE', '.', '..'}
 SYM_RE = re.compile(r'^[A-Z0-9&_.-]{1,40}$')
 
