@@ -53,7 +53,7 @@ hydrate = r"""
     ]);
     if(!fr.ok)throw Error('NSE XBRL fundamentals feed unavailable');
     const d=await fr.json();
-    if(!d||!d.q||!d.meta||!Object.keys(d.q).length)throw Error('NSE XBRL feed has no validated quarterly results');
+    if(!d||(!Object.keys(d.q||{}).length&&!Object.keys(d.h||{}).length))throw Error('NSE XBRL feed has no validated quarterly results or ownership filings');
     const h=d.h||{}, meta=d.meta||{}, q=d.q||{}, m={}, qOut={};
     for(const [sym,v] of Object.entries(meta)){
       const rows=(q[sym]||[]).filter(x=>Array.isArray(x)&&x.length>=6);

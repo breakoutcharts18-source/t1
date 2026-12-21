@@ -463,9 +463,11 @@
       const fiiData = raw ? JSON.parse(raw) : null;
       const liveMc = window.__bcMc?.mc || (typeof mcFull !== 'undefined' ? mcFull : null);
       const liveDt = window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
-      const baseH = (liveMc && liveMc.m ? liveMc.h : fiiData?.h) || {};
-      const baseM = (liveMc && liveMc.m ? liveMc.m : fiiData?.m) || {};
-      const baseQ = (liveMc && liveMc.m ? liveMc.q : {}) || {};
+      // Merge the embedded fallback with the live shared object. The latter
+      // can exist before hydration and still be empty; it must not mask filings.
+      const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };
+      const baseM = { ...(fiiData?.m || {}), ...(liveMc?.m || {}) };
+      const baseQ = { ...(liveMc?.q || {}) };
       const baseDt = liveDt || fiiData?.date || '';
       const baseInd = Array.isArray(liveMc?.i) ? liveMc.i : [];
       if (!_liveFund) {
