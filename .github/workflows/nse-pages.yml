@@ -53,7 +53,7 @@ jobs:
           python3 alpha/test_alpha_v2.py
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
-      - run: python3 -m py_compile alpha/daily_picker.py scripts/refresh_live_data.py scripts/apply_live_fundamentals.py
+      - run: python3 -m py_compile alpha/daily_picker.py scripts/refresh_live_data.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py
       - run: python3 scripts/test_nse_ingest.py
       - run: python3 scripts/test_refresh_live_data.py
       - run: python3 scripts/test_eod.py
@@ -207,22 +207,16 @@ jobs:
           else
             echo "::warning::No validated performance report available."
           fi
-      - name: Build approved server EOD snapshot
-        if: vars.EOD_PUBLICATION_APPROVED == 'true'
+      - name: Prepare and build NSE-backed server EOD snapshot
         env:
-          EOD_INPUT_URL: ${{ secrets.EOD_INPUT_URL }}
           EOD_MIN_SYMBOLS: ${{ vars.EOD_MIN_SYMBOLS || '1000' }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$EOD_INPUT_URL"
-          umask 077
-          input="$(mktemp)"
-          trap 'rm -f "$input"' EXIT
-          curl --fail --silent --show-error --proto '=https' --max-time 180 --max-filesize 250000000 "$EOD_INPUT_URL" -o "$input"
-          node scripts/build_eod.mjs index.html "$input" _site/eod
-      - name: Activate server sync only when validated data exists
-        if: vars.EOD_PUBLICATION_APPROVED == 'true'
+          python3 scripts/prepare_eod.py public-market _site/eod-input.json
+          node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
+          test -s _site/eod/radar.json
+      - name: Activate server sync only after validated EOD publication is built
         run: |
           test -s _site/eod/radar.json
           python3 scripts/apply_eod.py _site/index.html
