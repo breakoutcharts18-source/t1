@@ -108,40 +108,38 @@ def _write_synthetic_market(market_dir: Path, *, weak_regime: bool = False, incl
 
 
 def _write_fake_index(html_path: Path) -> None:
-    mc_full = {
+    """Create automated-feed fixtures; the HTML intentionally contains no MCapital data."""
+    html_path.write_text('<html><body></body></html>', encoding='utf-8')
+    fundamentals = {
+        'schema': 1, 'source': 'NSE XBRL test fixture', 'latest_filed': '2026-11-13',
+        'results_qe': '2026-09-30', 'holdings_qe': '2026-09-30',
         'q': {
             'GOODVCP': [
                 ['2026-09-30', 500, 80, 8.0, 120, 24],
                 ['2026-06-30', 460, 70, 7.0, 105, 22],
-                ['2026-03-31', 420, 62, 6.2, 90, 21],
-                ['2025-12-31', 400, 58, 5.8, 84, 21],
                 ['2025-09-30', 380, 52, 5.2, 76, 20],
             ],
             'FAILHI': [
                 ['2026-09-30', 300, 40, 4.0, 60, 20],
-                ['2026-06-30', 290, 38, 3.8, 56, 19],
-                ['2026-03-31', 280, 36, 3.6, 52, 18],
-                ['2025-12-31', 270, 34, 3.4, 48, 17],
                 ['2025-09-30', 220, 25, 2.5, 40, 18],
             ],
         },
+        'meta': {
+            'GOODVCP': {'name': 'Good VCP Ltd', 'shares': 100000000, 'ttm_eps': 28, 'filed': '2026-11-13', 'basis': 'Consolidated'},
+            'FAILHI': {'name': 'Fail Breakout Ltd', 'shares': 100000000, 'ttm_eps': 20, 'filed': '2026-11-13', 'basis': 'Consolidated'},
+        },
         'h': {
-            'GOODVCP': [
-                ['2026-09-30', 60.0, 14.0, 11.0, 15.0, 0, 0, 50000],
-                ['2026-06-30', 60.0, 13.0, 10.5, 16.5, 0, 0, 48000],
-            ]
+            'GOODVCP': [['2026-09-30', 60.0, 14.0, 11.0, 15.0, '2026-11-13', None],
+                        ['2026-06-30', 60.0, 13.0, 10.5, 16.5, '2026-08-14', None]]
         },
-        'm': {
-            'GOODVCP': ['Good VCP Ltd', 4500, 28.0, 4.2, 0.5, 22.0, 26.0, 0.15, 60.0, 'small'],
-            'FAILHI': ['Fail Breakout Ltd', 3000, 30.0, 3.0, 0.2, 18.0, 20.0, 0.20, 55.0, 'small'],
-        },
-        'i': [
-            {'name': 'Capital Goods', 'companies': 12, 'verdict': 'improving', 'salesUpPct': 85, 'medianSalesGrowth': 22.4, 'medianProfitGrowth': 31.0, 'medianPe': 29.5},
-        ],
+        'pledge': {}, 'errors': []
     }
-    evs = {'GOODVCP': [['2026-12-10', ['order_win'], 'Won ₹250 cr order.', 'https://www.bseindia.com/test.pdf', 'Order Win']]}
-    html = f"""<html><body><script>const mcFull={json.dumps(mc_full)}; const mcDate='2026-12-13';</script><script type="application/json" id="mcapitalData">{json.dumps(evs)}</script></body></html>"""
-    html_path.write_text(html, encoding='utf-8')
+    events = {'schema': 1, 'events': [
+        {'symbol': 'GOODVCP', 'date': '2026-12-10', 'tags': ['order_win'],
+         'summary': 'Won a disclosed order.', 'url': 'https://www.nseindia.com/test.pdf'}
+    ]}
+    (html_path.parent / 'live-fundamentals.json').write_text(json.dumps(fundamentals), encoding='utf-8')
+    (html_path.parent / 'live-events.json').write_text(json.dumps(events), encoding='utf-8')
 
 
 class DailyPickerTests(unittest.TestCase):
