@@ -79,7 +79,7 @@ def build(repo, destination):
     holidays = set(index.get("holidays", []))
     today = dt.datetime.now(IST).date()
     # Do not accept future dates or dates older than four calendar days.
-    dates = [d for d in dates if re.fullmatch(r"20\\d\\d-\\d\\d-\\d\\d", d)
+    dates = [d for d in dates if re.fullmatch(r"20\d\d-\d\d-\d\d", d)
              and dt.date.fromisoformat(d) <= today]
     if not dates:
         raise ValueError("No dated cash-market sessions in source index")
@@ -94,26 +94,33 @@ def build(repo, destination):
         raise ValueError("Insufficient historical warm-up files: " + str(len(files)))
 
     latest = max(files)
-    # Refresh the latest mirrored session directly from NSE. If NSE has not
-    # published it yet, retain the last validated mirror session and its date.
-    official, official_url = fetch_official(latest)
+    candidate = today.isoformat() if today.weekday() < 5 and today.isoformat() not in holidays else latest
+    official, official_url = fetch_official(candidate)
     if official is not None:
-        latest_rows = official
+        latest, latest_rows = candidate, official
         source = "NSE official archive; historical warm-up from public NSE-report mirror"
     else:
-        latest_rows = read_csv(files[latest], latest)
-        source = "Public NSE-report mirror (NSE full-bhavcopy format); official refresh unavailable"
+        official, official_url = fetch_official(latest) if candidate != latest else (None, None)
+        if official is not None:
+            latest_rows = official
+            source = "NSE official archive; historical warm-up from public NSE-report mirror"
+        else:
+            latest_rows = read_csv(files[latest], latest)
+            source = "Public NSE-report mirror (NSE full-bhavcopy format); official refresh unavailable"
 
     histories = {}
     selected = dates[-HISTORY:]
     for day in selected:
-        if day == latest:
+        if day == latest and day in files:
             rows = latest_rows
         elif day in files:
             rows = read_csv(files[day], day)
         else:
             continue
         for symbol, row in rows.items():
+            histories.setdefault(symbol, []).append(row)
+    if latest not in selected:
+        for symbol, row in latest_rows.items():
             histories.setdefault(symbol, []).append(row)
 
     histories = {s: rows[-HISTORY:] for s, rows in histories.items()
