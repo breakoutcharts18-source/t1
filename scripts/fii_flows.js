@@ -107,7 +107,7 @@ async function refresh(){
     const archive=snapshot.h||{};
     period=Object.values(archive).flatMap(history=>history.map(r=>r[0]).filter(quarter)).sort().at(-1);
     next=period?ownership(archive,names,period,1):[];
-    if(next.length)note.append('Automatic comparison unavailable · ',source('MCapital archive','https://mcapital.in/money-map'),' · '+snapshot.date);
+    if(next.length)note.append('Automatic NSE XBRL ownership comparison unavailable. Reopen after the next successful data refresh.');
   }
   rows=next.sort((a,b)=>b.change-a.change||a.symbol.localeCompare(b.symbol));
   controls.hidden=!rows.length;
