@@ -211,10 +211,10 @@ const ChartDesk=(()=>{
     if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
     const ctx=canvas.getContext('2d');
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
-    const dark=ink(),narrow=w<580,bg=dark?'#0b1119':'#ffffff',grid=dark?'#182330':'#e6edf4',muted=dark?'#7e90a6':'#5a6b80';
-    const up=monochrome?(dark?'#dce4ee':'#1e293b'):dark?'#20c997':'#0d9488',down=monochrome?up:dark?'#f16d78':'#c83e4d';
-    const palette=dark?['#48bfff','#eab96b','#8fa4bc']:['#0284c7','#b45309','#64748b'];
-    const note=dark?'#48bfff':'#0284c7';
+    const dark=ink(),narrow=w<580,bg=dark?'#000000':'#fafafa',grid=dark?'rgba(255,255,255,0.06)':'#e4e4e7',muted=dark?'#71717a':'#52525b';
+    const up=monochrome?(dark?'#f4f4f5':'#18181b'):dark?'#10b981':'#059669',down=monochrome?up:dark?'#f43f5e':'#e11d48';
+    const palette=dark?['#f4f4f5','#f59e0b','#71717a']:['#18181b','#b45309','#71717a'];
+    const note=dark?'#a1a1aa':'#3f3f46';
     function rect(x,y,width,height,col,alpha=1){ctx.globalAlpha=alpha;ctx.fillStyle=col;ctx.fillRect(x,y,width,height);ctx.globalAlpha=1}
     function line(x,y,x2,y2,col,width=1,dash=[]){
       ctx.beginPath();ctx.strokeStyle=col;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([]);
@@ -307,7 +307,7 @@ const ChartDesk=(()=>{
     // Volatility bands & Rolling VWAP behind candles
     const vwapCol=dark?'#a78bfa':'#6d28d9';
     if(cfg.bb&&ind?.bb){
-      const bbCol=dark?'#48bfff':'#0284c7';
+      const bbCol=dark?'#e4e4e7':'#0284c7';
       ctx.beginPath();let firstI=-1,lastI=-1;
       for(let i=start;i<end;i++){
         if(!finite(ind.bb.upper[i])||!finite(ind.bb.lower[i]))continue;
@@ -324,7 +324,7 @@ const ChartDesk=(()=>{
       plot(ind.bb.lower,y,bbCol,.95,[4,3]);
     }
     if(cfg.kc&&ind?.sqz?.kc){
-      const kcCol=dark?'#eab96b':'#b45309';
+      const kcCol=dark?'#f59e0b':'#b45309';
       plot(ind.sqz.kc.upper,y,kcCol,.9,[2,3]);
       plot(ind.sqz.kc.lower,y,kcCol,.9,[2,3]);
       for(let i=start;i<end;i++){
@@ -382,7 +382,7 @@ const ChartDesk=(()=>{
         const smX=i=>x(i+smOffset);
         if(cfg.smc.ob){
           for(const z of (sm.allBlocks||[])){
-            const bx=Math.max(l,smX(z.i)),col=z.side==='Demand'?(dark?'#48bfff':'#0284c7'):(dark?'#eab96b':'#b45309');
+            const bx=Math.max(l,smX(z.i)),col=z.side==='Demand'?(dark?'#e4e4e7':'#0284c7'):(dark?'#f59e0b':'#b45309');
             rect(bx,y(z.high),r-bx,y(z.low)-y(z.high),col,dark?.12:.10);
             ctx.strokeStyle=col;ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.strokeRect(bx,y(z.high),r-bx,y(z.low)-y(z.high));ctx.setLineDash([]);
             label(z.side==='Demand'?'OB+':'OB−',bx+4,y(z.high)+9,col,'left',9.5,600);
@@ -390,27 +390,27 @@ const ChartDesk=(()=>{
         }
         if(cfg.smc.fvg){
           for(const z of (sm.activeFvg||[])){
-            const bx=Math.max(l,smX(z.i)),col=z.side==='Bullish'?(dark?'#20c997':'#0d9488'):(dark?'#f16d78':'#c83e4d');
+            const bx=Math.max(l,smX(z.i)),col=z.side==='Bullish'?(dark?'#10b981':'#0d9488'):(dark?'#f43f5e':'#c83e4d');
             rect(bx,y(z.high),r-bx,y(z.low)-y(z.high),col,dark?.11:.09);
             label(z.side==='Bullish'?'FVG+':'FVG−',bx+4,y((z.high+z.low)/2),col,'left',9,600);
           }
         }
         if(cfg.smc.liq){
           for(const z of (sm.activeEq||[])){
-            const bx=Math.max(l,smX(z.i)),col=dark?'#eab96b':'#a16207';
+            const bx=Math.max(l,smX(z.i)),col=dark?'#f59e0b':'#a16207';
             line(bx,y(z.price),r,y(z.price),col,1.1,[2,4]);
             label(z.type==='Equal highs'?'EQH':'EQL',r-6,y(z.price)-7,col,'right',9,600);
           }
           for(const z of (sm.sweeps||[])){
             const sx=smX(sm.bars.length-1),sy=y(z.price);
-            label('◆',sx,sy,dark?'#eab96b':'#a16207','center',9,700);
+            label('◆',sx,sy,dark?'#f59e0b':'#a16207','center',9,700);
           }
         }
         if(cfg.smc.bos||cfg.smc.choch){
           for(const ev of (sm.allEvents||[])){
             if((ev.kind==='BOS'&&!cfg.smc.bos)||(ev.kind==='CHoCH'&&!cfg.smc.choch))continue;
             if(ev.toI+smOffset<start-2)continue;
-            const col=ev.kind==='CHoCH'?(dark?'#eab96b':'#a16207'):(ev.side==='Bullish'?up:down);
+            const col=ev.kind==='CHoCH'?(dark?'#f59e0b':'#a16207'):(ev.side==='Bullish'?up:down);
             const x1=Math.max(l,smX(ev.fromI)),x2=smX(ev.toI),ey=y(ev.price);
             line(x1,ey,x2,ey,col,ev.kind==='CHoCH'?1.4:1.2,[5,3]);
             label(ev.kind,(x1+x2)/2,ey+(ev.side==='Bullish'?-7:9),col,'center',9.5,650);
@@ -420,7 +420,7 @@ const ChartDesk=(()=>{
           for(const sw of (sm.swings||[])){
             const gi=sw.i+smOffset;if(gi<start||gi>=end)continue;
             const sy=y(sw.price)+(sw.type==='H'?-10:11);
-            label(sw.type,x(gi),clamp(sy,top+8,bottom-8),sw.type==='H'?(dark?'#f16d78':'#c83e4d'):(dark?'#20c997':'#0d9488'),'center',9,650);
+            label(sw.type,x(gi),clamp(sy,top+8,bottom-8),sw.type==='H'?(dark?'#f43f5e':'#c83e4d'):(dark?'#10b981':'#0d9488'),'center',9,650);
           }
         }
       }

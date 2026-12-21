@@ -120,7 +120,7 @@
     const eqArea=eqPts+' L'+x(curve.length-1).toFixed(1)+','+(pt+eqH)+' L'+pl+','+(pt+eqH)+' Z';
     const ddLine=dds.map((d,i)=>(i?'L':'M')+x(i).toFixed(1)+','+yDd(d).toFixed(1)).join(' ');
     const ddArea='M'+pl+','+ddTop+' '+dds.map((d,i)=>'L'+x(i).toFixed(1)+','+yDd(d).toFixed(1)).join(' ')+' L'+x(dds.length-1).toFixed(1)+','+ddTop+' Z';
-    const up=curve.at(-1).eq>=initCap,col=up?'#20c997':'#f16d78';
+    const up=curve.at(-1).eq>=initCap,col=up?'#10b981':'#f43f5e';
     const by=yEq(initCap).toFixed(1);
     const midV=(hi+lo)/2;
     const yMid=yEq(midV).toFixed(1);
@@ -143,11 +143,11 @@
       <text x="${pl-8}" y="${pt+eqH+2}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">₹${Math.round(lo).toLocaleString('en-IN')}</text>
       <text x="${pl}" y="${pt-6}" font-size="9.5" font-weight="650" letter-spacing="0.05em" fill="var(--bc-ink-2,var(--faint))">EQUITY CURVE</text>
       <line x1="${pl}" y1="${ddTop}" x2="${W-pr}" y2="${ddTop}" stroke="var(--bc-line,var(--edge))"/>
-      <path d="${ddArea}" fill="#f16d78" fill-opacity="0.18" stroke="none"/>
-      <path d="${ddLine}" fill="none" stroke="#f16d78" stroke-width="1.25" stroke-linejoin="round"/>
+      <path d="${ddArea}" fill="#f43f5e" fill-opacity="0.18" stroke="none"/>
+      <path d="${ddLine}" fill="none" stroke="#f43f5e" stroke-width="1.25" stroke-linejoin="round"/>
       <text x="${pl}" y="${ddTop-5}" font-size="9" font-weight="650" letter-spacing="0.05em" fill="var(--bc-ink-2,var(--faint))">DRAWDOWN (%)</text>
       <text x="${pl-8}" y="${ddTop+8}" text-anchor="end" font-size="9" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">0.0%</text>
-      <text x="${pl-8}" y="${ddTop+ddH+2}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="#f16d78">${minDd.toFixed(1)}%</text>
+      <text x="${pl-8}" y="${ddTop+ddH+2}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="#f43f5e">${minDd.toFixed(1)}%</text>
       <text x="${pl}" y="${H-5}" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">${escape(curve[0].d)}</text>
       <text x="${W-pr}" y="${H-5}" text-anchor="end" font-size="9.5" font-family="JetBrains Mono,ui-monospace,monospace" fill="var(--bc-muted,var(--faint))">${escape(curve.at(-1).d)}</text>
     </svg>`;

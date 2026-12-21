@@ -522,7 +522,7 @@
     } else {
       const sortArrow = k => (st.sortKey === k ? (st.sortDir < 0 ? ' ↓' : ' ↑') : '');
       body = `
-        <section class="bc-panel" style="padding:10px 12px">
+        <section class="bc-panel gen-open-bar">
           <div class="bc-controls" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
             <input class="bc-input" id="genSearch" value="${BC.esc(st.search)}" placeholder="Search symbol, company, sector…" style="width:210px;height:30px">
             <div class="smr-chip-row" style="flex:1;min-width:0">

@@ -3,73 +3,74 @@
   --bc-font: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --bc-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Light Theme Tokens */
-  --bc-bg: #eef2f6;
-  --bc-workspace: #f7f9fc;
+  /* Light Theme Tokens — Warm Chalk Paper */
+  --bc-bg: #f6f6f7;
+  --bc-workspace: #ffffff;
   --bc-surface: #ffffff;
-  --bc-surface-2: #f4f7fa;
-  --bc-surface-3: #e8eef4;
-  --bc-hover: #edf2f7;
-  --bc-ink: #0f172a;
-  --bc-ink-2: #475569;
-  --bc-muted: #64748b;
-  --bc-line: #d7e0ea;
-  --bc-line-strong: #bfcdda;
-  --bc-accent: #0284c7;
-  --bc-accent-hover: #0369a1;
-  --bc-accent-soft: rgba(2, 132, 199, 0.10);
-  --bc-accent-ink: #ffffff;
-  --bc-pos: #0d9488;
-  --bc-pos-bg: rgba(13, 148, 136, 0.10);
-  --bc-neg: #c83e4d;
-  --bc-neg-bg: rgba(200, 62, 77, 0.10);
-  --bc-warn: #a16207;
-  --bc-warn-bg: rgba(161, 98, 7, 0.10);
-  --bc-info: #0284c7;
-  --bc-info-bg: rgba(2, 132, 199, 0.09);
+  --bc-surface-2: #f4f4f5;
+  --bc-surface-3: #ebebee;
+  --bc-hover: #f4f4f5;
+  --bc-ink: #09090b;
+  --bc-ink-2: #52525b;
+  --bc-muted: #71717a;
+  --bc-line: rgba(9, 9, 11, 0.08);
+  --bc-line-strong: rgba(9, 9, 11, 0.14);
+  --bc-accent: #09090b;
+  --bc-accent-hover: #27272a;
+  --bc-accent-soft: rgba(9, 9, 11, 0.07);
+  --bc-accent-ink: #fafafa;
+  --bc-pos: #059669;
+  --bc-pos-bg: rgba(5, 150, 105, 0.10);
+  --bc-neg: #e11d48;
+  --bc-neg-bg: rgba(225, 29, 72, 0.09);
+  --bc-warn: #b45309;
+  --bc-warn-bg: rgba(180, 83, 9, 0.10);
+  --bc-info: #52525b;
+  --bc-info-bg: rgba(9, 9, 11, 0.06);
 
-  --bc-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --bc-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.10);
-  --bc-shadow-lg: 0 20px 56px rgba(15, 23, 42, 0.18);
+  --bc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --bc-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --bc-shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.16);
 
-  --bc-radius-xs: 4px;
-  --bc-radius-sm: 6px;
-  --bc-radius: 8px;
-  --bc-radius-lg: 10px;
-  --bc-hdr-h: 48px;
+  --bc-radius-xs: 5px;
+  --bc-radius-sm: 7px;
+  --bc-radius: 10px;
+  --bc-radius-lg: 12px;
+  --bc-hdr-h: 52px;
   --bc-sidebar-w: 0px;
   --bc-mobile-nav-h: 58px;
-  --bc-ease: 150ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --bc-ease: 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 html[data-theme="dark"] {
-  --bc-bg: #080c12;
-  --bc-workspace: #0d131c;
-  --bc-surface: #111a25;
-  --bc-surface-2: #172230;
-  --bc-surface-3: #1c2a39;
-  --bc-hover: #1c2a39;
-  --bc-ink: #e8eef6;
-  --bc-ink-2: #91a0b3;
-  --bc-muted: #65758a;
-  --bc-line: #253243;
-  --bc-line-strong: #324358;
-  --bc-accent: #48bfff;
-  --bc-accent-hover: #6ecdff;
-  --bc-accent-soft: rgba(72, 191, 255, 0.11);
-  --bc-accent-ink: #06131e;
-  --bc-pos: #20c997;
-  --bc-pos-bg: rgba(32, 201, 151, 0.11);
-  --bc-neg: #f16d78;
-  --bc-neg-bg: rgba(241, 109, 120, 0.11);
-  --bc-warn: #eab96b;
-  --bc-warn-bg: rgba(234, 185, 107, 0.11);
-  --bc-info: #48bfff;
-  --bc-info-bg: rgba(72, 191, 255, 0.10);
+  /* OLED Carbon — Pure Matte Black & Monochrome Hairlines */
+  --bc-bg: #000000;
+  --bc-workspace: #050506;
+  --bc-surface: #09090b;
+  --bc-surface-2: #111114;
+  --bc-surface-3: #18181b;
+  --bc-hover: #141417;
+  --bc-ink: #f4f4f5;
+  --bc-ink-2: #a1a1aa;
+  --bc-muted: #71717a;
+  --bc-line: rgba(255, 255, 255, 0.08);
+  --bc-line-strong: rgba(255, 255, 255, 0.14);
+  --bc-accent: #f4f4f5;
+  --bc-accent-hover: #ffffff;
+  --bc-accent-soft: rgba(255, 255, 255, 0.08);
+  --bc-accent-ink: #050506;
+  --bc-pos: #10b981;
+  --bc-pos-bg: rgba(16, 185, 129, 0.12);
+  --bc-neg: #f43f5e;
+  --bc-neg-bg: rgba(244, 63, 94, 0.12);
+  --bc-warn: #f59e0b;
+  --bc-warn-bg: rgba(245, 158, 11, 0.12);
+  --bc-info: #a1a1aa;
+  --bc-info-bg: rgba(255, 255, 255, 0.07);
 
   --bc-shadow-sm: none;
-  --bc-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
-  --bc-shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.62);
+  --bc-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.65);
+  --bc-shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.85);
 }
 
 body.desk {
@@ -368,7 +369,7 @@ body.desk {
   #hubBar .hub-install {
     background: var(--bc-accent-soft);
     color: var(--bc-accent);
-    border-color: rgba(72, 191, 255, 0.28);
+    border-color: rgba(255, 255, 255, 0.28);
     font-weight: 600;
   }
 
@@ -567,10 +568,10 @@ body.desk {
 .bc-btn.active {
   background: var(--bc-accent-soft);
   color: var(--bc-accent);
-  border-color: rgba(72, 191, 255, 0.4);
+  border-color: rgba(255, 255, 255, 0.4);
   font-weight: 600;
 }
-html:not([data-theme="dark"]) .bc-btn.active { border-color: rgba(2, 132, 199, 0.4); }
+html:not([data-theme="dark"]) .bc-btn.active { border-color: rgba(9, 9, 11, 0.4); }
 .bc-btn:disabled { opacity: 0.48; cursor: not-allowed; }
 
 .bc-link-sym {
@@ -1028,7 +1029,7 @@ body.desk[data-hub]:not([data-hub="scan"]) #deskNav button.active {
 .smr-chip:hover { border-color: var(--bc-line-strong); color: var(--bc-ink); }
 .smr-chip.active {
   background: var(--bc-accent-soft);
-  border-color: rgba(72, 191, 255, 0.45);
+  border-color: rgba(255, 255, 255, 0.45);
   color: var(--bc-accent);
   font-weight: 600;
 }
@@ -1769,9 +1770,375 @@ body.desk[data-ctx="on"]:not([data-sidebar="mobile"]) > header { height: 48px; }
 .gen-sec li.bc-pos-li { color: var(--bc-pos); }
 .gen-sec li.bc-neg-li { color: var(--bc-neg); }
 
-/* Sidebar tight spacing for 5 Genesis groups (fits neatly on laptop viewports) */
-#hubBar .hub-group + .hub-group { margin-top: 3px; padding-top: 3px; border-top: 1px solid color-mix(in srgb, var(--bc-line) 55%, transparent); }
-#hubBar .hub-group-label { padding-top: 2px; padding-bottom: 2px; font-size: 9.2px; }
-#hubBar .hub-btn { min-height: 25px; height: 26px; padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
+/* Sidebar tight spacing for 5 Genesis groups (desktop only — never crush mobile bottom nav icons!) */
+@media (min-width: 761px) {
+  #hubBar .hub-group + .hub-group { margin-top: 3px; padding-top: 3px; border-top: 1px solid color-mix(in srgb, var(--bc-line) 55%, transparent); }
+  #hubBar .hub-group-label { padding-top: 2px; padding-bottom: 2px; font-size: 9.2px; }
+  #hubBar .hub-btn { min-height: 25px; height: 26px; padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
+}
+
+/* ============================================================================
+ * OLED CARBON — SPATIAL PLACEMENT & OPEN-CANVAS ARCHITECTURE
+ * Pure matte black (#000000), hairline divisions, zero redundant chrome,
+ * centered command header, open metric strips, chalk-white primary accents.
+ * ============================================================================ */
+
+/* 1. Header — Symmetrical 3-zone floating bar (Brand/Crumb · Centered Search · Actions) */
+html[data-theme="dark"] .desk header {
+  background: rgba(0, 0, 0, 0.88) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
+}
+.desk header .x-brand svg rect:first-of-type { fill: var(--bc-accent) !important; }
+html[data-theme="dark"] .desk header .x-brand svg path[stroke="white"],
+html[data-theme="dark"] .desk header .x-brand svg path[stroke="#b0f8d6"] { stroke: #050506 !important; }
+.desk header .x-brand::after {
+  background: transparent;
+  border-color: var(--bc-line-strong);
+  color: var(--bc-muted);
+  border-radius: 4px;
+}
+
+.bc-hdr-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.2px;
+  white-space: nowrap;
+  min-width: 0;
+  color: var(--bc-muted);
+  margin-left: 2px;
+}
+.bc-crumb-sep { color: var(--bc-line-strong); font-weight: 400; }
+.bc-crumb-grp { color: var(--bc-muted); font-weight: 500; }
+.bc-crumb-cur { color: var(--bc-ink); font-weight: 600; letter-spacing: -0.01em; }
+
+@media (min-width: 761px) {
+  /* Remove redundant legacy nav row from desktop chrome while preserving DOM order for tests */
+  .desk header #deskNav { display: none !important; }
+  body.desk {
+    --bc-sidebar-w: 204px;
+    --bc-hdr-h: 52px;
+    padding-top: 52px;
+    padding-left: var(--bc-sidebar-w);
+  }
+  body.desk[data-sidebar="collapsed"] { --bc-sidebar-w: 56px; }
+  .desk header {
+    height: 52px !important;
+    padding: 0 18px !important;
+    gap: 14px !important;
+    display: flex !important;
+    align-items: center !important;
+  }
+  .bc-hdr-search {
+    margin-left: auto !important;
+    margin-right: auto !important;
+    flex: 1 1 360px !important;
+    max-width: 440px !important;
+    min-width: 220px !important;
+    height: 32px !important;
+    border-radius: 999px !important;
+    padding: 0 10px 0 13px !important;
+    background: var(--bc-surface) !important;
+    border-color: var(--bc-line) !important;
+  }
+  .desk header .toolbar { margin-left: 0 !important; gap: 6px !important; }
+  .desk header #syncEod {
+    height: 30px;
+    padding: 0 13px !important;
+    border-radius: 999px !important;
+    background: var(--bc-accent) !important;
+    color: var(--bc-accent-ink) !important;
+    border-color: var(--bc-accent) !important;
+    font-weight: 620 !important;
+    font-size: 11.8px !important;
+  }
+  .desk header #syncEod:hover { opacity: 0.9; }
+  .bc-hdr-icon,
+  .desk header #themeToggle {
+    border-radius: 999px !important;
+    border-color: transparent !important;
+    background: transparent !important;
+  }
+  .bc-hdr-icon:hover,
+  .desk header #themeToggle:hover {
+    background: var(--bc-surface-2) !important;
+    border-color: var(--bc-line) !important;
+  }
+}
+@media (max-width: 1080px) {
+  .bc-hdr-crumb { display: none; }
+}
+@media (max-width: 760px) {
+  .bc-hdr-crumb { display: none; }
+}
+
+/* 2. Matte OLED Carbon Left Rail with whisper micro-labels & crisp emerald active pip */
+html[data-theme="dark"] #hubBar {
+  background: #000000 !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.07) !important;
+}
+@media (min-width: 761px) {
+  #hubBar { top: 52px !important; padding: 12px 10px 10px !important; }
+  #hubBar .hub-group + .hub-group {
+    margin-top: 8px !important;
+    padding-top: 8px !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.05) !important;
+  }
+  #hubBar .hub-group-label {
+    font-size: 9.2px !important;
+    letter-spacing: 0.09em !important;
+    color: #52525b !important;
+    padding: 2px 9px 4px !important;
+  }
+  #hubBar .hub-btn {
+    border-radius: 7px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 9px !important;
+    font-size: 12.2px !important;
+    font-weight: 480 !important;
+    color: var(--bc-ink-2) !important;
+  }
+  #hubBar .hub-btn:hover {
+    background: var(--bc-surface-2) !important;
+    color: var(--bc-ink) !important;
+  }
+  #hubBar .hub-btn.active {
+    background: var(--bc-surface-2) !important;
+    color: var(--bc-ink) !important;
+    font-weight: 590 !important;
+    box-shadow: inset 0 0 0 1px var(--bc-line) !important;
+  }
+  #hubBar .hub-btn.active::before {
+    width: 2.5px !important;
+    border-radius: 2px !important;
+    background: var(--bc-pos) !important;
+    top: 6px !important;
+    bottom: 6px !important;
+    left: -10px !important;
+  }
+  #hubBar .hub-btn.active svg { color: var(--bc-pos) !important; }
+  body.desk[data-sidebar="collapsed"] #hubBar .hub-btn.active::before { left: -6px !important; }
+}
+
+/* 3. Centered 3-Column Persistent Stock Context Strip (#bcCtxBar) */
+#bcCtxBar {
+  top: 52px;
+  height: 36px;
+  padding: 0 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  background: rgba(5, 5, 6, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--bc-line);
+}
+html:not([data-theme="dark"]) #bcCtxBar { background: rgba(250, 250, 250, 0.92); }
+#bcCtxBar .ctx-left { justify-self: start; }
+#bcCtxBar .ctx-mid { justify-self: center; gap: 10px; }
+#bcCtxBar .ctx-right { justify-self: end; }
+body.desk[data-ctx="on"]:not([data-sidebar="mobile"]) { padding-top: 88px !important; }
+body.desk[data-ctx="on"]:not([data-sidebar="mobile"]) > header { height: 52px; }
+.ctx-btn { border-radius: 999px; height: 23px; padding: 0 10px; border-color: var(--bc-line); background: transparent; }
+.ctx-btn:hover { background: var(--bc-surface-2); }
+.ctx-btn.active { background: var(--bc-accent); color: var(--bc-accent-ink); border-color: var(--bc-accent); }
+
+/* 4. Open-Canvas Page Rhythm — Eliminating Nested Box Soup */
+.bc-page {
+  max-width: 1460px;
+  padding: 22px 26px 48px;
+  gap: 18px;
+}
+.bc-page-head {
+  align-items: flex-end;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.bc-page-head h1 {
+  font-size: 23px;
+  font-weight: 640;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.bc-eyebrow {
+  font-size: 10px;
+  letter-spacing: 0.085em;
+  color: var(--bc-muted);
+  margin-bottom: 5px;
+}
+.bc-sub {
+  font-size: 12.6px;
+  color: var(--bc-muted);
+  margin-top: 5px;
+}
+
+/* Segmented capsule tabs */
+.bc-tabs {
+  background: var(--bc-surface);
+  border: 1px solid var(--bc-line);
+  border-radius: 999px;
+  padding: 3px;
+}
+.bc-tabs button {
+  border-radius: 999px;
+  height: 27px;
+  padding: 0 13px;
+  font-size: 12px;
+}
+.bc-tabs button.active {
+  background: var(--bc-accent);
+  color: var(--bc-accent-ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* Borderless Horizontal Metric Strip (hairline top/bottom + vertical rules only) */
+.bc-kpis {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--bc-line);
+  border-bottom: 1px solid var(--bc-line);
+  border-radius: 0;
+  gap: 0;
+  overflow: visible;
+}
+.bc-kpi {
+  background: transparent;
+  padding: 14px 20px;
+  position: relative;
+}
+.bc-kpi:first-child { padding-left: 2px; }
+.bc-kpi + .bc-kpi::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--bc-line);
+}
+.bc-kpi small {
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  color: var(--bc-muted);
+  margin-bottom: 4px;
+}
+.bc-kpi strong {
+  font-size: 22px;
+  font-weight: 620;
+  letter-spacing: -0.028em;
+  line-height: 1.15;
+}
+.bc-kpi span { font-size: 11px; color: var(--bc-muted); margin-top: 2px; }
+
+/* Open-canvas alert strip & filter toolbars */
+.bc-note.warn {
+  background: rgba(245, 158, 11, 0.06);
+  border: 0;
+  border-left: 2px solid var(--bc-warn);
+  border-radius: 0 6px 6px 0;
+  padding: 8px 14px;
+  color: var(--bc-ink-2);
+}
+.bc-note.warn strong { color: var(--bc-warn); }
+
+.smr-chip {
+  border-radius: 999px !important;
+  height: 27px;
+  padding: 0 11px !important;
+  font-size: 11.6px !important;
+  background: transparent !important;
+  border: 1px solid var(--bc-line) !important;
+  color: var(--bc-ink-2) !important;
+}
+.smr-chip:hover { color: var(--bc-ink) !important; border-color: var(--bc-line-strong) !important; background: var(--bc-surface-2) !important; }
+.smr-chip.active {
+  background: var(--bc-accent) !important;
+  border-color: var(--bc-accent) !important;
+  color: var(--bc-accent-ink) !important;
+  font-weight: 600 !important;
+}
+
+/* Primary panels & tables — airy OLED carbon planes */
+.bc-panel {
+  background: var(--bc-surface);
+  border: 1px solid var(--bc-line);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.bc-panel.gen-open-bar {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--bc-line);
+  border-radius: 0;
+  padding: 2px 0 16px !important;
+}
+.bc-table-wrap {
+  background: var(--bc-surface);
+  border: 1px solid var(--bc-line);
+  border-radius: 12px;
+}
+.bc-table thead th {
+  background: var(--bc-workspace);
+  color: var(--bc-muted);
+  font-size: 10px;
+  letter-spacing: 0.065em;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--bc-line);
+}
+.bc-table tbody td {
+  height: 42px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+html:not([data-theme="dark"]) .bc-table tbody td { border-bottom-color: rgba(9, 9, 11, 0.06); }
+.bc-table tbody tr:hover { background: var(--bc-hover); }
+.bc-table tbody tr.is-selected {
+  background: var(--bc-surface-2);
+  box-shadow: inset 2px 0 0 var(--bc-pos);
+}
+
+/* Drawer & controls */
+.smr-detail {
+  background: var(--bc-surface) !important;
+  border: 1px solid var(--bc-line) !important;
+  border-radius: 12px !important;
+  padding: 16px 18px !important;
+}
+.bc-btn { border-radius: 7px; }
+.bc-btn.primary { background: var(--bc-accent); color: var(--bc-accent-ink); border-color: var(--bc-accent); font-weight: 600; }
+.bc-btn.active { background: var(--bc-surface-2); color: var(--bc-ink); border-color: var(--bc-line-strong); }
+.bc-input, .bc-select {
+  background: var(--bc-surface);
+  border: 1px solid var(--bc-line);
+  border-radius: 7px;
+  height: 30px;
+}
+.bc-pill { border-radius: 5px; font-weight: 580; }
+.bc-pill.info { background: rgba(255, 255, 255, 0.07); color: var(--bc-ink-2); }
+html:not([data-theme="dark"]) .bc-pill.info { background: rgba(9, 9, 11, 0.06); color: var(--bc-ink-2); }
+
+/* Mobile horizontal KPI strip stacks cleanly without stray divider pips */
+@media (max-width: 760px) {
+  .bc-page { padding: 14px 14px 32px; gap: 14px; }
+  .bc-kpi { padding: 10px 12px !important; }
+  .bc-kpi + .bc-kpi::before { display: none; }
+  .bc-kpis { border: 1px solid var(--bc-line); border-radius: 10px; gap: 1px; background: var(--bc-line); overflow: hidden; }
+  .bc-kpi { background: var(--bc-surface); }
+  #bcCtxBar { display: flex; }
+  .gen-open-bar #genSearch { flex: 1 1 180px !important; width: auto !important; }
+  .gen-open-bar .smr-chip-row { order: 3; flex: 1 1 100% !important; width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+  .gen-open-bar .smr-chip { white-space: nowrap; }
+}
+
+/* OLED Chart Canvas & Workspace Panes */
+html[data-theme="dark"] .desk .chartwrap { background: #000000 !important; }
+html[data-theme="dark"] .desk #summary.sw-band { background: var(--bc-line) !important; border-bottom: 1px solid var(--bc-line) !important; }
+html[data-theme="dark"] .desk .sw-band button:not(#marketCondition) { background: #050506 !important; }
+html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(in srgb, var(--signal, var(--bc-ink)) 10%, #050506) !important; color: var(--signal, var(--bc-ink)) !important; }
+
 
 

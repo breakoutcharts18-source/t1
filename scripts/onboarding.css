@@ -22,7 +22,7 @@
 #quickTour button{border:1px solid var(--edge);border-radius:8px;padding:9px 14px;background:var(--pane);color:var(--fg);font-size:13px;font-weight:600;min-height:38px}
 #quickTour #tourSkip{margin-left:auto;min-height:32px;padding:4px;border:0;font-size:12px;color:var(--faint)}
 #quickTour #tourNext{background:var(--tint);color:var(--key);border-color:transparent}
-#quickTour #tourSync{margin-left:auto;background:var(--bc-accent,#48bfff);color:var(--bc-accent-ink,#06131e);border-color:transparent}
+#quickTour #tourSync{margin-left:auto;background:var(--bc-accent,#f4f4f5);color:var(--bc-accent-ink,#050506);border-color:transparent}
 #quickTour button:is(:hover,:focus-visible){outline:2px solid var(--key);outline-offset:1px}
 #quickTour button:disabled{opacity:.7}
 @media(max-width:760px){

@@ -46,7 +46,15 @@
     const header = document.querySelector('header');
     if (!header) return;
 
-    // 1. Add global search trigger & Watchlist shortcut to sticky header without touching #deskNav or #utilityMenu invariants
+    // 1. Add inline workspace breadcrumb, centered search trigger & Watchlist shortcut without touching #deskNav invariants
+    const brandEl = header.querySelector('.x-brand');
+    if (brandEl && !document.getElementById('bcBreadcrumb')) {
+      const bc = document.createElement('span');
+      bc.id = 'bcBreadcrumb';
+      bc.className = 'bc-hdr-crumb';
+      bc.setAttribute('aria-live', 'polite');
+      brandEl.after(bc);
+    }
     const modeEl = document.getElementById('mode');
     if (modeEl && !document.getElementById('bcHdrSearch')) {
       const searchBtn = document.createElement('button');
@@ -303,12 +311,30 @@
       syncHubTop();
     }
 
+    const CRUMBS = {
+      today: ['Market', 'Overview'],
+      sectors: ['Market', 'Sectors & Rotation'],
+      flows: ['Market', 'FII / DII Flows'],
+      radar: ['Discovery', 'Smart Money Radar'],
+      genesis: ['Discovery', '2X Winner Engine'],
+      alerts: ['Discovery', 'Alerts & Screens'],
+      scan: ['Research', 'Chart Terminal'],
+      hub: ['Research', 'Company Dossier'],
+      compare: ['Research', 'Compare'],
+      events: ['Research', 'Events Calendar'],
+      portfolio: ['Quant', 'Portfolio'],
+      briefing: ['Quant', 'Daily Briefing'],
+      alpha: ['Quant', 'ALPHA Lab'],
+      assistant: ['System', 'Assistant'],
+      datahealth: ['System', 'Data Integrity'],
+    };
+
     function syncHubTop() {
       const mobile = matchMedia('(max-width:760px)').matches;
       const top = Math.max(0, Math.round(header.getBoundingClientRect().bottom));
-      const ctxH = !ctxBar.hidden ? Math.max(32, Math.round(ctxBar.getBoundingClientRect().height || 34)) : 0;
-      ctxBar.style.top = (mobile ? top : 48) + 'px';
-      view.style.top = ((mobile ? top : 48) + ctxH) + 'px';
+      const ctxH = !ctxBar.hidden ? Math.max(36, Math.round(ctxBar.getBoundingClientRect().height || 36)) : 0;
+      ctxBar.style.top = (mobile ? top : 52) + 'px';
+      view.style.top = ((mobile ? top : 52) + ctxH) + 'px';
     }
 
     function updateActiveButtons() {
@@ -318,6 +344,11 @@
       const moreActive = ['genesis', 'briefing', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
       bar.querySelector('#hubMoreBtn')?.classList.toggle('active', moreActive);
       document.body.dataset.hub = cur;
+      const crumb = document.getElementById('bcBreadcrumb');
+      if (crumb) {
+        const pair = CRUMBS[cur] || ['', cur];
+        crumb.innerHTML = pair[0] ? `<span class="bc-crumb-sep">/</span><span class="bc-crumb-grp">${BC.esc(pair[0])}</span><span class="bc-crumb-sep">/</span><span class="bc-crumb-cur">${BC.esc(pair[1])}</span>` : '';
+      }
     }
 
     function open(route, pushHash = true) {

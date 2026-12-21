@@ -60,10 +60,10 @@
       weak: dark ? 'rgba(234,185,107,0.07)' : 'rgba(161,98,7,0.06)',
       lag: dark ? 'rgba(241,109,120,0.07)' : 'rgba(200,62,77,0.06)',
     };
-    const dotCol = { Leading: dark ? '#20c997' : '#0d9488', Improving: dark ? '#48bfff' : '#0284c7', Weakening: dark ? '#eab96b' : '#a16207', Lagging: dark ? '#f16d78' : '#c83e4d' };
+    const dotCol = { Leading: dark ? '#10b981' : '#0d9488', Improving: dark ? '#f4f4f5' : '#0284c7', Weakening: dark ? '#f59e0b' : '#a16207', Lagging: dark ? '#f43f5e' : '#c83e4d' };
     const gridCol = dark ? '#253243' : '#cfdbe4';
     const textCol = dark ? '#91a0b3' : '#5a6b80';
-    const inkCol = dark ? '#e8eef6' : '#0f172a';
+    const inkCol = dark ? '#e4e4e7' : '#0f172a';
 
     const placed = [];
     const nodes = sectors.slice(0, 28).map(g => {
@@ -91,8 +91,8 @@
       return `<g class="bc-rrg-node" data-sector="${BC.esc(g.name)}" style="cursor:pointer;opacity:${op}">
         <polyline points="${trailPts}" fill="none" stroke="${col}" stroke-width="${g.name === selectedName ? 2.4 : 1.5}" stroke-dasharray="${g.name === selectedName ? '' : '3,2'}"/>
         <circle cx="${xOf(start.ratio).toFixed(1)}" cy="${yOf(start.mom).toFixed(1)}" r="2.2" fill="${col}" opacity="0.65"/>
-        <circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${r}" fill="${col}" stroke="${dark ? '#0d131c' : '#fff'}" stroke-width="1.6"/>
-        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="10.4" font-weight="${g.name === selectedName ? 700 : 560}" fill="${inkCol}" style="paint-order:stroke;stroke:${dark ? '#0d131c' : '#ffffff'};stroke-width:3.5px;stroke-linejoin:round">${BC.esc(shortName)}</text>
+        <circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${r}" fill="${col}" stroke="${dark ? '#050506' : '#fff'}" stroke-width="1.6"/>
+        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="10.4" font-weight="${g.name === selectedName ? 700 : 560}" fill="${inkCol}" style="paint-order:stroke;stroke:${dark ? '#050506' : '#ffffff'};stroke-width:3.5px;stroke-linejoin:round">${BC.esc(shortName)}</text>
         <title>${BC.esc(g.name)} (${g.quadrant}) · RS-Ratio ${BC.fmt(g.rsRatio, 1)} · RS-Mom ${BC.fmt(g.rsMom, 1)} · ${g.n} stocks</title>
       </g>`;
     }).join('');
