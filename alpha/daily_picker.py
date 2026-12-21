@@ -2,7 +2,7 @@
 
 Runs server-side (GitHub Actions or local CLI) over:
   - public-market (SandeepMandhan/ekdost-nse-data permitted cash bhavcopy mirror)
-  - index.html embedded mcFull / mcapitalData (contemporary Fundamental Alpha ONLY, dated mcDate)
+  - automatically refreshed NSE XBRL financial results, shareholding patterns, and NSE filing events
   - alpha/reports/analogues_index.json (strictly pre-2024 anonymized Trade DNA buckets)
   - .trial/selection_history.json (immutable append-only forward tracker)
 
@@ -175,7 +175,7 @@ def load_public_market(market_dir: Path, max_sessions: int = 285) -> dict:
 
 
 def extract_embedded_fundamentals(index_html_path: Path, live_path: Path | None = None, events_path: Path | None = None) -> dict:
-    """Load automatically refreshed NSE XBRL fundamentals; never read embedded MCapital exports."""
+    """Load automatically refreshed NSE XBRL fundamentals; no embedded export fallback exists."""
     empty = {'ok': False, 'source': 'NSE XBRL', 'as_of': '', 'q': {}, 'h': {}, 'meta': {}, 'pledge': {}, 'events': {}}
     if not live_path or not live_path.is_file():
         return empty
@@ -851,7 +851,7 @@ def generate_daily_picks(
             'recently_invalidated': [],
             'sectors': {'improving': fund['sectors_improving'], 'weakening': fund['sectors_weakening'], 'note': 'Industry classification feed not yet integrated; no sector rankings are fabricated.'},
             'selection_history': {'total_recorded': 0, 'dates_tracked': 0, 'horizons': {}, 'recent': [], 'policy': 'Immutable append-only forward ledger.'},
-            'data_health': {'provider': 'NSE bhavcopy mirror + NSE XBRL fundamentals', 'ok': False, 'reason': market['reason'], 'mc_date': fund.get('as_of', ''), 'analogues_loaded': bool(analogues)},
+            'data_health': {'provider': 'NSE bhavcopy mirror + NSE XBRL fundamentals', 'ok': False, 'reason': market['reason'], 'fundamentals_as_of': fund.get('as_of', ''), 'analogues_loaded': bool(analogues)},
         }
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
@@ -897,7 +897,7 @@ def generate_daily_picks(
                 'pat_yoy_pct': f['pat_yoy_pct'],
                 'roe_pct': f['roe_pct'],
                 'roce_pct': f['roce_pct'],
-                'mc_date': f['mc_date'],
+                'fundamentals_as_of': f['mc_date'],
                 'pillars': f['pillars'],
                 'catalysts': f['catalysts'],
                 'historical_evidence': t['historical_evidence'],
@@ -930,7 +930,7 @@ def generate_daily_picks(
         },
         'fundamental_alpha': {
             'status': 'ACTIVE' if fund['picks'] else ('EMPTY' if fund['ok'] else 'UNAVAILABLE'),
-            'mc_date': fund.get('as_of', ''),
+            'fundamentals_as_of': fund.get('as_of', ''),
             'note': f"Automated NSE XBRL feed: {fund.get('source', 'NSE XBRL')}",
             'eligible_count': fund.get('eligible_count', 0),
             'picks': fund['picks'],
