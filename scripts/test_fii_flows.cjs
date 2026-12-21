@@ -13,3 +13,6 @@ assert.equal(ownership(five,{},'2026-09-30',4)[0].change,4);
 const row={date:'2026-12-11',symbol:'A',investor:'X',classification:'Foreign institution',side:'buy',valueCr:3,exchange:'NSE'};
 const rows=mergeDeals([row,row,{...row,investor:'Y',side:'sell',valueCr:1},{...row,classification:'unknown'},{...row,date:'2026-12-32'}]);
 assert.equal(rows.length,2);assert.equal(deals(rows,'2026-12-01','2026-12-15')[0].net,2);assert.equal(deals(rows,'2026-12-16','2026-12-31').length,0);console.log('FII flows tests passed');
+const unclassified={date:'2026-12-21',symbol:'ABC',investor:'Disclosed Client',classification:'Unclassified disclosed client',side:'buy',valueCr:1.25,exchange:'NSE',dealType:'BULK'};
+const accepted=mergeDeals(unclassified);
+assert.equal(accepted.length,1);assert.equal(accepted[0].classification,'Unclassified disclosed client');assert.equal(accepted[0].dealType,'BULK');

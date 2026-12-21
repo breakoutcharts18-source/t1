@@ -18,8 +18,8 @@ function ownership(h,m,period,n,filings=false){
 }
 const iso=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 function clean(row){
- if(!row||!iso(row.date)||typeof row.symbol!=='string'||!row.symbol.trim()||typeof row.investor!=='string'||!row.investor.trim()||row.classification!=='Foreign institution'||!['buy','sell'].includes(row.side)||typeof row.valueCr!=='number'||!Number.isFinite(row.valueCr)||row.valueCr<=0||!['NSE','BSE'].includes(row.exchange))return null;
- return {date:row.date,symbol:row.symbol.trim().toUpperCase(),name:String(row.name||row.symbol),investor:row.investor.trim(),classification:row.classification,side:row.side,valueCr:row.valueCr,exchange:row.exchange};
+ if(!row||!iso(row.date)||typeof row.symbol!=='string'||!row.symbol.trim()||typeof row.investor!=='string'||!row.investor.trim()||!['buy','sell'].includes(row.side)||typeof row.valueCr!=='number'||!Number.isFinite(row.valueCr)||row.valueCr<=0||!['NSE','BSE'].includes(row.exchange))return null;
+ return {date:row.date,symbol:row.symbol.trim().toUpperCase(),name:String(row.name||row.symbol),investor:row.investor.trim(),classification:String(row.classification||'Unclassified disclosed client'),dealType:String(row.dealType||'Imported'),side:row.side,valueCr:row.valueCr,exchange:row.exchange};
 }
 function mergeDeals(...sets){const map=new Map();for(const r of sets.flat()){const x=clean(r);if(!x)continue;const k=[x.date,x.symbol,x.investor.toLowerCase(),x.side,x.exchange].join('|');map.set(k,x)}return [...map.values()]}
 function bounds(date){const [y,m,d]=date.split('-').map(Number),prefix=date.slice(0,7),last=new Date(Date.UTC(y,m,0)).getUTCDate();return [prefix+(d<=15?'-01':'-16'),prefix+'-'+(d<=15?'15':last)]}
