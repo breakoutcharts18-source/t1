@@ -52,7 +52,7 @@ def install(html,remote):
  }
  const archive=archiveBlock('Earlier developments');
  const hasMcapital=renderMcapital(archive,sym);if(hasMcapital)root.append(archive);""")
-    swap(" else if(!hasMcapital)root.append(e('p','No matching NSE record in the MCapital snapshot (6 Oct–13 Dec 2026).','storyMeta'));",'')
+    # Legacy snapshot fallback is removed by apply_live_fundamentals.py.
     section(" const native=e('div'),widget=e('div');host.append(native,widget);",
             ' },220);', " companyReports(host,sym);")
     swap('function refreshProvider(){',read('filing_desk.js')+'\n'+read('research_panels.js')+'\n'+read('call_panels.js')+'\nfunction refreshProvider(){')
