@@ -174,37 +174,39 @@ def load_public_market(market_dir: Path, max_sessions: int = 285) -> dict:
     }
 
 
-def extract_embedded_fundamentals(index_html_path: Path) -> dict:
-    """Extract mcFull, mcDate, and mcapitalData JSON blocks from index.html (contemporary only)."""
-    if not index_html_path.is_file():
-        return {'ok': False, 'mc_date': '', 'q': {}, 'h': {}, 'm': {}, 'i': [], 'events': {}}
-    text = index_html_path.read_text(encoding='utf-8', errors='replace')
-    dec = json.JSONDecoder()
-    mc = {}
-    m_mc = re.search(r'const mcFull\s*=\s*', text)
-    if m_mc:
-        try:
-            mc, _ = dec.raw_decode(text[m_mc.end():])
-        except json.JSONDecodeError:
-            mc = {}
-    dm = re.search(r"mcDate\s*=\s*'([^']+)'", text)
-    mc_date = dm.group(1) if dm else ''
-    events = {}
-    m_ev = re.search(r'<script type="application/json" id="mcapitalData">(.*?)</script>', text, re.S)
-    if m_ev:
-        try:
-            events = json.loads(m_ev.group(1))
-        except json.JSONDecodeError:
-            events = {}
-    return {
-        'ok': bool(mc.get('q') and mc.get('m')),
-        'mc_date': mc_date,
-        'q': mc.get('q') or {},
-        'h': mc.get('h') or {},
-        'm': mc.get('m') or {},
-        'i': mc.get('i') or [],
-        'events': events or {},
-    }
+def extract_embedded_fundamentals(index_html_path: Path, live_path: Path | None = None, events_path: Path | None = None) -> dict:
+    """Load automatically refreshed NSE XBRL fundamentals; never read embedded MCapital exports."""
+    empty = {'ok': False, 'source': 'NSE XBRL', 'as_of': '', 'q': {}, 'h': {}, 'meta': {}, 'pledge': {}, 'events': {}}
+    if not live_path or not live_path.is_file():
+        return empty
+    try:
+        doc = json.loads(live_path.read_text(encoding='utf-8'))
+        if not isinstance(doc, dict) or not isinstance(doc.get('q'), dict) or not isinstance(doc.get('meta'), dict):
+            return empty
+        q = doc.get('q') or {}
+        meta = doc.get('meta') or {}
+        h = doc.get('h') or {}
+        pledge = doc.get('pledge') or {}
+        events = {}
+        if events_path and events_path.is_file():
+            evdoc = json.loads(events_path.read_text(encoding='utf-8'))
+            for ev in evdoc.get('events', []):
+                sym = str(ev.get('symbol') or '').upper()
+                if SYM_RE.match(sym):
+                    events.setdefault(sym, []).append(ev)
+        latest_filed = str(doc.get('latest_filed') or '')
+        q_valid = {s: rows for s, rows in q.items() if SYM_RE.match(str(s)) and isinstance(rows, list) and rows}
+        meta_valid = {s: v for s, v in meta.items() if SYM_RE.match(str(s)) and isinstance(v, dict)}
+        return {
+            'ok': bool(q_valid and meta_valid), 'source': str(doc.get('source') or 'NSE XBRL'),
+            'as_of': latest_filed, 'results_qe': str(doc.get('results_qe') or ''),
+            'holdings_qe': str(doc.get('holdings_qe') or ''),
+            'q': q_valid, 'h': h if isinstance(h, dict) else {},
+            'meta': meta_valid, 'pledge': pledge if isinstance(pledge, dict) else {},
+            'events': events, 'errors': doc.get('errors', []),
+        }
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return empty
 
 
 def _shift_quarter(iso: str, months: int) -> str:
@@ -642,194 +644,91 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
 
 
 def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
-    """Independent contemporary Fundamental Alpha picker (strictly timestamped mcDate!)."""
+    """Fundamental discovery from automatically refreshed NSE XBRL filings only."""
+    empty = {'ok': False, 'as_of': '', 'picks': [], 'pool': {}, 'sectors_improving': [], 'sectors_weakening': []}
     if not emb.get('ok'):
-        return {'ok': False, 'mc_date': '', 'picks': [], 'pool': {}, 'sectors_improving': [], 'sectors_weakening': []}
-
-    mc_date = emb['mc_date']
-    q_map, h_map, m_map, ev_map = emb['q'], emb['h'], emb['m'], emb['events']
-    candidates = []
-    fund_pool = {}
-
-    for sym, meta in m_map.items():
-        if not isinstance(meta, list) or len(meta) < 9:
+        return empty
+    q_map, meta_map = emb.get('q', {}), emb.get('meta', {})
+    h_map, events_map, pledge_map = emb.get('h', {}), emb.get('events', {}), emb.get('pledge', {})
+    candidates, fund_pool = [], {}
+    for sym, q_rows in q_map.items():
+        meta = meta_map.get(sym) or {}
+        if not isinstance(q_rows, list) or not isinstance(meta, dict):
             continue
-        name = str(meta[0] or sym)
-        mcap = _fnum(meta[1])
-        pe = _fnum(meta[2])
-        pb = _fnum(meta[3])
-        roe = _fnum(meta[5])
-        roce = _fnum(meta[6])
-        de = _fnum(meta[7])
-        prom = _fnum(meta[8])
-        cap_tier = str(meta[9] or '') if len(meta) > 9 else ''
-        if mcap is None or mcap < 250.0:
+        rows = sorted([r for r in q_rows if isinstance(r, list) and len(r) >= 6 and isinstance(r[0], str)], key=lambda r: r[0], reverse=True)
+        if len(rows) < 2:
             continue
-
-        q_rows = q_map.get(sym) or []
-        if len(q_rows) < 5:
-            continue
-        q_rows = sorted([r for r in q_rows if isinstance(r, list) and len(r) >= 6 and r[0]], key=lambda r: r[0], reverse=True)
-        cur = q_rows[0]
+        cur = rows[0]
         cur_end = str(cur[0])
         yoy_target = _shift_quarter(cur_end, -12)
-        yoy = next((r for r in q_rows if str(r[0])[:7] == yoy_target[:7]), None)
+        yoy = next((r for r in rows[1:] if str(r[0])[:7] == yoy_target[:7]), None)
         if not yoy:
             continue
-
-        rev_cur, pat_cur, eps_cur, op_cur, opm_cur = cur[1], cur[2], cur[3], cur[4], cur[5]
-        rev_yoy, pat_yoy, eps_yoy, op_yoy, opm_yoy = yoy[1], yoy[2], yoy[3], yoy[4], yoy[5]
-        rev_g = _safe_yoy(rev_cur, rev_yoy)
-        pat_g = _safe_yoy(pat_cur, pat_yoy)
-        is_turnaround = (pat_cur is not None and pat_yoy is not None and pat_cur > 0 and pat_yoy <= 0 and (rev_g or 0) >= 10.0)
-        is_fin = (op_cur is None)
-        opm_delta = round(opm_cur - opm_yoy, 1) if (opm_cur is not None and opm_yoy is not None) else None
-
-        # Catalysts from mcapitalData (with PDF filing link!)
-        ev_rows = ev_map.get(sym) or []
-        cats = []
-        for er in ev_rows:
-            if not isinstance(er, list) or len(er) < 4:
-                continue
-            tags = er[1] if isinstance(er[1], list) else []
-            if any(t in ('order_win', 'capacity_expansion', 'guidance_raise', 'acquisition') for t in tags):
-                cats.append({
-                    'date': str(er[0]),
-                    'tags': tags,
-                    'summary': str(er[2])[:220],
-                    'url': str(er[3]) if str(er[3]).startswith('https://') else '',
-                })
-        cats.sort(key=lambda x: x['date'], reverse=True)
-
-        # Shareholding QoQ deltas (strictly labeled pp change, NOT daily flow proof!)
-        h_rows = sorted([r for r in (h_map.get(sym) or []) if isinstance(r, list) and len(r) >= 5 and r[0]], key=lambda r: r[0], reverse=True)
+        rev_cur, pat_cur, eps_cur, op_cur, opm_cur = cur[1:6]
+        rev_yoy, pat_yoy, eps_yoy, op_yoy, opm_yoy = yoy[1:6]
+        rev_g, pat_g = _safe_yoy(rev_cur, rev_yoy), _safe_yoy(pat_cur, pat_yoy)
+        turnaround = pat_cur is not None and pat_yoy is not None and pat_cur > 0 and pat_yoy <= 0 and (rev_g or 0) >= 10
+        opm_delta = round(opm_cur-opm_yoy, 1) if opm_cur is not None and opm_yoy is not None else None
+        t = sym_tech_map.get(sym)
+        if not t or t.get('aturn20_cr', 0) < 1.5:
+            continue
+        shares = meta.get('shares')
+        market_cap = (t.get('close') * shares / 1e7) if isinstance(shares, (int,float)) and shares > 0 else None
+        ttm_eps = meta.get('ttm_eps')
+        pe = (t['close'] / ttm_eps) if isinstance(ttm_eps, (int,float)) and ttm_eps > 0 else None
+        hrows = sorted([r for r in (h_map.get(sym) or []) if isinstance(r, list) and len(r) >= 5], key=lambda r: str(r[0]), reverse=True)
         prom_chg = fii_chg = dii_chg = None
         h_qtr = ''
-        if len(h_rows) >= 2:
-            hc = h_rows[0]
+        if len(hrows) >= 2:
+            hc, hp = hrows[0], hrows[1]
             h_qtr = str(hc[0])
-            hp_target = _shift_quarter(h_qtr, -3)
-            hp = next((r for r in h_rows if str(r[0])[:7] == hp_target[:7]), h_rows[1])
-            if hc[1] is not None and hp[1] is not None:
-                prom_chg = round(hc[1] - hp[1], 2)
-            if hc[2] is not None and hp[2] is not None:
-                fii_chg = round(hc[2] - hp[2], 2)
-            if hc[3] is not None and hp[3] is not None:
-                dii_chg = round(hc[3] - hp[3], 2)
-        inst_delta = round((fii_chg or 0.0) + (dii_chg or 0.0), 2) if (fii_chg is not None or dii_chg is not None) else None
-
-        # Transformation pillars (transparent checklist — zero black-box weights!)
+            if isinstance(hc[1], (int,float)) and isinstance(hp[1], (int,float)): prom_chg = round(hc[1]-hp[1],2)
+            if isinstance(hc[2], (int,float)) and isinstance(hp[2], (int,float)): fii_chg = round(hc[2]-hp[2],2)
+            if isinstance(hc[3], (int,float)) and isinstance(hp[3], (int,float)): dii_chg = round(hc[3]-hp[3],2)
+        inst_delta = round(fii_chg+dii_chg,2) if fii_chg is not None and dii_chg is not None else None
+        ev_rows = sorted(events_map.get(sym, []), key=lambda e: e.get('date',''), reverse=True)
+        catalysts = [e for e in ev_rows if any(tag in ('order_win','capacity_expansion','guidance_raise','acquisition') for tag in e.get('tags', []))][:3]
         pillars = []
-        if rev_g is not None and rev_g >= 15.0:
-            pillars.append(f'Sales +{rev_g}% YoY')
-        if pat_g is not None and pat_g >= 20.0:
-            pillars.append(f'PAT +{pat_g}% YoY')
-        elif is_turnaround:
-            pillars.append('Loss-to-profit turnaround')
-        if opm_delta is not None and opm_delta >= 1.5:
-            pillars.append(f'OPM +{opm_delta} pp YoY')
-        if (roce is not None and roce >= 15.0) or (is_fin and roe is not None and roe >= 14.0):
-            pillars.append(f"{'ROE' if is_fin else 'ROCE'} {roe if is_fin else roce:.1f}%")
-        if de is not None and de <= 0.5 and not is_fin:
-            pillars.append(f'Low D/E ({de:.2f}×)')
-        if inst_delta is not None and inst_delta >= 0.5:
-            pillars.append(f'FII+DII {inst_delta:+.2f} pp QoQ')
-        if cats:
-            pillars.append(f"{len(cats)} material catalyst(s)")
-
-        # Hidden risk / disqualification flags
+        if rev_g is not None and rev_g >= 15: pillars.append(f'Sales +{rev_g:.1f}% YoY')
+        if pat_g is not None and pat_g >= 20: pillars.append(f'PAT +{pat_g:.1f}% YoY')
+        elif turnaround: pillars.append('Loss-to-profit turnaround')
+        if opm_delta is not None and opm_delta >= 1.5: pillars.append(f'Operating margin +{opm_delta:.1f} pp')
+        if inst_delta is not None and inst_delta >= .5: pillars.append(f'FII+DII holding +{inst_delta:.2f} pp QoQ')
+        if catalysts: pillars.append(f'{len(catalysts)} recent material catalyst(s)')
         risks = []
-        if pe is not None and pe > 65.0:
-            risks.append(f'Rich valuation (P/E {pe:.1f}×)')
-        if pe is not None and pe < 0:
-            risks.append('Negative trailing P/E')
-        if de is not None and not is_fin and de > 1.5:
-            risks.append(f'High leverage (D/E {de:.2f}×)')
-        if prom_chg is not None and prom_chg <= -2.0:
-            risks.append(f'Promoter stake change {prom_chg:+.2f} pp QoQ')
-        if opm_delta is not None and opm_delta <= -3.0:
-            risks.append(f'Margin compression ({opm_delta:+.1f} pp YoY)')
-        if is_fin:
-            risks.append('Financial/NBFC: operating margin & D/E are not comparable to industrials.')
-        if not risks:
-            risks.append('Snapshot data lacks cash-flow conversion, receivables, and pledge verification — verify filings.')
-
-        # Disqualify weak growth or missing YoY profit clarity
-        qualifies_core = (
-            rev_g is not None and rev_g >= 15.0
-            and ((pat_g is not None and pat_g >= 20.0) or is_turnaround)
-            and (pe is None or 0 < pe <= 80.0)
-            and (de is None or is_fin or de <= 1.2)
-            and (prom_chg is None or prom_chg > -3.0)
-        )
-        if not qualifies_core:
-            continue
-
-        # Also track contemporary liquidity sanity (skip tiny illiquid stocks when live bhavcopy exists)
-        t_info = sym_tech_map.get(sym)
-        if sym_tech_map and (t_info is None or t_info.get('aturn20_cr', 0) < 1.5):
-            continue
-
-        rank_key = (len(pillars), 1 if cats else 0, 1 if (inst_delta or 0) > 0 else 0, min(pat_g or 60.0, 200.0), min(rev_g or 0.0, 150.0))
+        if pe is not None and pe > 65: risks.append(f'High trailing P/E ({pe:.1f}×)')
+        if pe is not None and pe <= 0: risks.append('TTM EPS is not positive; P/E unavailable')
+        if opm_delta is not None and opm_delta <= -3: risks.append(f'Operating margin contracted {opm_delta:.1f} pp')
+        if prom_chg is not None and prom_chg <= -2: risks.append(f'Promoter holding declined {prom_chg:.2f} pp QoQ')
+        pledge = pledge_map.get(sym)
+        if isinstance(pledge, list) and len(pledge) > 1 and pledge[1] is not None and pledge[1] > 25:
+            risks.append(f'Promoter pledge elevated ({pledge[1]:.1f}% of promoter holding)')
+        if not risks: risks.append('ROCE, debt/equity and cash-flow conversion are not supplied by this XBRL feed; inspect company filings.')
+        qualifies = rev_g is not None and rev_g >= 10 and ((pat_g is not None and pat_g >= 15) or turnaround) and (pe is None or pe <= 100)
+        if not qualifies: continue
+        rank_key = (len(pillars), min(pat_g if pat_g is not None else 0, 200), min(rev_g, 150), opm_delta or -99, t.get('rs_pct',0))
         rec = {
-            'symbol': sym,
-            'name': name,
-            'cap_tier': cap_tier,
-            'mcap_cr': round(mcap, 0),
-            'pe': round(pe, 1) if pe is not None else None,
-            'pb': round(pb, 2) if pb is not None else None,
-            'roe_pct': round(roe, 1) if roe is not None else None,
-            'roce_pct': round(roce, 1) if roce is not None else None,
-            'de': round(de, 2) if de is not None else None,
-            'promoter_pct': round(prom, 2) if prom is not None else None,
-            'quarter_end': cur_end,
-            'sales_cr': rev_cur,
-            'pat_cr': pat_cur,
-            'sales_yoy_pct': rev_g,
-            'pat_yoy_pct': pat_g,
-            'opm_pct': opm_cur,
-            'opm_yoy_pp': opm_delta,
-            'turnaround': is_turnaround,
-            'shareholding_qtr': h_qtr,
-            'fii_qoq_pp': fii_chg,
-            'dii_qoq_pp': dii_chg,
-            'inst_qoq_pp': inst_delta,
-            'promoter_qoq_pp': prom_chg,
-            'pillars': pillars,
-            'catalysts': cats[:3],
-            'mc_date': mc_date,
-            'close': t_info['close'] if t_info else None,
-            'rs_pct': t_info['rs_pct'] if t_info else None,
-            'why': f"{name} ({cur_end}): Sales {rev_g:+.1f}% YoY" + (f", PAT {pat_g:+.1f}% YoY" if pat_g is not None else ', returned to profit') + f", {len(pillars)} positive fundamental pillar(s).",
-            'why_now': cats[0]['summary'] if cats else f"Latest quarter ({cur_end}) delivered accelerating earnings ({', '.join(pillars[:3])}).",
-            'what_changed': ', '.join(pillars[:4]) if pillars else '—',
-            'risks': risks,
-            'invalidation': f"Next quarterly Sales YoY < 5%, PAT YoY contraction, margin drop > 3 pp, or promoter stake reduction > 2 pp.",
+            'symbol': sym, 'name': meta.get('name') or sym, 'mcap_cr': round(market_cap,1) if market_cap is not None else None,
+            'pe': round(pe,1) if pe is not None else None, 'roe_pct': None, 'roce_pct': None, 'de': None,
+            'promoter_pct': hrows[0][1] if hrows and isinstance(hrows[0][1],(int,float)) else None,
+            'quarter_end': cur_end, 'sales_cr': rev_cur, 'pat_cr': pat_cur,
+            'sales_yoy_pct': rev_g, 'pat_yoy_pct': pat_g, 'opm_pct': opm_cur, 'opm_yoy_pp': opm_delta,
+            'turnaround': turnaround, 'shareholding_qtr': h_qtr, 'fii_qoq_pp': fii_chg, 'dii_qoq_pp': dii_chg,
+            'inst_qoq_pp': inst_delta, 'promoter_qoq_pp': prom_chg, 'pillars': pillars, 'catalysts': catalysts,
+            'mc_date': str(meta.get('filed') or ''), 'close': t.get('close'), 'rs_pct': t.get('rs_pct'),
+            'why': f"{meta.get('name') or sym} ({cur_end}): Sales {rev_g:+.1f}% YoY, " + (f"PAT {pat_g:+.1f}% YoY" if pat_g is not None else 'profit turnaround') + f"; {len(pillars)} supporting signals.",
+            'why_now': catalysts[0].get('summary') if catalysts else f"Latest NSE-filed quarter {cur_end}: " + ', '.join(pillars[:3]),
+            'what_changed': ', '.join(pillars[:4]) if pillars else 'Quarterly growth gate passed',
+            'risks': risks, 'invalidation': 'Reassess if next reported quarter shows revenue growth below 5%, renewed losses or material margin deterioration.',
             '_rank_key': rank_key,
         }
-        candidates.append(rec)
-        fund_pool[sym] = rec
-
-    candidates.sort(key=lambda x: x['_rank_key'], reverse=True)
-    top_picks = candidates[:5]
-    for c in candidates:
-        c.pop('_rank_key', None)
-
-    # Industry leaders & laggards from mcFull.i (192 industries, dated mcDate!)
-    inds = [x for x in emb.get('i', []) if isinstance(x, dict) and x.get('companies', 0) >= 5]
-    imp = sorted([x for x in inds if x.get('verdict') == 'improving'], key=lambda x: (x.get('medianSalesGrowth') or 0, x.get('salesUpPct') or 0), reverse=True)[:8]
-    wk = sorted([x for x in inds if x.get('verdict') in ('weakening', 'declining', 'deteriorating')], key=lambda x: (x.get('medianSalesGrowth') or 0))[:6]
-
-    return {
-        'ok': True,
-        'mc_date': mc_date,
-        'note': f'Fundamental snapshot dated {mc_date} (MCapital export). Strictly contemporary — NEVER used in pre-2024 historical backtests.',
-        'eligible_count': len(candidates),
-        'picks': top_picks,
-        'pool': fund_pool,
-        'sectors_improving': imp,
-        'sectors_weakening': wk,
-    }
+        candidates.append(rec); fund_pool[sym] = rec
+    candidates.sort(key=lambda x:x['_rank_key'], reverse=True)
+    top = candidates[:5]
+    for item in candidates: item.pop('_rank_key',None)
+    return {'ok': True, 'as_of': emb.get('as_of',''), 'source': emb.get('source','NSE XBRL'),
+            'eligible_count': len(candidates), 'picks': top, 'pool': fund_pool,
+            'sectors_improving': [], 'sectors_weakening': []}
 
 
 def _update_selection_history(history_path: Path | None, market: dict, regime_label: str, tech_picks: list, fund_picks: list, conf_picks: list) -> dict:
@@ -933,7 +832,7 @@ def generate_daily_picks(
             analogues = {}
 
     market = load_public_market(market_dir)
-    emb = extract_embedded_fundamentals(index_html_path)
+    emb = extract_embedded_fundamentals(index_html_path, out_path.parent / 'live-fundamentals.json', out_path.parent / 'live-events.json')
 
     if not market['ok']:
         fund = _compute_fundamentals(emb, {})
@@ -946,13 +845,13 @@ def generate_daily_picks(
             'session_date': None,
             'market_regime': {'label': 'Unknown', 'guidance': 'Await verified EOD market data.'},
             'technical_alpha': {'status': 'SUPPRESSED_NO_DATA', 'message': 'NO HIGH-CONVICTION OPPORTUNITIES TODAY — Verified NSE EOD data unavailable.', 'picks': []},
-            'fundamental_alpha': {'status': 'SNAPSHOT_ONLY' if fund['ok'] else 'UNAVAILABLE', 'mc_date': fund['mc_date'], 'note': fund.get('note', ''), 'picks': fund['picks']},
+            'fundamental_alpha': {'status': 'ACTIVE' if fund['ok'] else 'UNAVAILABLE', 'mc_date': fund.get('as_of', ''), 'note': fund.get('note', ''), 'picks': fund['picks']},
             'high_confluence': {'status': 'SUPPRESSED_NO_DATA', 'message': 'Requires verified live EOD technical data.', 'picks': []},
             'emerging_before_breakout': [],
             'recently_invalidated': [],
             'sectors': {'improving': fund['sectors_improving'], 'weakening': fund['sectors_weakening'], 'mc_date': fund['mc_date']},
             'selection_history': {'total_recorded': 0, 'dates_tracked': 0, 'horizons': {}, 'recent': [], 'policy': 'Immutable append-only forward ledger.'},
-            'data_health': {'provider': 'ekdost-nse-data', 'ok': False, 'reason': market['reason'], 'mc_date': fund['mc_date'], 'analogues_loaded': bool(analogues)},
+            'data_health': {'provider': 'NSE bhavcopy mirror + NSE XBRL fundamentals', 'ok': False, 'reason': market['reason'], 'mc_date': fund.get('as_of', ''), 'analogues_loaded': bool(analogues)},
         }
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
@@ -1031,8 +930,8 @@ def generate_daily_picks(
         },
         'fundamental_alpha': {
             'status': 'ACTIVE' if fund['picks'] else ('EMPTY' if fund['ok'] else 'UNAVAILABLE'),
-            'mc_date': fund['mc_date'],
-            'note': fund.get('note', ''),
+            'mc_date': fund.get('as_of', ''),
+            'note': f"Automated NSE XBRL feed: {fund.get('source', 'NSE XBRL')}",
             'eligible_count': fund.get('eligible_count', 0),
             'picks': fund['picks'],
         },
@@ -1049,8 +948,8 @@ def generate_daily_picks(
         'sectors': {
             'improving': fund['sectors_improving'],
             'weakening': fund['sectors_weakening'],
-            'mc_date': fund['mc_date'],
-            'note': f'Industry medians from MCapital export ({fund["mc_date"]}); not point-in-time historical sectors.',
+            'mc_date': fund.get('as_of', ''),
+            'note': 'Industry classification feed not yet integrated; no sector rankings are fabricated.',
         },
         'selection_history': history_summary,
         'data_health': {
@@ -1063,7 +962,8 @@ def generate_daily_picks(
             'bad_rows_skipped': market['bad_rows_skipped'],
             'action_resets': market['action_resets'],
             'delivery_available': market['delivery_present'],
-            'mc_date': fund['mc_date'],
+            'fundamentals_source': fund.get('source', 'NSE XBRL'),
+            'fundamentals_as_of': fund.get('as_of', ''),
             'analogues_loaded': bool(analogues),
             'analogues_obs': analogues.get('total_clean_observations', 0),
             'analogues_holdout_sealed': analogues.get('holdout_cutoff_exclusive'),
