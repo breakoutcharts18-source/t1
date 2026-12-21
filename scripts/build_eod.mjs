@@ -51,12 +51,19 @@ fs.mkdirSync(path.join(target,'charts'),{recursive:true});
 for(const [s,rows] of Object.entries(histories))fs.writeFileSync(path.join(target,'charts',s+'.json'),JSON.stringify(rows));
 // Browser applies user-specific classification and cross-sectional ranks to these precomputed indicators.
 const provenance=input.provenance&&typeof input.provenance==='object'?input.provenance:{};
+assert(provenance.latest_session===latest&&typeof provenance.official_refresh==='boolean','Missing or inconsistent latest-session provenance');
+assert(typeof provenance.history_source==='string'&&provenance.history_source.length>0&&provenance.history_source.length<=180,'Invalid historical source provenance');
+assert(Number.isInteger(provenance.history_sessions)&&provenance.history_sessions>0,'Invalid historical session count');
+assert(Number.isInteger(provenance.symbols_with_274_sessions)&&provenance.symbols_with_274_sessions>=minimum,'Invalid source coverage count');
+if(provenance.official_refresh)assert(typeof provenance.official_url==='string'&&provenance.official_url.startsWith('https://'), 'Official refresh URL missing');
 const snapshot={schema:1,version,source:input.source,provenance:{
- official_refresh:provenance.official_refresh===true,
- official_url:typeof provenance.official_url==='string'?provenance.official_url:'',
- history_source:typeof provenance.history_source==='string'?provenance.history_source:'Unspecified historical source',
- history_sessions:Number.isInteger(provenance.history_sessions)?provenance.history_sessions:0,
- symbols_with_274_sessions:Number.isInteger(provenance.symbols_with_274_sessions)?provenance.symbols_with_274_sessions:0
+ latest_session:latest,
+ latest_source:provenance.official_refresh?'NSE official archive':'Public NSE-report mirror fallback',
+ official_refresh:provenance.official_refresh,
+ official_url:provenance.official_refresh?provenance.official_url:null,
+ history_source:provenance.history_source,
+ history_sessions:provenance.history_sessions,
+ symbols_with_274_sessions:provenance.symbols_with_274_sessions
 },adjusted:input.adjusted,latest,generatedAt:new Date().toISOString(),count:metrics.length,metrics};
 const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
