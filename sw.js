@@ -1,5 +1,5 @@
 /* Breakout Charts — Offline-Resilient Service Worker */
-const CACHE = 'bc-shell-v9';
+const CACHE = 'bc-shell-v10';
 const STATIC_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -22,10 +22,13 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for live JSON feeds & diagnostics so data never goes stale silently
-  if (url.pathname.endsWith('.json') || url.pathname.includes('/data/')) {
+  const isHtmlOrNav = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html');
+  const isData = url.pathname.endsWith('.json') || url.pathname.includes('/data/');
+
+  // Network-first for HTML shells and live JSON feeds so deployments & data never go stale silently
+  if (isHtmlOrNav || isData) {
     event.respondWith(
-      fetch(req)
+      fetch(req, isHtmlOrNav ? { cache: 'no-cache' } : undefined)
         .then(res => {
           if (res.ok) {
             const copy = res.clone();
@@ -38,7 +41,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Stale-while-revalidate for shell HTML, icons, manifest, scripts
+  // Stale-while-revalidate for icons, manifest, and immutable static assets
   event.respondWith(
     caches.match(req).then(cached => {
       const network = fetch(req)
