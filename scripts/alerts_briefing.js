@@ -141,6 +141,7 @@
           <p class="bc-sub">Executive snapshot combining breadth regime, sector rotation, priority setups (failed breakouts strictly excluded), triggered alerts, corporate filings, and institutional deals.</p>
         </div>
         <div class="bc-head-actions bc-no-print">
+          <button class="bc-btn" id="bcBriefBackOverview">← Overview</button>
           <button class="bc-btn" id="bcBriefCopy">Copy Markdown</button>
           <button class="bc-btn primary" id="bcBriefPrint">Print / Save PDF</button>
         </div>
@@ -213,6 +214,7 @@
     </div>`;
 
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (b.dataset.open) BC.openStock(b.dataset.open); });
+    host.querySelector('#bcBriefBackOverview')?.addEventListener('click', () => window.BCHub?.open('today'));
     host.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => window.BCHub?.open(b.dataset.nav));
     const goA = host.querySelector('#bcBriefGoAlerts'); if (goA) goA.onclick = () => { alertsTab = 'alerts'; window.BCHub?.open('alerts'); };
     host.querySelector('#bcBriefPrint').onclick = () => window.print();
