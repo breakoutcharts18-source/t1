@@ -1,24 +1,27 @@
 /* Responsive chart-first workspace */
-.desk{--pane:#fff;--pad:#f3f6f8;--faint:#637584;--key:#106f58;--tint:#e6f4ef;--edge:#e1e7ed;--fg:#172b38;color:var(--fg);background:var(--pad);font-family:Inter,ui-sans-serif,system-ui,Arial,sans-serif;font-variant-numeric:tabular-nums}
-html[data-theme=dark] .desk{--pane:#111820;--pad:#19232e;--faint:#9aacbd;--key:#51d2af;--tint:#173731;--edge:#273442;--fg:#e4edf7;--sheet:var(--pane);--hint:var(--pad);--soft:var(--faint)}
+.desk{--pane:#ffffff;--pad:#f2f5f9;--faint:#5a6b80;--key:#0284c7;--tint:#e6f3fb;--edge:#d6dee8;--fg:#0f172a;color:var(--fg);background:var(--pad);font-family:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+html[data-theme=dark] .desk{--pane:#111a25;--pad:#0d131c;--faint:#91a0b3;--key:#48bfff;--tint:rgba(72,191,255,.11);--edge:#253243;--fg:#e8eef6;--sheet:var(--pane);--hint:#172230;--soft:var(--faint)}
 .desk [hidden]{display:none!important}
 .desk button,.desk input,.desk select,.desk summary{font-family:inherit}
 .desk button{cursor:pointer}
 .desk header,.desk .panel,.desk .radarControls,.desk .researchHeader,.desk #researchBody{background:var(--pane)}
-.desk header{height:56px;padding:0 16px;gap:16px;border-bottom:1px solid var(--edge)}
-.x-brand{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:750;letter-spacing:-.6px;white-space:nowrap}
-.x-brand b{color:var(--key);font-weight:670}
+.desk header{height:48px;padding:0 14px;gap:12px;border-bottom:1px solid var(--edge)}
+.x-brand{display:flex;align-items:center;gap:8px;font-size:14.5px;font-weight:700;letter-spacing:-.025em;white-space:nowrap;color:var(--fg)}
+.x-brand b{color:var(--fg);font-weight:700}
 #deskNav,.x-group{display:flex;align-items:center;gap:2px}
-#deskNav{padding:3px;background:var(--pad);border:1px solid var(--edge);border-radius:8px}
-#deskNav button,.desk .charttools button,.desk .foot button{background:transparent;color:var(--faint);border:1px solid transparent;box-shadow:none;font-size:12px;line-height:1.2;font-weight:550;white-space:nowrap;padding:7px 11px}
-#deskNav button.active{background:var(--pane);color:var(--key);border-color:var(--edge);box-shadow:0 1px 3px #17273810}
-#deskNav button:hover,.desk .charttools button:hover,.desk .foot button:hover{color:var(--key);background:var(--pad)}
+#deskNav{padding:2px;background:var(--pad);border:1px solid var(--edge);border-radius:7px}
+#deskNav button,.desk .charttools button,.desk .foot button{background:transparent;color:var(--faint);border:1px solid transparent;box-shadow:none;font-size:12px;line-height:1.2;font-weight:520;white-space:nowrap;padding:5px 10px;border-radius:6px}
+#deskNav button.active{background:var(--pane);color:var(--fg);border-color:var(--edge);box-shadow:none;font-weight:600}
+#deskNav button:hover,.desk .charttools button:hover,.desk .foot button:hover{color:var(--fg);background:var(--hint,var(--pad))}
 .desk header .toolbar{flex-wrap:nowrap;gap:6px}
-.desk header .toolbar button,.desk .utilityMenu summary{font-weight:550;border-color:var(--edge);padding:7px 10px;white-space:nowrap}
-.desk header .utilityItems button{padding:9px 10px}
-.desk header #syncEod{background:#11765d;color:white;border:1px solid #11765d}
-.desk header #mode{font-size:10px;color:var(--faint);border:0;white-space:nowrap;padding:4px;background:transparent;max-width:185px;overflow:hidden;text-overflow:ellipsis}
-.desk header #mode.demo{color:var(--alert)}
+.desk header .toolbar button,.desk .utilityMenu summary{font-weight:520;border-color:var(--edge);padding:6px 10px;white-space:nowrap;border-radius:6px;font-size:12px}
+.desk header .utilityItems button{padding:8px 10px}
+.desk header #syncEod{background:#172230;color:#e8eef6;border:1px solid #324358;font-weight:580}
+.desk header #syncEod:hover{border-color:#48bfff;color:#48bfff;background:#1c2a39}
+html:not([data-theme=dark]) .desk header #syncEod{background:#0f172a;color:#fff;border-color:#0f172a}
+.desk header #mode{font-size:10.5px;color:var(--faint);border:1px solid var(--edge);border-radius:5px;white-space:nowrap;padding:3px 7px;background:var(--pad);max-width:190px;overflow:hidden;text-overflow:ellipsis;letter-spacing:.03em;font-weight:600}
+.desk header #mode.demo{color:#eab96b;border-color:rgba(234,185,107,.35);background:rgba(234,185,107,.08)}
+html:not([data-theme=dark]) .desk header #mode.demo{color:#9a5d0a;border-color:rgba(154,93,10,.3);background:#fdf4e3}
 .desk #syncInfo:empty{display:none}
 .desk #syncInfo{font-size:11px;max-width:158px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .desk #notice{font-size:11px;padding:5px 16px}

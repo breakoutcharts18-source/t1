@@ -106,20 +106,32 @@
   }
   function btEquitySVG(curve, initCap){
     if(!curve||curve.length<2)return '';
-    const W=680,H=185,pl=56,pr=16,pt=14,pb=24,iw=W-pl-pr,ih=H-pt-pb;
+    const W=700,H=230,pl=60,pr=16,pt=16,midGap=18,eqH=124,ddH=48,iw=W-pl-pr;
     const vals=curve.map(c=>c.eq),lo=Math.min(initCap,...vals),hi=Math.max(initCap,...vals);
     const span=hi-lo||initCap*.05;
-    const x=i=>pl+(i/(curve.length-1))*iw,y=v=>pt+ih-((v-lo)/span)*ih;
-    const path=curve.map((c,i)=>(i?'L':'M')+x(i).toFixed(1)+','+y(c.eq).toFixed(1)).join(' ');
-    const up=curve.at(-1).eq>=initCap,col=up?'#4fd1ae':'#f3828c';
-    const by=y(initCap).toFixed(1);
-    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px;background:var(--bg)" role="img" aria-label="Backtest equity curve">
-      <line x1="${pl}" y1="${by}" x2="${W-pr}" y2="${by}" stroke="var(--muted)" stroke-dasharray="4,3" opacity=".55"/>
-      <path d="${path}" fill="none" stroke="${col}" stroke-width="2"/>
-      <text x="${pl-6}" y="${pt+6}" text-anchor="end" font-size="10" fill="var(--muted)">₹${Math.round(hi).toLocaleString('en-IN')}</text>
-      <text x="${pl-6}" y="${pt+ih}" text-anchor="end" font-size="10" fill="var(--muted)">₹${Math.round(lo).toLocaleString('en-IN')}</text>
-      <text x="${pl}" y="${H-6}" font-size="10" fill="var(--muted)">${escape(curve[0].d)}</text>
-      <text x="${W-pr}" y="${H-6}" text-anchor="end" font-size="10" fill="var(--muted)">${escape(curve.at(-1).d)}</text>
+    let peak=initCap;
+    const dds=vals.map(v=>{if(v>peak)peak=v;return peak>0?(v/peak-1)*100:0;});
+    const minDd=Math.min(-1,...dds);
+    const x=i=>pl+(i/(curve.length-1))*iw;
+    const yEq=v=>pt+eqH-((v-lo)/span)*eqH;
+    const ddTop=pt+eqH+midGap;
+    const yDd=d=>ddTop+((0-d)/Math.abs(minDd))*ddH;
+    const path=curve.map((c,i)=>(i?'L':'M')+x(i).toFixed(1)+','+yEq(c.eq).toFixed(1)).join(' ');
+    const ddPath='M'+x(0).toFixed(1)+','+ddTop+' '+dds.map((d,i)=>'L'+x(i).toFixed(1)+','+yDd(d).toFixed(1)).join(' ')+' L'+x(dds.length-1).toFixed(1)+','+ddTop+' Z';
+    const up=curve.at(-1).eq>=initCap,col=up?'#20c997':'#f16d78';
+    const by=yEq(initCap).toFixed(1);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;border:1px solid var(--edge,var(--line));border-radius:6px;background:var(--pad,var(--bg));margin:10px 0" role="img" aria-label="Backtest equity curve and underwater drawdown">
+      <line x1="${pl}" y1="${by}" x2="${W-pr}" y2="${by}" stroke="var(--faint,var(--muted))" stroke-dasharray="3,3" opacity=".5"/>
+      <path d="${path}" fill="none" stroke="${col}" stroke-width="1.8"/>
+      <text x="${pl-6}" y="${pt+5}" text-anchor="end" font-size="9.5" fill="var(--faint,var(--muted))">₹${Math.round(hi).toLocaleString('en-IN')}</text>
+      <text x="${pl-6}" y="${pt+eqH}" text-anchor="end" font-size="9.5" fill="var(--faint,var(--muted))">₹${Math.round(lo).toLocaleString('en-IN')}</text>
+      <text x="${pl}" y="${pt-4}" font-size="9.5" font-weight="600" fill="var(--faint,var(--muted))">EQUITY CURVE</text>
+      <line x1="${pl}" y1="${ddTop}" x2="${W-pr}" y2="${ddTop}" stroke="var(--edge,var(--line))"/>
+      <path d="${ddPath}" fill="#f16d78" fill-opacity="0.22" stroke="#f16d78" stroke-width="1.1"/>
+      <text x="${pl}" y="${ddTop-4}" font-size="9" font-weight="600" fill="var(--faint,var(--muted))">DRAWDOWN (%)</text>
+      <text x="${pl-6}" y="${ddTop+ddH}" text-anchor="end" font-size="9.5" fill="#f16d78">${minDd.toFixed(1)}%</text>
+      <text x="${pl}" y="${H-6}" font-size="9.5" fill="var(--faint,var(--muted))">${escape(curve[0].d)}</text>
+      <text x="${W-pr}" y="${H-6}" text-anchor="end" font-size="9.5" fill="var(--faint,var(--muted))">${escape(curve.at(-1).d)}</text>
     </svg>`;
   }
 

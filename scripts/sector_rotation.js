@@ -18,11 +18,11 @@
     norm = Math.max(-1, Math.min(1, norm));
     if (dark) {
       if (norm >= 0) {
-        const a = 0.2 + norm * 0.58;
-        return `background:rgba(20,145,108,${a.toFixed(2)});color:${norm > 0.45 ? '#f2fff9' : '#d6f5ea'};border-color:rgba(84,213,175,0.28)`;
+        const a = 0.16 + norm * 0.44;
+        return `background:rgba(32,201,151,${a.toFixed(2)});color:${norm > 0.42 ? '#f0fdf9' : '#d8f5ec'};border-color:rgba(32,201,151,0.26)`;
       } else {
-        const a = 0.2 + Math.abs(norm) * 0.58;
-        return `background:rgba(195,62,78,${a.toFixed(2)});color:${norm < -0.45 ? '#fff2f4' : '#f9d8dc'};border-color:rgba(244,131,141,0.28)`;
+        const a = 0.16 + Math.abs(norm) * 0.44;
+        return `background:rgba(241,109,120,${a.toFixed(2)});color:${norm < -0.42 ? '#fff1f2' : '#f8d7dc'};border-color:rgba(241,109,120,0.26)`;
       }
     } else {
       if (norm >= 0) {
@@ -55,15 +55,15 @@
     const cx = xOf(100), cy = yOf(100);
     const dark = document.documentElement.dataset.theme === 'dark';
     const qFill = {
-      lead: dark ? 'rgba(84,213,175,0.09)' : 'rgba(13,122,88,0.08)',
-      imp: dark ? 'rgba(98,197,216,0.09)' : 'rgba(21,102,122,0.07)',
-      weak: dark ? 'rgba(241,188,96,0.09)' : 'rgba(154,93,10,0.07)',
-      lag: dark ? 'rgba(244,131,141,0.09)' : 'rgba(185,56,71,0.07)',
+      lead: dark ? 'rgba(32,201,151,0.07)' : 'rgba(13,148,136,0.07)',
+      imp: dark ? 'rgba(72,191,255,0.07)' : 'rgba(2,132,199,0.06)',
+      weak: dark ? 'rgba(234,185,107,0.07)' : 'rgba(161,98,7,0.06)',
+      lag: dark ? 'rgba(241,109,120,0.07)' : 'rgba(200,62,77,0.06)',
     };
-    const dotCol = { Leading: dark ? '#54d5af' : '#0d7a58', Improving: dark ? '#62c5d8' : '#15667a', Weakening: dark ? '#f1bc60' : '#9a5d0a', Lagging: dark ? '#f4838d' : '#b93847' };
-    const gridCol = dark ? '#2a3a4a' : '#cfdbe4';
-    const textCol = dark ? '#9bb0c2' : '#586c7b';
-    const inkCol = dark ? '#e7eff6' : '#11222f';
+    const dotCol = { Leading: dark ? '#20c997' : '#0d9488', Improving: dark ? '#48bfff' : '#0284c7', Weakening: dark ? '#eab96b' : '#a16207', Lagging: dark ? '#f16d78' : '#c83e4d' };
+    const gridCol = dark ? '#253243' : '#cfdbe4';
+    const textCol = dark ? '#91a0b3' : '#5a6b80';
+    const inkCol = dark ? '#e8eef6' : '#0f172a';
 
     const nodes = sectors.slice(0, 28).map(g => {
       const active = !selectedName || g.name === selectedName;

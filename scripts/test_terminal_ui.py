@@ -114,7 +114,7 @@ smoke = r"""
      check($('quickTour').hidden,'Skip preference lost');
      click('swGoPlan');
      check($('sp-capital').value==='100000'&&$('star').textContent==='★','Plans or watchlist lost');
-     check(document.documentElement.dataset.theme==='dark','Theme lost');
+     check(document.documentElement.dataset.theme==='light','Theme lost');
      click('journalBtn');
      await until(()=>includes('jReport','3 weeks tight'),'Lost trade tags');
      click('swClose');

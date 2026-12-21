@@ -32,12 +32,12 @@ def convert(m):
     variables[key] = palette[value]
     return f"{prop}:var({key},{value})"
 head = re.sub(r"(background(?:-color)?|(?<!-)color|border-color):\s*(#[0-9a-fA-F]{3,8}\b|white\b)(?=\s*[;!}])", convert, head)
-head += """<script>try{document.documentElement.dataset.theme=localStorage.getItem('breakouts-theme')==='dark'?'dark':'light'}catch(e){}</script><style>html[data-theme="dark"]{color-scheme:dark;--ink:#e2e9ed;--muted:#a1afb8;--line:#303d45;--bg:#0e1317;--green:#69d8ae;--red:#f38f91;--accent:#20352f;--border:#303d45;""" + ";".join(k+":"+v for k,v in variables.items()) + """}html[data-theme="dark"] dialog{background:#151b20;color:var(--ink)}html[data-theme="dark"] .primary{background:#166d50;color:#fff}#themeToggle{white-space:nowrap;min-width:34px}</style>"""
-body = body.replace('<button id="sectorBtn">','<button id="themeToggle" type="button" aria-label="Switch to dark mode" title="Change colour theme">☾</button><button id="sectorBtn">',1)
+head += """<script>try{document.documentElement.dataset.theme=localStorage.getItem('breakouts-theme')==='light'?'light':'dark'}catch(e){document.documentElement.dataset.theme='dark'}</script><style>html[data-theme="dark"]{color-scheme:dark;--ink:#e8eef6;--muted:#91a0b3;--line:#253243;--bg:#080c12;--green:#20c997;--red:#f16d78;--accent:#172230;--border:#253243;""" + ";".join(k+":"+v for k,v in variables.items()) + """}html[data-theme="dark"] dialog{background:#111a25;color:var(--ink)}html[data-theme="dark"] .primary{background:#1c3d52;color:#e8eef6;border-color:#2e6b8a}#themeToggle{white-space:nowrap;min-width:34px}</style>"""
+body = body.replace('<button id="sectorBtn">','<button id="themeToggle" type="button" aria-label="Switch to light mode" title="Change colour theme">☀</button><button id="sectorBtn">',1)
 line = next(x for x in body.splitlines() if "function drawNow()" in x)
 draw = line.replace("const ctx=cv.getContext('2d');","const ctx=cv.getContext('2d');const dark=document.documentElement.dataset.theme==='dark';",1)
 assert draw != line
-for old,new in {"#74807d":"#a1afb8","#edf0ee":"#29363e","#e7ebe9":"#303d45","#242c29":"#c5d1d8","#27866c":"#69d8ae","#bd5a5a":"#f38f91","#916923":"#efbd70"}.items():
+for old,new in {"#74807d":"#91a0b3","#edf0ee":"#1c2a39","#e7ebe9":"#253243","#242c29":"#c5d1d8","#27866c":"#20c997","#bd5a5a":"#f16d78","#916923":"#eab96b"}.items():
     draw=draw.replace("'"+old+"'", "(dark?'"+new+"':'"+old+"')")
 draw=draw.replace("up?'#fff':col","up?(dark?'#151b20':'#fff'):col")
 body=body.replace(line,draw,1)

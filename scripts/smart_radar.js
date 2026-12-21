@@ -1,12 +1,30 @@
-/* Suite: Smart Money Radar (#radar) — cross-sectional price-volume & SMC structure scanner.
- * Market Lab inspired layout: left sector chips, strongest/weakest waterfall strip, 9 filter views.
- * Labels are strictly rule-based OHLCV heuristics — NOT confirmed institutional buying.
- */
+/* Smart Money Radar Workstation (#radar): Presets, Filter Drawer, Column Picker, Dense Table & Stock Inspector */
 (() => {
   'use strict';
   const BC = window.BC;
-  const state = { filter: 'all', sector: '', search: '', sortKey: 'score', sortDir: -1, limit: 60 };
+  const COL_PREF = 'bc-radar-cols-v1';
+  const DEFAULT_COLS = { sector: true, r1: true, r21: true, rvol: true, rs: true, score: true, badges: true, why: true };
+  let cols = { ...DEFAULT_COLS };
+  try { cols = { ...DEFAULT_COLS, ...JSON.parse(localStorage.getItem(COL_PREF) || '{}') }; } catch {}
+
+  const state = {
+    filter: 'all',
+    sector: '',
+    search: '',
+    minRs: 0,
+    minRvol: 0,
+    sortKey: 'score',
+    sortDir: -1,
+    limit: 60,
+    drawerOpen: false,
+    showMovers: false,
+    selected: '',
+  };
   let cache = { key: '', rows: [], sectors: [], strongest: [], weakest: [] };
+
+  function saveCols() {
+    try { localStorage.setItem(COL_PREF, JSON.stringify(cols)); } catch {}
+  }
 
   function smcFor(bars) {
     if (!window.SmartMoney?.analyze || !Array.isArray(bars) || bars.length < 35) return null;
@@ -64,22 +82,21 @@
       const hasOb = (smc?.openBlocks?.length || 0) > 0;
       const hasFvg = (smc?.activeFvg?.length || 0) > 0;
 
-      // Transparent composite heuristic rank (0..100 scale, inspectable reasons!)
-      const reasons = [];
+      const breakdown = [];
       let score = 0;
-      if (rsLeader) { score += 20; reasons.push(`RS ${x.rs}`); }
-      if (bo) { score += 20; reasons.push('20D breakout'); }
-      else if (approaching) { score += 16; reasons.push(x.vcp ? 'VCP tightening' : 'Near pivot'); }
-      if (unusualVol) { score += 16; reasons.push(`Unusual vol ${BC.fmt(x.rvol, 1)}×`); }
-      else if (volExp) { score += 11; reasons.push(`Vol exp ${BC.fmt(x.rvol, 1)}×`); }
-      if (maAligned) { score += 12; reasons.push('MA 20>50>200'); }
-      if (near52) { score += 10; reasons.push(`${BC.fmt(x.near, 1)}% off 52W hi`); }
-      if (momImp) { score += 8; reasons.push(`RS Δ +${x.rsDelta}`); }
-      if (secLead) { score += 7; reasons.push(`${secName} ${secMap.get(secName)?.quadrant}`); }
-      if (obv > 0) { score += 4; reasons.push('OBV rising'); }
-      if (hasBos) { score += 8; reasons.push(hasChoch ? 'CHoCH' : 'BOS'); }
-      if (hasSweep) { score += 6; reasons.push('Liq sweep'); }
-      if (x.failed) { score -= 25; reasons.push('Failed breakout'); }
+      if (rsLeader) { score += 20; breakdown.push(['RS Leader', 20]); }
+      if (bo) { score += 20; breakdown.push(['20D Breakout', 20]); }
+      else if (approaching) { score += 16; breakdown.push([x.vcp ? 'VCP Tightening' : 'Pre-Breakout Pivot', 16]); }
+      if (unusualVol) { score += 16; breakdown.push([`Unusual Vol ${BC.fmt(x.rvol, 1)}×`, 16]); }
+      else if (volExp) { score += 11; breakdown.push([`Vol Expansion ${BC.fmt(x.rvol, 1)}×`, 11]); }
+      if (maAligned) { score += 12; breakdown.push(['MA 20>50>200', 12]); }
+      if (near52) { score += 10; breakdown.push([`${BC.fmt(x.near, 1)}% off 52W Hi`, 10]); }
+      if (momImp) { score += 8; breakdown.push([`RS Δ +${x.rsDelta}`, 8]); }
+      if (secLead) { score += 7; breakdown.push([`${secName} (${secMap.get(secName)?.quadrant})`, 7]); }
+      if (obv > 0) { score += 4; breakdown.push(['OBV Rising', 4]); }
+      if (hasBos) { score += 8; breakdown.push([hasChoch ? 'Confirmed CHoCH' : 'Confirmed BOS', 8]); }
+      if (hasSweep) { score += 6; breakdown.push(['Liquidity Sweep', 6]); }
+      if (x.failed) { score -= 25; breakdown.push(['Failed Breakout', -25]); }
 
       rows.push({
         symbol: x.symbol,
@@ -96,10 +113,14 @@
         failed: !!x.failed,
         obv,
         smcBias: smc?.bias || '—',
-        smcEvent: hasBos ? smc.event : '',
+        smcEvent: hasBos ? smc.event : 'No confirmed break',
         hasBos, hasChoch, hasSweep, hasOb, hasFvg,
+        obCount: smc?.openBlocks?.length || 0,
+        fvgCount: smc?.activeFvg?.length || 0,
+        sweepCount: smc?.sweeps?.length || 0,
         score,
-        why: reasons.length ? reasons.join(' · ') : (weak ? 'Weak RS below 50 DMA' : 'Neutral tape'),
+        breakdown,
+        why: breakdown.length ? breakdown.map(b => b[0]).join(' · ') : (weak ? 'Weak RS below 50 DMA' : 'Neutral tape'),
       });
     }
 
@@ -116,6 +137,8 @@
   }
 
   function matchesFilter(r, f) {
+    if (f === 'leaders') return r.rsLeader && r.maAligned && !r.failed;
+    if (f === 'pre') return r.approaching && !r.failed;
     if (f === 'momentum') return r.maAligned && BC.finite(r.r21) && r.r21 > 0 && !r.failed;
     if (f === 'breakout') return (r.bo || r.approaching) && !r.failed;
     if (f === 'volume') return r.volExp && !r.failed;
@@ -128,12 +151,64 @@
     return true;
   }
 
+  function renderInspector(sel, watchSet) {
+    if (!sel) return `<aside class="bc-panel smr-detail"><div class="bc-empty">Select any row to inspect signal breakdown, structure, and actions.</div></aside>`;
+    const starred = watchSet.has(sel.symbol);
+    return `<aside class="bc-panel smr-detail" aria-label="Selected stock inspector">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--bc-line)">
+        <div>
+          <div style="font-size:16px;font-weight:700;letter-spacing:-0.02em">${BC.esc(sel.symbol)}</div>
+          <div class="bc-panel-meta">${BC.esc(sel.name || sel.sector || 'NSE Equity')}</div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:15px;font-weight:650">₹${BC.fmt(sel.close, 2)}</div>
+          <div class="${BC.clsSign(sel.r1)}" style="font-size:11.5px">${BC.fmtSigned(sel.r1, 2, '%')}</div>
+        </div>
+      </div>
+
+      <div class="bc-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="bc-kpi" style="padding:8px 10px"><small>RS Rating</small><strong style="font-size:15px">${sel.rs ?? '—'}</strong><span>Δ ${BC.fmtSigned(sel.rsDelta, 0, '')}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>RVOL</small><strong style="font-size:15px" class="${sel.volExp ? 'bc-pos' : ''}">${BC.finite(sel.rvol) ? BC.fmt(sel.rvol, 2) + '×' : '—'}</strong><span>OBV ${sel.obv > 0 ? 'Rising' : sel.obv < 0 ? 'Falling' : 'Flat'}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>5D / 21D</small><strong style="font-size:13.5px" class="${BC.clsSign(sel.r21)}">${BC.fmtSigned(sel.r21, 1, '%')}</strong><span>5D ${BC.fmtSigned(sel.r5, 1, '%')}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>Off 52W Hi</small><strong style="font-size:13.5px">${BC.fmtSigned(sel.near, 1, '%')}</strong><span>${BC.esc(sel.sector || 'Unmapped')}</span></div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <span style="font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:0.05em;color:var(--bc-muted)">Heuristic Breakdown</span>
+          <strong style="font-size:13px">${sel.score} pts</strong>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          ${sel.breakdown.length ? sel.breakdown.map(([lbl, pts]) => `<div class="smr-score-bar">
+            <span>${BC.esc(lbl)}</span>
+            <strong class="${pts < 0 ? 'bc-neg' : 'bc-pos'}">${pts > 0 ? '+' : ''}${pts}</strong>
+            <span class="smr-meter"><i style="width:${Math.min(100, Math.abs(pts) * 4)}%;background:${pts < 0 ? 'var(--bc-neg)' : 'var(--bc-accent)'}"></i></span>
+          </div>`).join('') : '<div class="bc-panel-meta">Neutral tape — no active signal factors.</div>'}
+        </div>
+      </div>
+
+      <div style="padding-top:8px;border-top:1px solid var(--bc-line);font-size:11.6px;display:flex;flex-direction:column;gap:4px">
+        <div><span class="bc-panel-meta">Structure Bias:</span> <strong>${BC.esc(sel.smcBias)}</strong></div>
+        <div><span class="bc-panel-meta">Last Break:</span> ${BC.esc(sel.smcEvent)}</div>
+        <div><span class="bc-panel-meta">Open Zones:</span> ${sel.obCount} OB · ${sel.fvgCount} FVG · ${sel.sweepCount} Sweep</div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+        <button type="button" class="bc-btn primary sm" data-open="${BC.esc(sel.symbol)}">Open Chart ↗</button>
+        <button type="button" class="bc-btn sm" id="smrWatchBtn">${starred ? '★ Saved' : '☆ Watch'}</button>
+        <button type="button" class="bc-btn sm" style="grid-column:1/-1" id="smrResBtn">Company Research →</button>
+      </div>
+    </aside>`;
+  }
+
   function render(host) {
     const snap = BC.snapshot();
     const d = buildData(snap);
     const q = state.search.trim().toLowerCase();
     const filtered = d.rows.filter(r => {
       if (state.sector && r.sector !== state.sector) return false;
+      if (state.minRs > 0 && (!BC.finite(r.rs) || r.rs < state.minRs)) return false;
+      if (state.minRvol > 0 && (!BC.finite(r.rvol) || r.rvol < state.minRvol)) return false;
       if (!matchesFilter(r, state.filter)) return false;
       if (q && !(r.symbol + ' ' + r.name + ' ' + r.sector + ' ' + r.why).toLowerCase().includes(q)) return false;
       return true;
@@ -144,90 +219,120 @@
       return state.sortDir * (va - vb);
     });
 
+    const selectedRow = filtered.find(r => r.symbol === state.selected) || filtered[0] || null;
+    if (selectedRow) state.selected = selectedRow.symbol;
+
     const arrow = k => state.sortKey === k ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '';
-    const FILTERS = [
-      ['all', 'All'], ['momentum', 'Strong Momentum'], ['breakout', 'Breakouts / Ready'],
-      ['volume', 'Vol Expansion'], ['rs', 'RS Leaders'], ['near52', 'Near 52W Hi'],
-      ['pullback', 'Pullbacks'], ['weak', 'Weak / Failed'], ['sector', 'Sector Leaders'], ['smc', 'BOS / Sweep / OB'],
+    const PRESETS = [
+      ['all', 'All'], ['leaders', 'Leaders'], ['pre', 'Pre-breakout'], ['momentum', 'Momentum'],
+      ['volume', 'Vol Expansion'], ['rs', 'Rel. Strength'], ['near52', 'Near 52W Hi'],
+      ['pullback', 'Pullbacks'], ['sector', 'Sector Leaders'], ['smc', 'BOS / Sweep / OB'], ['weak', 'Weak / Failed'],
     ];
 
+    const boReadyCount = d.rows.filter(r => (r.bo || r.approaching) && !r.failed).length;
+    const volExpCount = d.rows.filter(r => r.volExp && !r.failed).length;
+    const rsCount = d.rows.filter(r => r.rsLeader && !r.failed).length;
+    const failCount = d.rows.filter(r => r.failed).length;
+    const activeFilterCount = (state.sector ? 1 : 0) + (state.minRs > 0 ? 1 : 0) + (state.minRvol > 0 ? 1 : 0);
+
     const maxAbs = Math.max(1, ...d.strongest.map(x => Math.abs(x.r1)), ...d.weakest.map(x => Math.abs(x.r1)));
-    const barRow = (x, isPos) => `<button type="button" class="smr-wf-row" data-open="${BC.esc(x.symbol)}">
+    const barRow = (x, isPos) => `<button type="button" class="smr-wf-row" data-pick="${BC.esc(x.symbol)}">
       <span class="smr-wf-sym">${BC.esc(x.symbol)}</span>
       <span class="smr-wf-track"><i class="${isPos ? 'pos' : 'neg'}" style="width:${Math.max(4, Math.min(100, Math.abs(x.r1) / maxAbs * 100)).toFixed(1)}%"></i></span>
       <span class="num ${isPos ? 'bc-pos' : 'bc-neg'}">${BC.fmtSigned(x.r1, 2, '%')}</span>
     </button>`;
 
+    const colSpan = 2 + Object.values(cols).filter(Boolean).length;
+
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Smart Money Radar · ${snap.isDemo ? 'Sample Universe' : BC.esc(snap.latest || 'Loaded EOD')}</div>
-          <h1>Price-Volume &amp; Structure Discovery Radar</h1>
-          <p class="bc-sub">Cross-sectional scanner uniting Relative Strength, volume expansion, breakouts, sector participation, and rule-based BOS / CHoCH / Order Block / FVG / Liquidity Sweep detection across ${d.rows.length} loaded stocks.</p>
+          <div class="bc-eyebrow">Radar Workstation · ${snap.isDemo ? 'Sample Universe' : BC.esc(snap.latest || 'Loaded EOD')}</div>
+          <h1>Price-Volume &amp; Structure Discovery</h1>
+          <p class="bc-sub">Rule-based OHLCV heuristics across ${d.rows.length} active stocks. Volume surges, OBV trends, and order blocks are price-volume proxies — not confirmed institutional buying.</p>
         </div>
         <div class="bc-head-actions">
-          <button type="button" class="bc-btn" id="smrOpenSectors">Market Intelligence →</button>
+          <button type="button" class="bc-btn sm ${state.showMovers ? 'active' : ''}" id="smrToggleMovers">1D Movers</button>
+          <button type="button" class="bc-btn sm ${state.drawerOpen ? 'active' : ''}" id="smrToggleDrawer">Filters &amp; Columns${activeFilterCount ? ` (${activeFilterCount})` : ''}</button>
+          <button type="button" class="bc-btn sm" id="smrOpenSectors">Markets →</button>
         </div>
       </div>
 
-      <div class="bc-note info"><strong>Methodology disclosure:</strong> Signals are strictly rule-based OHLCV and price-volume heuristics (zero order-flow feed). Volume surges, OBV trends, and order blocks are <em>not</em> confirmed institutional buying.</div>
-
-      <div class="bc-grid-2">
-        <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Strongest Session Movers</h2><span class="bc-panel-meta">1D % waterfall</span></div>
-          <div class="smr-wf">${d.strongest.map(x => barRow(x, true)).join('') || '<div class="muted">No data.</div>'}</div>
-        </section>
-        <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Weakest Session Movers</h2><span class="bc-panel-meta">1D % waterfall</span></div>
-          <div class="smr-wf">${d.weakest.map(x => barRow(x, false)).join('') || '<div class="muted">No data.</div>'}</div>
-        </section>
+      <div class="smr-summary-strip">
+        <div class="smr-stat"><small>Scanned</small><strong>${d.rows.length}</strong></div>
+        <div class="smr-stat"><small>Matched</small><strong style="color:var(--bc-accent)">${filtered.length}</strong></div>
+        <div class="smr-stat"><small>BO / Ready</small><strong class="bc-pos">${boReadyCount}</strong></div>
+        <div class="smr-stat"><small>Vol ≥1.5×</small><strong>${volExpCount}</strong></div>
+        <div class="smr-stat"><small>RS ≥80</small><strong>${rsCount}</strong></div>
+        <div class="smr-stat"><small>Failed</small><strong class="bc-neg">${failCount}</strong></div>
       </div>
 
-      <div class="smr-layout">
-        <aside class="bc-panel smr-sectors" aria-label="Filter by sector">
-          <div class="bc-panel-head"><h2>Sectors</h2>${state.sector ? `<button type="button" class="bc-btn sm" id="smrClearSec">Clear</button>` : ''}</div>
-          <div class="smr-chip-list">
-            <button type="button" class="smr-chip ${!state.sector ? 'active' : ''}" data-rsec=""><span>All sectors</span><small>${d.rows.length}</small></button>
-            ${d.sectors.map(s => `<button type="button" class="smr-chip ${state.sector === s.name ? 'active' : ''}" data-rsec="${BC.esc(s.name)}">
-              <span>${BC.esc(s.name)}</span>
-              <small class="${BC.clsSign(s.r1)}">${BC.fmtSigned(s.r1, 1, '%')}</small>
-            </button>`).join('')}
-          </div>
-        </aside>
+      ${state.showMovers ? `<div class="bc-grid-even">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h3>Strongest 1D Movers</h3><span class="bc-panel-meta">Top 6</span></div>
+          <div class="smr-wf">${d.strongest.map(x => barRow(x, true)).join('') || '<div class="bc-panel-meta">No data.</div>'}</div>
+        </section>
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h3>Weakest 1D Movers</h3><span class="bc-panel-meta">Bottom 6</span></div>
+          <div class="smr-wf">${d.weakest.map(x => barRow(x, false)).join('') || '<div class="bc-panel-meta">No data.</div>'}</div>
+        </section>
+      </div>` : ''}
 
-        <section class="bc-panel" style="min-width:0">
-          <div class="bc-controls" style="justify-content:space-between;margin-bottom:10px">
-            <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Filter symbol, sector, signal…" style="width:240px;height:32px">
-            <span class="bc-panel-meta">${filtered.length} stock(s) matched</span>
+      <div class="bc-controls" style="justify-content:space-between">
+        <div class="bc-controls">
+          <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, sector, signal…" style="width:230px">
+          ${PRESETS.map(([k, lbl]) => `<button type="button" class="bc-btn sm ${state.filter === k ? 'active' : ''}" data-rfilt="${k}">${lbl}</button>`).join('')}
+        </div>
+      </div>
+
+      ${state.drawerOpen ? `<section class="smr-drawer" aria-label="Advanced filters and column controls">
+        <div class="bc-form-grid">
+          <div class="bc-field"><label for="smrMinRs">Min RS Rating</label><select class="bc-select" id="smrMinRs">${[0, 50, 70, 80, 90].map(v => `<option value="${v}" ${state.minRs === v ? 'selected' : ''}>${v ? 'RS ≥ ' + v : 'Any RS'}</option>`).join('')}</select></div>
+          <div class="bc-field"><label for="smrMinRvol">Min RVOL</label><select class="bc-select" id="smrMinRvol">${[0, 1.2, 1.5, 2, 3].map(v => `<option value="${v}" ${state.minRvol === v ? 'selected' : ''}>${v ? '≥ ' + v + '×' : 'Any RVOL'}</option>`).join('')}</select></div>
+          <div class="bc-field"><button type="button" class="bc-btn sm" id="smrResetFilters">Reset filters</button></div>
+        </div>
+        <div>
+          <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--bc-muted);margin-bottom:5px">Sector</div>
+          <div class="smr-chip-row">
+            <button type="button" class="smr-chip ${!state.sector ? 'active' : ''}" data-rsec="">All (${d.rows.length})</button>
+            ${d.sectors.map(s => `<button type="button" class="smr-chip ${state.sector === s.name ? 'active' : ''}" data-rsec="${BC.esc(s.name)}">${BC.esc(s.name)} <span class="${BC.clsSign(s.r1)}">${BC.fmtSigned(s.r1, 1, '%')}</span></button>`).join('')}
           </div>
-          <div class="bc-controls" style="margin-bottom:12px">
-            ${FILTERS.map(([k, lbl]) => `<button type="button" class="bc-btn sm ${state.filter === k ? 'active' : ''}" data-rfilt="${k}">${lbl}</button>`).join('')}
+        </div>
+        <div>
+          <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--bc-muted);margin-bottom:5px">Visible Columns</div>
+          <div class="bc-controls">
+            ${[['sector','Sector'],['r1','1D %'],['r21','21D %'],['rvol','RVOL'],['rs','RS'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
           </div>
+        </div>
+      </section>` : ''}
+
+      <div class="smr-shell">
+        <div style="min-width:0">
           <div class="bc-table-wrap">
             <table class="bc-table">
               <thead><tr>
                 <th data-rsort="symbol">Stock${arrow('symbol')}</th>
-                <th>Sector</th>
+                ${cols.sector ? '<th>Sector</th>' : ''}
                 <th class="num" data-rsort="close">Close ₹${arrow('close')}</th>
-                <th class="num" data-rsort="r1">1D %${arrow('r1')}</th>
-                <th class="num" data-rsort="r21">21D %${arrow('r21')}</th>
-                <th class="num" data-rsort="rvol">RVOL${arrow('rvol')}</th>
-                <th class="num" data-rsort="rs">RS${arrow('rs')}</th>
-                <th class="num" data-rsort="score">Score${arrow('score')}</th>
-                <th>Structure / Badges</th>
-                <th>Why it appeared</th>
+                ${cols.r1 ? `<th class="num" data-rsort="r1">1D %${arrow('r1')}</th>` : ''}
+                ${cols.r21 ? `<th class="num" data-rsort="r21">21D %${arrow('r21')}</th>` : ''}
+                ${cols.rvol ? `<th class="num" data-rsort="rvol">RVOL${arrow('rvol')}</th>` : ''}
+                ${cols.rs ? `<th class="num" data-rsort="rs">RS${arrow('rs')}</th>` : ''}
+                ${cols.score ? `<th class="num" data-rsort="score">Score${arrow('score')}</th>` : ''}
+                ${cols.badges ? '<th>Signals</th>' : ''}
+                ${cols.why ? '<th>Why it appeared</th>' : ''}
               </tr></thead>
               <tbody>
-                ${filtered.slice(0, state.limit).map(r => `<tr>
-                  <td><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button>${r.name ? `<div class="muted">${BC.esc(r.name.slice(0, 26))}</div>` : ''}</td>
-                  <td class="muted">${BC.esc(r.sector || '—')}</td>
-                  <td class="num">${BC.fmt(r.close, 2)}</td>
-                  <td class="num ${BC.clsSign(r.r1)}">${BC.fmtSigned(r.r1, 1, '%')}</td>
-                  <td class="num ${BC.clsSign(r.r21)}">${BC.fmtSigned(r.r21, 1, '%')}</td>
-                  <td class="num ${r.volExp ? 'bc-pos' : ''}">${BC.finite(r.rvol) ? BC.fmt(r.rvol, 2) + '×' : '—'}</td>
-                  <td class="num"><strong>${r.rs ?? '—'}</strong></td>
-                  <td class="num"><strong>${r.score}</strong></td>
-                  <td>
+                ${filtered.slice(0, state.limit).map(r => `<tr data-pick="${BC.esc(r.symbol)}" class="${selectedRow?.symbol === r.symbol ? 'is-selected' : ''}" style="cursor:pointer">
+                  <td class="smr-nowrap"><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
+                  ${cols.sector ? `<td class="muted smr-nowrap">${BC.esc(r.sector || '—')}</td>` : ''}
+                  <td class="num smr-nowrap">${BC.fmt(r.close, 2)}</td>
+                  ${cols.r1 ? `<td class="num smr-nowrap ${BC.clsSign(r.r1)}">${BC.fmtSigned(r.r1, 1, '%')}</td>` : ''}
+                  ${cols.r21 ? `<td class="num smr-nowrap ${BC.clsSign(r.r21)}">${BC.fmtSigned(r.r21, 1, '%')}</td>` : ''}
+                  ${cols.rvol ? `<td class="num smr-nowrap ${r.volExp ? 'bc-pos' : ''}">${BC.finite(r.rvol) ? BC.fmt(r.rvol, 2) + '×' : '—'}</td>` : ''}
+                  ${cols.rs ? `<td class="num smr-nowrap"><strong>${r.rs ?? '—'}</strong></td>` : ''}
+                  ${cols.score ? `<td class="num smr-nowrap"><strong>${r.score}</strong></td>` : ''}
+                  ${cols.badges ? `<td class="smr-nowrap">
                     ${r.bo ? '<span class="bc-pill pos">BO</span> ' : ''}
                     ${r.approaching ? '<span class="bc-pill info">Ready</span> ' : ''}
                     ${r.failed ? '<span class="bc-pill neg">Fail</span> ' : ''}
@@ -235,20 +340,22 @@
                     ${r.hasSweep ? '<span class="bc-pill warn">Sweep</span> ' : ''}
                     ${r.hasOb ? '<span class="bc-pill">OB</span> ' : ''}
                     ${r.hasFvg ? '<span class="bc-pill">FVG</span>' : ''}
-                  </td>
-                  <td class="muted" style="white-space:normal;min-width:190px;max-width:290px">${BC.esc(r.why)}</td>
-                </tr>`).join('') || '<tr><td colspan="10" class="muted" style="text-align:center;padding:18px">No stocks match the selected filter and sector.</td></tr>'}
+                  </td>` : ''}
+                  ${cols.why ? `<td class="muted" style="white-space:normal;min-width:170px;max-width:260px">${BC.esc(r.why)}</td>` : ''}
+                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">No stocks match the selected presets and filters.</td></tr>`}
               </tbody>
             </table>
           </div>
-          ${filtered.length > state.limit ? `<div style="text-align:center;margin-top:12px"><button type="button" class="bc-btn sm" id="smrMore">Show more (${filtered.length - state.limit} remaining)</button></div>` : ''}
-        </section>
+          ${filtered.length > state.limit ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="smrMore">Show more (${filtered.length - state.limit} remaining)</button></div>` : ''}
+        </div>
+
+        ${renderInspector(selectedRow, snap.watchlist)}
       </div>
     </div>`;
 
-    host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
+    host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); BC.openStock(b.dataset.open); });
+    host.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { state.selected = el.dataset.pick; render(host); });
     host.querySelectorAll('[data-rsec]').forEach(b => b.onclick = () => { state.sector = b.dataset.rsec; state.limit = 60; render(host); });
-    host.querySelector('#smrClearSec')?.addEventListener('click', () => { state.sector = ''; render(host); });
     host.querySelectorAll('[data-rfilt]').forEach(b => b.onclick = () => { state.filter = b.dataset.rfilt; state.limit = 60; render(host); });
     host.querySelectorAll('[data-rsort]').forEach(th => th.onclick = () => {
       const k = th.dataset.rsort;
@@ -256,10 +363,33 @@
       else { state.sortKey = k; state.sortDir = k === 'symbol' ? 1 : -1; }
       render(host);
     });
-    const sr = host.querySelector('#smrSearch');
-    if (sr) sr.oninput = () => { state.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#smrSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
+    host.querySelectorAll('[data-rcol]').forEach(cb => cb.onchange = () => {
+      cols[cb.dataset.rcol] = cb.checked;
+      saveCols();
+      render(host);
+    });
+    host.querySelector('#smrToggleDrawer')?.addEventListener('click', () => { state.drawerOpen = !state.drawerOpen; render(host); });
+    host.querySelector('#smrToggleMovers')?.addEventListener('click', () => { state.showMovers = !state.showMovers; render(host); });
+    host.querySelector('#smrMinRs')?.addEventListener('change', e => { state.minRs = Number(e.target.value) || 0; render(host); });
+    host.querySelector('#smrMinRvol')?.addEventListener('change', e => { state.minRvol = Number(e.target.value) || 0; render(host); });
+    host.querySelector('#smrResetFilters')?.addEventListener('click', () => { state.sector = ''; state.minRs = 0; state.minRvol = 0; state.search = ''; state.filter = 'all'; render(host); });
     host.querySelector('#smrMore')?.addEventListener('click', () => { state.limit += 60; render(host); });
     host.querySelector('#smrOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
+    host.querySelector('#smrWatchBtn')?.addEventListener('click', () => {
+      if (!selectedRow) return;
+      const nowStar = !snap.watchlist.has(selectedRow.symbol);
+      BC.addToWatchlist(selectedRow.symbol, nowStar);
+      BC.toast(`${selectedRow.symbol} ${nowStar ? 'added to' : 'removed from'} watchlist`);
+      render(host);
+    });
+    host.querySelector('#smrResBtn')?.addEventListener('click', () => {
+      if (!selectedRow) return;
+      const hub = BC.getModule('hub');
+      if (hub?.openCompany) hub.openCompany(selectedRow.symbol);
+      else window.BCHub?.open('hub');
+    });
+    const sr = host.querySelector('#smrSearch');
+    if (sr) sr.oninput = () => { state.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#smrSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
   }
 
   BC.register('radar', { render, title: 'Smart Money Radar' });

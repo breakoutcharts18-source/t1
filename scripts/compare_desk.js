@@ -2,8 +2,8 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  const COLORS = ['#0d6e57', '#1a759f', '#c97b12', '#c0394d', '#5c6b73'];
-  const COLORS_DARK = ['#4dd0ad', '#5ec2d8', '#f2bd62', '#f4838d', '#a9bac7'];
+  const COLORS = ['#0284c7', '#0d9488', '#b45309', '#c2394a', '#475569'];
+  const COLORS_DARK = ['#48bfff', '#20c997', '#eab96b', '#f16d78', '#91a0b3'];
   let state = { symbols: [], lookback: 126, asPct: true, showMedian: true };
 
   function ensureDefaults(snap) {

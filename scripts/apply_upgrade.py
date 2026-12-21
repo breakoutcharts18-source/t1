@@ -24,7 +24,12 @@ def install(html):
     css = (folder / 'upgrade.css').read_text(encoding='utf-8')
     if '</head>' not in html or '</body></html>' not in html:
         raise ValueError('Upgrade patch anchors missing (</head> or </body></html>)')
-    html = html.replace('</head>', f'<style id="bcUpgradeCss">{css}</style></head>', 1)
+    fonts = (
+        '<link rel="preconnect" href="https://fonts.googleapis.com">'
+        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+        '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">'
+    )
+    html = html.replace('</head>', f'{fonts}<style id="bcUpgradeCss">{css}</style></head>', 1)
     mc_anchor = "const mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='2026-12-13';"
     if html.count(mc_anchor) == 1:
         html = html.replace(mc_anchor, mc_anchor + 'window.__bcMc={mc:mcFull,date:mcDate};', 1)

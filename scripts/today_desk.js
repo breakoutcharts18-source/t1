@@ -1,4 +1,4 @@
-/* Suite 0: Default Landing Daily Stock Selection Dashboard (#today) */
+/* Institutional Overview Workspace (#today): Market Tape, Shortlists, Watchlist, Sectors & Health */
 (() => {
   'use strict';
   const BC = window.BC;
@@ -6,6 +6,7 @@
   let healthData = null;
   let loadErr = '';
   let loading = false;
+  const ui = { shortlistTab: 'tech', queueTab: 'emerging', sectorTab: 'improving' };
 
   async function loadAll(host) {
     if (loading) return;
@@ -31,9 +32,9 @@
   }
 
   function renderAnalogueLine(ev, base20) {
-    if (!ev || !ev.n) return '<div class="td-meta">Historical analogue: insufficient sample (&lt;25 clean pre-2024 obs).</div>';
+    if (!ev || !ev.n) return '<div class="td-meta">Pre-2024 analogue: insufficient sample (&lt;25 clean obs).</div>';
     return `<div class="td-dna">
-      <strong>Pre-2024 DNA</strong> (<code>${BC.esc(ev.bucket)}</code>, n=${ev.n}, ${BC.esc(ev.match_level)}):
+      <strong>Pre-2024 DNA</strong> <code>${BC.esc(ev.bucket)}</code> (n=${ev.n}, ${BC.esc(ev.match_level)}):
       +20% / 60d <strong>${BC.fmt(ev.hit_20_60d, 1)}%</strong>${base20 != null ? ` (base ${BC.fmt(base20, 1)}%)` : ''}
       · +50% / 120d <strong>${BC.fmt(ev.hit_50_120d, 1)}%</strong>
       · Med 60d <strong class="${BC.clsSign(ev.med_ret_60d)}">${BC.fmtSigned(ev.med_ret_60d, 1, '%')}</strong>
@@ -42,14 +43,14 @@
     </div>`;
   }
 
-  function renderTechCard(p, badgeLabel) {
+  function renderTechRow(p) {
     const setupText = (p.primary_setup || '').replace(/_/g, ' ');
-    return `<article class="td-card">
+    return `<article class="td-dossier">
       <div class="td-card-head">
-        <div>
+        <div class="bc-controls">
           <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
-          <span class="bc-pill pos" style="margin-left:6px">${BC.esc(p.lifecycle || badgeLabel)}</span>
-          <span class="bc-pill info" style="margin-left:4px">${BC.esc(setupText)}</span>
+          <span class="bc-pill pos">${BC.esc(p.lifecycle || 'Technical')}</span>
+          <span class="bc-pill info">${BC.esc(setupText)}</span>
         </div>
         <div class="td-price">
           <strong>₹${BC.fmt(p.close, 2)}</strong>
@@ -62,7 +63,7 @@
         <span>Turn20 <strong>₹${BC.fmt(p.aturn20_cr, 1)} cr</strong></span>
         ${p.deliv20_pct != null ? `<span>Deliv20 <strong>${BC.fmt(p.deliv20_pct, 1)}%</strong> (${BC.fmtSigned(p.deliv_delta_pp, 1, ' pp')})</span>` : ''}
         <span>Pivot <strong>₹${BC.fmt(p.pivot, 2)}</strong></span>
-        <span>Stop ref <strong>₹${BC.fmt(p.stop_ref, 2)}</strong> (-${BC.fmt(p.risk_pct, 1)}%)</span>
+        <span>Stop <strong>₹${BC.fmt(p.stop_ref, 2)}</strong> (-${BC.fmt(p.risk_pct, 1)}%)</span>
       </div>
       <p class="td-text"><strong>Why:</strong> ${BC.esc(p.why)} <strong>Why now:</strong> ${BC.esc(p.why_now)}</p>
       <p class="td-meta"><strong>What changed:</strong> ${BC.esc(p.what_changed)}</p>
@@ -72,19 +73,19 @@
     </article>`;
   }
 
-  function renderFundCard(p) {
+  function renderFundRow(p) {
     const cats = (p.catalysts || []).map(c => {
       const label = `${c.date}: ${c.summary}`;
       return c.url
         ? `<a href="${BC.esc(c.url)}" target="_blank" rel="noopener noreferrer" class="td-link">${BC.esc(label)} ↗</a>`
         : `<span>${BC.esc(label)}</span>`;
     }).join('');
-    return `<article class="td-card">
+    return `<article class="td-dossier">
       <div class="td-card-head">
-        <div>
+        <div class="bc-controls">
           <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
-          <span class="muted" style="font-size:12px;margin-left:6px">${BC.esc(p.name || '')}</span>
-          ${p.turnaround ? '<span class="bc-pill warn" style="margin-left:6px">Turnaround</span>' : ''}
+          <span class="bc-panel-meta">${BC.esc(p.name || '')}</span>
+          ${p.turnaround ? '<span class="bc-pill warn">Turnaround</span>' : ''}
         </div>
         <div class="td-price">
           <strong>${p.close != null ? '₹' + BC.fmt(p.close, 2) : '₹' + BC.fmt(p.mcap_cr, 0) + ' cr'}</strong>
@@ -102,19 +103,19 @@
         ${p.inst_qoq_pp != null ? `<span>FII+DII Δ <strong>${BC.fmtSigned(p.inst_qoq_pp, 2, ' pp')}</strong></span>` : ''}
       </div>
       <p class="td-text"><strong>Why:</strong> ${BC.esc(p.why)} <strong>What changed:</strong> ${BC.esc(p.what_changed)}</p>
-      ${cats ? `<div class="td-cats"><strong>Catalysts (filings):</strong> ${cats}</div>` : ''}
+      ${cats ? `<div class="td-cats"><strong>Filings:</strong> ${cats}</div>` : ''}
       <p class="td-risk"><strong>Risks:</strong> ${BC.esc((p.risks || []).join(' · '))}</p>
-      <p class="td-meta"><strong>Invalidation:</strong> ${BC.esc(p.invalidation)} · <em>Snapshot: ${BC.esc(p.mc_date || '')}</em></p>
+      <p class="td-meta"><strong>Invalidation:</strong> ${BC.esc(p.invalidation)} · Snapshot ${BC.esc(p.mc_date || '')}</p>
     </article>`;
   }
 
-  function renderConfCard(p) {
-    return `<article class="td-card td-conf">
+  function renderConfRow(p) {
+    return `<article class="td-dossier">
       <div class="td-card-head">
-        <div>
+        <div class="bc-controls">
           <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
-          <span class="bc-pill pos" style="margin-left:6px">Confluence</span>
-          <span class="bc-pill info" style="margin-left:4px">${BC.esc((p.primary_setup || '').replace(/_/g, ' '))}</span>
+          <span class="bc-pill pos">Confluence</span>
+          <span class="bc-pill info">${BC.esc((p.primary_setup || '').replace(/_/g, ' '))}</span>
         </div>
         <div class="td-price">
           <strong>₹${BC.fmt(p.close, 2)}</strong>
@@ -125,7 +126,7 @@
         <span>RS <strong>${BC.fmt(p.rs_pct, 0)}</strong></span>
         <span>Sales YoY <strong class="bc-pos">${BC.fmtSigned(p.sales_yoy_pct, 1, '%')}</strong></span>
         <span>PAT YoY <strong class="bc-pos">${p.pat_yoy_pct != null ? BC.fmtSigned(p.pat_yoy_pct, 1, '%') : 'Turnaround'}</strong></span>
-        <span>Stop ref <strong>₹${BC.fmt(p.stop_ref, 2)}</strong> (-${BC.fmt(p.risk_pct, 1)}%)</span>
+        <span>Stop <strong>₹${BC.fmt(p.stop_ref, 2)}</strong> (-${BC.fmt(p.risk_pct, 1)}%)</span>
       </div>
       <p class="td-text"><strong>Why:</strong> ${BC.esc(p.why)} <strong>Why now:</strong> ${BC.esc(p.why_now)}</p>
       ${renderAnalogueLine(p.historical_evidence, null)}
@@ -137,23 +138,27 @@
   function render(host) {
     if (!picksData && !loadErr) {
       host.innerHTML = `<div class="bc-page">
-        <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA · Daily Decision System</div><h1>Today's Stock Selection Dashboard</h1></div></div>
-        <div class="bc-empty">Loading automated EOD stock selections and data health…</div>
+        <div class="bc-page-head"><div><div class="bc-eyebrow">Overview · Project ALPHA</div><h1>Market Overview</h1></div></div>
+        <div class="bc-panel" style="display:grid;gap:10px">
+          <div class="bc-skel" style="width:42%"></div>
+          <div class="bc-skel" style="width:100%;height:54px"></div>
+          <div class="bc-skel" style="width:88%;height:34px"></div>
+        </div>
       </div>`;
       loadAll(host);
       return;
     }
 
     const actions = `<div class="bc-head-actions">
-      <button type="button" class="bc-btn" id="tdRefreshBtn">Refresh Snapshot</button>
-      <button type="button" class="bc-btn" id="tdOpenScreener">Open Chart Screener</button>
-      <button type="button" class="bc-btn primary" id="tdOpenAlpha">ALPHA Lab</button>
+      <button type="button" class="bc-btn" id="tdRefreshBtn">Refresh</button>
+      <button type="button" class="bc-btn" id="tdOpenRadar">Open Radar</button>
+      <button type="button" class="bc-btn primary" id="tdOpenChart">Chart Terminal</button>
     </div>`;
 
     if (!picksData) {
       host.innerHTML = `<div class="bc-page">
-        <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA</div><h1>Today's Stock Selection Dashboard</h1></div>${actions}</div>
-        <div class="bc-note warn"><strong>Automated daily picks unavailable (${BC.esc(loadErr)}).</strong> Zero synthetic placeholder picks are shown. The scheduled GitHub Actions workflow generates <code>data/daily_picks.json</code> after market hours. You can still browse the Screener terminal, ALPHA Lab, and Research Hub.</div>
+        <div class="bc-page-head"><div><div class="bc-eyebrow">Overview · Project ALPHA</div><h1>Market Overview</h1></div>${actions}</div>
+        <div class="bc-note warn"><strong>Automated daily picks unavailable (${BC.esc(loadErr)}).</strong> Zero synthetic placeholder picks are shown. The scheduled GitHub Actions workflow generates <code>data/daily_picks.json</code> after market hours. Browse Chart, Radar, Markets, or Research using loaded data.</div>
       </div>`;
       bindNav(host);
       return;
@@ -172,6 +177,24 @@
     const dh = d.data_health || {};
     const isStale = d.data_status !== 'FRESH';
 
+    const snap = BC.snapshot();
+    const watchSyms = [...(snap.watchlist || [])];
+    const watchRows = watchSyms.map(sym => snap.metricsMap?.get(sym)).filter(Boolean);
+
+    const shortlistBody =
+      ui.shortlistTab === 'fund'
+        ? (fund.picks.length ? `<div class="td-dossier-list">${fund.picks.map(renderFundRow).join('')}</div>` : '<div class="bc-empty">No qualifying fundamental transformations in current snapshot.</div>')
+        : ui.shortlistTab === 'conf'
+        ? (conf.picks.length ? `<div class="td-dossier-list">${conf.picks.map(renderConfRow).join('')}</div>` : '<div class="bc-empty">Zero symbols cleared both Technical and Fundamental gates on this session.</div>')
+        : (tech.picks.length ? `<div class="td-dossier-list">${tech.picks.map(renderTechRow).join('')}</div>` : `<div class="bc-empty"><strong>No high-conviction technical opportunities today.</strong> ${BC.esc(tech.message || 'Capital preservation takes priority over forced trades.')}</div>`);
+
+    const shortlistNote =
+      ui.shortlistTab === 'fund'
+        ? (fund.note || `MCapital snapshot ${fund.mc_date || '—'} · ${fund.eligible_count || 0} qualified`)
+        : ui.shortlistTab === 'conf'
+        ? (conf.message || 'Symbols independently supported by both Technical and Fundamental Alpha gates.')
+        : (tech.message || '');
+
     const histRows = Object.entries(hist.horizons || {}).map(([hk, v]) => `<tr>
       <td><strong>${BC.esc(hk)}</strong></td>
       <td class="num">${v.n}</td>
@@ -179,166 +202,165 @@
       <td class="num">${BC.fmt(v.hit_pos_pct, 1)}%</td>
     </tr>`).join('');
 
+    const secList = ui.sectorTab === 'weakening' ? (sec.weakening || []) : (sec.improving || []);
+
     host.innerHTML = `<div class="bc-page td-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Project ALPHA · Automated EOD Selection · ${BC.esc(d.session_date || 'No live session')} · ${BC.esc(d.model_version || '')}</div>
-          <h1>Today's Stock Selection Dashboard</h1>
-          <p class="bc-sub">Evidence-driven Indian NSE cash-equity shortlists generated automatically server-side after market hours. Click any symbol to inspect its full chart, Smart Money Structure, filings, and trade plan.</p>
+          <div class="bc-eyebrow">NSE Cash Equities · Session ${BC.esc(d.session_date || '—')} · ${BC.esc(d.model_version || '')}</div>
+          <h1>Market Overview</h1>
+          <p class="bc-sub">Liquid-500 regime breadth, automated end-of-day shortlists, sector momentum, and your watchlist at a glance.</p>
         </div>
         ${actions}
       </div>
 
       ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(d.data_status)}:</strong> ${BC.esc(d.stale_warning || 'Latest session is stale or unavailable.')}</div>` : ''}
 
-      <!-- 1. Current Market Environment -->
-      <section class="bc-panel">
-        <div class="bc-panel-head">
-          <h2>1. Current Market Environment</h2>
-          <span class="bc-pill ${regCls}">${BC.esc(reg.label || 'Unknown')}</span>
+      <!-- Market Tape Strip (Strict Verified Data — Zero Fabricated Index Quotes) -->
+      <section class="td-tape" aria-label="Market regime and breadth tape">
+        <div class="td-tape-cell">
+          <small>Market Regime</small>
+          <strong class="${regCls === 'pos' ? 'bc-pos' : regCls === 'neg' ? 'bc-neg' : ''}">${BC.esc(reg.label || 'Unknown')}</strong>
+          <span>${BC.esc(reg.guidance || '—')}</span>
         </div>
-        <div class="bc-kpis">
-          <div class="bc-kpi"><small>Above 20 DMA</small><strong>${BC.fmt(reg.pct_abv20, 1)}%</strong><span>5D thrust ${BC.fmtSigned(reg.chg_abv20_5d_pp, 1, ' pp')}</span></div>
-          <div class="bc-kpi"><small>Above 50 DMA</small><strong>${BC.fmt(reg.pct_abv50, 1)}%</strong><span>Swing trend health</span></div>
-          <div class="bc-kpi"><small>Above 200 DMA</small><strong>${BC.fmt(reg.pct_abv200, 1)}%</strong><span>Primary regime</span></div>
-          <div class="bc-kpi"><small>Near 52W High / ≥30% Off</small><strong>${BC.fmt(reg.pct_near_52wh, 1)}% / ${BC.fmt(reg.pct_dd30, 1)}%</strong><span>Liquid-500 breadth</span></div>
-          <div class="bc-kpi"><small>Median 21D / 5D</small><strong class="${BC.clsSign(reg.med_ret21_pct)}">${BC.fmtSigned(reg.med_ret21_pct, 1, '%')}</strong><span>5D ${BC.fmtSigned(reg.med_ret5_pct, 1, '%')}</span></div>
+        <div class="td-tape-cell">
+          <small>Above 20 DMA</small>
+          <strong>${BC.fmt(reg.pct_abv20, 1)}%</strong>
+          <span>5D thrust ${BC.fmtSigned(reg.chg_abv20_5d_pp, 1, ' pp')}</span>
         </div>
-        <p class="td-meta" style="margin-top:10px"><strong>Exposure guidance:</strong> ${BC.esc(reg.guidance || '—')}</p>
+        <div class="td-tape-cell">
+          <small>Above 50 / 200 DMA</small>
+          <strong>${BC.fmt(reg.pct_abv50, 1)}% <span class="bc-flat">/</span> ${BC.fmt(reg.pct_abv200, 1)}%</strong>
+          <span>Swing &amp; primary trend</span>
+        </div>
+        <div class="td-tape-cell">
+          <small>52W Hi / ≥30% Off</small>
+          <strong>${BC.fmt(reg.pct_near_52wh, 1)}% <span class="bc-flat">/</span> ${BC.fmt(reg.pct_dd30, 1)}%</strong>
+          <span>Liquid-500 breadth</span>
+        </div>
+        <div class="td-tape-cell">
+          <small>Median 21D / 5D</small>
+          <strong class="${BC.clsSign(reg.med_ret21_pct)}">${BC.fmtSigned(reg.med_ret21_pct, 1, '%')}</strong>
+          <span>5D ${BC.fmtSigned(reg.med_ret5_pct, 1, '%')}</span>
+        </div>
+        <div class="td-tape-cell td-index-unavail">
+          <small>Nifty 50 · Sensex · Bank Nifty</small>
+          <strong>No index feed configured</strong>
+          <span>Unbundled · never fabricated</span>
+        </div>
       </section>
 
-      <!-- 2. Today's Best Technical Opportunities -->
-      <section class="bc-panel">
-        <div class="bc-panel-head">
-          <h2>2. Today's Best Technical Opportunities (0–5)</h2>
-          <span class="bc-pill ${tech.picks.length ? 'pos' : 'warn'}">${BC.esc(tech.status || 'EMPTY')}</span>
-        </div>
-        <p class="td-meta" style="margin-bottom:10px">${BC.esc(tech.message || '')}</p>
-        ${tech.picks.length
-          ? `<div class="td-grid">${tech.picks.map(p => renderTechCard(p, 'Technical')).join('')}</div>`
-          : `<div class="bc-empty"><strong>NO HIGH-CONVICTION OPPORTUNITIES TODAY.</strong> ${BC.esc(tech.message || 'Capital preservation takes priority over forced trades.')}</div>`}
-      </section>
-
-      <!-- 3. Today's Best Fundamental Opportunities -->
-      <section class="bc-panel">
-        <div class="bc-panel-head">
-          <h2>3. Today's Best Fundamental Opportunities (0–5)</h2>
-          <span class="bc-panel-meta">Snapshot ${BC.esc(fund.mc_date || '—')} · ${fund.eligible_count || 0} qualified</span>
-        </div>
-        <p class="td-meta" style="margin-bottom:10px">${BC.esc(fund.note || 'Contemporary business transformations — strictly excluded from pre-2024 historical backtests.')}</p>
-        ${fund.picks.length
-          ? `<div class="td-grid">${fund.picks.map(renderFundCard).join('')}</div>`
-          : `<div class="bc-empty">No qualifying fundamental transformations found in current snapshot.</div>`}
-      </section>
-
-      <!-- 4. High-Confluence Opportunities -->
-      <section class="bc-panel">
-        <div class="bc-panel-head">
-          <h2>4. High-Confluence Opportunities (Technical + Fundamental)</h2>
-          <span class="bc-pill ${conf.picks.length ? 'pos' : 'info'}">${conf.picks.length} pick(s)</span>
-        </div>
-        <p class="td-meta" style="margin-bottom:10px">${BC.esc(conf.message || '')}</p>
-        ${conf.picks.length
-          ? `<div class="td-grid">${conf.picks.map(renderConfCard).join('')}</div>`
-          : `<div class="bc-empty">Zero stocks cleared both Technical and Fundamental Alpha gates simultaneously on this session.</div>`}
-      </section>
-
-      <!-- 5 & 6: Emerging Before Breakout + Recently Invalidated -->
+      <!-- Main Split Analytical Layout -->
       <div class="bc-grid-2">
-        <section class="bc-panel">
-          <div class="bc-panel-head"><h2>5. Emerging Before Breakout</h2><span class="bc-panel-meta">${emerging.length} forming</span></div>
-          ${emerging.length ? `<div class="bc-table-wrap"><table class="bc-table">
-            <thead><tr><th>Symbol</th><th>Stage</th><th class="num">Close ₹</th><th class="num">RS</th><th class="num">10D Rng</th><th class="num">Off 52W</th></tr></thead>
-            <tbody>${emerging.map(p => `<tr>
-              <td><button type="button" class="bc-link-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button></td>
-              <td><span class="bc-pill info">${BC.esc(p.lifecycle)}</span></td>
-              <td class="num">${BC.fmt(p.close, 2)}</td>
-              <td class="num"><strong>${BC.fmt(p.rs_pct, 0)}</strong></td>
-              <td class="num">${BC.fmt(p.rng10_pct, 1)}%</td>
-              <td class="num">${BC.fmtSigned(p.off_hi252_pct, 1, '%')}</td>
-            </tr>`).join('')}</tbody>
-          </table></div>` : `<div class="bc-empty">No emerging pre-breakout bases flagged today.</div>`}
-        </section>
+        <!-- Left: Tabbed Shortlists + Forward Ledger -->
+        <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+          <section class="bc-panel">
+            <div class="bc-panel-head">
+              <h2>Automated Daily Shortlists</h2>
+              <div class="bc-tabs" role="tablist">
+                <button type="button" class="${ui.shortlistTab === 'tech' ? 'active' : ''}" data-tdtab="tech">Technical (${tech.picks.length})</button>
+                <button type="button" class="${ui.shortlistTab === 'fund' ? 'active' : ''}" data-tdtab="fund">Fundamental (${fund.picks.length})</button>
+                <button type="button" class="${ui.shortlistTab === 'conf' ? 'active' : ''}" data-tdtab="conf">Confluence (${conf.picks.length})</button>
+              </div>
+            </div>
+            ${shortlistNote ? `<p class="td-meta" style="margin-bottom:10px">${BC.esc(shortlistNote)}</p>` : ''}
+            ${shortlistBody}
+          </section>
 
-        <section class="bc-panel">
-          <div class="bc-panel-head"><h2>6. Recently Removed / Failed Breakouts</h2><span class="bc-panel-meta">Strictly excluded from picks</span></div>
-          ${failed.length ? `<div class="bc-table-wrap"><table class="bc-table">
-            <thead><tr><th>Symbol</th><th class="num">Close ₹</th><th class="num">Pivot ₹</th><th class="num">Off Piv</th><th class="num">RS</th></tr></thead>
-            <tbody>${failed.map(p => `<tr>
-              <td><button type="button" class="bc-link-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button></td>
-              <td class="num">${BC.fmt(p.close, 2)}</td>
-              <td class="num">${BC.fmt(p.pivot, 2)}</td>
-              <td class="num bc-neg">${BC.fmtSigned(p.off_pivot_pct, 1, '%')}</td>
-              <td class="num">${BC.fmt(p.rs_pct, 0)}</td>
-            </tr>`).join('')}</tbody>
-          </table></div>` : `<div class="bc-empty">Zero recent failed breakouts detected on latest session.</div>`}
-        </section>
+          <section class="bc-panel">
+            <div class="bc-panel-head">
+              <h2>Forward Selection Ledger</h2>
+              <span class="bc-panel-meta">${hist.total_recorded || 0} recorded · ${hist.dates_tracked || 0} session(s)</span>
+            </div>
+            ${histRows ? `<div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Horizon</th><th class="num">Resolved N</th><th class="num">Median Return</th><th class="num">Hit &gt;0%</th></tr></thead>
+              <tbody>${histRows}</tbody>
+            </table></div>` : `<div class="bc-note">Immutable ledger initialized (${hist.total_recorded || 0} recorded). Horizon outcomes populate automatically once 5–252 subsequent trading sessions complete.</div>`}
+          </section>
+        </div>
+
+        <!-- Right: Watchlist + Sector Leadership + Emerging / Invalidated -->
+        <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+          <section class="bc-panel">
+            <div class="bc-panel-head">
+              <h2>Watchlist Movements</h2>
+              <span class="bc-panel-meta">${watchRows.length} starred · ${snap.isDemo ? 'Sample' : BC.esc(snap.latest || 'EOD')}</span>
+            </div>
+            ${watchRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Symbol</th><th class="num">Close ₹</th><th class="num">1D %</th><th class="num">RS</th></tr></thead>
+              <tbody>${watchRows.slice(0, 8).map(x => `<tr>
+                <td><button type="button" class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button></td>
+                <td class="num">${BC.fmt(x.close, 2)}</td>
+                <td class="num ${BC.clsSign(x.change)}">${BC.fmtSigned(x.change, 2, '%')}</td>
+                <td class="num"><strong>${x.rs ?? '—'}</strong></td>
+              </tr>`).join('')}</tbody>
+            </table></div>` : `<div class="bc-note">No starred symbols yet in the active browser tape. Star stocks in Chart or Radar to track them here.</div>`}
+          </section>
+
+          <section class="bc-panel">
+            <div class="bc-panel-head">
+              <h2>Sector Leadership</h2>
+              <div class="bc-controls">
+                <div class="bc-tabs" role="tablist">
+                  <button type="button" class="${ui.sectorTab === 'improving' ? 'active' : ''}" data-tdsec="improving">Improving</button>
+                  <button type="button" class="${ui.sectorTab === 'weakening' ? 'active' : ''}" data-tdsec="weakening">Weakening</button>
+                </div>
+                <button type="button" class="bc-btn sm" id="tdOpenSectors">RRG →</button>
+              </div>
+            </div>
+            ${secList.length ? `<div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Industry</th><th class="num">Cos</th><th class="num">Sales</th><th class="num">PAT</th><th class="num">P/E</th></tr></thead>
+              <tbody>${secList.slice(0, 8).map(s => `<tr>
+                <td><strong>${BC.esc(s.name)}</strong></td>
+                <td class="num muted">${s.companies}</td>
+                <td class="num ${BC.clsSign(s.medianSalesGrowth)}">${BC.fmtSigned(s.medianSalesGrowth, 1, '%')}</td>
+                <td class="num ${BC.clsSign(s.medianProfitGrowth)}">${BC.fmtSigned(s.medianProfitGrowth, 1, '%')}</td>
+                <td class="num">${BC.fmt(s.medianPe, 1)}×</td>
+              </tr>`).join('')}</tbody>
+            </table></div>` : '<div class="bc-empty">No industry groups available.</div>'}
+          </section>
+
+          <section class="bc-panel">
+            <div class="bc-panel-head">
+              <h2>Pipeline &amp; Invalidations</h2>
+              <div class="bc-tabs" role="tablist">
+                <button type="button" class="${ui.queueTab === 'emerging' ? 'active' : ''}" data-tdq="emerging">Emerging (${emerging.length})</button>
+                <button type="button" class="${ui.queueTab === 'failed' ? 'active' : ''}" data-tdq="failed">Failed (${failed.length})</button>
+              </div>
+            </div>
+            ${ui.queueTab === 'failed'
+              ? (failed.length ? `<div class="bc-table-wrap"><table class="bc-table">
+                  <thead><tr><th>Symbol</th><th class="num">Close ₹</th><th class="num">Off Piv</th><th class="num">RS</th></tr></thead>
+                  <tbody>${failed.slice(0, 10).map(p => `<tr>
+                    <td><button type="button" class="bc-link-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button></td>
+                    <td class="num">${BC.fmt(p.close, 2)}</td>
+                    <td class="num bc-neg">${BC.fmtSigned(p.off_pivot_pct, 1, '%')}</td>
+                    <td class="num">${BC.fmt(p.rs_pct, 0)}</td>
+                  </tr>`).join('')}</tbody>
+                </table></div>` : '<div class="bc-note">Zero recent failed breakouts detected.</div>')
+              : (emerging.length ? `<div class="bc-table-wrap"><table class="bc-table">
+                  <thead><tr><th>Symbol</th><th>Stage</th><th class="num">RS</th><th class="num">10D</th><th class="num">52W</th></tr></thead>
+                  <tbody>${emerging.slice(0, 10).map(p => `<tr>
+                    <td><button type="button" class="bc-link-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button></td>
+                    <td><span class="bc-pill info">${BC.esc(p.lifecycle)}</span></td>
+                    <td class="num"><strong>${BC.fmt(p.rs_pct, 0)}</strong></td>
+                    <td class="num">${BC.fmt(p.rng10_pct, 1)}%</td>
+                    <td class="num">${BC.fmtSigned(p.off_hi252_pct, 1, '%')}</td>
+                  </tr>`).join('')}</tbody>
+                </table></div>` : '<div class="bc-note">No emerging bases flagged today.</div>')}
+          </section>
+        </div>
       </div>
 
-      <!-- 7. Leading & Improving Sectors -->
-      <section class="bc-panel">
-        <div class="bc-panel-head">
-          <h2>7. Leading &amp; Improving Sectors</h2>
-          <button type="button" class="bc-btn sm" id="tdOpenSectors">Price Rotation RRG →</button>
-        </div>
-        <p class="td-meta" style="margin-bottom:8px">${BC.esc(sec.note || '')}</p>
-        <div class="bc-grid-2">
-          <div>
-            <div class="td-subhead bc-pos">Improving Industries</div>
-            ${(sec.improving || []).length ? `<div class="bc-table-wrap"><table class="bc-table">
-              <thead><tr><th>Industry</th><th class="num">Cos</th><th class="num">Med Sales</th><th class="num">Med PAT</th><th class="num">Med P/E</th></tr></thead>
-              <tbody>${sec.improving.map(s => `<tr>
-                <td><strong>${BC.esc(s.name)}</strong></td>
-                <td class="num">${s.companies}</td>
-                <td class="num bc-pos">${BC.fmtSigned(s.medianSalesGrowth, 1, '%')}</td>
-                <td class="num ${BC.clsSign(s.medianProfitGrowth)}">${BC.fmtSigned(s.medianProfitGrowth, 1, '%')}</td>
-                <td class="num">${BC.fmt(s.medianPe, 1)}×</td>
-              </tr>`).join('')}</tbody>
-            </table></div>` : '<div class="bc-empty">None available.</div>'}
-          </div>
-          <div>
-            <div class="td-subhead bc-neg">Weakening Industries</div>
-            ${(sec.weakening || []).length ? `<div class="bc-table-wrap"><table class="bc-table">
-              <thead><tr><th>Industry</th><th class="num">Cos</th><th class="num">Med Sales</th><th class="num">Med PAT</th><th class="num">Med P/E</th></tr></thead>
-              <tbody>${sec.weakening.map(s => `<tr>
-                <td><strong>${BC.esc(s.name)}</strong></td>
-                <td class="num">${s.companies}</td>
-                <td class="num bc-neg">${BC.fmtSigned(s.medianSalesGrowth, 1, '%')}</td>
-                <td class="num ${BC.clsSign(s.medianProfitGrowth)}">${BC.fmtSigned(s.medianProfitGrowth, 1, '%')}</td>
-                <td class="num">${BC.fmt(s.medianPe, 1)}×</td>
-              </tr>`).join('')}</tbody>
-            </table></div>` : '<div class="bc-empty">None flagged.</div>'}
-          </div>
-        </div>
-      </section>
-
-      <!-- 8. Historical Performance of Previous Selections -->
-      <section class="bc-panel">
-        <div class="bc-panel-head">
-          <h2>8. Historical Performance of Previous Selections (Immutable Ledger)</h2>
-          <span class="bc-panel-meta">${hist.total_recorded || 0} recorded · ${hist.dates_tracked || 0} session(s)</span>
-        </div>
-        <p class="td-meta" style="margin-bottom:8px">${BC.esc(hist.policy || '')}</p>
-        ${histRows ? `<div class="bc-table-wrap"><table class="bc-table">
-          <thead><tr><th>Horizon</th><th class="num">Resolved N</th><th class="num">Median Return</th><th class="num">Hit &gt;0%</th></tr></thead>
-          <tbody>${histRows}</tbody>
-        </table></div>` : `<div class="bc-empty">Forward ledger initialized (${hist.total_recorded || 0} recorded). Horizon outcomes populate automatically once 5–252 subsequent trading sessions complete.</div>`}
-      </section>
-
-      <!-- 9. Data Freshness & System Health -->
-      <section class="bc-panel">
-        <div class="bc-panel-head">
-          <h2>9. Data Freshness &amp; System Health</h2>
-          <span class="bc-pill ${dh.ok && !isStale && (!healthData || healthData.all_gates_passed) ? 'pos' : 'warn'}">${dh.ok && !isStale ? 'VERIFIED' : BC.esc(d.data_status)}</span>
-        </div>
-        <div class="bc-kpis">
-          <div class="bc-kpi"><small>Daily EOD Source</small><strong style="font-size:15px">${BC.esc(dh.latest_session || '—')}</strong><span>${dh.eq_symbols || 0} EQ symbols · age ${dh.age_days ?? '—'}d · ${dh.delivery_available ? 'Delivery-% ON' : 'Delivery-% OFF'}</span></div>
-          <div class="bc-kpi"><small>Fundamentals Snapshot</small><strong style="font-size:15px">${BC.esc(dh.mc_date || '—')}</strong><span>MCapital export (contemporary only)</span></div>
-          <div class="bc-kpi"><small>Pre-2024 Analogue Index</small><strong style="font-size:15px">${dh.analogues_loaded ? (dh.analogues_obs || 0).toLocaleString('en-IN') : 'OFF'}</strong><span>Holdout ${BC.esc(dh.analogues_holdout_sealed || '2024-01-01')} sealed</span></div>
-          <div class="bc-kpi"><small>Research Archive Gates</small><strong class="${healthData?.all_gates_passed ? 'bc-pos' : ''}" style="font-size:15px">${healthData ? (healthData.all_gates_passed ? 'ALL PASSED' : 'ATTENTION') : 'PENDING'}</strong><span>${healthData ? `Last ${BC.esc(healthData.coverage?.last_verified_session)} · Deliv ${BC.fmt(healthData.delivery?.eq_join_coverage_pct, 1)}%` : 'See ALPHA Lab'}</span></div>
-        </div>
-        <p class="td-meta" style="margin-top:8px">Provider: ${BC.esc(dh.provider || '—')} · Skipped bad rows: ${dh.bad_rows_skipped || 0} · Corp-action resets: ${dh.action_resets || 0}. Zero raw private datasets published. No automated brokerage execution.</p>
-      </section>
+      <!-- Compact System Health & Provenance Strip -->
+      <footer class="td-health-strip">
+        <span><span class="bc-pill ${dh.ok && !isStale ? 'pos' : 'warn'}" style="margin-right:6px">${dh.ok && !isStale ? 'VERIFIED' : BC.esc(d.data_status)}</span>
+          EOD <strong>${BC.esc(dh.latest_session || '—')}</strong> · ${dh.eq_symbols || 0} EQ symbols · ${dh.delivery_available ? 'Delivery-% ON' : 'Delivery-% OFF'}</span>
+        <span>Fundamentals: <strong>${BC.esc(dh.mc_date || '—')}</strong> (MCapital)</span>
+        <span>Analogues: <strong>${dh.analogues_loaded ? (dh.analogues_obs || 0).toLocaleString('en-IN') : 'OFF'}</strong> (2024+ sealed)</span>
+        <span>Archive Gates: <strong class="${healthData?.all_gates_passed ? 'bc-pos' : ''}">${healthData ? (healthData.all_gates_passed ? 'ALL PASSED' : 'ATTENTION') : 'PENDING'}</strong></span>
+        <button type="button" class="bc-btn sm" id="tdOpenAlpha">ALPHA Lab →</button>
+      </footer>
     </div>`;
 
     bindNav(host);
@@ -346,11 +368,15 @@
 
   function bindNav(host) {
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (b.dataset.open) BC.openStock(b.dataset.open); });
+    host.querySelectorAll('[data-tdtab]').forEach(b => b.onclick = () => { ui.shortlistTab = b.dataset.tdtab; render(host); });
+    host.querySelectorAll('[data-tdsec]').forEach(b => b.onclick = () => { ui.sectorTab = b.dataset.tdsec; render(host); });
+    host.querySelectorAll('[data-tdq]').forEach(b => b.onclick = () => { ui.queueTab = b.dataset.tdq; render(host); });
     host.querySelector('#tdRefreshBtn')?.addEventListener('click', () => { picksData = null; healthData = null; loadErr = ''; loadAll(host); });
-    host.querySelector('#tdOpenScreener')?.addEventListener('click', () => window.BCHub?.close(true));
+    host.querySelector('#tdOpenChart')?.addEventListener('click', () => window.BCHub?.close(true));
+    host.querySelector('#tdOpenRadar')?.addEventListener('click', () => window.BCHub?.open('radar'));
     host.querySelector('#tdOpenAlpha')?.addEventListener('click', () => window.BCHub?.open('alpha'));
     host.querySelector('#tdOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
   }
 
-  BC.register('today', { render, title: 'Today' });
+  BC.register('today', { render, title: 'Overview' });
 })();
