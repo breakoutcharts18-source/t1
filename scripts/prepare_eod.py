@@ -1,0 +1,150 @@
+"""Prepare the terminal's canonical EOD input from NSE cash-market reports.
+
+Historical warm-up comes from a public mirror of NSE's published full bhavcopy.
+The newest available session is independently refreshed from NSE's own archive.
+Only raw, unadjusted EQ OHLCV is emitted; corporate-action adjustment is not implied.
+"""
+import csv
+import datetime as dt
+import io
+import json
+import pathlib
+import re
+import sys
+import urllib.error
+import urllib.request
+import zipfile
+
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+UA = "BreakoutCharts-EOD/1.0 (+https://breakoutcharts18-source.github.io/t1/)"
+FIELDS = ("SYMBOL", "SERIES", "DATE1", "OPEN_PRICE", "HIGH_PRICE",
+          "LOW_PRICE", "CLOSE_PRICE", "TTL_TRD_QNTY")
+MIN_SYMBOLS = 1000
+HISTORY = 300
+
+
+def read_csv(raw, expected_date):
+    text = raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or not set(FIELDS).issubset(set(reader.fieldnames)):
+        raise ValueError("Unexpected NSE full-bhavcopy columns")
+    result = {}
+    for row in reader:
+        if (row.get("SERIES") or "").strip().upper() != "EQ":
+            continue
+        symbol = (row.get("SYMBOL") or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9&_.-]{1,40}", symbol):
+            continue
+        day = dt.datetime.strptime((row.get("DATE1") or "").strip(), "%d-%b-%Y").date().isoformat()
+        if day != expected_date:
+            raise ValueError("Bhavcopy trading date mismatch")
+        o, h, l, c, v = [float((row.get(k) or "").replace(",", "")) for k in
+                         ("OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE", "TTL_TRD_QNTY")]
+        if not all(map(lambda x: x == x and abs(x) != float("inf"), (o, h, l, c, v))):
+            continue
+        if min(o, h, l, c) <= 0 or l > min(o, c) or h < max(o, c) or v < 0:
+            continue
+        if symbol in result:
+            raise ValueError("Duplicate EQ symbol: " + symbol)
+        result[symbol] = [expected_date, o, h, l, c, v]
+    if len(result) < MIN_SYMBOLS:
+        raise ValueError("Insufficient EQ coverage: " + str(len(result)))
+    return result
+
+
+def fetch_official(day):
+    name = "sec_bhavdata_full_" + day[8:10] + day[5:7] + day[:4] + ".csv"
+    for host in ("nsearchives.nseindia.com", "archives.nseindia.com"):
+        url = "https://" + host + "/products/content/" + name
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/csv"})
+        try:
+            with urllib.request.urlopen(req, timeout=18) as response:
+                raw = response.read(12_000_001)
+            if len(raw) > 12_000_000:
+                raise ValueError("NSE report exceeds size limit")
+            return read_csv(raw, day), url
+        except Exception as exc:
+            print("Official NSE refresh unavailable:", host, type(exc).__name__)
+    return None, None
+
+
+def build(repo, destination):
+    repo = pathlib.Path(repo)
+    bhav = repo / "bhav"
+    index_path = bhav / "index.json"
+    if not bhav.is_dir() or not index_path.is_file():
+        raise ValueError("Public NSE-report mirror checkout is incomplete")
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    dates = sorted(set(index.get("dates", [])))
+    holidays = set(index.get("holidays", []))
+    today = dt.datetime.now(IST).date()
+    # Do not accept future dates or dates older than four calendar days.
+    dates = [d for d in dates if re.fullmatch(r"20\\d\\d-\\d\\d-\\d\\d", d)
+             and dt.date.fromisoformat(d) <= today]
+    if not dates:
+        raise ValueError("No dated cash-market sessions in source index")
+
+    files = {}
+    for day in dates:
+        name = "sec_bhavdata_full_" + day[8:10] + day[5:7] + day[:4] + ".csv"
+        path = bhav / name
+        if path.is_file():
+            files[day] = path.read_bytes()
+    if len(files) < HISTORY:
+        raise ValueError("Insufficient historical warm-up files: " + str(len(files)))
+
+    latest = max(files)
+    # Refresh the latest mirrored session directly from NSE. If NSE has not
+    # published it yet, retain the last validated mirror session and its date.
+    official, official_url = fetch_official(latest)
+    if official is not None:
+        latest_rows = official
+        source = "NSE official archive; historical warm-up from public NSE-report mirror"
+    else:
+        latest_rows = read_csv(files[latest], latest)
+        source = "Public NSE-report mirror (NSE full-bhavcopy format); official refresh unavailable"
+
+    histories = {}
+    selected = dates[-HISTORY:]
+    for day in selected:
+        if day == latest:
+            rows = latest_rows
+        elif day in files:
+            rows = read_csv(files[day], day)
+        else:
+            continue
+        for symbol, row in rows.items():
+            histories.setdefault(symbol, []).append(row)
+
+    histories = {s: rows[-HISTORY:] for s, rows in histories.items()
+                 if len(rows) >= 274 and rows[-1][0] == latest}
+    active = sum(1 for rows in histories.values() if rows[-1][0] == latest)
+    if len(histories) < MIN_SYMBOLS or active < MIN_SYMBOLS:
+        raise ValueError("Insufficient complete histories: " + str(len(histories)))
+    if (today - dt.date.fromisoformat(latest)).days > 4:
+        raise ValueError("Latest available EOD session is stale: " + latest)
+
+    payload = {
+        "format": "breakouts-eod-v1",
+        "source": source,
+        "adjusted": False,
+        "data": histories,
+        "provenance": {
+            "latest_session": latest,
+            "official_refresh": bool(official_url),
+            "official_url": official_url,
+            "history_source": "SandeepMandhan/ekdost-nse-data public mirror of NSE full bhavcopy reports",
+            "history_sessions": len(selected),
+            "symbols_with_274_sessions": len(histories)
+        }
+    }
+    pathlib.Path(destination).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(destination).write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    print("Prepared canonical EOD:", latest, len(histories), "symbols;",
+          "official NSE refresh" if official_url else "mirror fallback")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: prepare_eod.py <public-market-checkout> <output.json>")
+    build(sys.argv[1], sys.argv[2])
