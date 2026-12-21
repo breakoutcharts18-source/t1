@@ -94,35 +94,41 @@
     bar.setAttribute('aria-label', 'Primary navigation');
     bar.innerHTML = `
       <div class="hub-group">
-        <div class="hub-group-label hub-desktop-only">Market</div>
-        <button type="button" class="hub-btn" data-hub="today" title="Overview" aria-label="Overview market summary">${ICONS.today}<span>Overview</span></button>
-        <button type="button" class="hub-btn" data-hub="sectors" title="Markets & Sectors" aria-label="Markets and Sector Intelligence">${ICONS.sectors}<span>Markets</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="flows" title="FII / DII" aria-label="FII and DII flows">${ICONS.flows}<span>FII / DII</span></button>
+        <div class="hub-group-label hub-desktop-only">Overview</div>
+        <button type="button" class="hub-btn" data-hub="today" title="Market Overview" aria-label="Market overview dashboard">${ICONS.today}<span>Overview</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="briefing" title="Daily Briefing" aria-label="Daily market briefing">${ICONS.briefing}<span>Briefing</span></button>
+      </div>
+      <div class="hub-group">
+        <div class="hub-group-label hub-desktop-only">Market Intelligence</div>
+        <button type="button" class="hub-btn" data-hub="sectors" title="Markets & Sector Rotation" aria-label="Markets and sector intelligence">${ICONS.sectors}<span>Markets</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="flows" title="FII / DII Flows" aria-label="FII and DII flows">${ICONS.flows}<span>Flows</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="events" title="Corporate Events" aria-label="Corporate events calendar">${ICONS.events}<span>Events</span></button>
       </div>
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Discovery</div>
-        <button type="button" class="hub-btn" data-hub="radar" title="Radar" aria-label="Smart Money Radar">${ICONS.radar}<span>Radar</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="genesis" title="2X Winner Discovery" aria-label="2X Winner Discovery Engine">${ICONS.genesis}<span>2X Discovery</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="alerts" title="Alerts & Screens" aria-label="Alerts and custom screens">${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
+        <button type="button" class="hub-btn" data-hub="radar" title="Smart Money Radar" aria-label="Smart Money Radar">${ICONS.radar}<span>Radar</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="alerts" title="Alerts & Custom Screens" aria-label="Alerts and custom screens">${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
       </div>
       <div class="hub-group">
-        <div class="hub-group-label hub-desktop-only">Research</div>
-        <button type="button" class="hub-btn active" data-hub="scan" title="Chart" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="hub" title="Research" aria-label="Research hub">${ICONS.hub}<span>Research</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="compare" title="Compare" aria-label="Compare stocks">${ICONS.compare}<span>Compare</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="events" title="Events Calendar" aria-label="Corporate events calendar">${ICONS.events}<span>Events</span></button>
+        <div class="hub-group-label hub-desktop-only">ALPHA · Multibagger Research</div>
+        <button type="button" class="hub-btn" data-hub="genesis" title="Multibagger Discovery" aria-label="ALPHA multibagger discovery engine">${ICONS.genesis}<span>Multibagger</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="alpha" title="ALPHA Research & Evidence" aria-label="ALPHA research evidence">${ICONS.alpha}<span>ALPHA Research</span></button>
       </div>
       <div class="hub-group hub-desktop-only">
-        <div class="hub-group-label">Quant &amp; Portfolio</div>
-        <button type="button" class="hub-btn" data-action="edgelab" title="Edge Lab" aria-label="Edge Lab backtesting">${ICONS.edgelab}<span>Edge Lab</span></button>
-        <button type="button" class="hub-btn" data-hub="portfolio" title="Portfolio" aria-label="Portfolio and sizing">${ICONS.portfolio}<span>Portfolio</span></button>
-        <button type="button" class="hub-btn" data-hub="briefing" title="Briefing" aria-label="Daily briefing">${ICONS.briefing}<span>Briefing</span></button>
-        <button type="button" class="hub-btn" data-action="journal" title="Journal" aria-label="Trade journal">${ICONS.journal}<span>Journal</span></button>
-        <button type="button" class="hub-btn" data-hub="alpha" title="ALPHA Lab" aria-label="Project ALPHA Lab">${ICONS.alpha}<span>ALPHA Lab</span></button>
+        <div class="hub-group-label">Trading</div>
+        <button type="button" class="hub-btn active" data-hub="scan" title="Chart Terminal" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
+        <button type="button" class="hub-btn" data-action="edgelab" title="Strategy Backtester" aria-label="Edge Lab backtesting">${ICONS.edgelab}<span>Edge Lab</span></button>
+        <button type="button" class="hub-btn" data-hub="portfolio" title="Portfolio & Risk" aria-label="Portfolio and sizing">${ICONS.portfolio}<span>Portfolio</span></button>
+        <button type="button" class="hub-btn" data-hub="compare" title="Compare Stocks" aria-label="Compare stocks">${ICONS.compare}<span>Compare</span></button>
+        <button type="button" class="hub-btn" data-action="journal" title="Trade Journal" aria-label="Trade journal">${ICONS.journal}<span>Journal</span></button>
+      </div>
+      <div class="hub-group hub-desktop-only">
+        <div class="hub-group-label">Company Research</div>
+        <button type="button" class="hub-btn" data-hub="hub" title="Company Dossier" aria-label="Company research hub">${ICONS.hub}<span>Companies</span></button>
+        <button type="button" class="hub-btn" data-hub="assistant" title="Research Assistant" aria-label="Grounded research assistant">${ICONS.assistant}<span>Assistant</span></button>
       </div>
       <div class="hub-group hub-desktop-only">
         <div class="hub-group-label">System</div>
-        <button type="button" class="hub-btn" data-hub="assistant" title="Research Assistant" aria-label="Grounded research assistant">${ICONS.assistant}<span>Assistant</span></button>
         <button type="button" class="hub-btn" data-hub="datahealth" title="Data Health" aria-label="Data integrity centre">${ICONS.datahealth}<span>Data Health</span></button>
       </div>
       <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="More modules">${ICONS.more}<span>More</span></button>
