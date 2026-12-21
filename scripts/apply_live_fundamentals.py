@@ -29,6 +29,7 @@ s = s.replace("e('p','MCapital industry aggregates · Not mapped to the terminal
 s = s.replace("' · MCapital export':' · Source-linked snapshot'", "' · NSE XBRL':' · Source-linked snapshot'")
 s = s.replace("'MCapital export':'NSE XBRL filing feed'")
 s = s.replace('MCapital', 'NSE XBRL')
+s = s.replace('https://mcapital.in/tools/financial-market-data-downloader', 'https://www.nseindia.com/companies-listing/corporate-integrated-filing')
 s = s.replace("No matching NSE record in the MCapital snapshot (6 Oct–13 Dec 2026).",
               "No matching NSE filing was found in the automatically refreshed dataset.")
 # Hydrate all company-level fundamentals and events after the page's own data structures exist.
@@ -77,4 +78,8 @@ if 'id="liveNseFundamentals"' not in s:
     if s.count("</body></html>") != 1:
         raise SystemExit("Expected one closing body/html anchor")
     s=s.replace("</body></html>",hydrate+"</body></html>")
+if "mcapital.in" in s or "MCapital" in s:
+    raise SystemExit("Legacy MCapital source or branding remains in published HTML")
+if "const qSeed={schema" not in s or "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};" not in s:
+    raise SystemExit("Legacy embedded financial snapshot was not removed")
 p.write_text(s,encoding="utf-8")
