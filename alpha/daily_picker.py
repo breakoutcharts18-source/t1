@@ -578,7 +578,8 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             'invalidation': f"Daily close below ₹{struct_stop} (-{risk_pct}%) or breakdown below SMA50 (₹{r['sma50']}).",
             'rank_components': {
                 'setup_tier': setup_tier,
-                'quality_score': quality_score,\n                'score_breakdown': {'setup': round(setup_score,1), 'trend': round(trend_score,1), 'momentum': round(momentum_score,1), 'contraction': round(tightness_score,1), 'participation': round(participation_score,1), 'liquidity': round(liquidity_score,1), 'risk_penalty': round(risk_penalty,1)},
+                'quality_score': quality_score,
+                'score_breakdown': {'setup': round(setup_score,1), 'trend': round(trend_score,1), 'momentum': round(momentum_score,1), 'contraction': round(tightness_score,1), 'participation': round(participation_score,1), 'liquidity': round(liquidity_score,1), 'risk_penalty': round(risk_penalty,1)},
                 'rs_pct': rs,
                 'tightness_10d_pct': r['rng10'],
                 'deliv_delta_pp': r['deliv_delta'],
