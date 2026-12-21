@@ -45,31 +45,51 @@
 
   function renderTechRow(p) {
     const setupText = (p.primary_setup || '').replace(/_/g, ' ');
-    return `<article class="td-dossier">
-      <div class="td-card-head">
-        <div class="bc-controls">
-          <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
-          <span class="bc-pill pos">${BC.esc(p.lifecycle || 'Technical')}</span>
-          <span class="bc-pill info">${BC.esc(setupText)}</span>
+    const score = Number.isFinite(Number(p.quality_score)) ? Number(p.quality_score) : null;
+    const scoreTone = score === null ? 'neutral' : score >= 80 ? 'strong' : score >= 68 ? 'balanced' : 'cautious';
+    const scoreBreakdown = p.score_breakdown || {};
+    return `<article class="td-dossier td-opportunity">
+      <div class="td-opportunity-top">
+        <div class="td-opportunity-identity">
+          <div class="td-symbol-line">
+            <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
+            <span class="bc-pill info">${BC.esc(setupText)}</span>
+            <span class="bc-pill pos">${BC.esc(p.lifecycle || 'Technical')}</span>
+          </div>
+          <div class="td-opportunity-why">${BC.esc(p.why_now || p.why || '')}</div>
         </div>
-        <div class="td-price">
-          <strong>₹${BC.fmt(p.close, 2)}</strong>
-          <span class="${BC.clsSign(p.chg1d)}">${BC.fmtSigned(p.chg1d, 2, '%')}</span>
+        <div class="td-opportunity-score">
+          <small>SETUP QUALITY</small>
+          <strong>${score === null ? '—' : score.toFixed(1)}</strong>
+          <span>${scoreTone === 'strong' ? 'Strong' : scoreTone === 'balanced' ? 'Developing' : scoreTone === 'cautious' ? 'Selective' : 'Not scored'}</span>
         </div>
       </div>
-      <div class="td-stats">
-        <span>RS <strong>${BC.fmt(p.rs_pct, 0)}</strong></span>
-        <span>10D Rng <strong>${BC.fmt(p.rng10_pct, 1)}%</strong></span>
-        <span>Turn20 <strong>₹${BC.fmt(p.aturn20_cr, 1)} cr</strong></span>
-        ${p.deliv20_pct != null ? `<span>Deliv20 <strong>${BC.fmt(p.deliv20_pct, 1)}%</strong> (${BC.fmtSigned(p.deliv_delta_pp, 1, ' pp')})</span>` : ''}
-        <span>Pivot <strong>₹${BC.fmt(p.pivot, 2)}</strong></span>
-        <span>Stop <strong>₹${BC.fmt(p.stop_ref, 2)}</strong> (-${BC.fmt(p.risk_pct, 1)}%)</span>
+      <div class="td-opportunity-price">
+        <strong>₹${BC.fmt(p.close, 2)}</strong>
+        <span class="${BC.clsSign(p.chg1d)}">${BC.fmtSigned(p.chg1d, 2, '%')} today</span>
+        <span>RS ${BC.fmt(p.rs_pct, 0)}</span>
+        <span>Pivot ₹${BC.fmt(p.pivot, 2)}</span>
+        <span>Risk to stop ${BC.fmt(p.risk_pct, 1)}%</span>
       </div>
-      <p class="td-text"><strong>Why:</strong> ${BC.esc(p.why)} <strong>Why now:</strong> ${BC.esc(p.why_now)}</p>
-      <p class="td-meta"><strong>What changed:</strong> ${BC.esc(p.what_changed)}</p>
-      ${renderAnalogueLine(p.historical_evidence, p.base_rate_60d_20pct)}
-      <p class="td-risk"><strong>Risks:</strong> ${BC.esc((p.risks || []).join(' · '))}</p>
-      <p class="td-meta"><strong>Invalidation:</strong> ${BC.esc(p.invalidation)}</p>
+      <div class="td-opportunity-reason"><strong>Why it is on the list</strong><span>${BC.esc(p.why || '')}</span></div>
+      <div class="td-opportunity-foot">
+        <span><b>Invalidation:</b> ${BC.esc(p.invalidation || 'Not supplied')}</span>
+        <details class="td-opportunity-details">
+          <summary>Evidence &amp; full metrics</summary>
+          <div class="td-stats">
+            <span>10D range <strong>${BC.fmt(p.rng10_pct, 1)}%</strong></span>
+            <span>20D turnover <strong>₹${BC.fmt(p.aturn20_cr, 1)} cr</strong></span>
+            <span>Relative volume <strong>${BC.fmt(p.rvol_x, 2)}×</strong></span>
+            <span>Delivery <strong>${BC.fmt(p.deliv20_pct, 1)}%</strong></span>
+            <span>Delivery Δ <strong>${BC.fmtSigned(p.deliv_delta_pp, 1, ' pp')}</strong></span>
+            <span>21D return <strong>${BC.fmtSigned(p.ret21_pct, 1, '%')}</strong></span>
+            <span>63D return <strong>${BC.fmtSigned(p.ret63_pct, 1, '%')}</strong></span>
+          </div>
+          ${Object.keys(scoreBreakdown).length ? `<div class="td-score-breakdown"><b>Score components (0–100 inputs; risk penalty deducted)</b><span>Setup ${BC.fmt(scoreBreakdown.setup, 0)} · Trend ${BC.fmt(scoreBreakdown.trend, 0)} · Momentum ${BC.fmt(scoreBreakdown.momentum, 0)} · Contraction ${BC.fmt(scoreBreakdown.contraction, 0)} · Participation ${BC.fmt(scoreBreakdown.participation, 0)} · Liquidity ${BC.fmt(scoreBreakdown.liquidity, 0)} · Risk −${BC.fmt(scoreBreakdown.risk_penalty, 0)}</span></div>` : ''}
+          ${renderAnalogueLine(p.historical_evidence, p.base_rate_60d_20pct)}
+          <p class="td-risk"><strong>Risk flags:</strong> ${BC.esc((p.risks || []).join(' · '))}</p>
+        </details>
+      </div>
     </article>`;
   }
 
