@@ -43,7 +43,7 @@
   function render(host) {
     if (!cachedReport && !loadError) {
       host.innerHTML = `<div class="bc-page">
-        <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA · 2013–2023 Empirical Lab</div><h1>ALPHA Research &amp; Evidence</h1></div></div>
+        <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA · 2013–2023 Empirical Lab</div><h1>ALPHA · Multibagger Discovery</h1></div></div>
         <div class="bc-empty">Loading verified aggregate report &amp; Data Health gates…</div>
       </div>`;
       ensureReport(host);
@@ -58,7 +58,7 @@
 
     if (loadError || !cachedReport) {
       host.innerHTML = `<div class="bc-page">
-        <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA</div><h1>Quantitative Research Lab</h1></div>${headerActions}</div>
+        <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA</div><h1>ALPHA · Multibagger Discovery</h1></div>${headerActions}</div>
         <div class="bc-note warn">Aggregate report (<code>./alpha/reports/discovery_summary.json</code>) could not be loaded (${BC.esc(loadError)}). You can still open the browser Edge Lab on loaded prices.</div>
       </div>`;
       host.querySelector('#bcOpenEdgeLab')?.addEventListener('click', () => document.getElementById('labBtn')?.click());
@@ -132,7 +132,7 @@
         <h2 style="margin:5px 0 7px">Find candidates. Understand the setup. Verify the evidence.</h2>
         <p class="bc-sub">The live multibagger scanner is the action workspace. This page explains which historical patterns survived testing, where they failed, and how reliable the underlying data is.</p>
         <div class="bc-head-actions" style="margin-top:12px">
-          <button class="bc-btn primary" id="bcAlphaOpenDiscovery">Open Multibagger Discovery →</button>
+          <button class="bc-btn primary" id="bcAlphaOpenDiscovery">Open 5-Pillar Scanner →</button>
           <span class="bc-pill ${validatedStrategies ? 'pos' : 'warn'}">${validatedStrategies} promising historical strategies</span>
           <span class="bc-pill">${winnerObs.toLocaleString('en-IN')} historical observations</span>
         </div>
@@ -268,5 +268,5 @@
     }));
   }
 
-  BC.register('alpha', { render, title: 'ALPHA Lab' });
+  BC.register('alpha', { render, title: 'ALPHA · Multibagger Discovery' });
 })();
