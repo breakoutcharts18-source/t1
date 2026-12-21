@@ -247,3 +247,61 @@ html[data-theme=dark] .desk [data-condition=weak]{--signal:#f43f5e}
 #alpha .alpha-failure-list button span{font-size:11px;color:var(--muted);line-height:1.4}
 @media(max-width:1000px){#alpha .alpha-regime-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:650px){#alpha .alpha-failure-list button{grid-template-columns:minmax(0,1fr);gap:3px}}
+
+
+/* Overview v3 — reduce visual noise and give every opportunity a clear reading order. */
+.td-page{max-width:1600px;margin-inline:auto;padding:clamp(16px,2.1vw,30px);gap:16px}
+.td-page .bc-page-head{align-items:flex-end;gap:20px;padding-bottom:4px}
+.td-page .bc-page-head h1{font-size:clamp(27px,2.5vw,36px);letter-spacing:-.045em;line-height:1.05}
+.td-page .bc-sub{max-width:680px;line-height:1.55}
+.td-page .bc-head-actions{gap:7px;flex-wrap:wrap}
+.td-page .bc-head-actions .bc-btn{min-height:36px;padding:8px 12px;font-size:12px}
+.td-tape{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border:1px solid var(--edge);border-radius:13px;background:var(--pane);overflow:hidden}
+.td-tape-cell{padding:15px 16px;min-width:0;display:flex;flex-direction:column;gap:6px}
+.td-tape-cell+.td-tape-cell{border-left:1px solid var(--edge)}
+.td-tape-cell small{font-size:10px;letter-spacing:.085em;font-weight:700;color:var(--faint)}
+.td-tape-cell>strong{font-size:clamp(17px,1.55vw,22px);letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:1.15}
+.td-tape-cell>span{font-size:11px;line-height:1.4;color:var(--faint)}
+.td-index-unavail{display:none}
+.td-page .bc-grid-2{grid-template-columns:minmax(0,1.35fr) minmax(300px,.85fr);gap:14px;align-items:start}
+.td-page .bc-panel{border:1px solid var(--edge);border-radius:13px;padding:17px;background:var(--pane);box-shadow:0 2px 12px #00000008;min-width:0}
+.td-page .bc-panel-head{align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.td-page .bc-panel-head h2{font-size:15px;letter-spacing:-.02em;font-weight:700}
+.td-page .bc-tabs{gap:4px;background:var(--pad);padding:3px;border-radius:9px}
+.td-page .bc-tabs button{font-size:11px;min-height:32px;padding:6px 10px;border:0;border-radius:7px}
+.td-page .bc-tabs button.active{background:var(--pane);box-shadow:0 1px 3px #0002;color:var(--fg)}
+.td-page .td-meta{font-size:11px;line-height:1.5;color:var(--faint)}
+.td-dossier-list{display:grid;gap:9px}
+.td-opportunity{padding:15px 16px!important;border:1px solid var(--edge)!important;border-radius:11px;background:color-mix(in srgb,var(--pane) 92%,var(--tint))!important;display:grid;gap:12px}
+.td-opportunity-top{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:14px;align-items:start}
+.td-opportunity-identity{min-width:0;display:grid;gap:8px}
+.td-symbol-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.td-symbol-line .td-sym{font-size:16px;font-weight:750;letter-spacing:-.02em}
+.td-opportunity-why{font-size:12px;line-height:1.55;color:var(--fg);max-width:760px}
+.td-opportunity-score{display:grid;justify-items:end;gap:2px;border-left:1px solid var(--edge);padding-left:12px}
+.td-opportunity-score small{font-size:9px;letter-spacing:.08em;color:var(--faint);font-weight:750}
+.td-opportunity-score strong{font-size:24px;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.td-opportunity-score span{font-size:10px;color:var(--faint)}
+.td-opportunity-price{display:flex;align-items:center;gap:8px 15px;flex-wrap:wrap;padding:9px 11px;background:var(--pad);border-radius:8px}
+.td-opportunity-price>strong{font-size:17px;font-variant-numeric:tabular-nums}
+.td-opportunity-price>span{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.td-opportunity-reason{display:grid;gap:3px}
+.td-opportunity-reason strong{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.td-opportunity-reason span{font-size:12px;line-height:1.5;color:var(--fg)}
+.td-opportunity-foot{display:grid;gap:7px;border-top:1px solid var(--edge);padding-top:9px}
+.td-opportunity-foot>span{font-size:11px;line-height:1.45;color:var(--faint)}
+.td-opportunity-details{font-size:11px}
+.td-opportunity-details>summary{cursor:pointer;color:var(--key);font-weight:650;list-style:none}
+.td-opportunity-details>summary::-webkit-details-marker{display:none}
+.td-opportunity-details .td-stats{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+.td-opportunity-details .td-stats>span{padding:6px 8px;background:var(--pad);border-radius:6px;font-size:10px;color:var(--faint)}
+.td-opportunity-details .td-stats strong{color:var(--fg)}
+.td-score-breakdown{display:grid;gap:4px;padding:10px;margin-top:8px;border:1px solid var(--edge);border-radius:7px}
+.td-score-breakdown b{font-size:10px;color:var(--fg)}
+.td-score-breakdown span{font-size:10px;line-height:1.5;color:var(--faint)}
+.td-opportunity-details .td-dna{margin-top:9px;font-size:10px;line-height:1.55}
+.td-opportunity-details .td-risk{font-size:10px;line-height:1.5;margin:8px 0 0}
+.td-page .bc-table{font-size:11px}
+.td-page .bc-table th{font-size:9px;letter-spacing:.06em;text-transform:uppercase}
+@media(max-width:1050px){.td-tape{grid-template-columns:repeat(3,minmax(0,1fr))}.td-tape-cell:nth-child(4){border-left:0;border-top:1px solid var(--edge)}.td-tape-cell:nth-child(n+5){border-top:1px solid var(--edge)}.td-page .bc-grid-2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:650px){.td-page{padding:12px;gap:11px}.td-page .bc-page-head{align-items:flex-start;flex-direction:column}.td-page .bc-head-actions{width:100%}.td-page .bc-head-actions .bc-btn{flex:1}.td-tape{grid-template-columns:repeat(2,minmax(0,1fr))}.td-tape-cell{padding:11px}.td-tape-cell:nth-child(3){border-left:0;border-top:1px solid var(--edge)}.td-tape-cell:nth-child(4){border-left:1px solid var(--edge)}.td-tape-cell:nth-child(5){grid-column:1/-1;border-left:0}.td-page .bc-panel{padding:12px}.td-opportunity{padding:12px!important}.td-opportunity-top{grid-template-columns:minmax(0,1fr) 84px;gap:8px}.td-opportunity-score{padding-left:8px}.td-opportunity-score strong{font-size:21px}.td-opportunity-price{gap:7px 10px}.td-opportunity-price>span{font-size:10px}}
