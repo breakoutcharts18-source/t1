@@ -196,3 +196,17 @@ html[data-theme=dark] .desk [data-condition=weak]{--signal:#f43f5e}
   #tape #marketOverview #briefGroups{grid-template-columns:1fr}
   #tape #marketOverview #briefGroups button{justify-content:space-between;padding-inline:10px}
 }
+
+
+/* ALPHA research workspace: action-first hierarchy, audit details on demand. */
+#alpha .alpha-command{padding:20px;background:linear-gradient(125deg,var(--pane),var(--tint));border:1px solid var(--edge)}
+#alpha .alpha-command h2{font-size:clamp(19px,2vw,26px);letter-spacing:-.035em}
+#alpha .alpha-command .bc-sub{max-width:760px;line-height:1.65}
+#alpha .alpha-command .bc-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#alpha .alpha-evidence{padding:15px 18px}
+#alpha .alpha-evidence>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px}
+#alpha .alpha-evidence>summary::-webkit-details-marker{display:none}
+#alpha .alpha-evidence>summary:after{content:"＋";font-size:18px;color:var(--muted)}
+#alpha .alpha-evidence[open]>summary:after{content:"−"}
+#alpha .alpha-evidence[open]>summary{padding-bottom:12px;border-bottom:1px solid var(--edge)}
+@media(max-width:650px){#alpha .alpha-command{padding:15px}#alpha .alpha-command .bc-head-actions{align-items:stretch}#alpha .alpha-evidence{padding:13px}}
