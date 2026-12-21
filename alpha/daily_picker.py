@@ -846,7 +846,7 @@ def generate_daily_picks(
             'session_date': None,
             'market_regime': {'label': 'Unknown', 'guidance': 'Await verified EOD market data.'},
             'technical_alpha': {'status': 'SUPPRESSED_NO_DATA', 'message': 'NO HIGH-CONVICTION OPPORTUNITIES TODAY — Verified NSE EOD data unavailable.', 'picks': []},
-            'fundamental_alpha': {'status': 'ACTIVE' if fund['ok'] else 'UNAVAILABLE', 'fundamentals_as_of': fund.get('as_of', ''), 'note': f"Automated filings: {fund.get('source', 'NSE XBRL')} · Latest filed {fund.get('as_of') or 'unavailable'}", 'picks': fund['picks']},
+            'fundamental_alpha': {'status': 'ACTIVE' if fund['picks'] else ('EMPTY' if fund['ok'] else 'UNAVAILABLE'), 'fundamentals_as_of': fund.get('as_of', ''), 'note': f"Automated filings: {fund.get('source', 'NSE XBRL')} · Latest filed {fund.get('as_of') or 'unavailable'}", 'picks': fund['picks']},
             'high_confluence': {'status': 'SUPPRESSED_NO_DATA', 'message': 'Requires verified live EOD technical data.', 'picks': []},
             'emerging_before_breakout': [],
             'recently_invalidated': [],
@@ -949,7 +949,7 @@ def generate_daily_picks(
         'sectors': {
             'improving': fund['sectors_improving'],
             'weakening': fund['sectors_weakening'],
-            'mc_date': fund.get('as_of', ''),
+            'fundamentals_as_of': fund.get('as_of', ''),
             'note': 'Industry classification feed not yet integrated; no sector rankings are fabricated.',
         },
         'selection_history': history_summary,
