@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run('python3','scripts/apply_theme.py',str(html))
     text=html.read_text()
     assert 'api.tejhq.dev/v1/' not in text and 'id="themeToggle"' in text
-    for i,m in enumerate(re.finditer(r'<script\b([^>]*)>(.*?)</script>',text,re.S|re.I)):
+    for i,m in enumerate(re.finditer(r'<script\\b([^>]*)>(.*?)</script>',text,re.S|re.I)):
         if 'application/json' in m[1] or 'src=' in m[1]: continue
         js=p/f'script{i}.js';js.write_text(m[2])
         run('node','--check',str(js))
@@ -49,7 +49,11 @@ with tempfile.TemporaryDirectory() as tmp:
         if today.weekday()<5: days.append(today.isoformat())
         today-=dt.timedelta(days=1)
     days.reverse()
-    data={'format':'breakouts-eod-v1','source':'SYNTHETIC TEST ONLY','adjusted':True,'data':{'TEST':[[d,100+i,102+i,99+i,101+i,500000] for i,d in enumerate(days)]}}
+    data={'format':'breakouts-eod-v1','source':'SYNTHETIC TEST ONLY','adjusted':True,
+          'provenance':{'latest_session':days[-1],'official_refresh':False,'official_url':None,
+                        'history_source':'Synthetic test fixture','history_sessions':300,
+                        'symbols_with_274_sessions':1},
+          'data':{'TEST':[[d,100+i,102+i,99+i,101+i,500000] for i,d in enumerate(days)]}}
     inp=p/'input.json';inp.write_text(json.dumps(data))
     import os
     env=dict(os.environ,EOD_MIN_SYMBOLS='1')

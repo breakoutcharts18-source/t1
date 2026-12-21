@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 import unittest
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -120,6 +122,35 @@ class TestRefreshLiveData(unittest.TestCase):
         self.assertEqual(h["ABC"][0][2], 12.5)
         self.assertIsNone(h["ABC"][0][3])
         self.assertIsNone(h["ABC"][0][4])
+
+    def test_refresh_fundamentals_merges_five_quarter_histories(self):
+        qes = ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30"]
+        filed = ["30-Oct-2026", "30-Jul-2026", "30-Apr-2026", "30-Jan-2026", "30-Oct-2025"]
+
+        def fake_json(url, timeout=15):
+            if "/fund/" in url:
+                return {}
+            qe = url.rsplit("/", 1)[-1].removesuffix(".json")
+            i = qes.index(qe)
+            return {
+                "qe": qe,
+                "rows": {
+                    "ABC": {
+                        "qe": qe, "filed": filed[i],
+                        "xbrl": "https://nsearchives.nseindia.com/corporate/xbrl/SHP_TEST.xml",
+                        "promoter": 40.0, "fii": 10.0 + i, "dii": 5.0,
+                    }
+                },
+            }
+
+        pledge = b"symbol,date,pledged_pct_of_promoter,pledged_pct_of_total\\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(R, "_fetch_json", side_effect=fake_json), patch.object(R, "_fetch_bytes", return_value=pledge):
+                result = R.refresh_fundamentals(Path(tmp), "2026-12-20", {"holdings_qe": qes})
+            self.assertEqual(result["holdings_qe"], qes[0])
+            self.assertEqual(len(result["h"]["ABC"]), 5)
+            self.assertEqual([row[0] for row in result["h"]["ABC"]], qes)
+            self.assertEqual(result["h"]["ABC"][0][2], 10.0)
 
     def test_parse_pledge_csv(self):
         txt = "symbol,date,promoter_pct,pledged_pct_of_promoter,pledged_pct_of_total\n360ONE,2026-09-30,6.18,12.5,0.77\n"
