@@ -2,21 +2,25 @@
 const ChartDesk=(()=>{
   'use strict';
   const canvas=$('chart'),wrap=$('chartwrap'),tools=document.querySelector('.charttools');
-  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,shade:true,smc:{ob:false,fvg:false,swings:false,bos:false,liq:false}};
+  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,shade:true,bb:false,kc:false,vwap:false,osc:'off',smc:{ob:false,fvg:false,swings:false,bos:false,choch:false,liq:false}};
   let cfg={...defaults,smc:{...defaults.smc}},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,bars=[],lastId='',count=innerWidth<=760?58:126;
   let dragState,pinch,planning=null;
   const touches=new Map(),cache=new WeakMap();
   try{
     const v=JSON.parse(localStorage.getItem(prefs)||'{}');
-    if(['D','W','M'].includes(v.tf)&&Array.isArray(v.lens)&&v.lens.length===3)cfg={...cfg,...v,smc:{...defaults.smc,...(v.smc||{})}};
+    if(['D','W','M'].includes(v.tf)&&Array.isArray(v.lens)&&v.lens.length===3){
+      const smc={...defaults.smc,...(v.smc||{})};
+      if(v.smc&&v.smc.bos===true&&v.smc.choch===undefined)smc.choch=true;
+      cfg={...cfg,...v,osc:['off','rsi','macd','adx','mfi'].includes(v.osc)?v.osc:'off',smc};
+    }
     saved=JSON.parse(localStorage.getItem(prefs+'-lines')||'{}');
   }catch{}
   const btn=(id,label,tip)=>`<button id="${id}" title="${tip}" aria-label="${tip}">${label}</button>`;
   tools.innerHTML=`<div class="x-group" id="intervals">${['D','W','M'].map(t=>`<button data-tf="${t}" title="${{D:'Daily',W:'Weekly',M:'Monthly'}[t]}">1${t}</button>`).join('')}</div>
     <div class="x-group" id="ranges">${[[63,'3M'],[126,'6M'],[252,'1Y'],[99999,'All']].map(([r,name])=>`<button data-range="${r}">${name}</button>`).join('')}</div>
     <span class="x-sep"></span>
-    ${btn('xStudies','Studies ⌄','Chart studies and settings')}
-    ${btn('xSMC','SMC ⌄','Optional structure & zone overlays (OB, FVG, Swings, BOS/CHoCH, Liquidity)')}
+    ${btn('xStudies','Studies ⌄','Moving averages, Bollinger Bands, Keltner Squeeze, Rolling VWAP, and Oscillator sub-panel')}
+    ${btn('xSMC','SMC ⌄','Optional structure & zone overlays (OB, FVG, Swings, BOS, CHoCH, Liquidity)')}
     ${btn('xPivot','Base','Show the 20-session price range and pivot')}
     ${btn('xRS','RS line','Compare against the reference series')}
     ${btn('xMarks','Fills','Show journal trades')}
@@ -43,9 +47,10 @@ const ChartDesk=(()=>{
   }
   function paintControls(){
     const anySmc=Object.values(cfg.smc||{}).some(Boolean);
+    const extraStudies=!!(cfg.bb||cfg.kc||cfg.vwap||(cfg.osc&&cfg.osc!=='off'));
     for(const el of tools.querySelectorAll('button')){
       const on=el.dataset.tf?el.dataset.tf===cfg.tf:el.dataset.range?+el.dataset.range===period:
-        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xSMC:anySmc,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
+        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xSMC:anySmc,xStudies:extraStudies,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
       if(on!==undefined){el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on))}
     }
     $('xFocus').textContent=document.body.classList.contains('focusChart')?'Exit ⛶':'⛶';
@@ -56,7 +61,8 @@ const ChartDesk=(()=>{
       ['ob','Order Blocks (Demand / Supply)','Last opposing candle before a confirmed BOS/CHoCH break.'],
       ['fvg','Fair Value Gaps (unfilled)','3-bar price imbalance where bar[i].low > bar[i−2].high (bull) or vice versa.'],
       ['swings','Swing Highs & Lows (H / L)','2-bar right-confirmed pivot points (no look-ahead).'],
-      ['bos','Break of Structure / CHoCH','First close beyond prior confirmed swing high/low.'],
+      ['bos','Break of Structure (BOS)','Continuation close beyond prior confirmed swing high/low.'],
+      ['choch','Change of Character (CHoCH)','Reversal close breaking the opposing swing of the prior structure.'],
       ['liq','Liquidity Levels & Sweeps','Equal-high/low clusters (±0.15%) and wick-sweep closes.'],
     ];
     dialogBox('Chart Intelligence Overlays',`<p>All overlays are <strong>off by default</strong> to keep charts clean. Toggle each layer independently using the active D/W/M OHLCV bars:</p>
@@ -84,8 +90,9 @@ const ChartDesk=(()=>{
     <div class="sw-fields">
       <label>Average type<select id="xType">${['SMA','EMA','Off'].map(t=>`<option ${t===cfg.ma?'selected':''}>${t}</option>`).join('')}</select></label>
       ${cfg.lens.map((n,i)=>`<label>Period ${i+1} · bars<input type="number" id="xLength${i}" min="2" max="500" value="${Number(n)}"></label>`).join('')}
+      <label style="grid-column:1/-1">Lower oscillator sub-panel<select id="xOsc">${[['off','Off (Clean price + volume)'],['rsi','RSI (14) — Wilder Momentum'],['macd','MACD (12, 26, 9) — Trend & Histogram'],['adx','ADX (14) — Wilder Trend Strength (+DI / −DI)'],['mfi','MFI (14) — Volume-Weighted Flow']].map(([v,t])=>`<option value="${v}" ${v===cfg.osc?'selected':''}>${t}</option>`).join('')}</select></label>
     </div><p>Periods follow the selected daily, weekly or monthly timeframe. The base and pivot use completed daily sessions.</p>
-    ${[['volume','Volume with 50-bar average'],['shade','Highlight five-day compression on daily charts'],['mono','Monochrome candles']].map(([k,name])=>`<label class="sw-choice"><input type="checkbox" id="x-${k}" ${(k==='mono'?monochrome:cfg[k])?'checked':''}>${name}</label>`).join('')}
+    ${[['bb','Bollinger Bands (20, 2σ) — Volatility envelope'],['kc','Keltner Channel (20, 1.5×ATR) + Squeeze dots'],['vwap','Rolling 20-bar Typical-Price VWAP (EOD proxy)'],['volume','Volume with 50-bar average'],['shade','Highlight five-day compression on daily charts'],['mono','Monochrome candles']].map(([k,name])=>`<label class="sw-choice"><input type="checkbox" id="x-${k}" ${(k==='mono'?monochrome:cfg[k])?'checked':''}>${name}</label>`).join('')}
     <p id="xError" role="status"></p><button class="sw-primary" id="xApply">Apply studies</button>
     <h3>Relative strength benchmark</h3>
     <p>Using ${esc(Lab.label)}. The default basket equally weights matched daily returns in your loaded universe, excluding changes over 35%. It can have survivor bias. The RS line is the price ratio rebased to 100 at the first visible match.</p>
@@ -94,8 +101,8 @@ const ChartDesk=(()=>{
     $('xApply').onclick=()=>{
       const lens=cfg.lens.map((_,i)=>+$('xLength'+i).value);
       if(lens.some(n=>!Number.isInteger(n)||n<2||n>500)){$('xError').textContent='Use periods from 2 to 500.';return}
-      Object.assign(cfg,{lens,ma:$('xType').value,shade:$('x-shade').checked,volume:$('x-volume').checked});
-      monochrome=cfg.mono=$('x-mono').checked;persist();dialog.close();draw();
+      Object.assign(cfg,{lens,ma:$('xType').value,osc:$('xOsc').value,bb:$('x-bb').checked,kc:$('x-kc').checked,vwap:$('x-vwap').checked,shade:$('x-shade').checked,volume:$('x-volume').checked});
+      monochrome=cfg.mono=$('x-mono').checked;persist();dialog.close();paintControls();draw();
     };
     $('xClearBench').onclick=()=>{Lab.setBenchmark(null);localStorage.removeItem('breakouts-index-500');scan();draw();dialog.close()};
   }
@@ -225,10 +232,34 @@ const ChartDesk=(()=>{
     const n=Math.max(1,Math.min(bars.length,count));offset=clamp(offset,0,bars.length-n);
     const end=bars.length-offset,start=end-n,visible=bars.slice(start,end),lastBar=bars[end-1];
     const l=narrow?8:14,r=w-(narrow?65:81),space=offset?0:Math.min(narrow?22:75,(r-l)*.08),step=(r-l-space)/n;
-    const top=narrow?66:55,baseY=h-25,vH=cfg.volume?clamp(h*.174,45,112):0,rsH=cfg.rs?clamp(h*.14,40,100):0;
-    const bottom=baseY-vH-rsH-7;
+    const intel=(typeof window!=='undefined'&&window.BCIntel)||null;
+    const hasOsc=!!(intel&&cfg.osc&&cfg.osc!=='off');
+    const oscH=hasOsc?clamp(h*.185,54,106):0;
+    const top=narrow?66:55,baseY=h-25,vH=cfg.volume?clamp(h*(hasOsc?.125:.174),38,104):0,rsH=cfg.rs?clamp(h*.12,36,84):0;
+    const bottom=baseY-vH-rsH-oscH-7;
     if(bottom<=top+20)return;
-    const high=Math.max(...visible.map(t=>t[2])),low=Math.min(...visible.map(t=>t[3]));
+    // Lazy indicator cache on current timeframe bars
+    let ind=null;
+    if(intel&&(cfg.bb||cfg.kc||cfg.vwap||hasOsc)){
+      item.indCache??={};
+      const needB=cfg.bb||cfg.kc, needK=cfg.kc, needV=cfg.vwap;
+      const cl=item.b.map(t=>t[4]);
+      if(needB&&!item.indCache.bb)item.indCache.bb=intel.bollingerSeries(cl,20,2);
+      if(needK&&!item.indCache.sqz)item.indCache.sqz=intel.squeezeSeries(item.b,20,2,1.5);
+      if(needV&&!item.indCache.vwap)item.indCache.vwap=intel.rollingVwapSeries(item.b,20);
+      if(cfg.osc==='rsi'&&!item.indCache.rsi)item.indCache.rsi=intel.rsiSeries(cl,14);
+      if(cfg.osc==='macd'&&!item.indCache.macd)item.indCache.macd=intel.macdSeries(cl,12,26,9);
+      if(cfg.osc==='adx'&&!item.indCache.adx)item.indCache.adx=intel.adxSeries(item.b,14);
+      if(cfg.osc==='mfi'&&!item.indCache.mfi)item.indCache.mfi=intel.mfiSeries(item.b,14);
+      ind=item.indCache;
+    }
+    let high=Math.max(...visible.map(t=>t[2])),low=Math.min(...visible.map(t=>t[3]));
+    if(cfg.bb&&ind?.bb){
+      for(let i=start;i<end;i++){if(finite(ind.bb.upper[i]))high=Math.max(high,ind.bb.upper[i]);if(finite(ind.bb.lower[i]))low=Math.min(low,ind.bb.lower[i])}
+    }
+    if(cfg.kc&&ind?.sqz?.kc){
+      for(let i=start;i<end;i++){if(finite(ind.sqz.kc.upper[i]))high=Math.max(high,ind.sqz.kc.upper[i]);if(finite(ind.sqz.kc.lower[i]))low=Math.min(low,ind.sqz.kc.lower[i])}
+    }
     const pad=(high-low||high*.04)*.095,hi=high+pad,lo=low-pad;
     const x=i=>l+(i-start+.5)*step,y=p=>bottom-(p-lo)/(hi-lo)*(bottom-top);
     geom={l,r,hi,lo,top,bottom,n,step,start};
@@ -241,13 +272,13 @@ const ChartDesk=(()=>{
     for(let i=start;i<end;i++)if(i%each===0&&x(i)>38&&x(i)<r-26){
       line(x(i),top,x(i),baseY,grid,.65);label(axisDate(bars[i][0]),x(i),h-12,muted,'center',10.5);
     }
-    function plot(values,transform,colour,weight){
-      ctx.beginPath();ctx.lineWidth=weight;ctx.strokeStyle=colour;ctx.lineJoin='round';let pen=false;
+    function plot(values,transform,colour,weight,dash=[]){
+      ctx.beginPath();ctx.lineWidth=weight;ctx.strokeStyle=colour;ctx.setLineDash(dash);ctx.lineJoin='round';let pen=false;
       for(let i=start;i<end;i++){
         const v=values[i];if(!finite(v)){pen=false;continue}
         const yy=transform(v);if(pen)ctx.lineTo(x(i),yy);else ctx.moveTo(x(i),yy);pen=true;
       }
-      ctx.stroke();
+      ctx.stroke();ctx.setLineDash([]);
     }
     function clip(t,b){
       ctx.save();ctx.beginPath();ctx.rect(l,t,r-l,b-t);ctx.clip();
@@ -273,6 +304,36 @@ const ChartDesk=(()=>{
           rect(x(i)-step/2,y(hh)-4,step,y(ll)-y(hh)+8,note,.16);
       }
     }
+    // Volatility bands & Rolling VWAP behind candles
+    const vwapCol=dark?'#a78bfa':'#6d28d9';
+    if(cfg.bb&&ind?.bb){
+      const bbCol=dark?'#48bfff':'#0284c7';
+      ctx.beginPath();let firstI=-1,lastI=-1;
+      for(let i=start;i<end;i++){
+        if(!finite(ind.bb.upper[i])||!finite(ind.bb.lower[i]))continue;
+        if(firstI<0){firstI=i;ctx.moveTo(x(i),y(ind.bb.upper[i]))}else ctx.lineTo(x(i),y(ind.bb.upper[i]));
+        lastI=i;
+      }
+      if(firstI>=0){
+        for(let i=lastI;i>=firstI;i--){
+          if(finite(ind.bb.lower[i]))ctx.lineTo(x(i),y(ind.bb.lower[i]));
+        }
+        ctx.closePath();ctx.fillStyle=bbCol;ctx.globalAlpha=dark?.065:.05;ctx.fill();ctx.globalAlpha=1;
+      }
+      plot(ind.bb.upper,y,bbCol,.95,[4,3]);
+      plot(ind.bb.lower,y,bbCol,.95,[4,3]);
+    }
+    if(cfg.kc&&ind?.sqz?.kc){
+      const kcCol=dark?'#eab96b':'#b45309';
+      plot(ind.sqz.kc.upper,y,kcCol,.9,[2,3]);
+      plot(ind.sqz.kc.lower,y,kcCol,.9,[2,3]);
+      for(let i=start;i<end;i++){
+        if(!ind.sqz.on[i])continue;
+        ctx.beginPath();ctx.arc(x(i),bottom-6,Math.max(1.8,Math.min(3,step*.22)),0,Math.PI*2);
+        ctx.fillStyle=kcCol;ctx.fill();
+      }
+    }
+    if(cfg.vwap&&ind?.vwap)plot(ind.vwap,y,vwapCol,1.55,[6,3]);
     item.lines.forEach((v,j)=>plot(v,y,palette[j],j===0?1.55:1.25));
     const cw=clamp(step*.7,1,24);
     for(let i=start;i<end;i++){
@@ -345,12 +406,13 @@ const ChartDesk=(()=>{
             label('◆',sx,sy,dark?'#eab96b':'#a16207','center',9,700);
           }
         }
-        if(cfg.smc.bos){
+        if(cfg.smc.bos||cfg.smc.choch){
           for(const ev of (sm.allEvents||[])){
+            if((ev.kind==='BOS'&&!cfg.smc.bos)||(ev.kind==='CHoCH'&&!cfg.smc.choch))continue;
             if(ev.toI+smOffset<start-2)continue;
-            const col=ev.side==='Bullish'?up:down;
+            const col=ev.kind==='CHoCH'?(dark?'#eab96b':'#a16207'):(ev.side==='Bullish'?up:down);
             const x1=Math.max(l,smX(ev.fromI)),x2=smX(ev.toI),ey=y(ev.price);
-            line(x1,ey,x2,ey,col,1.2,[5,3]);
+            line(x1,ey,x2,ey,col,ev.kind==='CHoCH'?1.4:1.2,[5,3]);
             label(ev.kind,(x1+x2)/2,ey+(ev.side==='Bullish'?-7:9),col,'center',9.5,650);
           }
         }
@@ -367,32 +429,77 @@ const ChartDesk=(()=>{
     badge(prices(lastBar[4]),y(lastBar[4]),lastCol,dark?'#0e1721':'#fff');
     const pointed=hover&&hover.x>=l&&hover.x<=r&&hover.y>=top&&hover.y<baseY?snap(hover):null;
     const at=pointed?clamp(pointed.i,start,end-1):end-1,b=bars[at];
-    const volumeBase=baseY-rsH;
+    const volumeBase=baseY-oscH-rsH;
     if(cfg.volume){
       const volTop=volumeBase-vH;
       const scale=Math.max(1,...visible.map(row=>row[5]),...item.volume.slice(start,end).map(x=>x||0));
-      const vy=v=>volumeBase-(v/scale)*(vH-20);
+      const vy=v=>volumeBase-(v/scale)*(vH-18);
       line(l,volTop,r,volTop,grid);
       for(let i=start;i<end;i++){
         const bar=bars[i];rect(x(i)-cw/2,vy(bar[5]),cw,volumeBase-vy(bar[5]),bar[4]>=bar[1]?up:down,.55);
       }
       plot(item.volume,vy,palette[0],1.2);
       const mult=item.volume[at-1]>0?fmt(b[5]/item.volume[at-1],2)+'×':'—';
-      label('Vol  '+short(b[5])+'    MA 50  '+short(item.volume[at])+'    vs prior avg  '+mult,l+2,volTop+11,muted,'left',10.5);
-      label(short(scale),r+7,volTop+22,muted,'left',10);
+      label('Vol  '+short(b[5])+'    MA 50  '+short(item.volume[at])+'    vs prior avg  '+mult,l+2,volTop+10,muted,'left',10);
+      label(short(scale),r+7,volTop+20,muted,'left',10);
     }
     if(cfg.rs){
-      const t=baseY-rsH;
+      const rsBase=baseY-oscH,t=rsBase-rsH;
       line(l,t,r,t,grid);
       const ratio=bars.map(row=>{const ref=Lab.reference.get(row[0]);return ref>0?row[4]/ref:null});
       const good=ratio.slice(start,end).filter(finite);
       if(good.length>=2){
         const max=Math.max(...good),min=Math.min(...good);
-        const ry=v=>baseY-4-(v-min)/(max-min||1)*(rsH-26);
+        const ry=v=>rsBase-4-(v-min)/(max-min||1)*(rsH-22);
         plot(ratio,ry,palette[2],1.6);
         const value=ratio[at]?fmt(100*ratio[at]/good[0],1):'—';
-        label('RS  /  '+Lab.label+'    '+value,l+2,t+11,palette[2],'left',11,600);
-      }else label('No matching benchmark for these dates',l+2,t+13,muted,'left',10.5);
+        label('RS  /  '+Lab.label+'    '+value,l+2,t+10,palette[2],'left',10.5,600);
+      }else label('No matching benchmark for these dates',l+2,t+12,muted,'left',10);
+    }
+    if(hasOsc&&ind){
+      const oTop=baseY-oscH,oBot=baseY-3,oSpan=oBot-(oTop+16);
+      line(l,oTop,r,oTop,grid);
+      clip(oTop,oBot+1);
+      if(cfg.osc==='rsi'&&ind.rsi){
+        const oy=v=>oBot-(clamp(v,0,100)/100)*oSpan;
+        line(l,oy(70),r,oy(70),down,.75,[3,3]);line(l,oy(50),r,oy(50),muted,.6,[2,4]);line(l,oy(30),r,oy(30),up,.75,[3,3]);
+        plot(ind.rsi,oy,palette[0],1.45);
+        ctx.restore();
+        label('RSI (14)  '+prices(ind.rsi[at]),l+2,oTop+9,palette[0],'left',10,600);
+        label('70',r+7,oy(70),muted,'left',9);label('30',r+7,oy(30),muted,'left',9);
+      }else if(cfg.osc==='mfi'&&ind.mfi){
+        const oy=v=>oBot-(clamp(v,0,100)/100)*oSpan;
+        line(l,oy(80),r,oy(80),down,.75,[3,3]);line(l,oy(50),r,oy(50),muted,.6,[2,4]);line(l,oy(20),r,oy(20),up,.75,[3,3]);
+        plot(ind.mfi,oy,vwapCol,1.45);
+        ctx.restore();
+        label('MFI (14)  '+prices(ind.mfi[at]),l+2,oTop+9,vwapCol,'left',10,600);
+        label('80',r+7,oy(80),muted,'left',9);label('20',r+7,oy(20),muted,'left',9);
+      }else if(cfg.osc==='macd'&&ind.macd){
+        const vals=[...ind.macd.macd.slice(start,end),...ind.macd.signal.slice(start,end),...ind.macd.hist.slice(start,end)].filter(finite);
+        const mx=Math.max(1e-6,...vals.map(Math.abs));
+        const oy=v=>oTop+16+oSpan/2-(v/mx)*(oSpan/2);
+        line(l,oy(0),r,oy(0),muted,.7,[2,3]);
+        for(let i=start;i<end;i++){
+          const hv=ind.macd.hist[i];if(!finite(hv))continue;
+          rect(x(i)-cw/2,Math.min(oy(0),oy(hv)),cw,Math.max(1,Math.abs(oy(hv)-oy(0))),hv>=0?up:down,.55);
+        }
+        plot(ind.macd.macd,oy,palette[0],1.3);
+        plot(ind.macd.signal,oy,palette[1],1.15);
+        ctx.restore();
+        label(`MACD (12,26,9)  ${prices(ind.macd.macd[at])}  ·  Sig ${prices(ind.macd.signal[at])}  ·  Hist ${finite(ind.macd.hist[at])?(ind.macd.hist[at]>=0?'+':'')+fmt(ind.macd.hist[at],2):'—'}`,l+2,oTop+9,palette[0],'left',10,600);
+        label(fmt(mx,1),r+7,oTop+20,muted,'left',9);
+      }else if(cfg.osc==='adx'&&ind.adx){
+        const vals=[...ind.adx.adx.slice(start,end),...ind.adx.plusDi.slice(start,end),...ind.adx.minusDi.slice(start,end)].filter(finite);
+        const mx=Math.max(45,...vals);
+        const oy=v=>oBot-(clamp(v,0,mx)/mx)*oSpan;
+        line(l,oy(25),r,oy(25),muted,.75,[3,3]);
+        plot(ind.adx.plusDi,oy,up,1.05);
+        plot(ind.adx.minusDi,oy,down,1.05);
+        plot(ind.adx.adx,oy,palette[0],1.55);
+        ctx.restore();
+        label(`ADX (14)  ${prices(ind.adx.adx[at])}  ·  +DI ${prices(ind.adx.plusDi[at])}  ·  −DI ${prices(ind.adx.minusDi[at])}`,l+2,oTop+9,palette[0],'left',10,600);
+        label('25',r+7,oy(25),muted,'left',9);
+      }else ctx.restore();
     }
     if(pointed){
       line(x(at),top,x(at),baseY,muted,1,[3,4]);
@@ -404,7 +511,11 @@ const ChartDesk=(()=>{
       label(axisDate(b[0]),pos,h-12,'#fff','center',11);
     }
     $('legend').innerHTML=`<strong>${axisDate(b[0])}</strong>　${[1,2,3,4].map((k,i)=>`<span>${'OHLC'[i]} <b>${prices(b[k])}</b></span>`).join(' ')}`;
-    $('xAverages').innerHTML=item.lines.map((arr,j)=>`<span style="color:${palette[j]}">${cfg.ma} ${cfg.lens[j]} <b>${prices(arr[at])}</b></span>`).join('');
+    const extraLegend=[];
+    if(cfg.vwap&&ind?.vwap)extraLegend.push(`<span style="color:${vwapCol}">VWAP20 <b>${prices(ind.vwap[at])}</b></span>`);
+    if(cfg.bb&&ind?.bb)extraLegend.push(`<span style="color:${palette[0]}">BB(20) <b>${prices(ind.bb.upper[at])}/${prices(ind.bb.lower[at])}</b></span>`);
+    if(cfg.kc&&ind?.sqz)extraLegend.push(`<span style="color:${palette[1]}">SQZ <b>${ind.sqz.on[at]?'ON':'OFF'}</b></span>`);
+    $('xAverages').innerHTML=item.lines.map((arr,j)=>`<span style="color:${palette[j]}">${cfg.ma} ${cfg.lens[j]} <b>${prices(arr[at])}</b></span>`).concat(extraLegend).join('');
     const mark=fills.get(at);
     $('xBadge').textContent=cfg.marks?(mode==='demo'?'Fills · real data only':mark?'Bought '+mark.buy+' · sold '+mark.sell:fills.size?fills.size+' bars with fills':'No visible fills'):'';
     $('xRange').textContent=axisDate(visible[0][0])+' — '+axisDate(lastBar[0])+'  ·  '+n+' bars';

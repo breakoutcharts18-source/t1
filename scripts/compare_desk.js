@@ -135,6 +135,7 @@
       }
     }
 
+    const indMap = new Map(syms.map(s => [s, window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(snap.series(s)) : null]));
     const rowsDef = [
       { label: 'Close ₹', fn: s => snap.metricsMap.get(s)?.close, fmt: v => BC.fmt(v, 2), best: null },
       { label: '5D Return %', fn: s => BC.returnsFromBars(snap.series(s), 5), fmt: v => BC.fmtSigned(v, 1, '%'), best: 'max', sign: true },
@@ -143,9 +144,11 @@
       { label: 'RS Rating', fn: s => snap.metricsMap.get(s)?.rs, fmt: v => BC.fmt(v, 0), best: 'max' },
       { label: 'RS 21D Δ', fn: s => snap.metricsMap.get(s)?.rsDelta, fmt: v => BC.fmtSigned(v, 0), best: 'max', sign: true },
       { label: 'Dist from 52W High', fn: s => snap.metricsMap.get(s)?.near, fmt: v => BC.fmtSigned(v, 1, '%'), best: 'max' },
-      { label: 'ADR 20 %', fn: s => snap.metricsMap.get(s)?.adr, fmt: v => BC.fmt(v, 1) + '%', best: 'min' },
+      { label: 'ADR 20 %', fn: s => indMap.get(s)?.adr20Pct ?? snap.metricsMap.get(s)?.adr, fmt: v => BC.fmt(v, 2) + '%', best: 'min' },
+      { label: 'ATR 14 % (Wilder)', fn: s => indMap.get(s)?.atr14Pct, fmt: v => BC.fmt(v, 2) + '%', best: 'min' },
       { label: 'Pivot Gap %', fn: s => snap.metricsMap.get(s)?.gap, fmt: v => BC.fmtSigned(v, 1, '%'), best: null },
       { label: 'Vol Ratio (20D)', fn: s => snap.metricsMap.get(s)?.rvol, fmt: v => BC.fmt(v, 2) + '×', best: 'max' },
+      { label: 'UDVR (20D)', fn: s => indMap.get(s)?.udvr20, fmt: v => BC.fmt(v, 2) + '×', best: 'max' },
       { label: 'Turnover (₹ cr/d)', fn: s => snap.metricsMap.get(s)?.turn, fmt: v => BC.fmtCr(v), best: 'max' },
       { label: 'Market Cap', fn: s => mc.m[s]?.[1], fmt: v => BC.fmtCr(v), best: null },
       { label: 'P/E Ratio', fn: s => mc.m[s]?.[2], fmt: v => BC.fmt(v, 1) + '×', best: 'min' },
@@ -163,9 +166,15 @@
         const yoy = q[0] ? q.find(r => r[0].slice(0, 7) === `${Number(q[0][0].slice(0, 4)) - 1}${q[0][0].slice(4, 7)}`) : null;
         return q[0] && yoy && yoy[2] > 0 ? ((q[0][2] / yoy[2]) - 1) * 100 : NaN;
       }, fmt: v => BC.fmtSigned(v, 1, '%'), best: 'max', sign: true },
-      { label: 'RSI (14)', fn: s => window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(snap.series(s)).rsi14 : NaN, fmt: v => BC.fmt(v, 1), best: null },
-      { label: 'MACD Hist', fn: s => window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(snap.series(s)).macd?.hist : NaN, fmt: v => BC.fmtSigned(v, 2), best: 'max', sign: true },
-      { label: 'ATR 14 %', fn: s => window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(snap.series(s)).atr14Pct : NaN, fmt: v => BC.fmt(v, 2) + '%', best: 'min' },
+      { label: 'RSI (14)', fn: s => indMap.get(s)?.rsi14, fmt: v => BC.fmt(v, 1), best: null },
+      { label: 'MFI (14)', fn: s => indMap.get(s)?.mfi14, fmt: v => BC.fmt(v, 1), best: null },
+      { label: 'MACD Hist', fn: s => indMap.get(s)?.macd?.hist, fmt: v => BC.fmtSigned(v, 2), best: 'max', sign: true },
+      { label: 'ADX (14)', fn: s => indMap.get(s)?.adx?.adx, fmt: (v, s) => BC.finite(v) ? `${BC.fmt(v, 1)} (${indMap.get(s)?.adx?.trendBias === 'bull' ? '+DI' : '−DI'})` : '—', best: 'max' },
+      { label: 'Closing Range %', fn: s => indMap.get(s)?.closingRange, fmt: v => BC.fmt(v, 0) + '%', best: 'max' },
+      { label: 'EMA 10/20/50 Spread', fn: s => indMap.get(s)?.emaSpreadPct, fmt: v => BC.fmt(v, 2) + '%', best: 'min' },
+      { label: 'BB/KC Squeeze', fn: s => indMap.get(s)?.squeeze?.on ? 1 : (indMap.get(s)?.squeeze?.released ? 0.5 : 0), fmt: (_, s) => indMap.get(s)?.squeeze?.on ? `ON (${indMap.get(s).squeeze.bars}d)` : indMap.get(s)?.squeeze?.released ? 'Fired' : 'Off', best: null },
+      { label: 'Ext vs SMA50 (ATR)', fn: s => indMap.get(s)?.extSma50Atr, fmt: v => BC.fmtSigned(v, 2, ' ATR'), best: 'min' },
+      { label: 'VWAP20 Δ %', fn: s => indMap.get(s)?.vwap20DistPct, fmt: v => BC.fmtSigned(v, 1, '%'), best: null, sign: true },
       { label: 'Sector', fn: s => snap.metricsMap.get(s)?.industry || '', fmt: v => BC.esc(v || '—'), best: null },
       { label: 'FII % (Δ QoQ)', fn: s => own.get(s)?.current, fmt: (v, s) => BC.finite(v) ? BC.fmt(v, 2) + '% (' + BC.fmtSigned(own.get(s)?.change, 2) + ')' : '—', best: null },
       { label: 'DII % (Δ QoQ)', fn: s => own.get(s)?.diiCurrent, fmt: (v, s) => BC.finite(v) ? BC.fmt(v, 2) + '% (' + BC.fmtSigned(own.get(s)?.dii, 2) + ')' : '—', best: null },

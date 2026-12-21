@@ -20,25 +20,81 @@
   };
 
   /* ---------- Technical Indicators (Single Source of Truth) ---------- */
+  function validBarsOf(bars) {
+    if (!Array.isArray(bars)) return [];
+    const out = [];
+    for (const b of bars) {
+      if (!b) continue;
+      const o = Number(b[1]), h = Number(b[2]), l = Number(b[3]), c = Number(b[4]), v = Number(b[5]);
+      if (finite(o) && finite(h) && finite(l) && finite(c) && o > 0 && h > 0 && l > 0 && c > 0 && h >= l) {
+        out.push([b[0], o, h, l, c, finite(v) && v >= 0 ? v : 0]);
+      }
+    }
+    return out;
+  }
+
   function closesOf(bars) {
-    return Array.isArray(bars) ? bars.map(b => Number(b?.[4])).filter(finite) : [];
+    return validBarsOf(bars).map(b => b[4]);
   }
 
   function smaLast(vals, n) {
     if (!Array.isArray(vals) || vals.length < n || n <= 0) return NaN;
     let s = 0;
-    for (let i = vals.length - n; i < vals.length; i++) s += vals[i];
+    for (let i = vals.length - n; i < vals.length; i++) {
+      if (!finite(vals[i])) return NaN;
+      s += vals[i];
+    }
     return s / n;
+  }
+
+  function smaSeries(vals, n) {
+    if (!Array.isArray(vals) || vals.length < n || n <= 0) return new Array(Array.isArray(vals) ? vals.length : 0).fill(NaN);
+    const out = new Array(vals.length).fill(NaN);
+    for (let i = n - 1; i < vals.length; i++) out[i] = smaLast(vals.slice(i - n + 1, i + 1), n);
+    return out;
   }
 
   function emaSeries(vals, n) {
     if (!Array.isArray(vals) || vals.length < n || n <= 0) return [];
     const k = 2 / (n + 1);
     const out = new Array(vals.length).fill(NaN);
-    let prev = smaLast(vals.slice(0, n), n);
-    out[n - 1] = prev;
-    for (let i = n; i < vals.length; i++) {
+    let start = -1, run = 0;
+    for (let i = 0; i < vals.length; i++) {
+      if (finite(vals[i])) {
+        run++;
+        if (run === n) { start = i - n + 1; break; }
+      } else run = 0;
+    }
+    if (start < 0) return out;
+    let prev = smaLast(vals.slice(start, start + n), n);
+    out[start + n - 1] = prev;
+    for (let i = start + n; i < vals.length; i++) {
+      if (!finite(vals[i])) { out[i] = prev; continue; }
       prev = vals[i] * k + prev * (1 - k);
+      out[i] = prev;
+    }
+    return out;
+  }
+
+  // Standard Wilder RMA smoothing (matches TradingView / Zerodha / Chartink)
+  function wilderSeries(vals, n) {
+    const out = new Array(Array.isArray(vals) ? vals.length : 0).fill(NaN);
+    if (!Array.isArray(vals) || vals.length < n || n <= 0) return out;
+    let start = -1, run = 0;
+    for (let i = 0; i < vals.length; i++) {
+      if (finite(vals[i])) {
+        run++;
+        if (run === n) { start = i - n + 1; break; }
+      } else run = 0;
+    }
+    if (start < 0) return out;
+    let prev = 0;
+    for (let i = start; i < start + n; i++) prev += vals[i];
+    prev /= n;
+    out[start + n - 1] = prev;
+    for (let i = start + n; i < vals.length; i++) {
+      if (!finite(vals[i])) { out[i] = prev; continue; }
+      prev = (prev * (n - 1) + vals[i]) / n;
       out[i] = prev;
     }
     return out;
@@ -53,12 +109,12 @@
       if (d >= 0) gains += d; else losses -= d;
     }
     let avgG = gains / period, avgL = losses / period;
-    out[period] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
+    out[period] = avgL === 0 ? (avgG === 0 ? 50 : 100) : 100 - 100 / (1 + avgG / avgL);
     for (let i = period + 1; i < vals.length; i++) {
       const d = vals[i] - vals[i - 1];
       avgG = (avgG * (period - 1) + (d > 0 ? d : 0)) / period;
       avgL = (avgL * (period - 1) + (d < 0 ? -d : 0)) / period;
-      out[i] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
+      out[i] = avgL === 0 ? (avgG === 0 ? 50 : 100) : 100 - 100 / (1 + avgG / avgL);
     }
     return out;
   }
@@ -68,64 +124,327 @@
     return s.length ? s[s.length - 1] : NaN;
   }
 
+  function macdSeries(vals, fast = 12, slow = 26, sig = 9) {
+    const len = Array.isArray(vals) ? vals.length : 0;
+    const empty = { macd: new Array(len).fill(NaN), signal: new Array(len).fill(NaN), hist: new Array(len).fill(NaN) };
+    if (!Array.isArray(vals) || len < slow + sig) return empty;
+    const ef = emaSeries(vals, fast);
+    const es = emaSeries(vals, slow);
+    const macd = vals.map((_, i) => (finite(ef[i]) && finite(es[i]) ? ef[i] - es[i] : NaN));
+    const signal = emaSeries(macd, sig);
+    const hist = macd.map((m, i) => (finite(m) && finite(signal[i]) ? m - signal[i] : NaN));
+    return { macd, signal, hist };
+  }
+
   function macdSnapshot(vals, fast = 12, slow = 26, sig = 9) {
     if (!Array.isArray(vals) || vals.length < slow + sig) {
       return { macd: NaN, signal: NaN, hist: NaN, prevHist: NaN, cross: 'none' };
     }
-    const ef = emaSeries(vals, fast);
-    const es = emaSeries(vals, slow);
-    const line = vals.map((_, i) => (finite(ef[i]) && finite(es[i]) ? ef[i] - es[i] : NaN));
-    const validStart = line.findIndex(finite);
-    if (validStart < 0) return { macd: NaN, signal: NaN, hist: NaN, prevHist: NaN, cross: 'none' };
-    const clean = line.slice(validStart);
-    const sigClean = emaSeries(clean, sig);
-    if (sigClean.length < 2) return { macd: NaN, signal: NaN, hist: NaN, prevHist: NaN, cross: 'none' };
-    const m = clean[clean.length - 1];
-    const s = sigClean[sigClean.length - 1];
-    const pm = clean[clean.length - 2];
-    const ps = sigClean[sigClean.length - 2];
-    const hist = finite(m) && finite(s) ? m - s : NaN;
-    const prevHist = finite(pm) && finite(ps) ? pm - ps : NaN;
-    const cross = finite(hist) && finite(prevHist)
-      ? (prevHist <= 0 && hist > 0 ? 'bullish' : prevHist >= 0 && hist < 0 ? 'bearish' : 'none')
+    const { macd, signal, hist } = macdSeries(vals, fast, slow, sig);
+    const n = vals.length;
+    const m = macd[n - 1], s = signal[n - 1], h = hist[n - 1], ph = hist[n - 2];
+    const cross = finite(h) && finite(ph)
+      ? (ph <= 0 && h > 0 ? 'bullish' : ph >= 0 && h < 0 ? 'bearish' : 'none')
       : 'none';
-    return { macd: m, signal: s, hist, prevHist, cross };
+    return { macd: m, signal: s, hist: h, prevHist: ph, cross };
+  }
+
+  // Wilder's ATR (aligned to input bar array)
+  function atrSeries(bars, period = 14) {
+    const vb = validBarsOf(bars);
+    if (vb.length <= period) return new Array(vb.length).fill(NaN);
+    const tr = new Array(vb.length).fill(NaN);
+    for (let i = 1; i < vb.length; i++) {
+      const h = vb[i][2], l = vb[i][3], pc = vb[i - 1][4];
+      tr[i] = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+    }
+    return wilderSeries(tr, period);
+  }
+
+  function atrLast(bars, period = 14) {
+    const s = atrSeries(bars, period);
+    return s.length ? s[s.length - 1] : NaN;
   }
 
   function atrPctLast(bars, period = 14) {
-    if (!Array.isArray(bars) || bars.length <= period) return NaN;
-    const trs = [];
-    for (let i = 1; i < bars.length; i++) {
-      const h = bars[i][2], l = bars[i][3], pc = bars[i - 1][4];
-      trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
-    }
-    const atr = smaLast(trs, period);
-    const c = bars[bars.length - 1][4];
+    const vb = validBarsOf(bars);
+    if (vb.length <= period) return NaN;
+    const atr = atrLast(vb, period);
+    const c = vb[vb.length - 1][4];
     return finite(atr) && finite(c) && c > 0 ? (atr / c) * 100 : NaN;
+  }
+
+  function adrPctLast(bars, period = 20) {
+    const vb = validBarsOf(bars);
+    if (vb.length < period || period <= 0) return NaN;
+    let sum = 0;
+    for (let i = vb.length - period; i < vb.length; i++) {
+      sum += (vb[i][2] / vb[i][3] - 1) * 100;
+    }
+    return sum / period;
+  }
+
+  function volContractRatio(bars, fast = 5, slow = 20) {
+    const aFast = atrPctLast(bars, fast);
+    const aSlow = atrPctLast(bars, slow);
+    return finite(aFast) && finite(aSlow) && aSlow > 0 ? aFast / aSlow : NaN;
+  }
+
+  function adxSeries(bars, period = 14) {
+    const vb = validBarsOf(bars);
+    const len = vb.length;
+    const nan = () => new Array(len).fill(NaN);
+    if (len < period * 2 + 1) return { adx: nan(), plusDi: nan(), minusDi: nan() };
+    const tr = nan(), pdm = nan(), mdm = nan();
+    for (let i = 1; i < len; i++) {
+      const up = vb[i][2] - vb[i - 1][2];
+      const dn = vb[i - 1][3] - vb[i][3];
+      pdm[i] = up > dn && up > 0 ? up : 0;
+      mdm[i] = dn > up && dn > 0 ? dn : 0;
+      tr[i] = Math.max(vb[i][2] - vb[i][3], Math.abs(vb[i][2] - vb[i - 1][4]), Math.abs(vb[i][3] - vb[i - 1][4]));
+    }
+    const atr = wilderSeries(tr, period);
+    const sp = wilderSeries(pdm, period);
+    const sm = wilderSeries(mdm, period);
+    const plusDi = nan(), minusDi = nan(), dx = nan();
+    for (let i = period; i < len; i++) {
+      if (!finite(atr[i]) || atr[i] <= 0) continue;
+      plusDi[i] = (sp[i] / atr[i]) * 100;
+      minusDi[i] = (sm[i] / atr[i]) * 100;
+      const denom = plusDi[i] + minusDi[i];
+      dx[i] = denom > 0 ? (Math.abs(plusDi[i] - minusDi[i]) / denom) * 100 : 0;
+    }
+    const adx = wilderSeries(dx, period);
+    return { adx, plusDi, minusDi };
+  }
+
+  function adxSnapshot(bars, period = 14) {
+    const { adx, plusDi, minusDi } = adxSeries(bars, period);
+    const n = adx.length;
+    if (!n) return { adx: NaN, plusDi: NaN, minusDi: NaN, trendBias: 'neutral', strongTrend: false };
+    const a = adx[n - 1], p = plusDi[n - 1], m = minusDi[n - 1];
+    const trendBias = finite(p) && finite(m) ? (p > m ? 'bull' : m > p ? 'bear' : 'neutral') : 'neutral';
+    return { adx: a, plusDi: p, minusDi: m, trendBias, strongTrend: finite(a) && a >= 25 };
+  }
+
+  function bollingerSeries(vals, period = 20, mult = 2) {
+    const len = Array.isArray(vals) ? vals.length : 0;
+    const nan = () => new Array(len).fill(NaN);
+    const mid = nan(), upper = nan(), lower = nan(), widthPct = nan(), pctB = nan();
+    if (!Array.isArray(vals) || len < period || period <= 0) return { mid, upper, lower, widthPct, pctB };
+    for (let i = period - 1; i < len; i++) {
+      let s = 0, ok = true;
+      for (let j = i - period + 1; j <= i; j++) {
+        if (!finite(vals[j])) { ok = false; break; }
+        s += vals[j];
+      }
+      if (!ok) continue;
+      const m = s / period;
+      let vSum = 0;
+      for (let j = i - period + 1; j <= i; j++) vSum += (vals[j] - m) * (vals[j] - m);
+      const sd = Math.sqrt(vSum / period); // Population SD (TradingView convention)
+      const u = m + mult * sd, lo = m - mult * sd;
+      mid[i] = m; upper[i] = u; lower[i] = lo;
+      widthPct[i] = m > 0 ? ((u - lo) / m) * 100 : NaN;
+      pctB[i] = u > lo ? (vals[i] - lo) / (u - lo) : 0.5;
+    }
+    return { mid, upper, lower, widthPct, pctB };
+  }
+
+  function keltnerSeries(bars, period = 20, mult = 1.5) {
+    const vb = validBarsOf(bars);
+    const closes = vb.map(b => b[4]);
+    const mid = emaSeries(closes, period);
+    const atr = atrSeries(vb, period);
+    const upper = closes.map((_, i) => (finite(mid[i]) && finite(atr[i]) ? mid[i] + mult * atr[i] : NaN));
+    const lower = closes.map((_, i) => (finite(mid[i]) && finite(atr[i]) ? mid[i] - mult * atr[i] : NaN));
+    return { mid, upper, lower };
+  }
+
+  function squeezeSeries(bars, period = 20, bbMult = 2, kcMult = 1.5) {
+    const vb = validBarsOf(bars);
+    const closes = vb.map(b => b[4]);
+    const bb = bollingerSeries(closes, period, bbMult);
+    const kc = keltnerSeries(vb, period, kcMult);
+    const on = vb.map((_, i) => finite(bb.upper[i]) && finite(kc.upper[i]) && bb.upper[i] < kc.upper[i] && bb.lower[i] > kc.lower[i]);
+    const mom = new Array(vb.length).fill(NaN);
+    for (let i = period - 1; i < vb.length; i++) {
+      let hh = -Infinity, ll = Infinity;
+      for (let j = i - period + 1; j <= i; j++) {
+        if (vb[j][2] > hh) hh = vb[j][2];
+        if (vb[j][3] < ll) ll = vb[j][3];
+      }
+      const midLine = (0.5 * (hh + ll) + (finite(bb.mid[i]) ? bb.mid[i] : closes[i])) * 0.5;
+      mom[i] = midLine > 0 ? ((closes[i] - midLine) / midLine) * 100 : NaN;
+    }
+    return { on, mom, bb, kc };
+  }
+
+  function squeezeMetrics(bars, period = 20, bbMult = 2, kcMult = 1.5) {
+    const { on, mom, bb } = squeezeSeries(bars, period, bbMult, kcMult);
+    const n = on.length;
+    if (n < period + 2) return { on: false, bars: 0, released: false, widthPct: NaN, pctB: NaN, mom: NaN };
+    const isOn = !!on[n - 1];
+    const released = !isOn && !!on[n - 2];
+    let streak = 0;
+    for (let i = isOn ? n - 1 : n - 2; i >= 0 && on[i]; i--) streak++;
+    return {
+      on: isOn,
+      bars: streak,
+      released,
+      widthPct: bb.widthPct[n - 1],
+      pctB: bb.pctB[n - 1],
+      mom: mom[n - 1],
+    };
+  }
+
+  function mfiSeries(bars, period = 14) {
+    const vb = validBarsOf(bars);
+    const out = new Array(vb.length).fill(NaN);
+    if (vb.length <= period) return out;
+    const tp = vb.map(b => (b[2] + b[3] + b[4]) / 3);
+    const rmf = vb.map((b, i) => tp[i] * b[5]);
+    for (let i = period; i < vb.length; i++) {
+      let pos = 0, neg = 0;
+      for (let j = i - period + 1; j <= i; j++) {
+        if (tp[j] > tp[j - 1]) pos += rmf[j];
+        else if (tp[j] < tp[j - 1]) neg += rmf[j];
+      }
+      if (pos + neg === 0) out[i] = NaN;
+      else if (neg === 0) out[i] = 100;
+      else out[i] = 100 - 100 / (1 + pos / neg);
+    }
+    return out;
+  }
+
+  function mfiLast(bars, period = 14) {
+    const s = mfiSeries(bars, period);
+    return s.length ? s[s.length - 1] : NaN;
+  }
+
+  function obvSeries(bars) {
+    const vb = validBarsOf(bars);
+    const out = new Array(vb.length).fill(0);
+    for (let i = 1; i < vb.length; i++) {
+      if (vb[i][4] > vb[i - 1][4]) out[i] = out[i - 1] + vb[i][5];
+      else if (vb[i][4] < vb[i - 1][4]) out[i] = out[i - 1] - vb[i][5];
+      else out[i] = out[i - 1];
+    }
+    return out;
+  }
+
+  function obvMetrics(bars, lookback = 20, highLookback = 60) {
+    const vb = validBarsOf(bars);
+    if (vb.length < lookback + 2) return { obv: NaN, trend: 0, atHigh: false, bullDiv: false };
+    const s = obvSeries(vb);
+    const n = s.length;
+    const now = s[n - 1], past = s[n - 1 - lookback];
+    const trend = now > past ? 1 : now < past ? -1 : 0;
+    let atHigh = false, bullDiv = false;
+    if (n > highLookback) {
+      let maxObvPrev = -Infinity, maxClosePrev = -Infinity, hasVol = false;
+      for (let i = n - 1 - highLookback; i < n - 1; i++) {
+        if (s[i] > maxObvPrev) maxObvPrev = s[i];
+        if (vb[i][4] > maxClosePrev) maxClosePrev = vb[i][4];
+        if (vb[i][5] > 0) hasVol = true;
+      }
+      atHigh = hasVol && vb[n - 1][5] > 0 && now >= maxObvPrev && now > s[n - 2];
+      bullDiv = atHigh && maxClosePrev > 0 && vb[n - 1][4] <= maxClosePrev * 0.98;
+    }
+    return { obv: now, trend, atHigh, bullDiv };
+  }
+
+  function obvTrend(bars, lookback = 20) {
+    return obvMetrics(bars, lookback, 60).trend;
+  }
+
+  function udvr(bars, lookback = 20) {
+    const vb = validBarsOf(bars);
+    if (vb.length <= lookback) return NaN;
+    let upVol = 0, dnVol = 0;
+    for (let i = vb.length - lookback; i < vb.length; i++) {
+      if (vb[i][4] > vb[i - 1][4]) upVol += vb[i][5];
+      else if (vb[i][4] < vb[i - 1][4]) dnVol += vb[i][5];
+    }
+    if (upVol === 0 && dnVol === 0) return NaN;
+    if (dnVol === 0) return 9.99;
+    return Math.min(9.99, upVol / dnVol);
+  }
+
+  function closingRangePct(bars) {
+    const vb = validBarsOf(bars);
+    if (!vb.length) return NaN;
+    const last = vb[vb.length - 1];
+    const rng = last[2] - last[3];
+    if (rng <= 0) return 50;
+    return clamp(((last[4] - last[3]) / rng) * 100, 0, 100);
+  }
+
+  function pocketPivot(bars) {
+    const vb = validBarsOf(bars);
+    const n = vb.length;
+    if (n < 15) return { fired: false, ratioVsMaxDown: NaN, closingRange: NaN };
+    const last = vb[n - 1], prev = vb[n - 2];
+    const cr = closingRangePct(vb);
+    let maxDnVol = 0;
+    for (let i = n - 11; i < n - 1; i++) {
+      if (vb[i][4] < vb[i - 1][4] && vb[i][5] > maxDnVol) maxDnVol = vb[i][5];
+    }
+    const ratio = maxDnVol > 0 ? last[5] / maxDnVol : NaN;
+    const closes = vb.map(b => b[4]);
+    const e20 = n >= 20 ? emaSeries(closes, 20).at(-1) : NaN;
+    const s50 = smaLast(closes, 50);
+    const constructive = (finite(s50) && last[4] >= s50 * 0.98) || (finite(e20) && last[4] >= e20 * 0.96);
+    const fired = last[4] > prev[4] && maxDnVol > 0 && last[5] > maxDnVol && cr >= 50 && constructive;
+    return { fired, ratioVsMaxDown: ratio, closingRange: cr };
+  }
+
+  function emaCompressionPct(bars) {
+    const closes = closesOf(bars);
+    if (closes.length < 50) return NaN;
+    const e10 = emaSeries(closes, 10).at(-1);
+    const e20 = emaSeries(closes, 20).at(-1);
+    const e50 = emaSeries(closes, 50).at(-1);
+    if (![e10, e20, e50].every(finite)) return NaN;
+    const mx = Math.max(e10, e20, e50), mn = Math.min(e10, e20, e50), mid = (e10 + e20 + e50) / 3;
+    return mid > 0 ? ((mx - mn) / mid) * 100 : NaN;
+  }
+
+  function rollingVwapSeries(bars, period = 20) {
+    const vb = validBarsOf(bars);
+    const out = new Array(vb.length).fill(NaN);
+    if (vb.length < period || period <= 0) return out;
+    for (let i = period - 1; i < vb.length; i++) {
+      let pv = 0, vv = 0;
+      for (let j = i - period + 1; j <= i; j++) {
+        const tp = (vb[j][2] + vb[j][3] + vb[j][4]) / 3;
+        pv += tp * vb[j][5];
+        vv += vb[j][5];
+      }
+      out[i] = vv > 0 ? pv / vv : NaN;
+    }
+    return out;
+  }
+
+  function vwapMetrics(bars, period = 20) {
+    const vb = validBarsOf(bars);
+    if (vb.length < period) return { vwap: NaN, distPct: NaN };
+    const s = rollingVwapSeries(vb, period);
+    const vwap = s[s.length - 1];
+    const c = vb[vb.length - 1][4];
+    return { vwap, distPct: finite(vwap) && vwap > 0 ? ((c / vwap) - 1) * 100 : NaN };
   }
 
   function realizedVolPct(vals, lookback = 20) {
     if (!Array.isArray(vals) || vals.length <= lookback) return NaN;
     const rets = [];
     for (let i = vals.length - lookback; i < vals.length; i++) {
-      if (vals[i - 1] > 0) rets.push(Math.log(vals[i] / vals[i - 1]));
+      if (vals[i - 1] > 0 && vals[i] > 0) rets.push(Math.log(vals[i] / vals[i - 1]));
     }
     if (rets.length < 10) return NaN;
     const mu = mean(rets);
     const variance = rets.reduce((s, r) => s + (r - mu) * (r - mu), 0) / (rets.length - 1);
     return Math.sqrt(variance * 252) * 100;
-  }
-
-  function obvTrend(bars, lookback = 20) {
-    if (!Array.isArray(bars) || bars.length < lookback + 2) return 0;
-    let obv = 0, past = 0;
-    const start = Math.max(1, bars.length - lookback - 25);
-    for (let i = start; i < bars.length; i++) {
-      if (bars[i][4] > bars[i - 1][4]) obv += Number(bars[i][5]) || 0;
-      else if (bars[i][4] < bars[i - 1][4]) obv -= Number(bars[i][5]) || 0;
-      if (i === bars.length - lookback - 1) past = obv;
-    }
-    return obv > past ? 1 : obv < past ? -1 : 0;
   }
 
   function maCross(vals, fast = 20, slow = 50) {
@@ -139,26 +458,48 @@
   }
 
   function indicatorSnapshot(bars) {
-    const closes = closesOf(bars);
+    const vb = validBarsOf(bars);
+    const closes = vb.map(b => b[4]);
     const len = closes.length;
     const close = len ? closes[len - 1] : NaN;
     const s20 = smaLast(closes, 20), s50 = smaLast(closes, 50), s200 = smaLast(closes, 200);
+    const e10 = len >= 10 ? emaSeries(closes, 10).at(-1) : NaN;
     const e20 = len >= 20 ? emaSeries(closes, 20).at(-1) : NaN;
+    const e50 = len >= 50 ? emaSeries(closes, 50).at(-1) : NaN;
     const rsi14 = rsiLast(closes, 14);
     const macd = macdSnapshot(closes);
-    const atr14Pct = atrPctLast(bars, 14);
+    const atr14 = atrLast(vb, 14);
+    const atr14Pct = finite(atr14) && finite(close) && close > 0 ? (atr14 / close) * 100 : NaN;
+    const adr20Pct = adrPctLast(vb, 20);
+    const volContract = volContractRatio(vb, 5, 20);
     const vol20Pct = realizedVolPct(closes, 20);
-    const obv = obvTrend(bars, 20);
+    const adx = adxSnapshot(vb, 14);
+    const squeeze = squeezeMetrics(vb, 20, 2, 1.5);
+    const mfi14 = mfiLast(vb, 14);
+    const obvM = obvMetrics(vb, 20, 60);
+    const obv = obvM.trend;
+    const udvr20 = udvr(vb, 20);
+    const udvr50 = udvr(vb, 50);
+    const pp = pocketPivot(vb);
+    const closingRange = closingRangePct(vb);
+    const emaSpreadPct = emaCompressionPct(vb);
+    const extSma20Atr = finite(atr14) && atr14 > 0 && finite(s20) ? (close - s20) / atr14 : NaN;
+    const extSma50Atr = finite(atr14) && atr14 > 0 && finite(s50) ? (close - s50) / atr14 : NaN;
+    const vwapM = vwapMetrics(vb, 20);
     const cross20_50 = maCross(closes, 20, 50);
-    const win252 = Array.isArray(bars) ? bars.slice(-252) : [];
+    const win252 = vb.slice(-252);
     const hi52 = win252.length ? Math.max(...win252.map(b => b[2])) : NaN;
     const lo52 = win252.length ? Math.min(...win252.map(b => b[3])) : NaN;
     const off52Hi = finite(hi52) && hi52 > 0 && finite(close) ? ((close / hi52) - 1) * 100 : NaN;
     const off52Lo = finite(lo52) && lo52 > 0 && finite(close) ? ((close / lo52) - 1) * 100 : NaN;
-    const hi20Prev = Array.isArray(bars) && bars.length > 20 ? Math.max(...bars.slice(-21, -1).map(b => b[2])) : NaN;
-    const lo20Prev = Array.isArray(bars) && bars.length > 20 ? Math.min(...bars.slice(-21, -1).map(b => b[3])) : NaN;
+    const hi20Prev = len > 20 ? Math.max(...vb.slice(-21, -1).map(b => b[2])) : NaN;
+    const lo20Prev = len > 20 ? Math.min(...vb.slice(-21, -1).map(b => b[3])) : NaN;
     return {
-      barsCount: len, close, s20, s50, s200, e20, rsi14, macd, atr14Pct, vol20Pct, obv,
+      barsCount: len, close, s20, s50, s200, e10, e20, e50, rsi14, macd,
+      atr14, atr14Pct, adr20Pct, volContract, vol20Pct,
+      adx, squeeze, mfi14, obv, obvM, udvr20, udvr50,
+      pocketPivot: pp, closingRange, emaSpreadPct,
+      extSma20Atr, extSma50Atr, vwap20: vwapM.vwap, vwap20DistPct: vwapM.distPct,
       cross20_50, hi52, lo52, off52Hi, off52Lo, hi20Prev, lo20Prev,
     };
   }
@@ -272,13 +613,18 @@
       const f = {};
       const missing = [];
 
-      // 1. Trend strength (0..100 from price > SMA 20/50/200)
+      // 1. Trend strength (0..100 from price > SMA 20/50/200 + Wilder ADX confirmation)
       if (finite(ind.s20) && finite(ind.s50)) {
         let t = 0;
         if (x.close > ind.s20) t += 30;
         if (x.close > ind.s50) t += 35;
         if (finite(ind.s200) && x.close > ind.s200) t += 35;
         else if (!finite(ind.s200)) t = t / 0.65;
+        if (ind.adx && finite(ind.adx.adx)) {
+          if (ind.adx.adx >= 25 && ind.adx.trendBias === 'bull') t += 8;
+          else if (ind.adx.adx >= 25 && ind.adx.trendBias === 'bear') t -= 12;
+          else if (ind.adx.adx < 15) t -= 6;
+        }
         f.trend = clamp(t, 0, 100);
       } else missing.push('trend');
 
@@ -290,31 +636,45 @@
       if (sector && finite(sm) && finite(x.ret21)) f.rsSector = clamp(50 + (x.ret21 - sm) * 3.33, 0, 100);
       else missing.push('rsSector');
 
-      // 4. Momentum (21D return + RSI sweet-spot 50..70)
+      // 4. Momentum (21D return + RSI sweet-spot + volume-weighted MFI confirmation)
       if (finite(ind.rsi14) && finite(x.ret21)) {
         const retPart = clamp(50 + x.ret21 * 2.5, 0, 100);
-        const rsiPart = ind.rsi14 >= 50 && ind.rsi14 <= 72 ? 85 : ind.rsi14 > 72 ? 60 : clamp(ind.rsi14 * 1.4, 0, 70);
-        f.momentum = 0.6 * retPart + 0.4 * rsiPart;
+        const rsiPart = ind.rsi14 >= 50 && ind.rsi14 <= 72 ? 85 : ind.rsi14 > 72 ? 58 : clamp(ind.rsi14 * 1.4, 0, 70);
+        const mfiPart = finite(ind.mfi14) ? (ind.mfi14 >= 45 && ind.mfi14 <= 80 ? 80 : ind.mfi14 > 80 ? 55 : clamp(ind.mfi14 * 1.3, 0, 65)) : rsiPart;
+        f.momentum = 0.5 * retPart + 0.3 * rsiPart + 0.2 * mfiPart;
       } else missing.push('momentum');
 
-      // 5. Volume confirmation (RVOL + OBV rising)
+      // 5. Volume confirmation (RVOL + UDVR 20D + OBV trend & 60D-high divergence)
       if (finite(x.rvol)) {
-        const vPart = clamp((x.rvol - 0.5) * 50, 0, 100);
-        f.volume = clamp(vPart * 0.7 + (ind.obv > 0 ? 30 : ind.obv < 0 ? 0 : 15), 0, 100);
+        const vPart = clamp((x.rvol - 0.5) * 45, 0, 100);
+        const udPart = finite(ind.udvr20) ? clamp((ind.udvr20 - 0.6) * 55, 0, 100) : 50;
+        const obvPart = (ind.obv > 0 ? 75 : ind.obv < 0 ? 15 : 45) + (ind.obvM?.bullDiv ? 25 : ind.obvM?.atHigh ? 15 : 0);
+        f.volume = clamp(vPart * 0.4 + udPart * 0.3 + clamp(obvPart, 0, 100) * 0.3, 0, 100);
       } else missing.push('volume');
 
-      // 6. Breakout quality (penalize failed breakouts strictly)
-      if (x.failed) f.breakout = 8;
-      else if (x.triggered) f.breakout = 92;
-      else if (x.vcp) f.breakout = 86;
-      else if (x.ready) f.breakout = 78;
-      else if (finite(x.near) && x.near >= -5) f.breakout = 70;
-      else if (finite(x.near)) f.breakout = clamp(65 + x.near * 1.8, 10, 68);
+      // 6. Breakout quality (penalize failed breakouts & >3.5 ATR overextension; boost Squeeze/Pocket Pivot)
+      let bo = NaN;
+      if (x.failed) bo = 8;
+      else if (x.triggered) bo = 90;
+      else if (x.vcp) bo = 86;
+      else if (x.ready) bo = 78;
+      else if (finite(x.near) && x.near >= -5) bo = 70;
+      else if (finite(x.near)) bo = clamp(65 + x.near * 1.8, 10, 68);
+      if (finite(bo) && !x.failed) {
+        if (ind.squeeze?.released && ind.squeeze.mom > 0) bo += 8;
+        else if (ind.squeeze?.on) bo += 5;
+        if (ind.pocketPivot?.fired) bo += 6;
+        if (finite(ind.extSma50Atr) && ind.extSma50Atr > 3.5) {
+          bo -= Math.min(20, (ind.extSma50Atr - 3.5) * 8);
+        }
+        f.breakout = clamp(bo, 5, 100);
+      } else if (finite(bo)) f.breakout = bo;
       else missing.push('breakout');
 
-      // 7. MA alignment (20>50>200)
+      // 7. MA alignment (20>50>200) + EMA tightness coiling boost
       if (finite(ind.s20) && finite(ind.s50) && finite(ind.s200)) {
-        f.maAlign = (ind.s20 > ind.s50 ? 45 : 0) + (ind.s50 > ind.s200 ? 40 : 0) + (ind.cross20_50 === 'bullish' ? 15 : 0);
+        const tight = finite(ind.emaSpreadPct) && ind.emaSpreadPct <= 3.5 ? 10 : 0;
+        f.maAlign = clamp((ind.s20 > ind.s50 ? 40 : 0) + (ind.s50 > ind.s200 ? 35 : 0) + (ind.cross20_50 === 'bullish' ? 15 : 0) + tight, 0, 100);
       } else missing.push('maAlign');
 
       // 8-11. Fundamental factors (from strictly reported mcFull snapshot; null when absent)
@@ -606,15 +966,39 @@
   const api = {
     DEFAULT_WEIGHTS,
     FACTOR_LABELS,
+    validBarsOf,
     closesOf,
     smaLast,
+    smaSeries,
     emaSeries,
+    wilderSeries,
     rsiSeries,
     rsiLast,
+    macdSeries,
     macdSnapshot,
+    atrSeries,
+    atrLast,
     atrPctLast,
-    realizedVolPct,
+    adrPctLast,
+    volContractRatio,
+    adxSeries,
+    adxSnapshot,
+    bollingerSeries,
+    keltnerSeries,
+    squeezeSeries,
+    squeezeMetrics,
+    mfiSeries,
+    mfiLast,
+    obvSeries,
+    obvMetrics,
     obvTrend,
+    udvr,
+    closingRangePct,
+    pocketPivot,
+    emaCompressionPct,
+    rollingVwapSeries,
+    vwapMetrics,
+    realizedVolPct,
     maCross,
     indicatorSnapshot,
     classifyRegime,

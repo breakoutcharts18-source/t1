@@ -55,6 +55,13 @@
     if (a.type === 'ma_cross_dn') return { triggered: ind?.cross20_50 === 'bearish', note: `SMA 20/50 cross: ${ind?.cross20_50 || 'none'}` };
     if (a.type === 'near_52w_high') return { triggered: !!(ind && BC.finite(ind.off52Hi) && ind.off52Hi >= -Math.abs(th || 5)), note: `${BC.fmtSigned(ind?.off52Hi, 1, '%')} from 52W high` };
     if (a.type === 'near_52w_low') return { triggered: !!(ind && BC.finite(ind.off52Lo) && ind.off52Lo <= Math.abs(th || 5)), note: `${BC.fmtSigned(ind?.off52Lo, 1, '%')} above 52W low` };
+    if (a.type === 'squeeze_on') return { triggered: !!ind?.squeeze?.on, note: ind?.squeeze?.on ? `BB/KC Squeeze active (${ind.squeeze.bars}d)` : 'No active squeeze' };
+    if (a.type === 'squeeze_release') return { triggered: !!ind?.squeeze?.released, note: ind?.squeeze?.released ? `Squeeze fired (mom ${BC.fmtSigned(ind.squeeze.mom, 2)})` : 'No squeeze release today' };
+    if (a.type === 'pocket_pivot') return { triggered: !!ind?.pocketPivot?.fired, note: ind?.pocketPivot?.fired ? `Pocket Pivot (${BC.fmt(ind.pocketPivot.ratioVsMaxDown, 2)}× max down vol)` : 'No pocket pivot today' };
+    if (a.type === 'adx_above') return { triggered: !!(ind?.adx && BC.finite(ind.adx.adx) && ind.adx.adx >= (th || 25)), note: `ADX(14) ${BC.fmt(ind?.adx?.adx, 1)} (${ind?.adx?.trendBias || 'neutral'})` };
+    if (a.type === 'mfi_below') return { triggered: !!(ind && BC.finite(ind.mfi14) && ind.mfi14 <= (th || 25)), note: `MFI(14) ${BC.fmt(ind?.mfi14, 1)} (≤ ${th || 25})` };
+    if (a.type === 'obv_60d_div') return { triggered: !!ind?.obvM?.bullDiv, note: ind?.obvM?.bullDiv ? 'OBV at 60D high ahead of price' : 'No OBV 60D divergence' };
+    if (a.type === 'ext_atr_above') return { triggered: !!(ind && BC.finite(ind.extSma50Atr) && ind.extSma50Atr >= (th || 3.5)), note: `Ext vs SMA50: ${BC.fmtSigned(ind?.extSma50Atr, 2, ' ATR')}` };
     return { triggered: false, note: 'Unsupported rule' };
   }
 
@@ -311,6 +318,13 @@
               <option value="ma_cross_dn">SMA 20/50 Bear Cross</option>
               <option value="near_52w_high">Within % of 52W High</option>
               <option value="near_52w_low">Within % of 52W Low</option>
+              <option value="squeeze_on">BB/KC Squeeze Active</option>
+              <option value="squeeze_release">BB/KC Squeeze Fired</option>
+              <option value="pocket_pivot">Pocket Pivot (Vol &gt; Max Dn)</option>
+              <option value="adx_above">ADX(14) ≥</option>
+              <option value="mfi_below">MFI(14) ≤</option>
+              <option value="obv_60d_div">OBV 60D High Divergence</option>
+              <option value="ext_atr_above">Extended vs SMA50 ≥ (ATR)</option>
               <option value="screen">Custom Multi-Condition Screen</option>
             </select></div>
             <div class="bc-field" id="alSymWrap"><label>Symbol</label><input class="bc-input" id="alSym" list="alSymList" value="${BC.esc(snap.selected || '')}" placeholder="RELIANCE"><datalist id="alSymList">${snap.active.slice(0, 400).map(x => `<option value="${BC.esc(x.symbol)}"></option>`).join('')}</datalist></div>
@@ -420,7 +434,7 @@
     };
 
     const alType = host.querySelector('#alType');
-    const noValTypes = new Set(['screen', 'pivot_cross', 'breakdown_20d', 'macd_bull', 'macd_bear', 'ma_cross_up', 'ma_cross_dn']);
+    const noValTypes = new Set(['screen', 'pivot_cross', 'breakdown_20d', 'macd_bull', 'macd_bear', 'ma_cross_up', 'ma_cross_dn', 'squeeze_on', 'squeeze_release', 'pocket_pivot', 'obv_60d_div']);
     if (alType) alType.onchange = () => {
       const isScr = alType.value === 'screen';
       host.querySelector('#alSymWrap').hidden = isScr;

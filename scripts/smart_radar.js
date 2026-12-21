@@ -3,7 +3,7 @@
   'use strict';
   const BC = window.BC;
   const COL_PREF = 'bc-radar-cols-v1';
-  const DEFAULT_COLS = { sector: true, r1: true, r21: true, rvol: true, rs: true, score: true, badges: true, why: true };
+  const DEFAULT_COLS = { sector: true, r1: true, r21: true, rvol: true, rs: true, adx: false, mfi: false, ext: false, score: true, badges: true, why: true };
   let cols = { ...DEFAULT_COLS };
   try { cols = { ...DEFAULT_COLS, ...JSON.parse(localStorage.getItem(COL_PREF) || '{}') }; } catch {}
 
@@ -34,22 +34,11 @@
     } catch { return null; }
   }
 
-  function obvTrend(bars) {
-    if (!Array.isArray(bars) || bars.length < 22) return 0;
-    let obv = 0, obv20 = 0;
-    const start = Math.max(1, bars.length - 45);
-    for (let i = start; i < bars.length; i++) {
-      if (bars[i][4] > bars[i - 1][4]) obv += bars[i][5];
-      else if (bars[i][4] < bars[i - 1][4]) obv -= bars[i][5];
-      if (i === bars.length - 21) obv20 = obv;
-    }
-    return obv > obv20 ? 1 : obv < obv20 ? -1 : 0;
-  }
-
   function buildData(snap) {
     const key = `${snap.mode}|${snap.latest}|${snap.active.length}`;
     if (cache.key === key) return cache;
 
+    const I = window.BCIntel;
     const strongSectors = new Set(snap.sectors.filter(s => s.quadrant === 'Leading' || s.quadrant === 'Improving').map(s => s.name));
     const secMap = new Map(snap.sectors.map(s => [s.name, s]));
     const symToSector = new Map();
@@ -59,6 +48,7 @@
     for (const x of snap.active) {
       if (x.stale || x.excluded) continue;
       const bars = snap.series(x.symbol) || [];
+      const ind = I?.indicatorSnapshot ? I.indicatorSnapshot(bars) : null;
       const r1 = BC.finite(x.change) ? x.change : (bars.length >= 2 && bars.at(-2)[4] > 0 ? (bars.at(-1)[4] / bars.at(-2)[4] - 1) * 100 : NaN);
       const r5 = bars.length >= 6 && bars.at(-6)[4] > 0 ? (bars.at(-1)[4] / bars.at(-6)[4] - 1) * 100 : NaN;
       const r21 = BC.finite(x.ret21) ? x.ret21 : NaN;
@@ -74,7 +64,19 @@
       const weak = BC.finite(x.rs) && x.rs <= 25 && BC.finite(x.s50) && x.close < x.s50;
       const bo = !!x.triggered && !x.failed;
       const approaching = (!!x.ready || !!x.vcp) && !x.failed;
-      const obv = obvTrend(bars);
+      const obv = ind?.obv ?? 0;
+      const obvDiv = !!ind?.obvM?.bullDiv;
+      const sqzOn = !!ind?.squeeze?.on;
+      const sqzRel = !!ind?.squeeze?.released;
+      const ppFired = !!ind?.pocketPivot?.fired;
+      const adxVal = ind?.adx?.adx ?? NaN;
+      const plusDi = ind?.adx?.plusDi ?? NaN;
+      const minusDi = ind?.adx?.minusDi ?? NaN;
+      const adxStrong = !!ind?.adx?.strongTrend && ind?.adx?.trendBias === 'bull';
+      const udvr20 = ind?.udvr20 ?? NaN;
+      const mfi14 = ind?.mfi14 ?? NaN;
+      const ext50 = ind?.extSma50Atr ?? NaN;
+      const extended = BC.finite(ext50) && ext50 > 3.5;
       const smc = smcFor(bars);
       const hasBos = smc?.event && smc.event !== 'No confirmed structure break';
       const hasChoch = hasBos && smc.event.includes('CHoCH');
@@ -87,15 +89,22 @@
       if (rsLeader) { score += 20; breakdown.push(['RS Leader', 20]); }
       if (bo) { score += 20; breakdown.push(['20D Breakout', 20]); }
       else if (approaching) { score += 16; breakdown.push([x.vcp ? 'VCP Tightening' : 'Pre-Breakout Pivot', 16]); }
+      if (sqzRel && ind.squeeze.mom > 0) { score += 10; breakdown.push(['Squeeze Fired +', 10]); }
+      else if (sqzOn) { score += 8; breakdown.push([`BB/KC Squeeze (${ind.squeeze.bars}d)`, 8]); }
+      if (ppFired) { score += 10; breakdown.push(['Pocket Pivot', 10]); }
       if (unusualVol) { score += 16; breakdown.push([`Unusual Vol ${BC.fmt(x.rvol, 1)}×`, 16]); }
       else if (volExp) { score += 11; breakdown.push([`Vol Expansion ${BC.fmt(x.rvol, 1)}×`, 11]); }
       if (maAligned) { score += 12; breakdown.push(['MA 20>50>200', 12]); }
+      if (adxStrong) { score += 6; breakdown.push([`ADX ${BC.fmt(adxVal, 0)} (+DI)`, 6]); }
       if (near52) { score += 10; breakdown.push([`${BC.fmt(x.near, 1)}% off 52W Hi`, 10]); }
       if (momImp) { score += 8; breakdown.push([`RS Δ +${x.rsDelta}`, 8]); }
       if (secLead) { score += 7; breakdown.push([`${secName} (${secMap.get(secName)?.quadrant})`, 7]); }
-      if (obv > 0) { score += 4; breakdown.push(['OBV Rising', 4]); }
+      if (obvDiv) { score += 8; breakdown.push(['OBV 60D Hi Div', 8]); }
+      else if (obv > 0) { score += 4; breakdown.push(['OBV Rising', 4]); }
+      if (BC.finite(udvr20) && udvr20 >= 1.35) { score += 5; breakdown.push([`UDVR ${BC.fmt(udvr20, 2)}`, 5]); }
       if (hasBos) { score += 8; breakdown.push([hasChoch ? 'Confirmed CHoCH' : 'Confirmed BOS', 8]); }
       if (hasSweep) { score += 6; breakdown.push(['Liquidity Sweep', 6]); }
+      if (extended) { score -= 12; breakdown.push([`Extended +${BC.fmt(ext50, 1)} ATR`, -12]); }
       if (x.failed) { score -= 25; breakdown.push(['Failed Breakout', -25]); }
 
       rows.push({
@@ -111,7 +120,18 @@
         turn: x.turn,
         maAligned, near52, volExp, unusualVol, rsLeader, momImp, secLead, pullback, weak, bo, approaching,
         failed: !!x.failed,
-        obv,
+        obv, obvDiv, sqzOn, sqzRel, sqzBars: ind?.squeeze?.bars || 0,
+        ppFired, ppRatio: ind?.pocketPivot?.ratioVsMaxDown ?? NaN,
+        adx: adxVal, plusDi, minusDi, adxStrong,
+        atrPct: ind?.atr14Pct ?? NaN,
+        adrPct: ind?.adr20Pct ?? NaN,
+        volContract: ind?.volContract ?? NaN,
+        mfi: mfi14,
+        udvr20,
+        cr: ind?.closingRange ?? NaN,
+        emaSpread: ind?.emaSpreadPct ?? NaN,
+        ext50, extended,
+        vwapDist: ind?.vwap20DistPct ?? NaN,
         smcBias: smc?.bias || '—',
         smcEvent: hasBos ? smc.event : 'No confirmed break',
         hasBos, hasChoch, hasSweep, hasOb, hasFvg,
@@ -139,6 +159,8 @@
   function matchesFilter(r, f) {
     if (f === 'leaders') return r.rsLeader && r.maAligned && !r.failed;
     if (f === 'pre') return r.approaching && !r.failed;
+    if (f === 'squeeze') return (r.sqzOn || r.sqzRel) && !r.failed;
+    if (f === 'pocket') return r.ppFired && !r.failed;
     if (f === 'momentum') return r.maAligned && BC.finite(r.r21) && r.r21 > 0 && !r.failed;
     if (f === 'breakout') return (r.bo || r.approaching) && !r.failed;
     if (f === 'volume') return r.volExp && !r.failed;
@@ -187,6 +209,18 @@
         </div>
       </div>
 
+      <div style="padding-top:8px;border-top:1px solid var(--bc-line);font-size:11.2px;display:grid;grid-template-columns:1fr 1fr;gap:4px 8px">
+        <div><span class="bc-panel-meta">ADX(14):</span> <strong class="${sel.adxStrong ? 'bc-pos' : ''}">${BC.finite(sel.adx) ? BC.fmt(sel.adx, 1) : '—'}</strong>${BC.finite(sel.plusDi) && BC.finite(sel.minusDi) ? ` <span class="bc-panel-meta">${sel.plusDi > sel.minusDi ? '+DI' : '−DI'}</span>` : ''}</div>
+        <div><span class="bc-panel-meta">ATR / ADR:</span> ${BC.finite(sel.atrPct) ? BC.fmt(sel.atrPct, 1) + '%' : '—'} / ${BC.finite(sel.adrPct) ? BC.fmt(sel.adrPct, 1) + '%' : '—'}</div>
+        <div><span class="bc-panel-meta">MFI(14):</span> ${BC.finite(sel.mfi) ? BC.fmt(sel.mfi, 0) : '—'}</div>
+        <div><span class="bc-panel-meta">UDVR(20):</span> <strong class="${BC.finite(sel.udvr20) && sel.udvr20 >= 1.3 ? 'bc-pos' : ''}">${BC.finite(sel.udvr20) ? BC.fmt(sel.udvr20, 2) + '×' : '—'}</strong></div>
+        <div><span class="bc-panel-meta">CR%:</span> ${BC.finite(sel.cr) ? BC.fmt(sel.cr, 0) + '%' : '—'}</div>
+        <div><span class="bc-panel-meta">EMA Spd:</span> ${BC.finite(sel.emaSpread) ? BC.fmt(sel.emaSpread, 1) + '%' : '—'}</div>
+        <div><span class="bc-panel-meta">Ext 50D:</span> <strong class="${sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.ext50) ? BC.fmtSigned(sel.ext50, 1, ' ATR') : '—'}</strong></div>
+        <div><span class="bc-panel-meta">VWAP20:</span> ${BC.finite(sel.vwapDist) ? BC.fmtSigned(sel.vwapDist, 1, '%') : '—'}</div>
+        <div style="grid-column:1/-1"><span class="bc-panel-meta">Squeeze:</span> ${sel.sqzOn ? `<strong class="bc-warn">ON (${sel.sqzBars}d)</strong>` : sel.sqzRel ? '<strong class="bc-pos">Fired today</strong>' : 'Off'}${sel.ppFired ? ' · <strong class="bc-pos">Pocket Pivot</strong>' : ''}${sel.obvDiv ? ' · <strong class="bc-pos">OBV 60D Hi</strong>' : ''}</div>
+      </div>
+
       <div style="padding-top:8px;border-top:1px solid var(--bc-line);font-size:11.6px;display:flex;flex-direction:column;gap:4px">
         <div><span class="bc-panel-meta">Structure Bias:</span> <strong>${BC.esc(sel.smcBias)}</strong></div>
         <div><span class="bc-panel-meta">Last Break:</span> ${BC.esc(sel.smcEvent)}</div>
@@ -224,7 +258,7 @@
 
     const arrow = k => state.sortKey === k ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '';
     const PRESETS = [
-      ['all', 'All'], ['leaders', 'Leaders'], ['pre', 'Pre-breakout'], ['momentum', 'Momentum'],
+      ['all', 'All'], ['leaders', 'Leaders'], ['pre', 'Pre-breakout'], ['squeeze', 'Squeeze'], ['pocket', 'Pocket Pivot'], ['momentum', 'Momentum'],
       ['volume', 'Vol Expansion'], ['rs', 'Rel. Strength'], ['near52', 'Near 52W Hi'],
       ['pullback', 'Pullbacks'], ['sector', 'Sector Leaders'], ['smc', 'BOS / Sweep / OB'], ['weak', 'Weak / Failed'],
     ];
@@ -384,7 +418,7 @@
         <div>
           <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--bc-muted);margin-bottom:5px">Visible Columns</div>
           <div class="bc-controls">
-            ${[['sector','Sector'],['r1','1D %'],['r21','21D %'],['rvol','RVOL'],['rs','RS'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
+            ${[['sector','Sector'],['r1','1D %'],['r21','21D %'],['rvol','RVOL'],['rs','RS'],['adx','ADX'],['mfi','MFI'],['ext','Ext ATR'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
           </div>
         </div>
       </section>` : ''}
@@ -401,6 +435,9 @@
                 ${cols.r21 ? `<th class="num" data-rsort="r21">21D %${arrow('r21')}</th>` : ''}
                 ${cols.rvol ? `<th class="num" data-rsort="rvol">RVOL${arrow('rvol')}</th>` : ''}
                 ${cols.rs ? `<th class="num" data-rsort="rs">RS${arrow('rs')}</th>` : ''}
+                ${cols.adx ? `<th class="num" data-rsort="adx">ADX${arrow('adx')}</th>` : ''}
+                ${cols.mfi ? `<th class="num" data-rsort="mfi">MFI${arrow('mfi')}</th>` : ''}
+                ${cols.ext ? `<th class="num" data-rsort="ext50">Ext ATR${arrow('ext50')}</th>` : ''}
                 ${cols.score ? `<th class="num" data-rsort="score">Score${arrow('score')}</th>` : ''}
                 ${cols.badges ? '<th>Signals</th>' : ''}
                 ${cols.why ? '<th>Why it appeared</th>' : ''}
@@ -414,10 +451,17 @@
                   ${cols.r21 ? `<td class="num smr-nowrap ${BC.clsSign(r.r21)}">${BC.fmtSigned(r.r21, 1, '%')}</td>` : ''}
                   ${cols.rvol ? `<td class="num smr-nowrap ${r.volExp ? 'bc-pos' : ''}">${BC.finite(r.rvol) ? BC.fmt(r.rvol, 2) + '×' : '—'}</td>` : ''}
                   ${cols.rs ? `<td class="num smr-nowrap"><strong>${r.rs ?? '—'}</strong></td>` : ''}
+                  ${cols.adx ? `<td class="num smr-nowrap ${r.adxStrong ? 'bc-pos' : ''}">${BC.finite(r.adx) ? BC.fmt(r.adx, 0) : '—'}</td>` : ''}
+                  ${cols.mfi ? `<td class="num smr-nowrap">${BC.finite(r.mfi) ? BC.fmt(r.mfi, 0) : '—'}</td>` : ''}
+                  ${cols.ext ? `<td class="num smr-nowrap ${r.extended ? 'bc-neg' : ''}">${BC.finite(r.ext50) ? BC.fmtSigned(r.ext50, 1) : '—'}</td>` : ''}
                   ${cols.score ? `<td class="num smr-nowrap"><strong>${r.score}</strong></td>` : ''}
                   ${cols.badges ? `<td class="smr-nowrap">
                     ${r.bo ? '<span class="bc-pill pos">BO</span> ' : ''}
                     ${r.approaching ? '<span class="bc-pill info">Ready</span> ' : ''}
+                    ${r.sqzOn ? '<span class="bc-pill warn">SQZ</span> ' : r.sqzRel ? '<span class="bc-pill pos">SQZ↗</span> ' : ''}
+                    ${r.ppFired ? '<span class="bc-pill pos">PP</span> ' : ''}
+                    ${r.obvDiv ? '<span class="bc-pill info">OBV↗</span> ' : ''}
+                    ${r.extended ? '<span class="bc-pill neg">Ext</span> ' : ''}
                     ${r.failed ? '<span class="bc-pill neg">Fail</span> ' : ''}
                     ${r.hasChoch ? '<span class="bc-pill warn">CHoCH</span> ' : r.hasBos ? '<span class="bc-pill info">BOS</span> ' : ''}
                     ${r.hasSweep ? '<span class="bc-pill warn">Sweep</span> ' : ''}
