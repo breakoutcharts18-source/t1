@@ -5,13 +5,15 @@ const info=document.createElement('span');info.id='syncInfo';info.setAttribute('
 const cacheKey='breakouts-server-radar-v1';let busy=false,lastAttempt=0;
 const status=(s,kind='')=>{info.textContent=s;info.title=s;info.dataset.kind=kind;};
 function validate(j){
- if(!j||j.schema!==1||!/^[a-f0-9]{24}$/.test(j.version)||typeof j.source!=='string'||!j.source.trim()||j.source.length>120||typeof j.adjusted!=='boolean'||eodDateError(j.latest)||!Array.isArray(j.metrics)||j.count!==j.metrics.length||!j.count||j.count>15000)throw Error('Invalid radar manifest');
+ if(!j||j.schema!==1||!/^[a-f0-9]{24}$/.test(j.version)||typeof j.source!=='string'||!j.source.trim()||j.source.length>120||typeof j.adjusted!=='boolean'||eodDateError(j.latest)||!j.provenance||typeof j.provenance.official_refresh!=='boolean'||typeof j.provenance.history_source!=='string'||!Number.isInteger(j.provenance.history_sessions)||!Number.isInteger(j.provenance.symbols_with_274_sessions)||!Array.isArray(j.metrics)||j.count!==j.metrics.length||!j.count||j.count>15000)throw Error('Invalid radar manifest');
  const seen=new Set();let latest='';
  for(const x of j.metrics){if(!x||typeof x.symbol!=='string'||!/^[A-Z0-9&_.-]{1,40}$/.test(x.symbol)||['__PROTO__','CONSTRUCTOR','PROTOTYPE','.','..'].includes(x.symbol)||seen.has(x.symbol)||eodDateError(x.date)||x.date>j.latest||!Number.isFinite(x.close)||x.close<=0||!Number.isInteger(x.n)||x.n<1||x.n>3000||typeof x.name!=='string'||typeof x.industry!=='string')throw Error('Invalid radar row');seen.add(x.symbol);if(x.date>latest)latest=x.date;}
  if(latest!==j.latest)throw Error('Radar date mismatch');return j;
 }
 const stored=()=>{try{return validate(JSON.parse(localStorage.getItem(cacheKey)||'null'))}catch{return null}};
-function activate(j){if(remoteSnapshot?.version!==j.version){remoteCharts=Object.create(null);remoteSnapshot=j;}else remoteSnapshot=j;if(mode==='actual'){data=remoteCharts;scan()}else setMode('actual');status(j.source+' · '+j.latest,eodFreshness(j.latest)?'error':'ok');}
+function sourceLabel(j){return j.provenance.official_refresh?'NSE official latest-session refresh':'PUBLIC MIRROR FALLBACK · direct NSE refresh unavailable';}
+function sourceDetail(j){return sourceLabel(j)+' · History: public NSE-report mirror ('+j.provenance.history_sessions+' sessions) · '+j.latest+' · '+j.count+' symbols'+(j.adjusted?' · provider-declared adjusted':' · unadjusted prices');}
+function activate(j){if(remoteSnapshot?.version!==j.version){remoteCharts=Object.create(null);remoteSnapshot=j;}else remoteSnapshot=j;if(mode==='actual'){data=remoteCharts;scan()}else setMode('actual');status(sourceDetail(j),eodFreshness(j.latest)?'error':j.provenance.official_refresh?'ok':'warning');info.title=sourceDetail(j);}
 function localLatest(){return Object.values(actual).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');}
 async function sync(manual=false){
  if(busy)return;busy=true;lastAttempt=Date.now();button.disabled=true;button.textContent='↻ Syncing…';status('Checking server EOD…','busy');
@@ -27,11 +29,11 @@ async function sync(manual=false){
   if(!old&&Object.keys(actual).length&&!manual)return;
   if(old?.version!==j.version){try{localStorage.setItem(cacheKey,raw)}catch{notice('Radar loaded; offline radar cache unavailable. Local history retained.');}}
   activate(j);
- }catch(e){const cached=remoteSnapshot||stored();status(cached?cached.source+' · '+cached.latest+' · refresh failed':localLatest()?'Saved '+localLatest()+' · server unavailable':'Server EOD unavailable','error');info.title=e.message;if(manual)notice('Server EOD refresh failed: '+e.message+'. Existing prices and watchlist retained.');}
+ }catch(e){const cached=remoteSnapshot||stored();status(cached?sourceDetail(cached)+' · refresh failed':localLatest()?'Saved '+localLatest()+' · server unavailable':'Server EOD unavailable','error');info.title=e.message;if(manual)notice('Server EOD refresh failed: '+e.message+'. Existing prices and watchlist retained.');}
  finally{busy=false;button.disabled=false;button.textContent='↻ Sync';}
 }
 button.onclick=()=>sync(true);$('scanBtn').hidden=true;
-const dataDialogHandler=$('dataBtn').onclick;$('dataBtn').onclick=()=>{dataDialogHandler();if(mode==='actual'&&remoteSnapshot)$('dataDetails').textContent='Source: '+remoteSnapshot.source+' · Trading date: '+remoteSnapshot.latest+' · '+remoteSnapshot.count+' symbols · '+(remoteSnapshot.adjusted?'Provider-declared adjusted':'Unadjusted: verify corporate actions')+' · Server radar; charts downloaded individually. Existing local price history remains separate.';};
+const dataDialogHandler=$('dataBtn').onclick;$('dataBtn').onclick=()=>{dataDialogHandler();if(mode==='actual'&&remoteSnapshot)$('dataDetails').textContent=sourceDetail(remoteSnapshot)+' · Provenance: '+(remoteSnapshot.provenance.official_refresh?'Official NSE archive URL: '+(remoteSnapshot.provenance.official_url||'not recorded'):'No successful official NSE archive download for this refresh.')+' · '+remoteSnapshot.provenance.symbols_with_274_sessions+' symbols have at least 274 sessions · Server radar; charts downloaded individually. Existing local price history remains separate.';};
 const backupHandler=$('backupData').onclick;$('backupData').onclick=()=>{if(remoteSnapshot&&!confirm('Export the separate locally imported history, not the server dataset?'))return;backupHandler();};
 const clearHandler=$('clearActual').onclick;$('clearActual').onclick=()=>{if(remoteSnapshot){notice('Local history is protected while using server prices.');return;}clearHandler();};
 const auto=()=>{if(!storageReady||document.hidden||busy||document.querySelector('dialog[open]'))return;if(Date.now()-lastAttempt>=30*60*1000)sync(false)};
