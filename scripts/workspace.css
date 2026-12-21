@@ -220,7 +220,7 @@ html[data-theme=dark] .desk [data-condition=weak]{--signal:#f43f5e}
 #alpha .alpha-live-status{display:grid;justify-items:end;gap:4px;flex:none}
 #alpha .alpha-live-status strong{font-size:14px;font-variant-numeric:tabular-nums}
 #alpha .alpha-live-status small{color:var(--muted);font-size:11px}
-#alpha .alpha-regime-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:16px 0}
+#alpha .alpha-regime-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:16px 0}
 #alpha .alpha-regime-grid>div{padding:11px 12px;background:var(--tint);border:1px solid var(--edge);border-radius:8px;display:grid;gap:4px}
 #alpha .alpha-regime-grid small{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em}
 #alpha .alpha-regime-grid strong{font-size:19px;font-variant-numeric:tabular-nums}
@@ -238,3 +238,12 @@ html[data-theme=dark] .desk [data-condition=weak]{--signal:#f43f5e}
 #alpha .alpha-caveat{font-size:10px;line-height:1.5;color:var(--muted);margin:10px 0 0}
 @media(max-width:1000px){#alpha .alpha-regime-grid{grid-template-columns:repeat(3,minmax(0,1fr))}#alpha .alpha-candidate-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){#alpha .alpha-live{padding:13px}#alpha .alpha-live-head{flex-direction:column;gap:9px}#alpha .alpha-live-status{justify-items:start;grid-template-columns:auto auto;align-items:center}#alpha .alpha-live-status small{grid-column:1/-1}#alpha .alpha-regime-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#alpha .alpha-candidate-grid{grid-template-columns:minmax(0,1fr)}#alpha .alpha-live-foot{align-items:flex-start;flex-direction:column}}
+
+#alpha .alpha-failures{margin-top:12px;border:1px solid var(--edge);border-radius:8px;padding:10px 12px}
+#alpha .alpha-failures>summary{cursor:pointer;font-size:12px;font-weight:650;color:var(--muted)}
+#alpha .alpha-failure-list{display:grid;gap:5px;margin-top:9px}
+#alpha .alpha-failure-list button{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;text-align:left;padding:8px;border:1px solid var(--edge);border-radius:6px;background:var(--tint);color:var(--fg);cursor:pointer}
+#alpha .alpha-failure-list button strong{font-size:11px}
+#alpha .alpha-failure-list button span{font-size:11px;color:var(--muted);line-height:1.4}
+@media(max-width:1000px){#alpha .alpha-regime-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:650px){#alpha .alpha-failure-list button{grid-template-columns:minmax(0,1fr);gap:3px}}
