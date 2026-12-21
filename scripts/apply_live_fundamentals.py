@@ -28,6 +28,7 @@ s = s.replace("e('p','MCapital industry aggregates · Not mapped to the terminal
               "e('p','Industry aggregates are shown only when a verified sector dataset is available.','qMeta')")
 s = s.replace("' · MCapital export':' · Source-linked snapshot'", "' · NSE XBRL':' · Source-linked snapshot'")
 s = s.replace("'MCapital export':'NSE XBRL filing feed'")
+s = s.replace('MCapital', 'NSE XBRL')
 s = s.replace("No matching NSE record in the MCapital snapshot (6 Oct–13 Dec 2026).",
               "No matching NSE filing was found in the automatically refreshed dataset.")
 # Hydrate all company-level fundamentals and events after the page's own data structures exist.
