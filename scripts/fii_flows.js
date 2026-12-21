@@ -52,6 +52,11 @@ function stock(r){const box=el('div'),b=el('button',r.symbol);b.title='Show '+r.
 function source(label,url){
   const a=el('a',label+' ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;
 }
+function visibleRows(){
+  const q=search.value.trim().toLowerCase();
+  return rows.filter(r=>(side.value==='all'||(side.value==='down'?r.change<0:r.change>0&&(side.value!=='both'||r.dii>0)))&&
+    (r.symbol+' '+r.name).toLowerCase().includes(q));
+}
 function showDetail(r){
   detail.hidden=false;
   detail.replaceChildren(el('b',r.symbol+' · '+r.name),table(['Quarter','FII %','DII %'],r.history.map(x=>[
@@ -60,16 +65,24 @@ function showDetail(r){
   ])));
   if(mode==='actual'&&metrics.some(x=>x.symbol===r.symbol)){
     const b=el('button','Open chart');
-    b.onclick=()=>{d.close();select(r.symbol);window.studio.view('scan')};
+    b.onclick=()=>{
+      const queue=visibleRows().filter(x=>metrics.some(m=>m.symbol===x.symbol)).map(x=>x.symbol);
+      d.close();
+      if(window.BC?.openStock)window.BC.openStock(r.symbol,{
+        list:queue.length?queue:[r.symbol],
+        label:'FII / DII ownership',
+        originRoute:'flows',
+        originTitle:'FII / DII',
+      });
+      else{select(r.symbol);window.studio?.view('scan')}
+    };
     detail.prepend(b);
   }
   detail.scrollIntoView({block:'nearest'});
 }
 function render(){
   detail.hidden=true;scroll.replaceChildren();more.remove();
-  const q=search.value.trim().toLowerCase();
-  const list=rows.filter(r=>(side.value==='all'||(side.value==='down'?r.change<0:r.change>0&&(side.value!=='both'||r.dii>0)))&&
-      (r.symbol+' '+r.name).toLowerCase().includes(q));
+  const list=visibleRows();
   status.textContent=list.length.toLocaleString('en-IN')+' matches · '+rows.length.toLocaleString('en-IN')+' stocks with a quarterly change';
   if(!list.length){scroll.append(el('p','No matching stocks. Check the filter and coverage.','fiiNote'));return}
   scroll.append(table(['Stock','FII %','FII Δ (pp)','DII %','DII Δ (pp)'],list.slice(0,limit).map(r=>[
