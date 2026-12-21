@@ -26,6 +26,9 @@ HISTORY = 300
 def read_csv(raw, expected_date):
     text = raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw
     reader = csv.DictReader(io.StringIO(text))
+    if reader.fieldnames:
+        # NSE full-bhavcopy CSV headers contain padding spaces after commas.
+        reader.fieldnames = [name.strip().lstrip("\ufeff") for name in reader.fieldnames]
     if not reader.fieldnames or not set(FIELDS).issubset(set(reader.fieldnames)):
         raise ValueError("Unexpected NSE full-bhavcopy columns")
     result = {}
