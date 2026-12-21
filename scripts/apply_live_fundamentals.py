@@ -70,6 +70,8 @@ hydrate = r"""
     }
     mcFull={q:qOut,h,m,p:{},s:{},i:[]};
     mcDate=d.holdings_qe||d.latest_filed||d.results_qe||'';
+    // Refresh the shared reference consumed by the terminal and FII/DII suite.
+    window.__bcMc={mc:mcFull,date:mcDate};
     if(er?.ok){
       const ev=await er.json(), map={};
       for(const x of ev.events||[])if(x?.symbol){

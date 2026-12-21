@@ -123,6 +123,14 @@ class TestRefreshLiveData(unittest.TestCase):
         self.assertIsNone(h["ABC"][0][3])
         self.assertIsNone(h["ABC"][0][4])
 
+    def test_live_hydrator_refreshes_shared_snapshot_reference(self):
+        source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
+        assignment = "mcFull={q:qOut,h,m,p:{},s:{},i:[]};"
+        pointer = "window.__bcMc={mc:mcFull,date:mcDate};"
+        self.assertIn(assignment, source)
+        self.assertIn(pointer, source)
+        self.assertLess(source.index(assignment), source.index(pointer))
+
     def test_refresh_fundamentals_merges_five_quarter_histories(self):
         qes = ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30"]
         filed = ["30-Oct-2026", "30-Jul-2026", "30-Apr-2026", "30-Jan-2026", "30-Oct-2025"]
