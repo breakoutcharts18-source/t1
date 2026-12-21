@@ -143,7 +143,7 @@ class TestRefreshLiveData(unittest.TestCase):
                 },
             }
 
-        pledge = b"symbol,date,pledged_pct_of_promoter,pledged_pct_of_total\\n"
+        pledge = b"symbol,date,pledged_pct_of_promoter,pledged_pct_of_total\n"
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(R, "_fetch_json", side_effect=fake_json), patch.object(R, "_fetch_bytes", return_value=pledge):
                 result = R.refresh_fundamentals(Path(tmp), "2026-12-20", {"holdings_qe": qes})

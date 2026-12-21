@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run('python3','scripts/apply_theme.py',str(html))
     text=html.read_text()
     assert 'api.tejhq.dev/v1/' not in text and 'id="themeToggle"' in text
-    for i,m in enumerate(re.finditer(r'<script\\b([^>]*)>(.*?)</script>',text,re.S|re.I)):
+    for i,m in enumerate(re.finditer(r'<script\b([^>]*)>(.*?)</script>',text,re.S|re.I)):
         if 'application/json' in m[1] or 'src=' in m[1]: continue
         js=p/f'script{i}.js';js.write_text(m[2])
         run('node','--check',str(js))
