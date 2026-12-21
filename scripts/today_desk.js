@@ -152,6 +152,7 @@
     const actions = `<div class="bc-head-actions">
       <button type="button" class="bc-btn" id="tdRefreshBtn">Refresh</button>
       <button type="button" class="bc-btn" id="tdOpenRadar">Open Radar</button>
+      <button type="button" class="bc-btn" id="tdOpenBriefing">Daily Briefing</button>
       <button type="button" class="bc-btn primary" id="tdOpenChart">Chart Terminal</button>
     </div>`;
 
@@ -374,6 +375,7 @@
     host.querySelector('#tdRefreshBtn')?.addEventListener('click', () => { picksData = null; healthData = null; loadErr = ''; loadAll(host); });
     host.querySelector('#tdOpenChart')?.addEventListener('click', () => window.BCHub?.close(true));
     host.querySelector('#tdOpenRadar')?.addEventListener('click', () => window.BCHub?.open('radar'));
+    host.querySelector('#tdOpenBriefing')?.addEventListener('click', () => window.BCHub?.open('briefing'));
     host.querySelector('#tdOpenAlpha')?.addEventListener('click', () => window.BCHub?.open('alpha'));
     host.querySelector('#tdOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
   }
