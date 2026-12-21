@@ -65,34 +65,55 @@
     const textCol = dark ? '#91a0b3' : '#5a6b80';
     const inkCol = dark ? '#e4e4e7' : '#0f172a';
 
-    const placed = [];
-    const nodes = sectors.slice(0, 28).map(g => {
-      const active = !selectedName || g.name === selectedName;
-      const col = dotCol[g.quadrant];
-      const op = active ? 1 : 0.52;
-      const trailPts = g.trail.map(p => xOf(p.ratio).toFixed(1) + ',' + yOf(p.mom).toFixed(1)).join(' ');
+    // Place labels with a 2D collision check. The old renderer only compared
+    // endpoint x/y values, so dense sectors around the neutral crosshair stacked
+    // their names on top of one another.
+    const labelBoxes = [];
+    const nodeData = sectors.slice(0, 28).map(g => {
       const end = g.trail[g.trail.length - 1];
-      const start = g.trail[0];
       const ex = xOf(end.ratio), ey = yOf(end.mom);
-      const r = g.name === selectedName ? 7 : 5;
-      const shortName = g.name.length > 20 ? g.name.slice(0, 19) + '…' : g.name;
-      const nearRight = ex > pad.l + iw - 120;
-      let anchor = nearRight ? 'end' : 'start';
-      let lx = nearRight ? ex - 10 : ex + 10;
-      let ly = ey + 4;
-      for (const p of placed) {
-        if (Math.abs(ly - p.y) < 13 && Math.abs(ex - p.x) < 130) {
-          ly = ly >= p.y ? p.y + 14 : p.y - 14;
-          if (!nearRight && Math.abs(ex - p.x) < 60 && ex > cx) { anchor = 'end'; lx = ex - 10; }
-        }
+      return { g, ex, ey, selected: g.name === selectedName };
+    }).sort((a, b) => {
+      if (a.selected !== b.selected) return a.selected ? -1 : 1;
+      const da = Math.hypot(a.ex - cx, a.ey - cy);
+      const db = Math.hypot(b.ex - cx, b.ey - cy);
+      return db - da;
+    });
+    const nodes = nodeData.map(({ g, ex, ey, selected }) => {
+      const active = !selectedName || selected;
+      const col = dotCol[g.quadrant];
+      const op = active ? 1 : 0.62;
+      const trailPts = g.trail.map(p => xOf(p.ratio).toFixed(1) + ',' + yOf(p.mom).toFixed(1)).join(' ');
+      const start = g.trail[0];
+      const r = selected ? 7 : 5;
+      const shortName = g.name.length > 22 ? g.name.slice(0, 21) + '…' : g.name;
+      const textW = Math.max(28, shortName.length * 5.9);
+      const gap = 9;
+      const candidates = [];
+      // Try both sides of the point and progressively wider vertical offsets.
+      for (const dy of [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70, -84, 84]) {
+        candidates.push({ x: ex + gap, y: ey + 4 + dy, anchor: 'start', left: ex + gap, right: ex + gap + textW });
+        candidates.push({ x: ex - gap, y: ey + 4 + dy, anchor: 'end', left: ex - gap - textW, right: ex - gap });
       }
-      ly = Math.max(pad.t + 26, Math.min(pad.t + ih - 18, ly));
-      placed.push({ x: ex, y: ly });
+      let chosen = null;
+      for (const c of candidates) {
+        const top = c.y - 9, bottom = c.y + 3;
+        if (c.left < pad.l + 4 || c.right > pad.l + iw - 4 || top < pad.t + 22 || bottom > pad.t + ih - 17) continue;
+        const collision = labelBoxes.some(b => c.left < b.right + 3 && c.right + 3 > b.left && top < b.bottom + 2 && bottom + 2 > b.top);
+        if (!collision) { chosen = { ...c, top, bottom }; break; }
+      }
+      // Keep the chart legible when the neutral cluster is exceptionally dense:
+      // retain every node/tooltip, but only label nodes that have clear space.
+      if (chosen) labelBoxes.push({ left: chosen.left, right: chosen.right, top: chosen.top, bottom: chosen.bottom });
+      const label = chosen ? `<text x="${chosen.x.toFixed(1)}" y="${chosen.y.toFixed(1)}" text-anchor="${chosen.anchor}" font-size="${selected ? 10.8 : 9.8}" font-weight="${selected ? 700 : 560}" fill="${inkCol}" style="paint-order:stroke;stroke:${dark ? '#050506' : '#ffffff'};stroke-width:3.5px;stroke-linejoin:round">${BC.esc(shortName)}</text>` : '';
+      const leader = chosen && Math.abs(chosen.y - (ey + 4)) > 18
+        ? `<line x1="${ex.toFixed(1)}" y1="${ey.toFixed(1)}" x2="${chosen.x.toFixed(1)}" y2="${(chosen.y - 3).toFixed(1)}" stroke="${col}" stroke-width="0.8" opacity="0.55"/>`
+        : '';
       return `<g class="bc-rrg-node" data-sector="${BC.esc(g.name)}" style="cursor:pointer;opacity:${op}">
-        <polyline points="${trailPts}" fill="none" stroke="${col}" stroke-width="${g.name === selectedName ? 2.4 : 1.5}" stroke-dasharray="${g.name === selectedName ? '' : '3,2'}"/>
+        <polyline points="${trailPts}" fill="none" stroke="${col}" stroke-width="${selected ? 2.4 : 1.5}" stroke-dasharray="${selected ? '' : '3,2'}"/>
         <circle cx="${xOf(start.ratio).toFixed(1)}" cy="${yOf(start.mom).toFixed(1)}" r="2.2" fill="${col}" opacity="0.65"/>
         <circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${r}" fill="${col}" stroke="${dark ? '#050506' : '#fff'}" stroke-width="1.6"/>
-        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="10.4" font-weight="${g.name === selectedName ? 700 : 560}" fill="${inkCol}" style="paint-order:stroke;stroke:${dark ? '#050506' : '#ffffff'};stroke-width:3.5px;stroke-linejoin:round">${BC.esc(shortName)}</text>
+        ${leader}${label}
         <title>${BC.esc(g.name)} (${g.quadrant}) · RS-Ratio ${BC.fmt(g.rsRatio, 1)} · RS-Mom ${BC.fmt(g.rsMom, 1)} · ${g.n} stocks</title>
       </g>`;
     }).join('');
