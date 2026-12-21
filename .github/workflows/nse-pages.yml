@@ -152,6 +152,8 @@ jobs:
           mkdir -p _site/data
           timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
 
+      - name: Replace embedded MCapital snapshots with live NSE XBRL
+        run: python3 scripts/apply_live_fundamentals.py _site/index.html
       - name: Generate autonomous daily stock selections
         id: picker
         shell: bash
