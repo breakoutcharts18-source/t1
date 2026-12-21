@@ -578,7 +578,7 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             'invalidation': f"Daily close below ₹{struct_stop} (-{risk_pct}%) or breakdown below SMA50 (₹{r['sma50']}).",
             'rank_components': {
                 'setup_tier': setup_tier,
-                'analogue_med60_pct': hist_edge if analogue else None,
+                'quality_score': quality_score,\n                'score_breakdown': {'setup': round(setup_score,1), 'trend': round(trend_score,1), 'momentum': round(momentum_score,1), 'contraction': round(tightness_score,1), 'participation': round(participation_score,1), 'liquidity': round(liquidity_score,1), 'risk_penalty': round(risk_penalty,1)},
                 'rs_pct': rs,
                 'tightness_10d_pct': r['rng10'],
                 'deliv_delta_pp': r['deliv_delta'],
@@ -845,11 +845,11 @@ def generate_daily_picks(
             'session_date': None,
             'market_regime': {'label': 'Unknown', 'guidance': 'Await verified EOD market data.'},
             'technical_alpha': {'status': 'SUPPRESSED_NO_DATA', 'message': 'NO HIGH-CONVICTION OPPORTUNITIES TODAY — Verified NSE EOD data unavailable.', 'picks': []},
-            'fundamental_alpha': {'status': 'ACTIVE' if fund['ok'] else 'UNAVAILABLE', 'mc_date': fund.get('as_of', ''), 'note': fund.get('note', ''), 'picks': fund['picks']},
+            'fundamental_alpha': {'status': 'ACTIVE' if fund['ok'] else 'UNAVAILABLE', 'fundamentals_as_of': fund.get('as_of', ''), 'note': f"Automated filings: {fund.get('source', 'NSE XBRL')} · Latest filed {fund.get('as_of') or 'unavailable'}", 'picks': fund['picks']},
             'high_confluence': {'status': 'SUPPRESSED_NO_DATA', 'message': 'Requires verified live EOD technical data.', 'picks': []},
             'emerging_before_breakout': [],
             'recently_invalidated': [],
-            'sectors': {'improving': fund['sectors_improving'], 'weakening': fund['sectors_weakening'], 'mc_date': fund['mc_date']},
+            'sectors': {'improving': fund['sectors_improving'], 'weakening': fund['sectors_weakening'], 'note': 'Industry classification feed not yet integrated; no sector rankings are fabricated.'},
             'selection_history': {'total_recorded': 0, 'dates_tracked': 0, 'horizons': {}, 'recent': [], 'policy': 'Immutable append-only forward ledger.'},
             'data_health': {'provider': 'NSE bhavcopy mirror + NSE XBRL fundamentals', 'ok': False, 'reason': market['reason'], 'mc_date': fund.get('as_of', ''), 'analogues_loaded': bool(analogues)},
         }
@@ -861,7 +861,7 @@ def generate_daily_picks(
     age_days = (now_ist_date - date.fromisoformat(latest)).days
     is_stale = age_days > 5 or market['latest_eq_count'] < 500
     tech = _compute_technicals(market, analogues)
-    fund = _compute_fundamentals(emb, tech['sym_tech_map']) if tech['ok'] else {'ok': False, 'mc_date': '', 'picks': [], 'pool': {}, 'sectors_improving': [], 'sectors_weakening': []}
+    fund = _compute_fundamentals(emb, tech['sym_tech_map']) if tech['ok'] else {'ok': False, 'as_of': '', 'source': 'NSE XBRL', 'picks': [], 'pool': {}, 'sectors_improving': [], 'sectors_weakening': []}
 
     # Suppress fresh technical picks only if coverage critically failed (still show dated read if weekend/holiday lag)
     if not tech['ok']:
