@@ -50,7 +50,14 @@ const target=path.join(outPath,version);
 fs.mkdirSync(path.join(target,'charts'),{recursive:true});
 for(const [s,rows] of Object.entries(histories))fs.writeFileSync(path.join(target,'charts',s+'.json'),JSON.stringify(rows));
 // Browser applies user-specific classification and cross-sectional ranks to these precomputed indicators.
-const snapshot={schema:1,version,source:input.source,adjusted:input.adjusted,latest,generatedAt:new Date().toISOString(),count:metrics.length,metrics};
+const provenance=input.provenance&&typeof input.provenance==='object'?input.provenance:{};
+const snapshot={schema:1,version,source:input.source,provenance:{
+ official_refresh:provenance.official_refresh===true,
+ official_url:typeof provenance.official_url==='string'?provenance.official_url:'',
+ history_source:typeof provenance.history_source==='string'?provenance.history_source:'Unspecified historical source',
+ history_sessions:Number.isInteger(provenance.history_sessions)?provenance.history_sessions:0,
+ symbols_with_274_sessions:Number.isInteger(provenance.symbols_with_274_sessions)?provenance.symbols_with_274_sessions:0
+},adjusted:input.adjusted,latest,generatedAt:new Date().toISOString(),count:metrics.length,metrics};
 const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
 fs.writeFileSync(path.join(outPath,'radar.json'),bytes);
