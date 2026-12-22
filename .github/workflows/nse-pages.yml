@@ -53,9 +53,9 @@ jobs:
           python3 alpha/test_alpha_v2.py
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
-      - run: python3 -m py_compile alpha/daily_picker.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py
+      - run: python3 -m py_compile alpha/daily_picker.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py
       - run: python3 scripts/test_nse_ingest.py
-      - run: python3 scripts/test_refresh_live_data.py && python3 scripts/test_refresh_deals.py
+      - run: python3 scripts/test_refresh_live_data.py && python3 scripts/test_refresh_deals.py && python3 scripts/test_refresh_ownership_history.py
       - run: python3 scripts/test_eod.py
       - run: python3 scripts/test_prepare_eod.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs
@@ -163,6 +163,16 @@ jobs:
             if [ -s data/live-deals.json ]; then cp data/live-deals.json _site/data/live-deals.json; fi
           }
 
+      - name: Enrich ownership with validated historical XBRL archive
+        shell: bash
+        run: |
+          if [ -s _site/data/live-fundamentals.json ]; then
+            timeout 180s python3 -u scripts/refresh_ownership_history.py _site/data/live-fundamentals.json || {
+              echo "::warning::Historical ownership archive unavailable or failed validation; keep the official NSE XBRL snapshot unchanged."
+            }
+          else
+            echo "::warning::No live fundamentals snapshot available; ownership archive enrichment skipped."
+          fi
       - name: Replace embedded MCapital snapshots with live NSE XBRL
         run: python3 scripts/apply_live_fundamentals.py _site/index.html
       - name: Generate autonomous daily stock selections
