@@ -251,7 +251,7 @@ const storyRecords=new Map();
 
     def test_normalize_ownership_history_rejects_bad_period_and_url(self):
         rows = R.normalize_ownership_history([
-            ["2026-10-01", 10, 20, 30, 40, None, None, None, "2026-10-19", 5,
+            ["2026-09-30", 10, 20, 30, 40, None, None, None, "2026-10-19", 5,
              "https://evil.example.com/x.xml"],
             ["bad-date", 10, 20, 30, 40],
         ], "2026-12-22")
