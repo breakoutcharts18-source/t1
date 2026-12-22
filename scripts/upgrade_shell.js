@@ -369,20 +369,58 @@
 
     function open(route, pushHash = true) {
       if (!route || route === 'scan') { close(pushHash); return; }
-      const mod = BC.getModule(route);
-      if (!mod) return;
+      let mod = BC.getModule(route);
+      if (!mod && route === 'hub') {
+        activeRoute = route;
+        view.hidden = false;
+        view.innerHTML = '<div class="bc-panel" style="margin:24px;padding:24px"><strong>Loading Companies workspace…</strong><p class="bc-muted">Recovering the research module.</p></div>';
+        document.body.style.overflow = 'hidden';
+        const retry = document.createElement('script');
+        retry.src = './scripts/research_hub.js?recovery=' + Date.now();
+        retry.onload = () => {
+          const recovered = BC.getModule('hub');
+          if (recovered) {
+            try { recovered.render(view); updateActiveButtons(); }
+            catch (err) { showRouteError(route, err); }
+          } else showRouteError(route, new Error('Research module loaded but did not register BC hub.'));
+        };
+        retry.onerror = () => showRouteError(route, new Error('Could not load scripts/research_hub.js'));
+        document.head.append(retry);
+        renderCtxBar(); syncHubTop(); updateActiveButtons();
+        if (pushHash && location.hash !== '#hub') history.pushState({ bcRoute: route }, '', '#hub');
+        return;
+      }
+      if (!mod) {
+        activeRoute = route;
+        view.hidden = false;
+        document.body.style.overflow = 'hidden';
+        showRouteError(route, new Error('Workspace module is not registered: ' + route));
+        renderCtxBar(); syncHubTop(); updateActiveButtons();
+        return;
+      }
       activeRoute = route;
       renderCtxBar();
       syncHubTop();
       view.hidden = false;
       view.scrollTop = 0;
       document.body.style.overflow = 'hidden';
-      mod.render(view);
+      try { mod.render(view); }
+      catch (err) { showRouteError(route, err); }
       updateActiveButtons();
       if (pushHash && location.hash !== '#' + route) {
         try { history.pushState({ bcRoute: route }, '', '#' + route); } catch { location.hash = route; }
       }
       updateBadge();
+    }
+
+    function showRouteError(route, err) {
+      console.error('[T1 workspace]', route, err);
+      view.hidden = false;
+      view.innerHTML = '<div class="bc-panel" style="margin:24px;padding:24px"><div style="font-size:11px;letter-spacing:1px;color:var(--bc-muted);text-transform:uppercase">Workspace diagnostic</div><h2 style="margin:8px 0">Companies workspace could not render</h2><p style="color:var(--bc-muted);line-height:1.6">The navigation click reached the application, but the research module failed to initialize. The error has been logged in the browser console.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:#b45353;font-size:12px"></pre><button type="button" class="bc-btn" id="bcRouteRetry">Retry Companies</button></div>';
+      const pre = view.querySelector('pre');
+      if (pre) pre.textContent = String(err?.stack || err?.message || err || 'Unknown error');
+      view.querySelector('#bcRouteRetry')?.addEventListener('click', () => open(route, false));
+      updateActiveButtons();
     }
 
     function close(clearHash = true) {
@@ -534,7 +572,14 @@
     }
 
     /* ---------- Wire Events ---------- */
-    bar.querySelectorAll('[data-hub]').forEach(b => b.onclick = () => open(b.dataset.hub));
+    // Capture workspace navigation before child handlers; this makes Companies routing deterministic.
+    bar.addEventListener('click', e => {
+      const b = e.target.closest('[data-hub]');
+      if (!b || !bar.contains(b)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      open(b.dataset.hub);
+    }, true);
     bar.querySelector('[data-action="edgelab"]')?.addEventListener('click', () => { close(true); document.getElementById('labBtn')?.click(); });
     bar.querySelector('[data-action="journal"]')?.addEventListener('click', () => { close(true); document.getElementById('journalBtn')?.click(); });
     bar.querySelector('#hubMoreBtn').onclick = () => { if (!more.open) more.showModal(); };
