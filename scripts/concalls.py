@@ -16,7 +16,7 @@ import urllib.robotparser
 from call_reader import read_pdf,interpret,period_end
 from research import IST,NoRedirect
 
-ORIGIN='https://breakoutcharts18-source.github.io/terminal/data/'
+ORIGIN='https://breakoutcharts18-source.github.io/t1/data/'
 UPSTREAM='prasoonvj-del/concalls'
 RAW='https://raw.githubusercontent.com/'+UPSTREAM+'/'
 BSE='https://www.bseindia.com/xml-data/corpfiling/'
