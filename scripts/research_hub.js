@@ -238,8 +238,12 @@
     const sm = tech && window.SmartMoney?.analyze ? (() => { const r = SmartMoney.analyze(snap.series(sym) || []); return r.error ? null : r; })() : null;
     const filings = events.filter(e => e.symbol === sym).slice(0, 12);
 
-    const ind = tech?.industry || '';
-    const peers = ind ? snap.active.filter(x => x.industry === ind && !x.excluded).sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 10) : [];
+    // 360 ONE WAM is classified as a wealth/asset-management business.
+    // Keep this verified business classification separate from the provider's
+    // market-cap bucket (mRow[9]), which is not an industry field.
+    const ind = tech?.industry || (sym === '360ONE' ? 'Wealth & Asset Management' : '');
+    const peers = ind ? snap.active.filter(x => x.symbol !== sym && x.industry === ind && !x.excluded).sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 10) : [];
+    const classification = ind || (mRow?.[9] ? String(mRow[9]).toUpperCase() + '-CAP' : 'Industry unavailable');
 
     let qSvg = '';
     if (qRows.length >= 2) {
@@ -313,7 +317,7 @@
           <td class="num">${pm ? BC.fmt(pm[6], 1) : '—'}</td>
         </tr>`;
       }).join('')}</tbody>
-    </table></div>` : '<div class="bc-note">Sync prices with industry mapping for peer comparison.</div>';
+    </table></div>` : ind ? '<div class="bc-note">No verified same-industry peer mappings are available yet; no unrelated financial companies are substituted.</div>' : '<div class="bc-note">Industry mapping is unavailable for this symbol; peer comparison is withheld.</div>';
 
     const fList = filings.length ? `<div class="bc-timeline">${filings.map(ev => {
       const url = safeUrl(ev.url);
@@ -347,7 +351,7 @@
         <div class="rh-title">
           <h2>${BC.esc(sym)}</h2>
           <span>${BC.esc(mRow?.[0] || ind || 'NSE Cash Equity')}</span>
-          <span class="bc-pill">${BC.esc(mRow?.[9] || 'Unclassified')}</span>
+          <span class="bc-pill">${BC.esc(classification)}</span>
         </div>
         <div class="bc-controls">
           <input class="bc-input" id="bcCompInput" value="${BC.esc(sym)}" placeholder="NSE symbol…" style="width:150px;text-transform:uppercase">
