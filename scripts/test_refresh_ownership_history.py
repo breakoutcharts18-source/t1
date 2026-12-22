@@ -22,6 +22,6 @@ class T(unittest.TestCase):
   self.assertIn("filing_index_url",result["ownership_archive"]["symbol_filing_indexes"]["ABC"])
  def test_rejects_inconsistent_promoter_public(self):
   csv="ticker,period,promoter_pct,fii_pct,dii_pct,public_pct,pledge_pct\nABC,2026-09-30,50,10,5,20,2\n"
-  self.assertEqual(M.parse_archive(csv),{})
+  with self.assertRaises(ValueError): M.parse_archive(csv)
 
 if __name__=="__main__":unittest.main()
