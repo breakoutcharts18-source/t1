@@ -142,5 +142,5 @@ def main(argv):
   "classification":"Disclosed clients are not automatically FII or DII.","rows":rows}
  out.mkdir(parents=True,exist_ok=True);tmp=out/"live-deals.json.tmp"
  tmp.write_text(json.dumps(payload,separators=(",",":"),ensure_ascii=False),encoding="utf-8");tmp.replace(out/"live-deals.json")
- print(f"NSE deals {len(rows)} rows; {bulk} bulk, {block} block; {floor} to {ceiling}. BSE pending.")
+ print(f"NSE/BSE deals {len(rows)} rows; {bulk} bulk, {block} block; {floor} to {ceiling}. NSE={nse_status}; BSE={payload[\"sources\"][\"BSE\"][\"status\"]}.")
 if __name__=="__main__":main(sys.argv)
