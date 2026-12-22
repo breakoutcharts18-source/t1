@@ -201,8 +201,12 @@
     const pickSym = (state.company || (typeof selected !== 'undefined' ? selected : '') || snap.active[0]?.symbol || '').toUpperCase();
     const sym = pickSym;
     const mRow = mc?.m?.[sym] || null;
-    const qRows = (mc?.q?.[sym] || []).filter(r => Array.isArray(r) && r[0]).sort((a, b) => a[0].localeCompare(b[0]));
-    const hRows = (mc?.h?.[sym] || []).filter(r => Array.isArray(r) && r[0]).sort((a, b) => b[0].localeCompare(a[0]));
+    // Macro snapshot period keys are not guaranteed to be strings (some feeds
+    // emit numeric FY/quarter keys). Normalize before sorting or slicing.
+    const periodText = value => String(value ?? '');
+    const comparePeriod = (a, b) => periodText(a).localeCompare(periodText(b), undefined, { numeric: true });
+    const qRows = (mc?.q?.[sym] || []).filter(r => Array.isArray(r) && r[0] != null && r[0] !== '').sort((a, b) => comparePeriod(a[0], b[0]));
+    const hRows = (mc?.h?.[sym] || []).filter(r => Array.isArray(r) && r[0] != null && r[0] !== '').sort((a, b) => comparePeriod(b[0], a[0]));
     const tech = snap.metricsMap?.get(sym) || null;
     const sm = tech && window.SmartMoney?.analyze ? (() => { const r = SmartMoney.analyze(snap.series(sym) || []); return r.error ? null : r; })() : null;
     const filings = events.filter(e => e.symbol === sym).slice(0, 12);
@@ -242,7 +246,11 @@
     }
 
     const lastQ = qRows.at(-1);
-    const yoyQ = lastQ ? qRows.find(r => r[0].slice(0, 7) === `${Number(lastQ[0].slice(0, 4)) - 1}${lastQ[0].slice(4, 7)}`) : null;
+    const lastPeriod = lastQ ? periodText(lastQ[0]) : '';
+    const yoyQ = lastPeriod.length >= 7 ? qRows.find(r => {
+      const period = periodText(r[0]);
+      return period.slice(0, 7) === `${Number(lastPeriod.slice(0, 4)) - 1}${lastPeriod.slice(4, 7)}`;
+    }) : null;
     const yoy = (a, b) => (Number.isFinite(a) && Number.isFinite(b) && b > 0) ? ((a / b - 1) * 100) : NaN;
     const salesYoy = yoy(lastQ?.[1], yoyQ?.[1]);
     const patYoy = yoy(lastQ?.[2], yoyQ?.[2]);
