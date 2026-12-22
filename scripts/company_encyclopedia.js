@@ -150,10 +150,16 @@
       const evidence = Array.isArray(report?.evidence) ? report.evidence : [];
       const goals = Array.isArray(report?.goals) ? report.goals : [];
       const guidance = Array.isArray(report?.guidance) ? report.guidance : [];
+      const ai = report?.ai && report.ai.version === 1 && report.ai.source_sha256 === report.sha ? report.ai : null;
       const summary = evidence.slice(0,4).map(x => safe(x.topic || x.text || '')).filter(Boolean).join(' · ');
       const targets = goals.slice(0,3).map(x => safe([x.metric,x.span,x.low!=null?(x.high!=null?x.low+'–'+x.high:String(x.low)):null].filter(Boolean).join(' '))).filter(Boolean).join(' · ');
       const outlook = guidance.slice(0,3).map(x => safe(x.text || '')).filter(Boolean).join(' | ');
-      return '<tr><td>'+safe(c.date||'—')+'</td><td>'+safe(c.period||'Earnings call')+'</td><td>'+ (report ? '<span class="encStatus partial">Transcript indexed</span>' : '<span class="encStatus unavailable">Transcript link only</span>') +'</td><td>'+link(pdf, report?'Open source transcript PDF':'Open exchange PDF')+(summary?'<div class="encMeta">'+summary+'</div>':'')+(targets?'<div class="encMeta">Comparable numeric targets: '+targets+'</div>':'')+(outlook?'<div class="encMeta">Management outlook: '+outlook+'</div>':'')+'</td></tr>';
+      const aiGroups = ai ? ['positives','risks','execution','guidance','qa','watchlist'].map(key => {
+        const rows = Array.isArray(ai[key]) ? ai[key].slice(0,4) : [];
+        return rows.length ? '<div class="encMeta"><strong>'+safe(key.replace('_',' '))+':</strong> '+rows.map(x=>safe(x.text)+' '+link(pdf+'#page='+x.page,'p. '+x.page)).join(' · ')+'</div>' : '';
+      }).join('') : '';
+      const aiBlock = ai ? '<div class="encAiBrief"><strong>AI transcript brief · '+safe(ai.model||'OpenAI')+'</strong><p>'+safe(ai.summary)+'</p>'+aiGroups+'<span class="encMeta">Generated '+safe(ai.generated_at||'')+' · cited transcript pages</span></div>' : '';
+      return '<tr><td>'+safe(c.date||'—')+'</td><td>'+safe(c.period||'Earnings call')+'</td><td>'+ (report ? '<span class="encStatus partial">Transcript indexed</span>'+(ai?'<div class="encStatus partial">AI brief available</div>':'') : '<span class="encStatus unavailable">Transcript link only</span>') +'</td><td>'+link(pdf, report?'Open source transcript PDF':'Open exchange PDF')+(summary?'<div class="encMeta">'+summary+'</div>':'')+(targets?'<div class="encMeta">Comparable numeric targets: '+targets+'</div>':'')+(outlook?'<div class="encMeta">Management outlook: '+outlook+'</div>':'')+aiBlock+'</td></tr>';
     }).join('');
     const links = [
       link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Screener company documents & concall area'),
@@ -168,7 +174,7 @@
       }).join('')+'</tbody></table></div>' : '<p class="encStatus unavailable">No recent matching exchange notices in the event feed.</p>';
     const transcripts = calls.length ? '<h4>Actual transcript archive · '+calls.length+' calls</h4><div class="encTableWrap"><table><thead><tr><th>Date</th><th>Period</th><th>Evidence</th><th>Source / extracted insights</th></tr></thead><tbody>'+transcriptRows+'</tbody></table></div>' : '<p class="encStatus unavailable">No transcript records were returned for this company by the public transcript index.</p>';
     const checked = eventData?.meta?.checked_at_utc || callData?.meta?.checked || 'timestamp unavailable';
-    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event refresh '+safe(checked)+' · '+rows.length+' recent notices · '+calls.length+' historical call records</span></div>'+
+    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event refresh '+safe(checked)+' · '+rows.length+' recent notices · '+calls.length+' historical call records · '+calls.filter(c=>c.report?.ai?.version===1&&c.report.ai.source_sha256===c.report.sha).length+' AI briefs</span></div>'+
       '<div class="encLinks">'+links.join('')+'</div>'+transcripts+'<h4>Recent exchange notices & presentations</h4>'+eventList+
       '<p class="encMeta">Transcript records link to the source PDF. Extracted management evidence and targets are shown only where issuer and quarter attribution checks pass. Exchange notices are not treated as transcripts. Coverage depends on public source availability and refresh success.</p>';
   }
