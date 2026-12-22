@@ -283,6 +283,72 @@ def parse_fund_shard(doc: Any, today: str) -> tuple[dict[str, list[list[Any]]], 
     return q_out, meta_out
 
 
+
+def _statement_block(value: Any) -> dict[str, Any]:
+    """Preserve source-reported statement components; absent fields remain null."""
+    if not isinstance(value, dict):
+        return {}
+    fields = ("rev", "op", "pat", "pbt", "eps", "oi", "fin", "dep", "exc", "tax", "s", "e")
+    out: dict[str, Any] = {}
+    for key in fields:
+        v = value.get(key)
+        if key in ("s", "e"):
+            if isinstance(v, str) and _valid_date(v):
+                out[key] = v
+        else:
+            out[key] = round(float(v), 4) if _finite(v) else None
+    return out
+
+
+def parse_fund_statement_doc(doc: Any, today: str) -> dict[str, dict[str, Any]]:
+    """Keep fuller filing-level NSE XBRL data without changing the compact legacy schema."""
+    out: dict[str, dict[str, Any]] = {}
+    if not isinstance(doc, dict):
+        return out
+    for sym, r in doc.items():
+        if not isinstance(sym, str) or not SYM_RE.match(sym) or not isinstance(r, dict):
+            continue
+        qe, basis = r.get("qe"), r.get("nat")
+        filed = _parse_filed_date(r.get("filed"), qe, today) if isinstance(qe, str) else ""
+        xurl = _safe_nse_url(r.get("x"), xbrl_only=True)
+        quarter = _statement_block(r.get("q"))
+        if not filed or not xurl or not QE_RE.match(str(qe)) or basis not in ("Consolidated", "Standalone") or not quarter:
+            continue
+        history = []
+        for item in (r.get("qs") if isinstance(r.get("qs"), list) else [])[-12:]:
+            block = _statement_block(item)
+            if block.get("e"):
+                history.append(block)
+        revisions = r.get("revision_history") if isinstance(r.get("revision_history"), list) else (r.get("revisions") if isinstance(r.get("revisions"), list) else [])
+        clean_revisions = []
+        for item in revisions[:30]:
+            if not isinstance(item, dict):
+                continue
+            clean_revisions.append({
+                "filed_at": _clean_text(item.get("filed") or item.get("filed_at") or item.get("broadcastAt"), 80),
+                "submission_type": _clean_text(item.get("type") or item.get("submission_type"), 40),
+                "revision_remarks": _clean_text(item.get("remarks") or item.get("revision_remarks"), 240),
+                "xbrl_url": _safe_nse_url(item.get("x") or item.get("url"), xbrl_only=True),
+            })
+        out[sym] = {
+            "name": _clean_text(r.get("n"), 120), "period_end": qe, "reporting_basis": basis,
+            "filed_at": _clean_text(r.get("filed"), 80), "filed_date": filed, "xbrl_url": xurl,
+            "financial_company": bool(r.get("finco")), "quarter": quarter,
+            "year_to_date": _statement_block(r.get("ytd")),
+            "previous_quarter": _statement_block(r.get("pq")),
+            "previous_year_quarter": _statement_block(r.get("py")),
+            "previous_year_ytd": _statement_block(r.get("ytd_py")),
+            "latest_full_year": _statement_block(r.get("fy")),
+            "trailing_twelve_months": _statement_block(r.get("ttm")),
+            "quarterly_history": history, "revision_history": clean_revisions,
+            "revision_history_available": bool(clean_revisions),
+            "revision_metadata_note": "" if clean_revisions else "The upstream filing index did not provide a revision ledger for this record.",
+            "shares_outstanding": int(r["sh"]) if isinstance(r.get("sh"), (int, float)) and not isinstance(r.get("sh"), bool) and r["sh"] > 0 else None,
+            "units": "₹ crore for monetary values; EPS in ₹ per share",
+            "source": "NSE XBRL filing linked by NSE Fundamentals Desk",
+        }
+    return out
+
 def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[list[Any]]]:
     """Return normalized [qe, promoter, fii, dii, non_inst_public, null, null, null, filed, mf] per symbol.
 
@@ -407,22 +473,24 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
     errors: list[str] = []
     q_all: dict[str, list[list[Any]]] = {}
     meta_all: dict[str, dict[str, Any]] = {}
+    statements_all: dict[str, dict[str, Any]] = {}
     h_all: dict[str, list[Any]] = {}
     pledge: dict[str, list[Any]] = {}
     holdings_qe = ""
     results_qe = ""
 
-    def fetch_shard(sh: str) -> tuple[dict[str, list[list[Any]]], dict[str, dict[str, Any]]]:
+    def fetch_shard(sh: str) -> tuple[dict[str, list[list[Any]]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
         doc = _fetch_json(DESK_BASE + f"fund/{sh}.json", timeout=15)
-        return parse_fund_shard(doc, today)
+        return (*parse_fund_shard(doc, today), parse_fund_statement_doc(doc, today))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
         futs = {ex.submit(fetch_shard, sh): sh for sh in SHARDS}
         for f in concurrent.futures.as_completed(futs):
             try:
-                qs, ms = f.result()
+                qs, ms, statements = f.result()
                 q_all.update(qs)
                 meta_all.update(ms)
+                statements_all.update(statements)
             except Exception as e:
                 errors.append(f"fund/{futs[f]}: {type(e).__name__}")
 
@@ -475,6 +543,8 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
         "h": h_all,
         "pledge": pledge,
         "meta": meta_all,
+        "statements": statements_all,
+        "units": "₹ crore for monetary values; EPS in ₹ per share",
     }
     if q_all or h_all:
         _atomic_write_json(out_dir / "live-fundamentals.json", payload)
