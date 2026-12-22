@@ -110,19 +110,24 @@
   }
 
   const dossierCache = new Map();
+  let liveFundamentalsPromise = null;
   async function loadDossier(sym) {
     if (dossierCache.has(sym)) return dossierCache.get(sym);
-    const promise = (async () => {
-      try {
-        const response = await fetch('./data/live-fundamentals.json', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(12000)});
-        if (!response.ok) return null;
-        const data = await response.json();
-        const statement = data?.statements?.[sym] || null;
-        const ownership = Array.isArray(data?.h?.[sym]) ? data.h[sym] : [];
-        if (!statement && !ownership.length) return null;
-        return {statement, ownership, checkedAt:data.checked_at_utc || '', sourceUpdated:data.updated || '', source:data.source || 'NSE XBRL filing feed'};
-      } catch { return null; }
-    })();
+    if (!liveFundamentalsPromise) {
+      liveFundamentalsPromise = (async () => {
+        try {
+          const response = await fetch('./data/live-fundamentals.json', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(12000)});
+          return response.ok ? await response.json() : null;
+        } catch { return null; }
+      })();
+    }
+    const promise = liveFundamentalsPromise.then(data => {
+      if (!data) return null;
+      const statement = data?.statements?.[sym] || null;
+      const ownership = Array.isArray(data?.h?.[sym]) ? data.h[sym] : [];
+      if (!statement && !ownership.length) return null;
+      return {statement, ownership, checkedAt:data.checked_at_utc || '', sourceUpdated:data.updated || '', source:data.source || 'NSE XBRL filing feed'};
+    });
     dossierCache.set(sym, promise);
     return promise;
   }
