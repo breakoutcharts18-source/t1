@@ -46,6 +46,16 @@
     const header = document.querySelector('header');
     if (!header) return;
 
+    // Load the chart-side A–Z company dossier after the terminal DOM is ready.
+    if (!document.getElementById('companyEncyclopediaLoader')) {
+      const dossier = document.createElement('script');
+      dossier.id = 'companyEncyclopediaLoader';
+      dossier.src = './scripts/company_encyclopedia.js';
+      dossier.async = true;
+      dossier.onerror = () => console.warn('Company encyclopedia could not be loaded.');
+      document.head.append(dossier);
+    }
+
     // 1. Add inline workspace breadcrumb, centered search trigger & Watchlist shortcut without touching #deskNav invariants
     const brandEl = header.querySelector('.x-brand');
     if (brandEl && !document.getElementById('bcBreadcrumb')) {
