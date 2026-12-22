@@ -150,7 +150,9 @@ const Swing = (() => {
   }
   function expected(now=new Date()){
     const t=new Date(now.getTime()+19800000);
-    if(t.getUTCHours()*60+t.getUTCMinutes()<930)t.setUTCDate(t.getUTCDate()-1);
+    // EOD prices are not complete at the 09:30 open. Keep the previous
+    // completed close as current until 16:00 IST; only then expect today's bhavcopy.
+    if(t.getUTCHours()*60+t.getUTCMinutes()<960)t.setUTCDate(t.getUTCDate()-1);
     while(!session(t.toISOString().slice(0,10)))t.setUTCDate(t.getUTCDate()-1);
     return t.toISOString().slice(0,10);
   }
