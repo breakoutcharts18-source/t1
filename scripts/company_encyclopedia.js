@@ -221,7 +221,33 @@
       extra = `<p>${safe(description)}</p><p class="encMeta">${safe(st.reporting_basis)} · ${all.length} quarters in current source record</p><div class="encTableWrap"><table><thead><tr><th>Quarter ended</th><th>Revenue</th><th>Operating profit</th><th>PBT</th><th>PAT</th><th>EPS</th></tr></thead><tbody>${all.map(x=>`<tr><td>${safe(x.e)}</td><td>${money(x.rev)}</td><td>${money(x.op)}</td><td>${money(x.pbt)}</td><td>${money(x.pat)}</td><td>${money(x.eps)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Only the latest quarter has a direct filing URL in this feed.</p>${link(st.xbrl_url,'Open latest NSE XBRL filing')}`;
       status = 'Quarterly filing history';
     } else if (letter === 'O' && dossier?.ownership?.length) {
-      const rows = dossier.ownership.slice().sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
+      // Normalize legacy CSV-in-first-cell rows and canonicalize reporting
+      // periods before rendering. This dossier path must not bypass the
+      // duplicate protection used by the Research Hub deep-dive.
+      const normalizeOwnership = raw => {
+        if (!Array.isArray(raw)) return null;
+        let x = raw;
+        if (typeof x[0] === 'string' && x[0].includes(',')) {
+          const parts = x[0].split(',');
+          if (parts.length >= 5) x = parts;
+        }
+        const rawDate = String(x[0] ?? '').replace(/[\\uFEFF\\u200B-\\u200D\\u2060]/g, '').trim();
+        const m = rawDate.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$/);
+        const period = m ? m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0') : rawDate.replace(/\\s+/g,' ');
+        if (!period) return null;
+        const number = v => v == null || String(v).trim()==='' || !Number.isFinite(Number(v)) ? null : Number(v);
+        return [period,number(x[1]),number(x[2]),number(x[3]),number(x[4]),x[5]??null,x[6]??null,x[7]??null,String(x[8]||''),number(x[9]),String(x[10]||'')];
+      };
+      const byPeriod = new Map();
+      for (const raw of dossier.ownership) {
+        const row = normalizeOwnership(raw);
+        if (!row) continue;
+        const key = row[0].replace(/[\\s\\u200B-\\u200D\\u2060]/g,'').toLowerCase();
+        const score = r => [r[1],r[2],r[3],r[4],r[8],r[9],r[10]].filter(v=>v!=null && v!=='').length;
+        const prior = byPeriod.get(key);
+        if (!prior || score(row)>score(prior)) byPeriod.set(key,row);
+      }
+      const rows = [...byPeriod.values()].sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
       const pct = v => Number.isFinite(v) ? v.toFixed(2)+'%' : '—';
       extra = `<p>${safe(description)}</p><div class="encTableWrap"><table><thead><tr><th>As on</th><th>Promoter</th><th>FII</th><th>DII</th><th>Mutual funds</th><th>Other public*</th><th>Filed</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${safe(x[0])}</td><td>${pct(x[1])}</td><td>${pct(x[2])}</td><td>${pct(x[3])}</td><td>${pct(x[9])}</td><td>${pct(x[4])}</td><td>${safe(x[8]||'—')}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">*Residual calculated only when promoter, FII and DII buckets are all reported. Mutual funds are a subset of DII and must not be added again. Figures are filing-period holdings, not live flows.</p>${rows[0]?.[10]?link(rows[0][10],'Open latest NSE shareholding XBRL'):link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE shareholding filings')}`;
       status = 'NSE shareholding history';
