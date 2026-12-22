@@ -231,7 +231,7 @@
       body = `
         <div class="bc-grid-2">
           <section class="bc-panel">
-            <div class="bc-panel-head"><h2>Net Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">Official NSE feed + separately retained local imports</span></div>
+            <div class="bc-panel-head"><h2>Net Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">Official NSE/BSE feeds + separately retained local imports</span></div>
             <div class="bc-svg-box">${divergingBarsSVG(agg)}</div>
           </section>
           <section class="bc-panel">
