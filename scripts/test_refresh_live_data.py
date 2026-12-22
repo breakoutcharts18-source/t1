@@ -127,8 +127,8 @@ class TestRefreshLiveData(unittest.TestCase):
         source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
         self.assertIn("!Object.keys(d.q||{}).length&&!Object.keys(d.h||{}).length", source)
         core = (Path(__file__).resolve().parent / "upgrade_core.js").read_text(encoding="utf-8")
-        self.assertIn("...(fiiData?.h||{})", core)
-        self.assertIn("...(liveMc?.h||{})", core)
+        self.assertIn("const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };", core)
+        self.assertIn("...(liveMc?.h || {})", core)
 
     def test_live_hydrator_refreshes_shared_snapshot_reference(self):
         source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
