@@ -10,6 +10,9 @@ import csv, datetime as dt, io, json, math, sys, urllib.request
 from pathlib import Path
 from typing import Any
 
+# Reuse the official-ingestion canonicalizer at the final archive-merge boundary.
+from refresh_live_data import normalize_ownership_history
+
 BASE = "https://raw.githubusercontent.com/aditya-jha/nse-historical-membership/main/"
 CSV_URL = BASE + "shareholding_history/data/parsed/_flat.csv"
 REPO_URL = "https://github.com/aditya-jha/nse-historical-membership/tree/main/shareholding_history"
@@ -52,7 +55,14 @@ def parse_archive(raw: str) -> dict[str, dict[str, list[Any]]]:
 
 def merge(primary: dict[str, Any], archive: dict[str, dict[str, list[Any]]], checked: str) -> dict[str, Any]:
     h = primary.get("h") if isinstance(primary.get("h"),dict) else {}
-    merged = {k:list(v) for k,v in h.items() if isinstance(v,list)}
+    # Canonicalize before indexing by quarter. Legacy rows can contain the entire
+    # CSV record in cell zero; treating that string as a period lets a duplicate
+    # survive the archive merge and reach the browser.
+    merged = {
+        k: normalize_ownership_history(v, checked[:10])
+        for k, v in h.items() if isinstance(v, list)
+    }
+    merged = {k: rows for k, rows in merged.items() if rows}
     sources = {}
     archive_periods=0
     for sym, periods in archive.items():
