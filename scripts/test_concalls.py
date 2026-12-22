@@ -1,7 +1,7 @@
 """Synthetic attribution and matching checks. No live statements in test fixtures."""
 import unittest
 import datetime as dt
-from call_reader import objective,interpret
+from call_reader import objective,interpret,period_end
 from concalls import build_index
 DAY='2026-08-09'
 TARGET="We expect consolidated revenue to grow 15% to 18% YoY in Q2 FY27."
@@ -34,8 +34,7 @@ class Tests(unittest.TestCase):
         for q in range(1,5):
             for fy in range(24,27):
                 quarter=f'Q{q} FY{fy}'
-                end=dt.date(2000+fy,[3,6,9,12][q-1],30 if q in (2,3) else 31)
-                if q==1:end=dt.date(2000+fy-1,3,31)
+                end=period_end(q,2000+fy)
                 date=(end+dt.timedelta(days=60)).isoformat()
                 fn=f'{q}{fy:02d}'+'a'*33+'.pdf'
                 k='555555_'+fn[:-4]
