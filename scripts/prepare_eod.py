@@ -55,6 +55,27 @@ def read_csv(raw, expected_date):
     return result
 
 
+def reconcile_rows(official, mirror):
+    """Compare two independently fetched copies of the same dated NSE report."""
+    common = sorted(set(official) & set(mirror))
+    if not common:
+        raise ValueError("No overlapping symbols for official/mirror reconciliation")
+    mismatches = []
+    for symbol in common:
+        left, right = official[symbol], mirror[symbol]
+        if left[0] != right[0] or any(abs(float(a)-float(b)) > max(0.01, abs(float(a))*1e-8)
+                                      for a,b in zip(left[1:], right[1:])):
+            mismatches.append(symbol)
+    coverage = len(common) / max(1, min(len(official), len(mirror)))
+    if coverage < 0.98:
+        raise ValueError("Official/mirror symbol overlap below 98%: {:.2%}".format(coverage))
+    if mismatches:
+        raise ValueError("Official/mirror price mismatches: {} of {} overlapping symbols".format(len(mismatches), len(common)))
+    return {"symbols_compared":len(common),"official_symbols":len(official),
+            "mirror_symbols":len(mirror),"overlap_pct":round(coverage*100,4),
+            "mismatches":0,"status":"exact_match",
+            "scope":"same NSE full-bhavcopy report fetched via official archive and public mirror; not a second exchange"}
+
 def fetch_official(day):
     name = "sec_bhavdata_full_" + day[8:10] + day[5:7] + day[:4] + ".csv"
     for host in ("nsearchives.nseindia.com", "archives.nseindia.com"):
@@ -99,13 +120,17 @@ def build(repo, destination):
     latest = max(files)
     candidate = today.isoformat() if today.weekday() < 5 and today.isoformat() not in holidays else latest
     official, official_url = fetch_official(candidate)
+    reconciliation = None
     if official is not None:
         latest, latest_rows = candidate, official
+        if latest in files:
+            reconciliation = reconcile_rows(latest_rows, read_csv(files[latest], latest))
         source = "NSE official archive; historical warm-up from public NSE-report mirror"
     else:
         official, official_url = fetch_official(latest) if candidate != latest else (None, None)
         if official is not None:
             latest_rows = official
+            reconciliation = reconcile_rows(latest_rows, read_csv(files[latest], latest))
             source = "NSE official archive; historical warm-up from public NSE-report mirror"
         else:
             latest_rows = read_csv(files[latest], latest)
@@ -145,7 +170,8 @@ def build(repo, destination):
             "official_url": official_url,
             "history_source": "SandeepMandhan/ekdost-nse-data public mirror of NSE full bhavcopy reports",
             "history_sessions": len(selected),
-            "symbols_with_274_sessions": len(histories)
+            "symbols_with_274_sessions": len(histories),
+            "archive_parity": reconciliation
         }
     }
     pathlib.Path(destination).parent.mkdir(parents=True, exist_ok=True)
