@@ -57,6 +57,18 @@ def fetch_nse():
  for r in rows:
   key=tuple(r[k] for k in ("date","symbol","investor","side","exchange","dealType","quantity","price"));unique[key]=r
  return floor,ceiling,sorted(unique.values(),key=lambda r:(r["date"],r["symbol"],r["investor"]))
+def fetch_nse_via_nselib():
+ """Fallback adapter using the open-source nselib NSE public-data client."""
+ from nselib import capital_market
+ today=dt.date.today();floor=(today-dt.timedelta(days=366)).isoformat();ceiling=today.isoformat()
+ rows=[]
+ for fn,kind in ((capital_market.bulk_deal_data,"BULK"),(capital_market.block_deals_data,"BLOCK")):
+  frame=fn(from_date=(today-dt.timedelta(days=366)).strftime("%d-%m-%Y"),to_date=today.strftime("%d-%m-%Y"))
+  if not hasattr(frame,"to_csv"):continue
+  rows.extend(parse_csv(frame.to_csv(index=False),"NSE",kind,floor,ceiling))
+ if not rows:raise ValueError("nselib returned no validated NSE deal rows")
+ return floor,ceiling,rows
+
 def _key(s):
  return re.sub(r"[^a-z0-9]+","",str(s).lower())
 
@@ -107,8 +119,13 @@ def main(argv):
  try:
   floor,ceiling,rows=fetch_nse()
   nse_status="verified"
- except Exception as exc:
-  nse_status="unavailable";nse_errors=[type(exc).__name__]
+ except Exception as direct_exc:
+  nse_errors=["official endpoint: "+type(direct_exc).__name__]
+  try:
+   floor,ceiling,rows=fetch_nse_via_nselib()
+   nse_status="verified_via_nselib"
+  except Exception as lib_exc:
+   nse_status="unavailable";nse_errors.append("nselib fallback: "+type(lib_exc).__name__)
  bse_rows=[];bse_errors=["bseindia package unavailable"]
  try:
   ceiling,bse_rows,bse_errors=fetch_bse_today()
@@ -119,7 +136,7 @@ def main(argv):
  bulk=sum(r["dealType"]=="BULK" for r in rows);block=len(rows)-bulk
  payload={"schema":3,"checked_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"window_start":floor,"window_end":ceiling,
   "count":len(rows),"bulk_count":bulk,"block_count":block,
-  "sources":{"NSE":{"status":nse_status,"url":SOURCE,"coverage":"rolling 366-day historical CSV" if nse_status=="verified" else None,"rows":sum(r["exchange"]=="NSE" for r in rows),"errors":nse_errors},
+  "sources":{"NSE":{"status":nse_status,"url":SOURCE,"coverage":"rolling 366-day historical CSV" if nse_status.startswith("verified") else None,"rows":sum(r["exchange"]=="NSE" for r in rows),"errors":nse_errors},
    "BSE":{"status":"verified" if bse_rows else "unavailable","url":BSE_SOURCE,"coverage":"current-day published bulk/block tables only" if bse_rows else None,
     "rows":len(bse_rows),"errors":bse_errors}},
   "classification":"Disclosed clients are not automatically FII or DII.","rows":rows}
