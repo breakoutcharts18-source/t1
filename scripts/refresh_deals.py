@@ -57,14 +57,64 @@ def fetch_nse():
  for r in rows:
   key=tuple(r[k] for k in ("date","symbol","investor","side","exchange","dealType","quantity","price"));unique[key]=r
  return floor,ceiling,sorted(unique.values(),key=lambda r:(r["date"],r["symbol"],r["investor"]))
+def _key(s):
+ return re.sub(r"[^a-z0-9]+","",str(s).lower())
+
+def parse_bse_rows(records, kind, trade_date):
+ """Normalize the public BSE daily bulk/block table; reject ambiguous schemas."""
+ out=[]
+ for row in records:
+  cols={_key(k):v for k,v in row.items()}
+  def pick(*names):
+   for n in names:
+    if _key(n) in cols:return cols[_key(n)]
+   return None
+  symbol=str(pick("Security Code","Scrip Code","Security Id","Scrip ID","Symbol") or "").strip().upper()
+  investor=str(pick("Client Name","Client","Client / Member Name","Name of Client") or "").strip()
+  side=str(pick("Buy/Sell","Buy Sell","Transaction Type","Buy/Sell Type") or "").strip().lower()
+  side="buy" if side in ("buy","b") else "sell" if side in ("sell","s") else ""
+  qty=_num(pick("Quantity","Quantity Traded","Qty"))
+  price=_num(pick("Price","Trade Price","Weighted Average Price","Avg Price"))
+  if not re.fullmatch(r"[A-Z0-9][A-Z0-9&_.-]{0,39}",symbol) or not investor or not side or not qty or not price:continue
+  out.append({"date":trade_date,"symbol":symbol,"name":str(pick("Security Name","Company Name") or symbol).strip(),
+   "investor":investor,"classification":"Unclassified disclosed client","side":side,
+   "quantity":int(qty),"price":price,"valueCr":round(qty*price/10000000,6),
+   "exchange":"BSE","dealType":kind})
+ return out
+
+def fetch_bse_today():
+ """Use the open-source bseindia wrapper for BSE's published daily tables."""
+ import bseindia
+ from bseindia import equity
+ today=dt.date.today().isoformat()
+ rows=[]
+ errors=[]
+ for fn,kind in ((equity.bulk_deal_as_on_today,"BULK"),(equity.block_deal_as_on_today,"BLOCK")):
+  try:
+   frame=fn()
+   records=frame.to_dict(orient="records") if hasattr(frame,"to_dict") else []
+   parsed=parse_bse_rows(records,kind,today)
+   if records and not parsed: errors.append(kind+": unexpected BSE columns or invalid rows")
+   rows.extend(parsed)
+  except Exception as exc:
+   errors.append(kind+": "+type(exc).__name__)
+ return today,rows,errors
+
 def main(argv):
  out=Path(argv[1] if len(argv)>1 else "_site/data");floor,ceiling,rows=fetch_nse()
- if not rows:raise SystemExit("No valid NSE deal rows; refusing to overwrite previous snapshot")
+ bse_rows=[];bse_errors=["bseindia package unavailable"]
+ try:
+  ceiling,bse_rows,bse_errors=fetch_bse_today()
+ except Exception as exc:
+  bse_errors=[type(exc).__name__]
+ rows.extend(bse_rows)
+ if not rows:raise SystemExit("No valid NSE or BSE deal rows; refusing to overwrite previous snapshot")
  bulk=sum(r["dealType"]=="BULK" for r in rows);block=len(rows)-bulk
- payload={"schema":2,"checked_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"window_start":floor,"window_end":ceiling,
+ payload={"schema":3,"checked_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"window_start":floor,"window_end":ceiling,
   "count":len(rows),"bulk_count":bulk,"block_count":block,
-  "sources":{"NSE":{"status":"verified","url":SOURCE,"coverage":"rolling 366-day historical CSV","rows":len(rows)},
-   "BSE":{"status":"not_ingested","url":BSE_SOURCE,"coverage":None,"note":"Official historical page identified; stable public CSV/API not validated. No BSE rows inferred."}},
+  "sources":{"NSE":{"status":"verified","url":SOURCE,"coverage":"rolling 366-day historical CSV","rows":sum(r["exchange"]=="NSE" for r in rows)},
+   "BSE":{"status":"verified" if bse_rows else "unavailable","url":BSE_SOURCE,"coverage":"current-day published bulk/block tables only" if bse_rows else None,
+    "rows":len(bse_rows),"errors":bse_errors}},
   "classification":"Disclosed clients are not automatically FII or DII.","rows":rows}
  out.mkdir(parents=True,exist_ok=True);tmp=out/"live-deals.json.tmp"
  tmp.write_text(json.dumps(payload,separators=(",",":"),ensure_ascii=False),encoding="utf-8");tmp.replace(out/"live-deals.json")
