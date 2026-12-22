@@ -76,7 +76,7 @@ def build_index(directory,library,today):
         by_period=mapped.setdefault(sym,{})
         old=by_period.get(period)
         if not old or old['date']<row['date'] or (old['date']==row['date'] and path):by_period[period]=row
-    return {s:sorted(groups.values(),key=lambda r:r['date'],reverse=True)[:6] for s,groups in mapped.items()}
+    return {s:sorted(groups.values(),key=lambda r:r['date'],reverse=True)[:12] for s,groups in mapped.items()}
 
 def issuer_docs(sym):
     url,fallback=PAGES[sym]
