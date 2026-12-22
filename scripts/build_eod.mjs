@@ -18,6 +18,11 @@ vm.createContext(sandbox);
 vm.runInContext("const mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:NaN,last=a=>a[a.length-1],finite=Number.isFinite;let referenceMaster={},instrumentMaster={},mode='actual';"+html.slice(start,end)+";globalThis.compute=calc;",sandbox,{timeout:5000});
 const input=JSON.parse(fs.readFileSync(inputPath,'utf8'));
 assert(input.format==='breakouts-eod-v1'&&typeof input.adjusted==='boolean','Canonical format/adjustment required');
+if(process.env.EOD_REQUIRE_ADJUSTED==='1'){
+ assert(input.adjusted===true&&input.adjustment_provenance&&input.adjustment_provenance.source==='NSE corporate-actions API','Adjusted EOD required; refusing to publish raw prices into RS indicators');
+ assert(Number.isInteger(input.adjustment_provenance.events_received)&&Number.isInteger(input.adjustment_provenance.events_applied)&&Array.isArray(input.adjustment_provenance.unresolved_events),'Incomplete corporate-action audit provenance');
+ assert(input.raw_data&&typeof input.raw_data==='object','Raw OHLCV archive must be preserved alongside adjusted bars');
+}
 assert(typeof input.source==='string'&&input.source.trim()&&input.source.length<=120,'Explicit provider required');
 assert(input.data&&typeof input.data==='object'&&!Array.isArray(input.data),'Missing histories');
 const now=new Date(Date.now()+19800000).toISOString().slice(0,10);
@@ -64,7 +69,7 @@ const snapshot={schema:1,version,source:input.source,provenance:{
  history_source:provenance.history_source,
  history_sessions:provenance.history_sessions,
  symbols_with_274_sessions:provenance.symbols_with_274_sessions
-},adjusted:input.adjusted,latest,generatedAt:new Date().toISOString(),count:metrics.length,metrics};
+},adjusted:input.adjusted,adjustment:input.adjustment_provenance?{...input.adjustment_provenance,unresolved_events:input.adjustment_provenance.unresolved_events.length}:null,latest,generatedAt:new Date().toISOString(),count:metrics.length,metrics};
 const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
 fs.writeFileSync(path.join(outPath,'radar.json'),bytes);
