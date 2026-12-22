@@ -108,6 +108,25 @@
     const raw = $('rightSymbol')?.textContent?.trim().toUpperCase() || '';
     return /^[A-Z0-9&_.-]{1,40}$/.test(raw) && raw !== '—' ? raw : '';
   }
+
+  const dossierCache = new Map();
+  async function loadDossier(sym) {
+    if (dossierCache.has(sym)) return dossierCache.get(sym);
+    const promise = (async () => {
+      try {
+        const response = await fetch('./data/live-fundamentals.json', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(12000)});
+        if (!response.ok) return null;
+        const data = await response.json();
+        const statement = data?.statements?.[sym] || null;
+        const ownership = Array.isArray(data?.h?.[sym]) ? data.h[sym] : [];
+        if (!statement && !ownership.length) return null;
+        return {statement, ownership, checkedAt:data.checked_at_utc || '', sourceUpdated:data.updated || '', source:data.source || 'NSE XBRL filing feed'};
+      } catch { return null; }
+    })();
+    dossierCache.set(sym, promise);
+    return promise;
+  }
+
   async function annual(sym) {
     if (cache.has(sym)) return cache.get(sym);
     const urls = [`./data/annual/${encodeURIComponent(sym)}.json`, `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`];
@@ -141,10 +160,40 @@
     return found;
   }
 
-  function sectionMarkup([letter,title,description], sym, record) {
+  function sectionMarkup([letter,title,description], sym, record, dossier) {
     let status = 'Not yet sourced';
     let extra = `<p>${safe(description)}</p><p class="encStatus unavailable">Coverage: not available in the currently connected company dataset.</p>`;
-    if (letter === 'F' && record) {
+
+    if (letter === 'F' && dossier?.statement) {
+      const st = dossier.statement;
+      const money = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
+      const rows = [
+        ['Latest quarter · '+(st.period_end||'—'),st.quarter],
+        ['Year to date · '+(st.period_end||'—'),st.year_to_date],
+        ['Latest full year',st.latest_full_year],
+        ['Trailing 12 months',st.trailing_twelve_months]
+      ].filter(x=>x[1] && Object.values(x[1]).some(Number.isFinite));
+      const metrics = [['Revenue','rev'],['Operating profit','op'],['Other income','oi'],['Finance cost','fin'],['Depreciation','dep'],['Exceptional items','exc'],['PBT','pbt'],['Tax','tax'],['PAT','pat'],['EPS','eps']];
+      extra = `<p>${safe(description)}</p><p class="encMeta">${safe(st.reporting_basis)} · Filed ${safe(st.filed_at||st.filed_date)} · Period ended ${safe(st.period_end)} · Source-reported values</p><div class="encTableWrap"><table><thead><tr><th>Period</th>${metrics.map(m=>`<th>${m[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(([label,obj])=>`<tr><td>${safe(label)}</td>${metrics.map(m=>`<td>${money(obj[m[1]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Blank values were not supplied; they are not treated as zero. This is the reported P&amp;L extract, not a substitute for the complete audited statements.</p><p>${link(st.xbrl_url,'Open original NSE XBRL filing')} · ${safe(st.source||'NSE XBRL')}</p>`;
+      status = 'NSE XBRL data';
+    } else if (letter === 'Q' && dossier?.statement) {
+      const st = dossier.statement, all = [...(st.quarterly_history||[]), {...(st.quarter||{}),e:st.period_end}].filter(x=>x.e).sort((a,b)=>b.e.localeCompare(a.e));
+      const money = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
+      extra = `<p>${safe(description)}</p><p class="encMeta">${safe(st.reporting_basis)} · ${all.length} quarters in current source record</p><div class="encTableWrap"><table><thead><tr><th>Quarter ended</th><th>Revenue</th><th>Operating profit</th><th>PBT</th><th>PAT</th><th>EPS</th></tr></thead><tbody>${all.map(x=>`<tr><td>${safe(x.e)}</td><td>${money(x.rev)}</td><td>${money(x.op)}</td><td>${money(x.pbt)}</td><td>${money(x.pat)}</td><td>${money(x.eps)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Only the latest quarter has a direct filing URL in this feed.</p>${link(st.xbrl_url,'Open latest NSE XBRL filing')}`;
+      status = 'Quarterly filing history';
+    } else if (letter === 'O' && dossier?.ownership?.length) {
+      const rows = dossier.ownership.slice().sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
+      const pct = v => Number.isFinite(v) ? v.toFixed(2)+'%' : '—';
+      extra = `<p>${safe(description)}</p><div class="encTableWrap"><table><thead><tr><th>As on</th><th>Promoter</th><th>FII</th><th>DII</th><th>Mutual funds</th><th>Other public*</th><th>Filed</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${safe(x[0])}</td><td>${pct(x[1])}</td><td>${pct(x[2])}</td><td>${pct(x[3])}</td><td>${pct(x[9])}</td><td>${pct(x[4])}</td><td>${safe(x[8]||'—')}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">*Residual calculated only when promoter, FII and DII buckets are all reported. Mutual funds are a subset of DII and must not be added again. Figures are filing-period holdings, not live flows.</p>${rows[0]?.[10]?link(rows[0][10],'Open latest NSE shareholding XBRL'):link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE shareholding filings')}`;
+      status = 'NSE shareholding history';
+    } else if (letter === 'X' && dossier?.statement) {
+      const st=dossier.statement;
+      extra = `<p>${safe(description)}</p><div class="encLinks">${link(st.xbrl_url,'Latest NSE XBRL filing')}${link('https://www.nseindia.com/companies-listing/corporate-integrated-filing','NSE integrated financial filings')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE shareholding filings')}</div><p class="encMeta">Filed ${safe(st.filed_at||st.filed_date)} · Period ${safe(st.period_end)} · ${safe(st.reporting_basis)} · Source refresh ${safe(dossier.sourceUpdated||'timestamp unavailable')}</p>`;
+      status = 'Filing provenance';
+    } else if (letter === 'P' && dossier?.statement) {
+      extra = `<p>${safe(description)}</p><p class="encStatus unavailable">Cash-flow statement not present in the connected filing payload.</p><p class="encMeta">CFO, capex and free cash flow will remain unavailable until a validated cash-flow filing parser is connected. No proxy value is substituted.</p>${link(dossier.statement.xbrl_url,'Inspect original NSE XBRL filing')}`;
+    } else if (letter === 'F' && record) {
+
       status = 'Partial data available';
       const rows = record.rows.filter(r=>!r.flagged && [r.revenue,r.profit,r.eps,r.cfo].some(Number.isFinite)).slice().sort((a,b)=>b.year-a.year).slice(0,10);
       const num = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
@@ -177,11 +226,11 @@
     const id = ++loadId;
     pane.dataset.rendered = '';
     pane.innerHTML = `<div class="encIntro"><strong>${safe(sym)} · Company Fundamentals Encyclopedia</strong><span class="encMeta">Loading available annual statements and assembling source-linked sections…</span></div>`;
-    const record = await annual(sym);
+    const [record, dossier] = await Promise.all([annual(sym), loadDossier(sym)]);
     if (id !== loadId || currentSymbol() !== sym || pane.hidden) return;
     const name = $('rightSymbol')?.textContent?.trim() || sym;
     const links = `<div class="encLinks">${link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Company financial profile')}${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE ownership filings')}${link('https://www.tradingview.com/symbols/NSE-'+encodeURIComponent(sym)+'/','Chart & market overview')}</div>`;
-    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'Annual statements loaded' : 'Annual statement file unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
+    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'NSE filing data loaded' : 'Annual statement file unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
     pane.dataset.rendered = sym;
     const search = pane.querySelector('.encSearch');
     search.addEventListener('input', () => {
