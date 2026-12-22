@@ -2206,3 +2206,24 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
   .bc-tabs button{height:30px;padding:0 11px;font-size:11.5px}
   .bc-panel{padding:13px}
 }
+
+
+/* Critical navigation hit-area fix: the chart focus layer must never cover workspace navigation. */
+#hubBar {
+  position: fixed !important;
+  z-index: 10000 !important;
+  pointer-events: auto !important;
+}
+#hubBar .hub-btn,
+#hubBar .hub-btn * {
+  pointer-events: auto !important;
+}
+#hubBar .hub-btn {
+  position: relative !important;
+  z-index: 1 !important;
+  touch-action: manipulation;
+}
+/* Keep the active chart focus layer below the primary navigation rail. */
+.desk.focusChart .center {
+  z-index: 40 !important;
+}
