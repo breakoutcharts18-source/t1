@@ -108,9 +108,11 @@ const longBars = drift => Array.from({ length: 150 }, (_, i) => {
 });
 const mList = [
   { symbol: 'A1', industry: 'Alpha', close: 150, s20: 140, s50: 130, s200: 110, rs: 92, rsDelta: 8, turn: 10, near: -2, change: 1.5, ret21: 12.5, ret63: 24.0 },
-  { symbol: 'A2', industry: 'Alpha', close: 145, s20: 135, s50: 125, s200: 108, rs: 88, rsDelta: 6, turn: 8, near: -3, change: 1.2, ret21: 10.5, ret63: 20.0 },\n  { symbol: 'A3', industry: 'Alpha', close: 142, s20: 132, s50: 122, s200: 106, rs: 90, rsDelta: 7, turn: 7, near: -4, change: 1.3, ret21: 11.5, ret63: 22.0 },
+  { symbol: 'A2', industry: 'Alpha', close: 145, s20: 135, s50: 125, s200: 108, rs: 88, rsDelta: 6, turn: 8, near: -3, change: 1.2, ret21: 10.5, ret63: 20.0 },
+  { symbol: 'A3', industry: 'Alpha', close: 142, s20: 132, s50: 122, s200: 106, rs: 90, rsDelta: 7, turn: 7, near: -4, change: 1.3, ret21: 11.5, ret63: 22.0 },
   { symbol: 'B1', industry: 'Beta', close: 80, s20: 85, s50: 90, s200: 95, rs: 22, rsDelta: -7, turn: 5, near: -28, change: -1.1, ret21: -6.0, ret63: -15.0 },
-  { symbol: 'B2', industry: 'Beta', close: 82, s20: 86, s50: 92, s200: 97, rs: 25, rsDelta: -4, turn: 4, near: -25, change: -0.9, ret21: -4.0, ret63: -12.0 },\n  { symbol: 'B3', industry: 'Beta', close: 81, s20: 85, s50: 91, s200: 96, rs: 24, rsDelta: -5, turn: 4, near: -26, change: -1.0, ret21: -5.0, ret63: -13.5 },
+  { symbol: 'B2', industry: 'Beta', close: 82, s20: 86, s50: 92, s200: 97, rs: 25, rsDelta: -4, turn: 4, near: -25, change: -0.9, ret21: -4.0, ret63: -12.0 },
+  { symbol: 'B3', industry: 'Beta', close: 81, s20: 85, s50: 91, s200: 96, rs: 24, rsDelta: -5, turn: 4, near: -26, change: -1.0, ret21: -5.0, ret63: -13.5 },
 ];
 const sMap = { A1: longBars(0.008), A2: longBars(0.007), A3: longBars(0.0075), B1: longBars(-0.004), B2: longBars(-0.003), B3: longBars(-0.0035) };
 const rot = BC.computeSectorRotation(mList, sMap);
@@ -120,7 +122,9 @@ assert.equal(rot.sectors[0].r21, 11.5, 'ret21 must already be treated as percent
 assert.equal(rot.sectors[0].r63, 22.0, 'ret63 must already be treated as percentage');
 assert.equal(rot.sectors[0].quadrant, 'Leading');
 assert.equal(rot.sectors[1].quadrant, 'Lagging');
-assert.equal(rot.sectors[0].trail.length, 8);\nassert.equal(rot.sectors[0].rank, 1);\nassert.equal(typeof rot.sectors[0].move1w, 'number');
+assert.equal(rot.sectors[0].trail.length, 8);
+assert.equal(rot.sectors[0].rank, 1);
+assert.equal(typeof rot.sectors[0].move1w, 'number');
 
 // 7. Custom rule & alert evaluation
 assert.equal(BC.evaluateRule({ close: 150, rs: 88, turn: 5, near: -4, gap: -1, adr: 3.5, rvol: 1.8, s20: 145, s50: 140, s200: 120, industry: 'Alpha' }, { minRS: 80, minTurn: 2, maxNear: 10, above50: true, fii: 'up' }, { change: 1.2 }), true);
