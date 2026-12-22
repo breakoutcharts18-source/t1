@@ -76,7 +76,9 @@
     #researchEncyclopedia th,#researchEncyclopedia td{padding:6px 7px;border-bottom:1px solid var(--line);text-align:right}
     #researchEncyclopedia th:first-child,#researchEncyclopedia td:first-child{text-align:left}
     #researchEncyclopedia .encSearch{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;margin:8px 0}
-    #researchEncyclopediaTab{white-space:nowrap}
+    .researchTabs{display:flex!important;gap:8px;flex-wrap:wrap;align-items:stretch}
+    #researchEncyclopediaTab{white-space:nowrap;flex:1 1 auto;min-width:max-content}
+    .researchTabs [data-research]{flex:1 1 0;min-width:0}
   `;
   document.head.append(css);
 
