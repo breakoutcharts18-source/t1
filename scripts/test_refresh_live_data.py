@@ -156,7 +156,7 @@ const mcFull={"q":{"360ONE":[["2026-09-30",1144,300,7.36,677,59]]},"m":{"360ONE"
 const mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='2026-12-13';
 const mcapitalData=JSON.parse(document.getElementById('mcapitalData').textContent);
 const a=e('a','MCapital');a.href=mcURL;
-const storySeed={};const storyRecords=new Map();
+const storySeed={};\nconst storyRecords=new Map();
 </body></html>""", encoding="utf-8")
             subprocess.run([sys.executable, str(script), str(page)], check=True, capture_output=True, text=True)
             baseline = json.loads((root / "data" / "company-metrics-baseline.json").read_text(encoding="utf-8"))
