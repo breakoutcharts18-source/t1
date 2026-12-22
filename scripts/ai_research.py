@@ -18,15 +18,16 @@ ALLOWED_HOSTS = {"www.bseindia.com", "www.divislabs.com", "www.rossari.com"}
 FIELDS = ("positives", "risks", "execution", "guidance", "qa", "watchlist")
 
 
-def valid_item(x):
+def valid_item(x, allowed_pages=None):
     return (isinstance(x, dict) and isinstance(x.get("text"), str)
             and 18 <= len(x["text"]) <= 420
             and isinstance(x.get("page"), int) and 1 <= x["page"] <= 90
             and isinstance(x.get("speaker", ""), str)
-            and len(x.get("speaker", "")) <= 60)
+            and len(x.get("speaker", "")) <= 60
+            and (allowed_pages is None or x["page"] in allowed_pages))
 
 
-def validate_ai(obj, model, digest, generated_at=None):
+def validate_ai(obj, model, digest, generated_at=None, allowed_pages=None):
     if not isinstance(obj, dict):
         raise ValueError("AI response is not an object")
     summary = obj.get("summary")
@@ -37,7 +38,7 @@ def validate_ai(obj, model, digest, generated_at=None):
              "source_sha256": digest, "summary": summary.strip()}
     for field in FIELDS:
         rows = obj.get(field, [])
-        if not isinstance(rows, list) or len(rows) > 8 or not all(valid_item(x) for x in rows):
+        if not isinstance(rows, list) or len(rows) > 8 or not all(valid_item(x, allowed_pages) for x in rows):
             raise ValueError("Invalid cited AI field: " + field)
         clean[field] = [{"text": x["text"].strip(), "page": x["page"],
                          "speaker": x.get("speaker", "").strip()} for x in rows]
@@ -162,7 +163,8 @@ def run(path):
             text = read_pdf(raw)
             excerpt = transcript_excerpt(text)
             result = ask_openai(excerpt, sym, item.get("period", ""), date, model, key)
-            report["ai"] = validate_ai(result, model, digest)
+            allowed_pages = {int(n) for n in re.findall(r"\\[PDF PAGE (\\d+)\\]", excerpt)}
+            report["ai"] = validate_ai(result, model, digest, allowed_pages=allowed_pages)
             report.pop("ai_error", None)
             updated += 1
             print("AI transcript synthesis:", sym, item.get("period"), "completed")
