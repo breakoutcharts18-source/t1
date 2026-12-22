@@ -149,7 +149,7 @@
     const activeSector = allSectors.find(g => g.name === state.selectedSector) || sorted[0] || null;
     const rrgSectors = allSectors.filter(g => Array.isArray(g.trail) && g.trail.length >= 2);
     const matrixSorted = state.matrixMode === 'clusters' ? [...allSectors].sort((a,b) => ['Leading','Improving','Weakening','Lagging'].indexOf(a.quadrant)-['Leading','Improving','Weakening','Lagging'].indexOf(b.quadrant) || a.rank-b.rank) : allSectors;
-    const qCounts = { Leading: 0, Improving: 0, Weakening: 0, Lagging: 0 };
+    const qCounts = { Leading: 0, Improving: 0, Weakening: 0, Lagging: 0, 'Insufficient history': 0 };
     for (const g of allSectors) qCounts[g.quadrant]++;
     const metricLabels = { r1: '1D Median %', r5: '5D Median %', r21: '21D Median %', r63: '63D Median %', rs: 'Median RS', above50: '% Above 50 DMA' };
 
@@ -207,7 +207,7 @@
         <section class="bc-panel">
           <div class="bc-panel-head">
             <h2>Relative Rotation Graph</h2>
-            <span class="bc-panel-meta">10D → 5D → Today trail · click node</span>
+            <span class="bc-panel-meta">Weekly 8-point trail · click node</span>
           </div>
           <div class="bc-svg-box">${rrgSVG(rrgSectors, activeSector?.name)}</div>
           <div class="bc-controls" style="margin-top:10px">
@@ -221,7 +221,7 @@
           <h2>Industry Group Rankings &amp; Breadth</h2>
           <span class="bc-panel-meta">Click column to sort · click row to drill down</span>
         </div>
-        <div class="bc-note info" style="margin-bottom:10px"><strong>Rotation formula (transparent):</strong> <code>RS-Ratio = 100 + 0.45·(63D−univ) + 0.55·(21D−univ)</code> · <code>RS-Mom = 100 + 0.40·(21D−univ) + 0.90·(5D−univ) − 0.15·(63D−univ)</code>. Benchmark is the active universe median (not official Nifty 50 TRI). Classifications reflect relative price strength, <em>not</em> institutional fund flows.</div>
+        <div class="bc-note info" style="margin-bottom:10px"><strong>Rotation formula (approximate, transparent):</strong> <code>RS-Ratio = 100 + 0.45·(63D−univ) + 0.55·(21D−univ)</code> · <code>RS-Mom = 100 + 0.40·(21D−univ) + 0.90·(5D−univ) − 0.15·(63D−univ)</code>. Benchmark is the active universe median (not official Nifty 50 TRI). Classifications reflect relative price strength, <em>not</em> institutional fund flows.</div>
         <div class="bc-table-wrap">
           <table class="bc-table">
             <thead><tr>
@@ -234,7 +234,7 @@
               <th class="num" data-sort="r5">5D %${arrow('r5')}</th>
               <th class="num" data-sort="r21">21D %${arrow('r21')}</th>
               <th class="num" data-sort="excess21">vs Univ${arrow('excess21')}</th>
-              <th class="num" data-sort="r63">63D %${arrow('r63')}</th>
+              <th class="num" data-sort="r63">63D %${arrow('r63')}</th>\n              <th class="num" data-sort="r126">126D %${arrow('r126')}</th>
               <th class="num" data-sort="rs">Med RS${arrow('rs')}</th>
               <th class="num" data-sort="above50">Above 50D${arrow('above50')}</th>
               <th>Top Leader</th>
@@ -249,7 +249,7 @@
                 <td class="num ${BC.clsSign(g.r5)}">${BC.fmtSigned(g.r5, 1, '%')}</td>
                 <td class="num ${BC.clsSign(g.r21)}">${BC.fmtSigned(g.r21, 1, '%')}</td>
                 <td class="num ${BC.clsSign(g.excess21)}">${BC.fmtSigned(g.excess21, 1, ' pp')}</td>
-                <td class="num ${BC.clsSign(g.r63)}">${BC.fmtSigned(g.r63, 1, '%')}</td>
+                <td class="num ${BC.clsSign(g.r63)}">${BC.fmtSigned(g.r63, 1, '%')}</td>\n                <td class="num ${BC.clsSign(g.r126)}">${BC.fmtSigned(g.r126, 1, '%')}</td>
                 <td class="num">${BC.fmt(g.rs, 0)}</td>
                 <td class="num"><span class="bc-bar"><i style="width:${Math.round(g.above50)}%"></i></span>${BC.fmt(g.above50, 0)}%</td>
                 <td>${g.leaders[0] ? `<button class="bc-link-sym" data-open="${BC.esc(g.leaders[0].symbol)}">${BC.esc(g.leaders[0].symbol)} <span class="muted">RS ${g.leaders[0].rs ?? '—'}</span></button>` : '—'}</td>
@@ -357,8 +357,8 @@
     const csvBtn = host.querySelector('#bcSecCsv');
     if (csvBtn) csvBtn.onclick = () => {
       const csv = BC.toCSV(
-        ['Sector', 'Quadrant', 'Stocks', 'Adv', 'Dec', '1D %', '5D %', '21D %', '63D %', 'Excess 21D pp', 'Median RS', 'Above 50D %', 'RS-Ratio', 'RS-Momentum'],
-        sorted.map(g => [g.name, g.quadrant, g.n, g.adv ?? 0, g.dec ?? 0, BC.fmt(g.r1, 2), BC.fmt(g.r5, 2), BC.fmt(g.r21, 2), BC.fmt(g.r63, 2), BC.fmt(g.excess21, 2), BC.fmt(g.rs, 0), BC.fmt(g.above50, 1), BC.fmt(g.rsRatio, 2), BC.fmt(g.rsMom, 2)])
+        ['Rank','Industry group','Quadrant','1W rank change','1M rank change','3M rank change','6M rank change','Stocks','Adv','Dec','1D %','5D %','21D %','63D %','126D %','Excess 21D pp','Median RS','Above 20D %','Above 50D %','Above 200D %','RS-Ratio','RS-Momentum'],
+        sorted.map(g => [g.rank,g.name,g.quadrant,g.move1w,g.move1m,g.move3m,g.move6m,g.n,g.adv ?? 0,g.dec ?? 0,BC.fmt(g.r1,2),BC.fmt(g.r5,2),BC.fmt(g.r21,2),BC.fmt(g.r63,2),BC.fmt(g.r126,2),BC.fmt(g.excess21,2),BC.fmt(g.rs,0),BC.fmt(g.above20,1),BC.fmt(g.above50,1),BC.fmt(g.above200,1),BC.fmt(g.rsRatio,2),BC.fmt(g.rsMom,2)])
       );
       BC.downloadFile('sector-rotation-' + (snap.latest || 'sample') + '.csv', csv, 'text/csv');
       BC.toast('Sector rotation CSV exported');
