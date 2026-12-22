@@ -172,6 +172,7 @@
           <p class="bc-sub">Cross-sectional industry-group rankings, historical 1W/1M/3M/6M rank movement, weekly RS-Ratio vs RS-Momentum trails, and internal SMA breadth across ${snap.universe.count} active symbols.</p>
         </div>
         <div class="bc-head-actions">
+          <button class="bc-btn primary" id="bcSecOpenGroups">Groups · RRG · Matrix · Map →</button>
           <button class="bc-btn" id="bcSecCsv">Export CSV</button>
           <button class="bc-btn" id="bcSecCompareTop">Compare top leaders</button>
         </div>
@@ -368,6 +369,8 @@
       const picks = [...new Set(allSectors.flatMap(g => g.leaders.slice(0, 1).map(m => m.symbol)))].slice(0, 4);
       if (picks.length) { BC.getModule('compare')?.setSymbols(picks); window.BCHub?.open('compare'); }
     };
+    const openGrpBtn = host.querySelector('#bcSecOpenGroups');
+    if (openGrpBtn) openGrpBtn.onclick = () => window.BCHub?.open('groups');
     const cmpGrp = host.querySelector('#bcSecCompareGroup');
     if (cmpGrp && activeSector) cmpGrp.onclick = () => {
       const picks = activeSector.members.slice(0, 4).map(m => m.symbol);

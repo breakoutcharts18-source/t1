@@ -3,9 +3,17 @@ from pathlib import Path
 
 ASSETS_JS = [
     'upgrade_core.js',
+    'market_lab_data.js',
+    'groups_engine.js',
+    'swing_lab_engine.js',
+    'research_note.js',
     'intelligence_engine.js',
     'today_desk.js',
     'sector_rotation.js',
+    'groups_suite.js',
+    'swing_lab_view.js',
+    'smart_tape_view.js',
+    'brokers_view.js',
     'compare_desk.js',
     'portfolio_desk.js',
     'flows_desk.js',

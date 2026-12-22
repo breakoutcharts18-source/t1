@@ -336,8 +336,28 @@
       return `<article class="bc-event"><div class="bc-event-date">${BC.esc(ev.date)}</div><div><div class="bc-event-title">${BC.esc(ev.summary || ev.title)}</div></div><div class="bc-event-actions">${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}</div></article>`;
     }).join('')}</div>` : '<div class="bc-note">No exchange announcements matched for this symbol.</div>';
 
+    const notePeers = peers.map(p => ({ symbol: p.symbol, pe: mc?.m?.[p.symbol]?.[2], mcapCr: mc?.m?.[p.symbol]?.[1] }));
+    const taxInfo = window.BCGroups?.resolveTaxonomy?.(sym, tech, mRow) || null;
+    const secRow = ind ? snap.sectors.find(s => s.name === ind) : null;
+    const plainNoteHtml = (ddSubTab === 'note' && window.BCResearchNote?.buildNote)
+      ? window.BCResearchNote.renderNoteHTML(window.BCResearchNote.buildNote({
+          symbol: sym,
+          name: mRow?.[0] || taxInfo?.name || sym,
+          sector: taxInfo?.sector || ind || '',
+          industry: taxInfo?.group || ind || '',
+          basicIndustry: taxInfo?.subIndustry || ind || '',
+          mRow,
+          qRows,
+          tech,
+          peers: notePeers,
+          sectorRel3m: secRow?.excess63,
+        }))
+      : '';
+
     const subBody =
-      ddSubTab === 'financials'
+      ddSubTab === 'note'
+        ? (plainNoteHtml || '<div class="bc-empty">Plain-language research note module unavailable.</div>')
+        : ddSubTab === 'financials'
         ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}${qTable}</div>`
         : ddSubTab === 'ownership'
         ? `<div class="bc-grid-even"><div><div class="td-subhead">Shareholding History</div>${hTable}</div><div><div class="td-subhead">Industry Peers${ind ? ` · ${BC.esc(ind)}` : ''}</div>${pTable}</div></div>`
@@ -382,6 +402,7 @@
 
       <div class="bc-tabs" style="margin-bottom:14px" role="tablist">
         <button type="button" class="${ddSubTab === 'overview' ? 'active' : ''}" data-ddsub="overview">Overview</button>
+        <button type="button" class="${ddSubTab === 'note' ? 'active' : ''}" data-ddsub="note">Plain-Language Note &amp; SWOT</button>
         <button type="button" class="${ddSubTab === 'financials' ? 'active' : ''}" data-ddsub="financials">Quarterly Results (${qRows.length})</button>
         <button type="button" class="${ddSubTab === 'ownership' ? 'active' : ''}" data-ddsub="ownership">Ownership &amp; Peers</button>
         <button type="button" class="${ddSubTab === 'filings' ? 'active' : ''}" data-ddsub="filings">Filings (${filings.length})</button>

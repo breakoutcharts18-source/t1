@@ -1,0 +1,1225 @@
+/* Breakout Charts T1 — Stock Screener Groups (#groups) + Market Lab Sector Map Suite
+ * Combines xang1234/stock-screener #/groups (Table, RRG, Matrix Grid & Clusters, Detail Modal,
+ * Charts Grid, Breadth ±4% Attribution) with heysanjeevv/market-lab Sector Map (Horizon Bubbles,
+ * Radial Mind-Map, Stock vs Sector card). Zero fabricated quotes; honest universe baselines.
+ */
+(() => {
+  'use strict';
+  const BC = window.BC;
+  const G = window.BCGroups;
+  const ML = window.MLData;
+
+  const state = {
+    view: 'table',            // 'table' | 'rrg' | 'matrix' | 'sectormap' | 'breadth'
+    moversPeriod: '1w',       // '1w' | '1m' | '3m' | '6m'
+    rankMode: 'change',       // 'change' | 'prior'
+    orderBy: 'rank',
+    order: 'asc',
+    rrgScope: 'groups',       // 'groups' | 'sectors'
+    rrgTails: true,
+    rrgLabels: false,
+    rrgQuadrants: new Set(),
+    rrgRankMin: 1,
+    rrgRankMax: 999,
+    rrgSearch: '',
+    rrgZoom: null,            // { xMin, xMax, yMin, yMax } | null
+    rrgHover: '',
+    matrixLayout: 'grid',     // 'grid' | 'clusters'
+    matrixMetric: 'price_change_1d',
+    matrixSector: '',
+    matrixGroup: '',
+    matrixSearch: '',
+    matrixTiers: new Set(G.CAP_TIERS.map(t => t.id)),
+    matrixCoverageOpen: false,
+    drawerStock: null,
+    drawerList: null,         // { title, stocks }
+    modalGroup: null,
+    modalTab: 'overview',     // 'overview' | 'charts'
+    modalUnlockedChart: '',
+    mapRange: 'r1',           // 'r1' | 'r5' | 'r21' | 'r63'
+    mapSector: '',
+    mapStock: '',
+    breadthSessionIdx: 0,
+    breadthExpanded: new Set(),
+    breadthSort: 'total',
+    breadthDir: -1,
+  };
+
+  let _cache = { key: '', data: null };
+
+  const DEMO_SECS = ['Capital Goods', 'Pharma & Healthcare', 'IT Services', 'Financial Services'];
+  function demoSec(sym) {
+    let h = 0;
+    for (let i = 0; i < sym.length; i++) h = (h * 31 + sym.charCodeAt(i)) >>> 0;
+    return DEMO_SECS[h % DEMO_SECS.length];
+  }
+
+  function getData(snap) {
+    G.ensureTaxonomy();
+    const tax = G.getTaxonomy();
+    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${tax ? tax.count : 0}`;
+    if (_cache.key === key && _cache.data) return _cache.data;
+    const mc = BC.getMcSnapshot();
+    const secLookup = new Map();
+    for (const s of (snap.sectors || [])) for (const m of (s.members || [])) secLookup.set(m.symbol, s.name);
+    const enriched = snap.active.map(x => {
+      if (x.industry) return x;
+      if (secLookup.has(x.symbol)) return { ...x, industry: secLookup.get(x.symbol) };
+      if (snap.isDemo) return { ...x, industry: demoSec(x.symbol) };
+      return x;
+    });
+    const data = G.computeFullGroups(enriched, snap.seriesMap, mc, tax, { minMembers: snap.active.length >= 60 ? 3 : 2, tailWeeks: 8 });
+    _cache = { key, data };
+    return data;
+  }
+
+  const isDark = () => document.documentElement.dataset.theme === 'dark';
+
+  function fmtVal(val, metric) {
+    if (!BC.finite(val)) return '—';
+    if (metric === 'rs_rating') return val.toFixed(1);
+    return (val > 0 ? '+' : '') + val.toFixed(2) + '%';
+  }
+
+  function fmtMcap(cr) {
+    if (!BC.finite(cr) || cr <= 0) return 'Unknown cap';
+    if (cr >= 100000) return `₹${(cr / 100000).toFixed(2)}L cr`;
+    if (cr >= 1000) return `₹${Math.round(cr).toLocaleString('en-IN')} cr`;
+    return `₹${cr.toFixed(1)} cr`;
+  }
+
+  function rankBadge(rank, total) {
+    if (!BC.finite(rank)) return '<span class="muted">—</span>';
+    const col = G.rankColor(rank, total, isDark());
+    return `<span class="ss-rank-badge" style="color:${col};border-color:${col}44;background:${col}1a">${rank}</span>`;
+  }
+
+  function deltaCell(val, rank, priorMode) {
+    if (!BC.finite(val)) return '<span class="muted">—</span>';
+    if (priorMode) {
+      const prior = BC.finite(rank) ? rank + val : null;
+      return prior ? `<span class="ss-mono">${prior}</span>` : '<span class="muted">—</span>';
+    }
+    if (val > 0) return `<span class="ss-delta up">↗ +${val}</span>`;
+    if (val < 0) return `<span class="ss-delta down">↘ ${val}</span>`;
+    return '<span class="ss-delta flat">0</span>';
+  }
+
+  /* ---------- 1. TABLE & MOVERS VIEW ---------- */
+  function renderTableView(data) {
+    const dark = isDark();
+    const total = Math.max(1, data.groups.length);
+    const mv = data.movers[state.moversPeriod] || { gainers: [], losers: [] };
+    const sorted = G.sortGroupRows(data.groups, state.orderBy, state.order, state.rankMode === 'prior');
+    const arrow = k => state.orderBy === k ? (state.order === 'asc' ? ' ↑' : ' ↓') : '';
+    const pk = 'rank_change_' + state.moversPeriod;
+
+    const moverTable = (rows, empty) => rows.length ? `<table class="bc-table compact">
+      <thead><tr><th>Group</th><th class="num">Rank</th><th class="num">Change</th></tr></thead>
+      <tbody>${rows.slice(0, 5).map(r => `<tr class="ss-click-row" data-gmodal="${BC.esc(r.name)}">
+        <td><strong>${BC.esc(r.name)}</strong><div class="muted" style="font-size:10.5px">RS ${BC.fmt(r.avgRs, 1)} · ${r.numStocks} stocks</div></td>
+        <td class="num">${rankBadge(r.rank, total)}</td>
+        <td class="num">${deltaCell(r[pk], r.rank, false)}</td>
+      </tr>`).join('')}</tbody>
+    </table>` : `<div class="bc-panel-meta" style="padding:12px 0">${empty}</div>`;
+
+    const rsTd = v => `<td class="num ss-rs-cell" style="${G.rsCellStyle(v, dark)}">${BC.finite(v) ? v.toFixed(1) : '—'}</td>`;
+
+    return `<div class="ss-table-layout">
+      <aside class="ss-movers-col">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Rank Movers</h2><span class="bc-panel-meta">Top 5 each</span></div>
+          <div class="bc-tabs" style="margin-bottom:10px">
+            ${[['1w', '1W'], ['1m', '1M'], ['3m', '3M'], ['6m', '6M']].map(([k, lbl]) => `<button type="button" class="${state.moversPeriod === k ? 'active' : ''}" data-gmover="${k}">${lbl}</button>`).join('')}
+          </div>
+          <div class="ss-mover-block">
+            <div class="ss-mover-title up">Top Rank Gainers (${state.moversPeriod.toUpperCase()})</div>
+            ${moverTable(mv.gainers, 'No positive rank gainers for this window.')}
+          </div>
+          <div class="ss-mover-block" style="margin-top:14px">
+            <div class="ss-mover-title down">Top Rank Losers (${state.moversPeriod.toUpperCase()})</div>
+            ${moverTable(mv.losers, 'No negative rank losers for this window.')}
+          </div>
+        </section>
+      </aside>
+      <section class="bc-panel" style="min-width:0">
+        <div class="bc-panel-head">
+          <div>
+            <h2>All Industry Groups (${data.groups.length})</h2>
+            <span class="bc-panel-meta">Balanced RS (1M 20% · 3M 30% · 6M 20% · 9M 15% · 12M 15%) · Click row for detail &amp; charts</span>
+          </div>
+          <div class="bc-controls">
+            <div class="ss-seg">
+              <button type="button" class="${state.rankMode === 'change' ? 'active' : ''}" data-rmode="change">Change</button>
+              <button type="button" class="${state.rankMode === 'prior' ? 'active' : ''}" data-rmode="prior">Prior Rank</button>
+            </div>
+            <button type="button" class="bc-btn sm" id="ssExportCsv">CSV</button>
+          </div>
+        </div>
+        <div class="bc-table-wrap ss-scroll-table">
+          <table class="bc-table ss-rank-tbl">
+            <thead><tr>
+              <th data-gsort="rank">Rank${arrow('rank')}</th>
+              <th data-gsort="name">Industry Group${arrow('name')}</th>
+              <th class="num" data-gsort="avgRs" title="Balanced 12m composite RS (1-99)">RS${arrow('avgRs')}</th>
+              <th class="num" data-gsort="rs1d">1D RS${arrow('rs1d')}</th>
+              <th class="num" data-gsort="rs1w">1W RS${arrow('rs1w')}</th>
+              <th class="num" data-gsort="rs1m">1M RS${arrow('rs1m')}</th>
+              <th class="num" data-gsort="rs3m">3M RS${arrow('rs3m')}</th>
+              <th class="num" data-gsort="rs6m">6M RS${arrow('rs6m')}</th>
+              <th class="num" data-gsort="medRs">Med RS${arrow('medRs')}</th>
+              <th class="num" data-gsort="wtdRs" title="Market-cap weighted RS">Wtd RS${arrow('wtdRs')}</th>
+              <th class="num" data-gsort="disp" title="RS standard deviation inside group">Disp${arrow('disp')}</th>
+              <th class="num" data-gsort="numStocks">#${arrow('numStocks')}</th>
+              <th class="num" data-gsort="pctAbove80" title="% of stocks with RS >= 80">80+%${arrow('pctAbove80')}</th>
+              <th data-gsort="topSymbol">Top</th>
+              <th class="num" data-gsort="rank_change_1w">1W${arrow('rank_change_1w')}</th>
+              <th class="num" data-gsort="rank_change_1m">1M Δ${arrow('rank_change_1m')}</th>
+              <th class="num" data-gsort="rank_change_3m">3M Δ${arrow('rank_change_3m')}</th>
+              <th class="num" data-gsort="rank_change_6m">6M${arrow('rank_change_6m')}</th>
+            </tr></thead>
+            <tbody>
+              ${sorted.map(g => `<tr class="ss-click-row" data-gmodal="${BC.esc(g.name)}">
+                <td>${rankBadge(g.rank, total)}</td>
+                <td class="ss-grp-name" title="${BC.esc(g.name)} · ${BC.esc(g.sector)}"><strong>${BC.esc(g.name)}</strong><div class="muted" style="font-size:10px">${BC.esc(g.sector)}</div></td>
+                ${rsTd(g.avgRs)}${rsTd(g.rs1d)}${rsTd(g.rs1w)}${rsTd(g.rs1m)}${rsTd(g.rs3m)}${rsTd(g.rs6m)}${rsTd(g.medRs)}${rsTd(g.wtdRs)}
+                <td class="num ss-mono">${BC.fmt(g.disp, 1)}</td>
+                <td class="num ss-mono">${g.numStocks}</td>
+                <td class="num ss-mono">${BC.finite(g.pctAbove80) ? g.pctAbove80.toFixed(1) + '%' : '—'}</td>
+                <td class="smr-nowrap"><strong>${BC.esc(g.topSymbol || '—')}</strong>${g.topName ? `<div class="muted" style="font-size:9.8px;max-width:110px;overflow:hidden;text-overflow:ellipsis">${BC.esc(g.topName)}</div>` : ''}</td>
+                <td class="num">${deltaCell(g.rank_change_1w, g.rank, state.rankMode === 'prior')}</td>
+                <td class="num">${deltaCell(g.rank_change_1m, g.rank, state.rankMode === 'prior')}</td>
+                <td class="num">${deltaCell(g.rank_change_3m, g.rank, state.rankMode === 'prior')}</td>
+                <td class="num">${deltaCell(g.rank_change_6m, g.rank, state.rankMode === 'prior')}</td>
+              </tr>`).join('') || '<tr><td colspan="18" class="muted" style="text-align:center;padding:24px">Not enough constituent stocks to rank groups yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>`;
+  }
+
+  /* ---------- 2. TEMPORAL DOUBLE Z-SCORE RRG VIEW ---------- */
+  function renderRRGView(data) {
+    const dark = isDark();
+    const raw = state.rrgScope === 'sectors' ? data.rrgSectors : data.rrgGroups;
+    const maxRank = Math.max(1, ...raw.map(r => r.rank || 1));
+    const rMin = Math.min(state.rrgRankMin, maxRank);
+    const rMax = Math.min(state.rrgRankMax >= 999 ? maxRank : state.rrgRankMax, maxRank);
+    const qStr = state.rrgSearch.trim().toLowerCase();
+
+    const shown = raw.filter(item => {
+      if (state.rrgQuadrants.size && !state.rrgQuadrants.has(item.quadrant)) return false;
+      if (item.rank < rMin || item.rank > rMax) return false;
+      if (qStr && !item.name.toLowerCase().includes(qStr)) return false;
+      return true;
+    });
+
+    const W = 960, H = 440, pad = { l: 48, r: 32, t: 22, b: 36 };
+    const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+
+    const allPts = shown.flatMap(g => (state.rrgTails ? g.tail : [g.current]));
+    let xMin = 92, xMax = 108, yMin = 92, yMax = 108;
+    if (state.rrgZoom) {
+      ({ xMin, xMax, yMin, yMax } = state.rrgZoom);
+    } else if (allPts.length) {
+      const maxAbs = Math.max(8, ...allPts.map(p => Math.max(Math.abs(p.x - 100), Math.abs(p.y - 100))));
+      const bound = Math.min(20, Math.ceil(maxAbs) + 1);
+      xMin = 100 - bound; xMax = 100 + bound; yMin = 100 - bound; yMax = 100 + bound;
+    }
+
+    const xOf = v => pad.l + ((v - xMin) / (xMax - xMin)) * iw;
+    const yOf = v => pad.t + ih - ((v - yMin) / (yMax - yMin)) * ih;
+    const cx = Math.max(pad.l, Math.min(pad.l + iw, xOf(100)));
+    const cy = Math.max(pad.t, Math.min(pad.t + ih, yOf(100)));
+    const qCol = q => G.QUADRANT_COLORS[q]?.[dark ? 'dark' : 'light'] || '#8b93a7';
+    const detailMode = shown.length <= 20;
+    const maxStocks = Math.max(1, ...shown.map(s => s.numStocks || 1));
+
+    const tickCount = 5;
+    const dec = (xMax - xMin) > 8 ? 0 : (xMax - xMin) > 2 ? 1 : 2;
+    const xTicks = Array.from({ length: tickCount }, (_, i) => xMin + ((xMax - xMin) * i) / (tickCount - 1));
+    const yTicks = Array.from({ length: tickCount }, (_, i) => yMin + ((yMax - yMin) * i) / (tickCount - 1));
+
+    const heads = [];
+    const seriesSVG = shown.map(g => {
+      const col = qCol(g.quadrant);
+      const isHov = state.rrgHover === g.name;
+      const dimmed = state.rrgHover && !isHov;
+      const op = dimmed ? 0.18 : 1;
+      const tail = state.rrgTails ? g.tail : [g.current];
+      const pts = tail.map(p => ({ x: xOf(p.x), y: yOf(p.y), raw: p }));
+      const head = pts[pts.length - 1];
+      const rArea = 60 + ((g.numStocks || 1) / maxStocks) * 440;
+      const headR = Math.max(4.5, Math.min(13, Math.sqrt(rArea / Math.PI)));
+      heads.push({ name: g.name, cx: head.x, cy: head.y, col });
+
+      let pathEl = '', arrowsEl = '', dotsEl = '';
+      if (state.rrgTails && pts.length >= 2) {
+        const segs = G.catmullRomSegments(pts);
+        const d = G.splinePathD(segs);
+        pathEl = isHov
+          ? `<path d="${d}" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="5" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#C9CCD1" stroke-width="2.6" stroke-linecap="round"/>`
+          : `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.6" stroke-opacity="0.58" stroke-linecap="round"/>`;
+        const segList = detailMode || isHov ? segs : [segs[segs.length - 1]];
+        arrowsEl = segList.map(s => {
+          const arr = G.segmentMidpointArrow(s);
+          if (!arr) return '';
+          return `<polygon points="-5,-3 5,0 -5,3" fill="${isHov ? '#C9CCD1' : col}" fill-opacity="0.9" transform="translate(${arr.x.toFixed(1)},${arr.y.toFixed(1)}) rotate(${arr.deg.toFixed(1)})"/>`;
+        }).join('');
+        if (detailMode || isHov) {
+          dotsEl = pts.slice(0, -1).map((p, i) => {
+            const t = i / Math.max(1, pts.length - 1);
+            const rr = (isHov ? 3 : 2) + 2.5 * t;
+            return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rr.toFixed(1)}" fill="${col}" fill-opacity="${(0.25 + 0.5 * t).toFixed(2)}"><title>${BC.esc(g.name)} · ${p.raw.date} · Ratio ${p.raw.x.toFixed(1)} · Mom ${p.raw.y.toFixed(1)}</title></circle>`;
+          }).join('');
+        }
+      }
+      const titleTxt = `${g.name} (${g.quadrant}${g.isProvisional ? ' · provisional' : ''}) · Rank #${g.rank} · RS ${BC.fmt(g.avgRs, 1)} · Ratio ${g.current.x.toFixed(1)} · Mom ${g.current.y.toFixed(1)} · ${g.numStocks} stocks`;
+      return `<g class="ss-rrg-series" data-rrg-name="${BC.esc(g.name)}" style="opacity:${op};cursor:${state.rrgScope === 'groups' ? 'pointer' : 'default'}" clip-path="url(#ssRrgClip)">
+        ${pathEl}${arrowsEl}${dotsEl}
+        <circle cx="${head.x.toFixed(1)}" cy="${head.y.toFixed(1)}" r="${headR.toFixed(1)}" fill="${col}" fill-opacity="${g.isProvisional ? '0.45' : '0.92'}" stroke="${isHov ? '#C9CCD1' : (dark ? '#0b0d12' : '#ffffff')}" stroke-width="${isHov ? '3' : '1.4'}">
+          <title>${BC.esc(titleTxt)}</title>
+        </circle>
+      </g>`;
+    }).join('');
+
+    const labels = state.rrgLabels ? G.layoutRrgLabels(heads, { l: pad.l, r: pad.l + iw, t: pad.t, b: pad.t + ih }) : [];
+    const labelSVG = labels.map(lb => `<text x="${lb.lx.toFixed(1)}" y="${lb.ly.toFixed(1)}" text-anchor="${lb.anchor}" font-size="10" font-weight="600" fill="${dark ? '#e7e9ee' : '#111827'}" style="pointer-events:none;paint-order:stroke;stroke:${dark ? '#0b0d12' : '#ffffff'};stroke-width:3px">${BC.esc(lb.text)}</text>`).join('');
+
+    const qCounts = { Improving: 0, Leading: 0, Weakening: 0, Lagging: 0 };
+    for (const r of raw) if (qCounts[r.quadrant] !== undefined) qCounts[r.quadrant]++;
+
+    return `<section class="bc-panel">
+      <div class="bc-panel-head">
+        <div>
+          <h2>Relative Rotation Graph — ${state.rrgScope === 'sectors' ? 'Sectors' : 'Groups'} <span class="muted" style="font-weight:400">· drag to zoom</span></h2>
+          <span class="bc-panel-meta">Temporal Double Z-Score: EMA(5)→26w z-score×5.0 (RS-Ratio) · 4w diff→EMA(3)→13w z-score×5.0 (RS-Momentum) · ${shown.length}/${raw.length} shown</span>
+        </div>
+        <div class="bc-controls">
+          <div class="ss-seg">
+            <button type="button" class="${state.rrgScope === 'groups' ? 'active' : ''}" data-rscope="groups">Groups (${data.rrgGroups.length})</button>
+            <button type="button" class="${state.rrgScope === 'sectors' ? 'active' : ''}" data-rscope="sectors">Sectors (${data.rrgSectors.length})</button>
+          </div>
+          <label class="ss-switch"><input type="checkbox" id="ssRrgTails" ${state.rrgTails ? 'checked' : ''}> Tails</label>
+          <label class="ss-switch"><input type="checkbox" id="ssRrgLabels" ${state.rrgLabels ? 'checked' : ''}> Labels</label>
+          ${state.rrgZoom ? '<button type="button" class="bc-btn sm" id="ssRrgResetZoom">Reset zoom</button>' : ''}
+        </div>
+      </div>
+
+      <div class="ss-rrg-filters">
+        <div class="bc-controls">
+          ${['Improving', 'Leading', 'Weakening', 'Lagging'].map(q => {
+            const active = state.rrgQuadrants.has(q);
+            const c = qCol(q);
+            return `<button type="button" class="bc-btn sm ${active ? 'active' : ''}" data-rrgq="${q}" style="${active ? `background:${c};border-color:${c};color:#0b0d12` : `border-color:${c}66;color:${c}`}">${q} (${qCounts[q]})</button>`;
+          }).join('')}
+        </div>
+        <div class="bc-controls">
+          <label class="bc-panel-meta">Rank <input type="number" class="bc-input ss-num-in" id="ssRrgMin" min="1" max="${maxRank}" value="${rMin}"> – <input type="number" class="bc-input ss-num-in" id="ssRrgMax" min="1" max="${maxRank}" value="${rMax}"></label>
+          <input class="bc-input" id="ssRrgSearch" value="${BC.esc(state.rrgSearch)}" placeholder="Filter name…" style="width:160px;height:30px">
+        </div>
+      </div>
+
+      ${!raw.length ? `<div class="bc-empty">At least 12 weekly observations are required for Temporal Double Z-Score RRG. Load real EOD history via Sync to populate weekly trails.</div>` : `
+      <div class="ss-rrg-wrap" id="ssRrgWrap" data-xmin="${xMin}" data-xmax="${xMax}" data-ymin="${yMin}" data-ymax="${yMax}" data-pl="${pad.l}" data-pt="${pad.t}" data-iw="${iw}" data-ih="${ih}">
+        <svg viewBox="0 0 ${W} ${H}" id="ssRrgSvg" role="img" aria-label="Temporal Double Z-Score Relative Rotation Graph">
+          <defs><clipPath id="ssRrgClip"><rect x="${pad.l}" y="${pad.t}" width="${iw}" height="${ih}"/></clipPath></defs>
+          <rect x="${cx}" y="${pad.t}" width="${Math.max(0, pad.l + iw - cx)}" height="${Math.max(0, cy - pad.t)}" fill="${qCol('Leading')}" fill-opacity="0.08"/>
+          <rect x="${pad.l}" y="${pad.t}" width="${Math.max(0, cx - pad.l)}" height="${Math.max(0, cy - pad.t)}" fill="${qCol('Improving')}" fill-opacity="0.08"/>
+          <rect x="${cx}" y="${cy}" width="${Math.max(0, pad.l + iw - cx)}" height="${Math.max(0, pad.t + ih - cy)}" fill="${qCol('Weakening')}" fill-opacity="0.08"/>
+          <rect x="${pad.l}" y="${cy}" width="${Math.max(0, cx - pad.l)}" height="${Math.max(0, pad.t + ih - cy)}" fill="${qCol('Lagging')}" fill-opacity="0.08"/>
+          <rect x="${pad.l}" y="${pad.t}" width="${iw}" height="${ih}" fill="none" stroke="var(--bc-line-strong)"/>
+          <line x1="${cx}" y1="${pad.t}" x2="${cx}" y2="${pad.t + ih}" stroke="var(--bc-muted)" stroke-dasharray="4,3"/>
+          <line x1="${pad.l}" y1="${cy}" x2="${pad.l + iw}" y2="${cy}" stroke="var(--bc-muted)" stroke-dasharray="4,3"/>
+          ${xTicks.map(t => `<text x="${xOf(t).toFixed(1)}" y="${H - 16}" text-anchor="middle" font-size="10" fill="var(--bc-muted)">${t.toFixed(dec)}</text>`).join('')}
+          ${yTicks.map(t => `<text x="${pad.l - 6}" y="${(yOf(t) + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--bc-muted)">${t.toFixed(dec)}</text>`).join('')}
+          <text x="${pad.l + 8}" y="${pad.t + 16}" font-size="11.5" font-weight="700" fill="${qCol('Improving')}">Improving</text>
+          <text x="${pad.l + iw - 8}" y="${pad.t + 16}" text-anchor="end" font-size="11.5" font-weight="700" fill="${qCol('Leading')}">Leading</text>
+          <text x="${pad.l + iw - 8}" y="${pad.t + ih - 8}" text-anchor="end" font-size="11.5" font-weight="700" fill="${qCol('Weakening')}">Weakening</text>
+          <text x="${pad.l + 8}" y="${pad.t + ih - 8}" font-size="11.5" font-weight="700" fill="${qCol('Lagging')}">Lagging</text>
+          <text x="${pad.l + iw / 2}" y="${H - 2}" text-anchor="middle" font-size="11" fill="var(--bc-muted)">RS-Ratio (100 = trailing 26w mean)</text>
+          <text x="13" y="${pad.t + ih / 2}" text-anchor="middle" font-size="11" fill="var(--bc-muted)" transform="rotate(-90 13 ${pad.t + ih / 2})">RS-Momentum (100 = neutral velocity)</text>
+          ${seriesSVG}
+          ${labelSVG}
+          <rect id="ssRrgBrush" x="0" y="0" width="0" height="0" fill="rgba(123,147,255,0.2)" stroke="#7b93ff" stroke-width="1.2" visibility="hidden"/>
+        </svg>
+      </div>`}
+      <div class="bc-panel-meta" style="margin-top:8px">Provisional series (&lt;30 weeks) render semi-transparent. Drag inside the plot to zoom; hover a dot or trail to spotlight it; click a group node to open its Detail Modal.</div>
+    </section>`;
+  }
+
+  /* ---------- 3. STOCK MATRIX (GRID & CLUSTERS) ---------- */
+  function renderMatrixLegend() {
+    const m = state.matrixMetric;
+    if (m === 'rs_rating') {
+      return [['≤20', '#a83240'], ['20–30', '#854349'], ['30–70', '#444c5c'], ['70–80', '#326a50'], ['≥80', '#23713e'], ['— Missing', isDark() ? '#303540' : '#e8eaef']]
+        .map(([lbl, bg]) => `<span class="ss-leg"><i style="background:${bg}"></i>${lbl}</span>`).join('');
+    }
+    const step = m === 'price_change_1w' ? 2 : m === 'price_change_1m' ? 4 : 1;
+    const b = [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map(v => v * step);
+    const lbls = [`<${b[0]}%`, `${b[0]}–${b[1]}%`, `${b[1]}–${b[2]}%`, `${b[2]}–${b[3]}%`, `${b[3]}–${b[4]}%`, `${b[4]}–${b[5]}%`, `≥${b[5]}%`];
+    return lbls.map((l, i) => `<span class="ss-leg"><i style="background:${G.DAILY_COLORS[i]}"></i>${l}</span>`).join('') +
+      `<span class="ss-leg"><i class="ss-hatch" style="background:${isDark() ? '#303540' : '#e8eaef'}"></i>— Missing</span>`;
+  }
+
+  function metricVal(s, metric) {
+    if (metric === 'price_change_1w') return s.r5;
+    if (metric === 'price_change_1m') return s.r21;
+    if (metric === 'rs_rating') return s.rs;
+    return s.r1;
+  }
+
+  function renderMatrixView(data) {
+    const mx = data.matrix;
+    if (!mx || !mx.stocks.length) return '<div class="bc-empty">No stocks available for the Matrix. Sync EOD prices first.</div>';
+    const dark = isDark();
+    const allSectors = [...new Set(mx.stocks.map(s => s.sector))].sort();
+    const availGroups = [...new Set(mx.stocks.filter(s => !state.matrixSector || s.sector === state.matrixSector).map(s => s.group))].sort();
+    if (state.matrixGroup && !availGroups.includes(state.matrixGroup)) state.matrixGroup = '';
+    const activeTiers = G.CAP_TIERS.filter(t => state.matrixTiers.has(t.id));
+    const model = G.buildMatrixModel(mx.stocks, {
+      sector: state.matrixSector,
+      group: state.matrixGroup,
+      search: state.matrixSearch,
+      tiers: [...state.matrixTiers],
+    });
+
+    const gridHTML = activeTiers.length ? `<div class="ss-mx-scroll">
+      <div class="ss-mx-grid" style="grid-template-columns:210px repeat(${activeTiers.length}, minmax(236px, 1fr))">
+        <div class="ss-mx-corner">Sector / Industry Group</div>
+        ${activeTiers.map(t => `<div class="ss-mx-colhead">${BC.esc(t.label)} <span class="muted">${BC.esc(t.hint)}</span></div>`).join('')}
+        ${model.gridRows.slice(0, 120).map(r => {
+          if (r.type === 'sector') {
+            return `<div class="ss-mx-secrow" style="grid-column:1 / -1"><strong>${BC.esc(r.sector)}</strong> <span class="muted">${r.count} stocks</span></div>`;
+          }
+          return `<div class="ss-mx-lbl">
+            <button type="button" class="bc-link-sym" data-mxgrp="${BC.esc(r.sector)}||${BC.esc(r.group)}">${BC.esc(r.group)}</button>
+            <div class="muted" style="font-size:10px">${r.count} stock${r.count === 1 ? '' : 's'}</div>
+          </div>` + activeTiers.map(t => {
+            const list = r.byTier[t.id] || [];
+            const shown = list.slice(0, 12);
+            const extra = list.length - shown.length;
+            return `<div class="ss-mx-cell">
+              <div class="ss-mx-tiles">
+                ${shown.map(s => {
+                  const v = metricVal(s, state.matrixMetric);
+                  const col = G.matrixColor(v, state.matrixMetric, dark);
+                  return `<button type="button" class="ss-tile ${col.missing ? 'ss-hatch' : ''}" data-mxstock="${BC.esc(s.symbol)}" style="background:${col.bg};color:${col.fg}" title="${BC.esc(s.symbol)} ${fmtVal(v, state.matrixMetric)}">
+                    <span class="sym">${BC.esc(s.symbol)}</span>
+                    <span class="val">${fmtVal(v, state.matrixMetric)}</span>
+                  </button>`;
+                }).join('')}
+                ${extra > 0 ? `<button type="button" class="ss-more-btn" data-mxgrp="${BC.esc(r.sector)}||${BC.esc(r.group)}||${t.id}">+${extra} more</button>` : ''}
+              </div>
+            </div>`;
+          }).join('');
+        }).join('')}
+      </div>
+    </div>` : '<div class="bc-empty">All market-cap tiers are deselected. Enable at least one tier or click Reset filters.</div>';
+
+    const clustersHTML = activeTiers.length ? `<div class="bc-panel-meta" style="margin-bottom:8px">Bubble size: market cap (₹ cr) within each cluster, with a 1% minimum floor for visibility. Green centers → neutral → red perimeter. Unknown caps use equal sizes.</div>
+    <div class="ss-cl-wrap">
+      ${activeTiers.map(t => {
+        const items = model.clustersByTier[t.id] || [];
+        return `<div class="ss-cl-col">
+          <div class="ss-cl-head">${BC.esc(t.label)} <span class="muted">${BC.esc(t.hint)}</span></div>
+          <div class="ss-cl-body">
+            ${items.slice(0, 60).map(it => {
+              if (it.type === 'sector') return `<div class="ss-cl-sec">${BC.esc(it.sector)}</div>`;
+              const packed = G.packCircles(it.stocks, state.matrixMetric, 64, 0.7);
+              const extra = it.stocks.length - 64;
+              return `<div class="ss-cl-card">
+                <button type="button" class="ss-cl-title" data-mxgrp="${BC.esc(it.sector)}||${BC.esc(it.group)}||${t.id}">${BC.esc(it.group)} (${it.stocks.length})</button>
+                <div class="ss-cl-stage">
+                  ${packed.map(p => {
+                    const col = G.matrixColor(p.rawVal, state.matrixMetric, dark);
+                    const sz = (p.r * 2).toFixed(2);
+                    const showSym = p.r >= 7.5;
+                    const showVal = p.r >= 11;
+                    return `<button type="button" class="ss-bub ${col.missing ? 'ss-hatch' : ''}" data-mxstock="${BC.esc(p.stock.symbol)}" aria-label="${BC.esc(p.stock.symbol + ' ' + fmtVal(p.rawVal, state.matrixMetric) + ', ' + p.stock.sector + ', ' + p.stock.group)}" style="left:${(p.x - p.r).toFixed(2)}%;top:${(p.y - p.r).toFixed(2)}%;width:${sz}%;height:${sz}%;background:${col.bg};color:${col.fg}">
+                      ${showSym ? `<span class="sym">${BC.esc(p.stock.symbol)}</span>` : ''}
+                      ${showVal ? `<span class="val">${fmtVal(p.rawVal, state.matrixMetric)}</span>` : ''}
+                    </button>`;
+                  }).join('')}
+                </div>
+                ${extra > 0 ? `<button type="button" class="ss-more-btn" data-mxgrp="${BC.esc(it.sector)}||${BC.esc(it.group)}||${t.id}">+${extra} more</button>` : ''}
+              </div>`;
+            }).join('') || '<div class="bc-panel-meta" style="padding:12px">No matching stocks.</div>'}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>` : '<div class="bc-empty">Enable at least one market-cap tier.</div>';
+
+    return `<section class="bc-panel">
+      <div class="bc-panel-head">
+        <div>
+          <h2>IN Stock Matrix</h2>
+          <span class="bc-panel-meta">Sector · Industry Group · Market Cap in ₹ cr · Daily data: ${BC.esc(mx.asOfDate || '—')} · Not intraday quotes</span>
+        </div>
+        <div class="bc-controls">
+          <div class="ss-seg">
+            <button type="button" class="${state.matrixLayout === 'grid' ? 'active' : ''}" data-mlay="grid">Grid</button>
+            <button type="button" class="${state.matrixLayout === 'clusters' ? 'active' : ''}" data-mlay="clusters">Clusters</button>
+          </div>
+          <select class="bc-select" id="ssMxMetric" style="height:32px">
+            <option value="price_change_1d" ${state.matrixMetric === 'price_change_1d' ? 'selected' : ''}>1-Day Change</option>
+            <option value="price_change_1w" ${state.matrixMetric === 'price_change_1w' ? 'selected' : ''}>1-Week Change</option>
+            <option value="price_change_1m" ${state.matrixMetric === 'price_change_1m' ? 'selected' : ''}>1-Month Change</option>
+            <option value="rs_rating" ${state.matrixMetric === 'rs_rating' ? 'selected' : ''}>Stock RS</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="bc-controls" style="margin-bottom:10px">
+        <select class="bc-select" id="ssMxSec" style="height:32px;max-width:210px">
+          <option value="">All sectors (${allSectors.length})</option>
+          ${allSectors.map(s => `<option value="${BC.esc(s)}" ${state.matrixSector === s ? 'selected' : ''}>${BC.esc(s)}</option>`).join('')}
+        </select>
+        <select class="bc-select" id="ssMxGrp" style="height:32px;max-width:210px">
+          <option value="">All groups (${availGroups.length})</option>
+          ${availGroups.map(g => `<option value="${BC.esc(g)}" ${state.matrixGroup === g ? 'selected' : ''}>${BC.esc(g)}</option>`).join('')}
+        </select>
+        <input class="bc-input" id="ssMxSearch" value="${BC.esc(state.matrixSearch)}" placeholder="Search symbol or company…" style="height:32px;width:200px">
+        <button type="button" class="bc-btn sm" id="ssMxReset">Reset filters</button>
+      </div>
+
+      <div class="bc-controls" style="margin-bottom:10px">
+        <span class="bc-panel-meta">Market cap tiers:</span>
+        ${G.CAP_TIERS.map(t => {
+          const cnt = mx.stocks.filter(s => s.capTier === t.id).length;
+          return `<button type="button" class="ss-tier-pill ${state.matrixTiers.has(t.id) ? 'active' : ''}" data-mxtier="${t.id}">${BC.esc(t.label)} (${cnt})</button>`;
+        }).join('')}
+      </div>
+
+      <div class="ss-mx-status">
+        <span><strong>${model.matched.length}</strong> shown / ${mx.stockCount} stocks · Taxonomy coverage <strong>${mx.coveragePct}%</strong></span>
+        <div class="bc-controls">
+          <button type="button" class="bc-btn sm" id="ssMxCovBtn">Data coverage</button>
+          <button type="button" class="bc-btn sm" id="ssMxMatchBtn">View matching stocks</button>
+        </div>
+      </div>
+
+      ${state.matrixCoverageOpen ? `<div class="bc-note info" style="margin:8px 0">
+        Universe: ${mx.stockCount} · Unclassified sector: ${mx.missing.sector} · Unclassified group: ${mx.missing.group} · Unknown cap: ${mx.missing.cap} · Missing 1D: ${mx.missing.d1} · Missing 1W: ${mx.missing.w1} · Missing 1M: ${mx.missing.m1} · Missing RS: ${mx.missing.rs}. Note: USD tiers in Stock Screener are mapped to INR crore bands here using MCapital baseline data.
+      </div>` : ''}
+
+      <div class="ss-leg-row">${renderMatrixLegend()}</div>
+      ${state.matrixLayout === 'clusters' ? clustersHTML : gridHTML}
+    </section>`;
+  }
+
+  /* ---------- 4. MARKET LAB SECTOR MAP (HORIZON + RADIAL MIND-MAP) ---------- */
+  function renderSectorMapView(data, snap) {
+    const dark = isDark();
+    const groupsDef = ML?.sxGroups || ['Tech & media', 'Financials', 'Healthcare', 'Consumption', 'Commodities & energy', 'Industrials & PSU'];
+    const mapRange = state.mapRange;
+    const medOf = k => {
+      const vals = data.matrix.stocks.map(s => s[k]).filter(BC.finite).sort((a, b) => a - b);
+      return vals.length ? vals[vals.length >> 1] : 0;
+    };
+    const baseMove = medOf(mapRange);
+
+    // Map T1 sectors into Market Lab's 6 macro groups
+    const bucketGroup = secName => {
+      const n = String(secName || '').toLowerCase();
+      if (/it |tech|software|media|telecom|data/.test(n)) return 'Tech & media';
+      if (/bank|fin|nbfc|insur|cap/.test(n)) return 'Financials';
+      if (/health|pharma|hosp/.test(n)) return 'Healthcare';
+      if (/auto|fmcg|food|consumer|retail|hotel|travel|real|lifestyle|durables/.test(n)) return 'Consumption';
+      if (/energy|oil|gas|metal|chem|cement|power|const|agri/.test(n)) return 'Commodities & energy';
+      return 'Industrials & PSU';
+    };
+
+    const items = data.sectors.map(s => ({
+      ...s,
+      macroGroup: bucketGroup(s.name),
+      move: BC.finite(s[mapRange]) ? s[mapRange] : 0,
+      vsBase: (BC.finite(s[mapRange]) ? s[mapRange] : 0) - baseMove,
+    }));
+
+    // Stock drill-down inside Sector Map
+    if (state.mapStock) {
+      const st = data.matrix.stocks.find(x => x.symbol === state.mapStock);
+      if (st) {
+        const secObj = data.sectors.find(x => x.name === st.sector);
+        const rows = [['Today (1D)', st.r1, secObj?.r1], ['1 Week', st.r5, secObj?.r5], ['1 Month', st.r21, secObj?.r21], ['3 Months', st.r63, secObj?.r63]];
+        const peers = data.matrix.stocks.filter(x => x.group === st.group && x.symbol !== st.symbol).slice(0, 10);
+        return `<section class="bc-panel">
+          <div class="bc-panel-head">
+            <div><button type="button" class="bc-btn sm" id="ssMapBack">← ${BC.esc(st.sector || 'Sector Map')}</button> <strong style="font-size:16px;margin-left:8px">${BC.esc(st.symbol)}</strong> <span class="muted">${BC.esc(st.name)}</span></div>
+            <div class="bc-controls">
+              <button type="button" class="bc-btn sm primary" data-openchart="${BC.esc(st.symbol)}">Open Chart ↗</button>
+              <button type="button" class="bc-btn sm" data-openhub="${BC.esc(st.symbol)}">Research Note</button>
+            </div>
+          </div>
+          <div class="bc-grid-2">
+            <div class="bc-panel" style="background:var(--bc-bg)">
+              <h3>Against its sector (${BC.esc(st.sector)})</h3>
+              <table class="bc-table">
+                <thead><tr><th>Window</th><th class="num">Stock</th><th class="num">Sector med</th><th class="num">Gap</th></tr></thead>
+                <tbody>${rows.map(([lbl, a, b]) => {
+                  const gap = BC.finite(a) && BC.finite(b) ? a - b : NaN;
+                  return `<tr><td>${lbl}</td><td class="num ${BC.clsSign(a)}">${BC.fmtSigned(a, 1, '%')}</td><td class="num ${BC.clsSign(b)}">${BC.fmtSigned(b, 1, '%')}</td><td class="num ${BC.clsSign(gap)}"><strong>${BC.fmtSigned(gap, 1, ' pp')}</strong></td></tr>`;
+                }).join('')}</tbody>
+              </table>
+              <div class="bc-panel-meta" style="margin-top:8px">52W High dist: ${BC.fmtSigned(st.near, 1, '%')} · Stage S${st.stage ?? '—'} · RS ${BC.fmt(st.rs, 0)} · RVOL ${BC.fmt(st.rvol, 2)}×</div>
+            </div>
+            <div class="bc-panel" style="background:var(--bc-bg)">
+              <h3>Group Peers (${BC.esc(st.group)})</h3>
+              <div class="smr-chip-row">${peers.map(p => `<button type="button" class="smr-chip" data-mapstock="${BC.esc(p.symbol)}">${BC.esc(p.symbol)} <span class="${BC.clsSign(p.r1)}">${BC.fmtSigned(p.r1, 1, '%')}</span></button>`).join('') || '<span class="muted">No peers in loaded tape.</span>'}</div>
+            </div>
+          </div>
+        </section>`;
+      }
+    }
+
+    // Radial Mind-Map drill-down for one sector
+    if (state.mapSector) {
+      const sec = items.find(x => x.name === state.mapSector);
+      if (sec) {
+        const W = 720, H = 440, cx = W / 2, cy = H / 2;
+        const ms = sec.members.slice(0, 20);
+        const nodesSVG = ms.map((m, i) => {
+          const ring = i < 8 ? 118 : 178;
+          const cnt = i < 8 ? Math.min(8, ms.length) : Math.max(1, ms.length - 8);
+          const idx = i < 8 ? i : i - 8;
+          const ang = (idx / cnt) * Math.PI * 2 - Math.PI / 2;
+          const x = cx + Math.cos(ang) * ring;
+          const y = cy + Math.sin(ang) * ring;
+          const mvVal = BC.finite(m[mapRange]) ? m[mapRange] : 0;
+          const r = 13 + Math.min(13, Math.abs(mvVal) * 1.4);
+          const col = mvVal >= 0 ? (dark ? '#2ebd85' : '#0c7d56') : (dark ? '#f6465d' : '#c92a37');
+          const abv50 = BC.finite(m.s50) && m.close > m.s50;
+          return `<g data-mapstock="${BC.esc(m.symbol)}" style="cursor:pointer">
+            <line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--bc-line-strong)" stroke-width="1"/>
+            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.2" stroke="${col}" stroke-width="1.8" ${abv50 ? '' : 'stroke-dasharray="3,2"'}>
+              <title>${BC.esc(m.symbol)} · ${BC.fmtSigned(mvVal, 1, '%')} · ${abv50 ? 'Above 50-DMA' : 'Below 50-DMA'}</title>
+            </circle>
+            <text x="${x.toFixed(1)}" y="${(y - 1).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--bc-ink)">${BC.esc(m.symbol.slice(0, 7))}</text>
+            <text x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="${col}">${BC.fmtSigned(mvVal, 1, '%')}</text>
+          </g>`;
+        }).join('');
+        const movers = [...sec.members].sort((a, b) => (b[mapRange] ?? -99) - (a[mapRange] ?? -99));
+        return `<section class="bc-panel">
+          <div class="bc-panel-head">
+            <div><button type="button" class="bc-btn sm" id="ssMapBack">← All Sectors</button> <strong style="font-size:16px;margin-left:8px">${BC.esc(sec.name)}</strong> <span class="bc-pill">Rank #${sec.rank}</span></div>
+            <div class="ss-seg">${[['r1', 'Today'], ['r5', '1 Week'], ['r21', '1 Month'], ['r63', '3 Months']].map(([k, l]) => `<button type="button" class="${mapRange === k ? 'active' : ''}" data-mrange="${k}">${l}</button>`).join('')}</div>
+          </div>
+          <div class="bc-grid-2">
+            <div class="bc-svg-box"><svg viewBox="0 0 ${W} ${H}">
+              ${nodesSVG}
+              <circle cx="${cx}" cy="${cy}" r="42" fill="var(--bc-surface-2)" stroke="var(--bc-accent)" stroke-width="2"/>
+              <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--bc-ink)">${BC.esc(sec.name.slice(0, 14))}</text>
+              <text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="12" font-weight="700" fill="${sec.move >= 0 ? 'var(--bc-pos)' : 'var(--bc-neg)'}">${BC.fmtSigned(sec.move, 1, '%')}</text>
+            </svg><div class="bc-panel-meta" style="margin-top:6px">Solid ring = above 50-DMA · Dashed ring = below 50-DMA · Click stock bubble for gap card</div></div>
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <div class="bc-kpis" style="grid-template-columns:repeat(2,1fr)">
+                <div class="bc-kpi"><small>vs Baseline</small><strong class="${BC.clsSign(sec.vsBase)}">${BC.fmtSigned(sec.vsBase, 1, ' pp')}</strong><span>${sec.numStocks} stocks</span></div>
+                <div class="bc-kpi"><small>Above 50-DMA</small><strong>${BC.fmt(sec.above50, 0)}%</strong><span>Adv ${sec.adv} / Dec ${sec.dec}</span></div>
+              </div>
+              <div class="bc-panel" style="background:var(--bc-bg)">
+                <div class="td-subhead">Strongest / Weakest</div>
+                ${movers.slice(0, 5).map(m => `<button type="button" class="smr-wf-row" data-mapstock="${BC.esc(m.symbol)}"><span class="smr-wf-sym">${BC.esc(m.symbol)}</span><span class="muted">RS ${BC.fmt(m.rs, 0)}</span><span class="num ${BC.clsSign(m[mapRange])}">${BC.fmtSigned(m[mapRange], 1, '%')}</span></button>`).join('')}
+                <hr style="border:0;border-top:1px solid var(--bc-line);margin:6px 0">
+                ${movers.slice(-3).reverse().map(m => `<button type="button" class="smr-wf-row" data-mapstock="${BC.esc(m.symbol)}"><span class="smr-wf-sym">${BC.esc(m.symbol)}</span><span class="muted">RS ${BC.fmt(m.rs, 0)}</span><span class="num ${BC.clsSign(m[mapRange])}">${BC.fmtSigned(m[mapRange], 1, '%')}</span></button>`).join('')}
+              </div>
+            </div>
+          </div>
+        </section>`;
+      }
+    }
+
+    // Main 6-Group Horizon Bubble Map
+    const W = 860, H = 430, pad = { l: 52, r: 24, t: 30, b: 44 };
+    const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+    const moves = items.map(x => x.move);
+    const maxAbs = Math.max(2, ...moves.map(v => Math.abs(v - baseMove))) * 1.25;
+    const yMin = baseMove - maxAbs, yMax = baseMove + maxAbs;
+    const yOf = v => pad.t + ih - ((v - yMin) / (yMax - yMin)) * ih;
+    const baseY = yOf(baseMove);
+    const runY = yOf(baseMove + 1);
+    const colW = iw / groupsDef.length;
+    const maxN = Math.max(1, ...items.map(x => x.numStocks));
+
+    const bubblesSVG = items.map((s, idx) => {
+      const gi = Math.max(0, groupsDef.indexOf(s.macroGroup));
+      const sameIdx = items.slice(0, idx).filter(x => x.macroGroup === s.macroGroup).length;
+      const cx = pad.l + gi * colW + colW * 0.5 + (((sameIdx % 3) - 1) * Math.min(28, colW * 0.22));
+      const cy = yOf(s.move);
+      const r = 14 + 20 * Math.sqrt(s.numStocks / maxN);
+      const beat = s.vsBase >= 0;
+      const col = beat ? (dark ? '#2ebd85' : '#0c7d56') : (dark ? '#f6465d' : '#c92a37');
+      return `<g data-mapsec="${BC.esc(s.name)}" style="cursor:pointer">
+        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.24" stroke="${col}" stroke-width="1.8">
+          <title>${BC.esc(s.name)} · ${BC.fmtSigned(s.move, 1, '%')} (${BC.fmtSigned(s.vsBase, 1, ' pp')} vs baseline) · ${s.numStocks} stocks</title>
+        </circle>
+        <text x="${cx.toFixed(1)}" y="${(cy - 1).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--bc-ink)">${BC.esc(s.name.length > 12 ? s.name.slice(0, 11) + '…' : s.name)}</text>
+        <text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="${col}">${BC.fmtSigned(s.move, 1, '%')}</text>
+      </g>`;
+    }).join('');
+
+    const sortedItems = [...items].sort((a, b) => b.move - a.move);
+    const beatingThemes = data.groups.filter(g => BC.finite(g[mapRange]) && g[mapRange] > baseMove).slice(0, 8);
+
+    return `<div class="ss-map-layout">
+      <section class="bc-panel" style="min-width:0">
+        <div class="bc-panel-head">
+          <div>
+            <h2>Sector Map — Horizon Bubbles</h2>
+            <span class="bc-panel-meta">Relative to active universe median (${BC.fmtSigned(baseMove, 2, '%')} — no live Nifty 50 quote bundled) · Click bubble for radial mind-map</span>
+          </div>
+          <div class="ss-seg">${[['r1', 'Today'], ['r5', '1 Week'], ['r21', '1 Month'], ['r63', '3 Months']].map(([k, l]) => `<button type="button" class="${mapRange === k ? 'active' : ''}" data-mrange="${k}">${l}</button>`).join('')}</div>
+        </div>
+        <div class="bc-svg-box"><svg viewBox="0 0 ${W} ${H}">
+          <rect x="${pad.l}" y="${pad.t}" width="${iw}" height="${Math.max(0, runY - pad.t)}" fill="var(--bc-pos)" fill-opacity="0.06"/>
+          <line x1="${pad.l}" y1="${runY.toFixed(1)}" x2="${pad.l + iw}" y2="${runY.toFixed(1)}" stroke="var(--bc-pos)" stroke-dasharray="5,4"/>
+          <text x="${pad.l + iw - 6}" y="${Math.max(pad.t + 12, runY - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="700" fill="var(--bc-pos)">RUNNING ZONE (≥ +1 pp vs baseline)</text>
+          <line x1="${pad.l}" y1="${baseY.toFixed(1)}" x2="${pad.l + iw}" y2="${baseY.toFixed(1)}" stroke="#3b82f6" stroke-width="1.6"/>
+          <text x="${pad.l + 6}" y="${(baseY - 4).toFixed(1)}" font-size="9.5" font-weight="700" fill="#3b82f6">▲ BEATING / ▼ TRAILING BASELINE (${BC.fmtSigned(baseMove, 1, '%')})</text>
+          ${groupsDef.map((g, i) => `<line x1="${(pad.l + i * colW).toFixed(1)}" y1="${pad.t}" x2="${(pad.l + i * colW).toFixed(1)}" y2="${pad.t + ih}" stroke="var(--bc-line)" stroke-dasharray="2,4"/><text x="${(pad.l + (i + 0.5) * colW).toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--bc-muted)">${BC.esc(g)}</text>`).join('')}
+          ${bubblesSVG}
+        </svg></div>
+      </section>
+      <aside class="bc-panel">
+        <div class="bc-panel-head"><h2>Themes Beating Baseline</h2><span class="bc-panel-meta">${beatingThemes.length} shown</span></div>
+        <div class="smr-wf">${beatingThemes.map(g => `<button type="button" class="smr-wf-row" data-gmodal="${BC.esc(g.name)}"><span class="smr-wf-sym">${BC.esc(g.name)}</span><span class="muted">${g.numStocks}</span><span class="num bc-pos">${BC.fmtSigned(g[mapRange], 1, '%')}</span></button>`).join('') || '<div class="bc-panel-meta">No groups beating baseline.</div>'}</div>
+        <hr style="border:0;border-top:1px solid var(--bc-line);margin:12px 0">
+        <div class="td-subhead">All Sectors Ranked</div>
+        <div class="smr-wf">${sortedItems.map(s => `<button type="button" class="smr-wf-row" data-mapsec="${BC.esc(s.name)}"><span class="smr-wf-sym">${BC.esc(s.name)}</span><span class="muted">#${s.rank}</span><span class="num ${BC.clsSign(s.move)}">${BC.fmtSigned(s.move, 1, '%')}</span></button>`).join('')}</div>
+      </aside>
+    </div>`;
+  }
+
+  /* ---------- 5. BREADTH ±4% GROUP ATTRIBUTION ---------- */
+  function renderBreadthView(data) {
+    const sessions = data.breadthAttr || [];
+    if (!sessions.length) return '<div class="bc-empty">Not enough daily bars to compute ±4% breadth attribution.</div>';
+    const curIdx = Math.min(state.breadthSessionIdx, sessions.length - 1);
+    const cur = sessions[curIdx];
+    const top10 = cur.rows.filter(r => r.group !== 'No Group').slice(0, 10);
+    const maxTot = Math.max(1, ...top10.map(r => r.total));
+    const maxAbsNet = Math.max(1, ...cur.rows.map(r => Math.abs(r.net)));
+    const dark = isDark();
+
+    const rowsSorted = [...cur.rows].sort((a, b) => {
+      if (a.group === 'No Group') return 1;
+      if (b.group === 'No Group') return -1;
+      return state.breadthDir * ((a[state.breadthSort] ?? 0) - (b[state.breadthSort] ?? 0));
+    });
+
+    const barH = Math.max(180, top10.length * 26 + 32);
+    const barSVG = `<svg viewBox="0 0 640 ${barH}" role="img" aria-label="Top 10 groups by ±4% daily movers">
+      ${top10.map((r, i) => {
+        const y = 14 + i * 26;
+        const uw = (r.upCount / maxTot) * 410;
+        const dw = (r.downCount / maxTot) * 410;
+        return `<text x="176" y="${y + 13}" text-anchor="end" font-size="11" fill="var(--bc-ink)">${BC.esc(r.group.length > 24 ? r.group.slice(0, 23) + '…' : r.group)}</text>
+          <rect x="184" y="${y + 2}" width="${uw.toFixed(1)}" height="16" fill="${dark ? '#2ebd85' : '#0c7d56'}" rx="2"/>
+          <rect x="${(184 + uw).toFixed(1)}" y="${y + 2}" width="${dw.toFixed(1)}" height="16" fill="${dark ? '#f6465d' : '#c92a37'}" rx="2"/>
+          <text x="${(190 + uw + dw).toFixed(1)}" y="${y + 13}" font-size="10.5" fill="var(--bc-muted)">+${r.upCount} / −${r.downCount}</text>`;
+      }).join('')}
+    </svg>`;
+
+    const netSpark = gName => {
+      const vals = sessions.slice().reverse().map(sess => sess.rows.find(x => x.group === gName)?.net || 0);
+      if (vals.length < 2) return '';
+      const mx = Math.max(1, ...vals.map(Math.abs));
+      const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * 76 + 2).toFixed(1)},${(12 - (v / mx) * 10).toFixed(1)}`).join(' ');
+      const col = vals[vals.length - 1] >= 0 ? 'var(--bc-pos)' : 'var(--bc-neg)';
+      return `<svg viewBox="0 0 80 24" width="80" height="24"><line x1="0" y1="12" x2="80" y2="12" stroke="var(--bc-line-strong)"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6"/></svg>`;
+    };
+
+    return `<section class="bc-panel">
+      <div class="bc-panel-head">
+        <div>
+          <h2>Breadth ±4% Group Attribution</h2>
+          <span class="bc-panel-meta">Daily stocks advancing or declining ≥ 4% grouped by industry group</span>
+        </div>
+        <div class="bc-controls">
+          <select class="bc-select" id="ssBrDate" style="height:32px">${sessions.map((s, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${s.date}</option>`).join('')}</select>
+          <span class="bc-pill pos">Up 4%+: ${cur.totalUp}</span>
+          <span class="bc-pill neg">Down 4%+: ${cur.totalDown}</span>
+          <span class="bc-pill">Groups: ${cur.groupCount}</span>
+        </div>
+      </div>
+      ${top10.length ? `<div class="bc-svg-box" style="margin-bottom:14px">${barSVG}</div>` : '<div class="bc-empty">No stocks moved ≥4% in this session.</div>'}
+      <div class="bc-table-wrap">
+        <table class="bc-table">
+          <thead><tr>
+            <th></th><th>Industry Group</th><th>Split</th>
+            <th class="num" data-bsort="upCount">Up 4%+</th>
+            <th class="num" data-bsort="downCount">Down 4%+</th>
+            <th class="num" data-bsort="net">Net</th>
+            <th class="num" data-bsort="total">Total</th>
+            <th>10-Day Net</th>
+          </tr></thead>
+          <tbody>
+            ${rowsSorted.map(r => {
+              const exp = state.breadthExpanded.has(r.group);
+              const uPct = r.total ? (r.upCount / r.total) * 100 : 0;
+              const alpha = Math.min(1, Math.abs(r.net) / maxAbsNet) * 0.30;
+              const netBg = r.net > 0 ? `rgba(46,189,133,${alpha.toFixed(2)})` : r.net < 0 ? `rgba(246,70,93,${alpha.toFixed(2)})` : 'transparent';
+              return `<tr class="ss-click-row" data-bexp="${BC.esc(r.group)}">
+                <td>${exp ? '▾' : '▸'}</td>
+                <td><strong>${BC.esc(r.group)}</strong></td>
+                <td><span class="ss-split-bar"><i class="up" style="width:${uPct.toFixed(0)}%"></i><i class="dn" style="width:${(100 - uPct).toFixed(0)}%"></i></span></td>
+                <td class="num bc-pos">${r.upCount}</td>
+                <td class="num bc-neg">${r.downCount}</td>
+                <td class="num" style="background:${netBg};font-weight:700">${r.net > 0 ? '+' : ''}${r.net}</td>
+                <td class="num">${r.total}</td>
+                <td>${netSpark(r.group)}</td>
+              </tr>${exp ? `<tr><td colspan="8" style="background:var(--bc-bg);padding:10px 14px">
+                <div class="bc-grid-even">
+                  <div><strong class="bc-pos">Up 4%+ (${r.up.length})</strong><div class="smr-chip-row" style="margin-top:6px">${r.up.map(x => `<button type="button" class="smr-chip" data-openchart="${BC.esc(x.symbol)}">${BC.esc(x.symbol)} <span class="bc-pos">+${x.pct.toFixed(2)}%</span></button>`).join('') || '<span class="muted">None</span>'}</div></div>
+                  <div><strong class="bc-neg">Down 4%+ (${r.down.length})</strong><div class="smr-chip-row" style="margin-top:6px">${r.down.map(x => `<button type="button" class="smr-chip" data-openchart="${BC.esc(x.symbol)}">${BC.esc(x.symbol)} <span class="bc-neg">${x.pct.toFixed(2)}%</span></button>`).join('') || '<span class="muted">None</span>'}</div></div>
+                </div>
+              </td></tr>` : ''}`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+  }
+
+  /* ---------- 6. GROUP DETAIL MODAL (OVERVIEW + 2-COL CHARTS GRID) ---------- */
+  function rankHistorySVG(history, totalGroups) {
+    if (!history || history.length < 2) return '<div class="bc-panel-meta">Insufficient history for rank curve.</div>';
+    const pts = [...history].reverse(); // oldest -> newest
+    const W = 720, H = 210, pl = 42, pr = 18, pt = 14, pb = 30;
+    const iw = W - pl - pr, ih = H - pt - pb;
+    const maxR = Math.max(20, totalGroups, 197);
+    const yLog = r => pt + (Math.log(Math.max(1, r)) / Math.log(maxR)) * ih;
+    const xOf = i => pl + (i / (pts.length - 1)) * iw;
+    const line = pts.map((p, i) => `${xOf(i).toFixed(1)},${yLog(p.rank).toFixed(1)}`).join(' ');
+    const ticks = [1, 5, 10, 20, 50, 100, 197].filter(t => t <= maxR);
+    const step = Math.max(1, Math.floor(pts.length / 6));
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
+      ${ticks.map(t => `<line x1="${pl}" y1="${yLog(t).toFixed(1)}" x2="${W - pr}" y2="${yLog(t).toFixed(1)}" stroke="${t === 20 ? 'var(--bc-pos)' : t === 177 ? 'var(--bc-neg)' : 'var(--bc-line)'}" stroke-dasharray="${t === 20 || t === 177 ? '4,3' : '2,3'}" stroke-opacity="0.65"/><text x="${pl - 6}" y="${(yLog(t) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">${t}</text>`).join('')}
+      <polyline points="${line}" fill="none" stroke="var(--ss-primary,#7b93ff)" stroke-width="2" stroke-linejoin="round"/>
+      ${pts.map((p, i) => {
+        const isLast = i === pts.length - 1;
+        const nearLast = !isLast && (pts.length - 1 - i) < Math.max(2, step * 0.65);
+        return (isLast || (i % step === 0 && !nearLast)) ? `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9.5" fill="var(--bc-muted)">${BC.esc(p.date.slice(2, 7))}</text>` : '';
+      }).join('')}
+      <circle cx="${xOf(pts.length - 1).toFixed(1)}" cy="${yLog(pts.at(-1).rank).toFixed(1)}" r="4" fill="var(--ss-primary,#7b93ff)"/>
+    </svg>`;
+  }
+
+  function candleCardSVG(bars, width = 440, height = 190) {
+    const slice = (bars || []).slice(-126); // ~6mo
+    if (slice.length < 5) return '<div class="bc-empty">Not enough bars</div>';
+    const pl = 8, pr = 46, pt = 10, pb = 18;
+    const iw = width - pl - pr, ih = height - pt - pb, ph = ih * 0.78, vh = ih * 0.18;
+    const lo = Math.min(...slice.map(b => b[3]));
+    const hi = Math.max(...slice.map(b => b[2]));
+    const span = hi - lo || 1;
+    const maxV = Math.max(1, ...slice.map(b => b[5] || 0));
+    const yP = v => pt + ph - ((v - lo) / span) * ph;
+    const xOf = i => pl + (i + 0.5) * (iw / slice.length);
+    const bw = Math.max(1.4, (iw / slice.length) * 0.62);
+
+    const smaLine = (n, col) => {
+      const pts = [];
+      for (let i = 0; i < slice.length; i++) {
+        if (i + 1 < n) continue;
+        let s = 0;
+        for (let j = i - n + 1; j <= i; j++) s += slice[j][4];
+        pts.push(`${xOf(i).toFixed(1)},${yP(s / n).toFixed(1)}`);
+      }
+      return pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="1.2" opacity="0.9"/>` : '';
+    };
+
+    const candles = slice.map((b, i) => {
+      const x = xOf(i), up = b[4] >= b[1], c = up ? 'var(--bc-pos)' : 'var(--bc-neg)';
+      const top = Math.min(yP(b[1]), yP(b[4])), h = Math.max(1, Math.abs(yP(b[4]) - yP(b[1])));
+      const vH = ((b[5] || 0) / maxV) * vh;
+      return `<line x1="${x.toFixed(1)}" y1="${yP(b[2]).toFixed(1)}" x2="${x.toFixed(1)}" y2="${yP(b[3]).toFixed(1)}" stroke="${c}" stroke-width="1"/>
+        <rect x="${(x - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${c}"/>
+        <rect x="${(x - bw / 2).toFixed(1)}" y="${(pt + ph + 4 + vh - vH).toFixed(1)}" width="${bw.toFixed(1)}" height="${vH.toFixed(1)}" fill="${c}" opacity="0.35"/>`;
+    }).join('');
+    const last = slice[slice.length - 1][4];
+    return `<svg viewBox="0 0 ${width} ${height}" style="width:100%;height:auto;display:block">
+      ${candles}${smaLine(20, '#38bdf8')}${smaLine(50, '#fbbf24')}${smaLine(100, '#a78bfa')}
+      <text x="${width - 4}" y="${(yP(last) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--bc-ink)">${BC.fmt(last, 1)}</text>
+      <text x="${width - 4}" y="${pt + 10}" text-anchor="end" font-size="8.5" fill="var(--bc-muted)">${BC.fmt(hi, 0)}</text>
+      <text x="${width - 4}" y="${pt + ph}" text-anchor="end" font-size="8.5" fill="var(--bc-muted)">${BC.fmt(lo, 0)}</text>
+    </svg>`;
+  }
+
+  function renderModal(data) {
+    if (!state.modalGroup) return '';
+    const g = data.groups.find(x => x.name === state.modalGroup);
+    if (!g) return '';
+    const total = data.groups.length;
+    const mc = BC.getMcSnapshot();
+    const chartsAllowed = g.rank <= 50 || total <= 60;
+
+    const overview = `
+      <div class="bc-kpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
+        <div class="bc-kpi"><small>Current Rank</small><strong>#${g.rank}</strong><span>of ${total} groups</span></div>
+        <div class="bc-kpi"><small>Avg RS Rating</small><strong>${BC.fmt(g.avgRs, 1)}</strong><span>Med ${BC.fmt(g.medRs, 1)} · Wtd ${BC.fmt(g.wtdRs, 1)}</span></div>
+        <div class="bc-kpi"><small>Stocks</small><strong>${g.numStocks}</strong><span>${BC.fmt(g.pctAbove80, 0)}% RS ≥ 80</span></div>
+        <div class="bc-kpi"><small>Top Stock</small><strong>${BC.esc(g.topSymbol || '—')}</strong><span>RS ${BC.fmt(g.topRs, 1)}</span></div>
+      </div>
+      <section class="bc-panel" style="margin-bottom:12px;background:var(--bc-bg)">
+        <div class="td-subhead">Rank History (Log Scale · Rank 1 at Top)</div>
+        ${rankHistorySVG(g.history, total)}
+      </section>
+      <div class="bc-kpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
+        ${[['1 Week', g.rank_change_1w], ['1 Month', g.rank_change_1m], ['3 Months', g.rank_change_3m], ['6 Months', g.rank_change_6m]].map(([lbl, v]) => `<div class="bc-kpi"><small>${lbl}</small><strong>${deltaCell(v, g.rank, false)}</strong></div>`).join('')}
+      </div>
+      <section class="bc-panel" style="margin-bottom:12px">
+        <div class="td-subhead">Constituent Stocks (${g.members.length})</div>
+        <div class="bc-table-wrap" style="max-height:300px;overflow:auto">
+          <table class="bc-table compact">
+            <thead><tr><th>Sym</th><th>Price 30d</th><th>RS 30d</th><th class="num">Price</th><th class="num">RS</th><th class="num">1M</th><th class="num">3M</th><th class="num">P/E</th><th class="num">ROE</th><th>Stg</th></tr></thead>
+            <tbody>${g.members.map(m => {
+              const mr = mc?.m?.[m.symbol];
+              const stgCol = m.stage === 2 ? 'pos' : m.stage === 4 ? 'neg' : '';
+              return `<tr>
+                <td><button type="button" class="bc-link-sym" data-openchart="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button>${m.name ? `<div class="muted" style="font-size:10px">${BC.esc(m.name.slice(0, 26))}</div>` : ''}</td>
+                <td>${G.priceSparklineSVG(m.bars)}</td>
+                <td>${G.rsBarSparklineSVG(m.bars)}</td>
+                <td class="num">${BC.fmt(m.close, 2)}</td>
+                <td class="num"><strong style="color:${m.rs >= 80 ? 'var(--bc-pos)' : m.rs <= 30 ? 'var(--bc-neg)' : 'var(--bc-ink)'}">${BC.fmt(m.rs, 0)}</strong></td>
+                <td class="num ${BC.clsSign(m.r21)}">${BC.fmtSigned(m.r21, 1, '%')}</td>
+                <td class="num ${BC.clsSign(m.r63)}">${BC.fmtSigned(m.r63, 1, '%')}</td>
+                <td class="num">${mr && BC.finite(mr[2]) ? BC.fmt(mr[2], 1) + '×' : '—'}</td>
+                <td class="num">${mr && BC.finite(mr[5]) ? BC.fmt(mr[5], 1) + '%' : '—'}</td>
+                <td>${m.stage ? `<span class="bc-pill ${stgCol}">S${m.stage}</span>` : '—'}</td>
+              </tr>`;
+            }).join('')}</tbody>
+          </table>
+        </div>
+      </section>
+      <section class="bc-panel">
+        <div class="td-subhead">Rank History Table (Latest 20)</div>
+        <div class="bc-table-wrap" style="max-height:180px;overflow:auto"><table class="bc-table compact">
+          <thead><tr><th>Date</th><th class="num">Rank</th><th class="num">Avg RS</th><th class="num">Stocks</th></tr></thead>
+          <tbody>${(g.history || []).slice(0, 20).map(h => `<tr><td>${BC.esc(h.date)}</td><td class="num">#${h.rank}</td><td class="num">${BC.fmt(h.val, 1)}</td><td class="num">${h.numStocks}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </section>`;
+
+    const charts = `<div class="ss-charts-grid">
+      ${g.members.slice(0, 50).map(m => {
+        const unlocked = state.modalUnlockedChart === m.symbol;
+        const adrCol = BC.finite(m.adr) ? (m.adr >= 4 ? 'pos' : m.adr >= 2 ? 'warn' : 'neg') : '';
+        return `<div class="ss-chart-card ${unlocked ? 'unlocked' : ''}" data-unlockchart="${BC.esc(m.symbol)}">
+          <div class="ss-chart-head">
+            <div><button type="button" class="bc-link-sym" data-openchart="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button> <span class="muted" style="font-size:10.5px">${BC.esc((m.name || '').slice(0, 22))}</span></div>
+            <div class="bc-controls" style="gap:4px">
+              <span class="bc-pill ${g.rank <= 20 ? 'pos' : 'warn'}">Grp #${g.rank}</span>
+              ${BC.finite(m.adr) ? `<span class="bc-pill ${adrCol}">ADR ${m.adr.toFixed(1)}%</span>` : ''}
+              <span class="bc-pill">RS ${BC.fmt(m.rs, 0)}</span>
+            </div>
+          </div>
+          ${candleCardSVG(m.bars)}
+        </div>`;
+      }).join('')}
+    </div>`;
+
+    return `<div class="ss-modal-backdrop" id="ssModalBackdrop">
+      <div class="ss-modal" role="dialog" aria-modal="true" aria-label="${BC.esc(g.name)} group detail">
+        <div class="ss-modal-head">
+          <div><strong style="font-size:17px">${BC.esc(g.name)}</strong> <span class="muted">· ${BC.esc(g.sector)}</span></div>
+          <button type="button" class="bc-btn sm" id="ssModalClose" aria-label="Close group detail">✕ Close</button>
+        </div>
+        <div class="bc-tabs" style="margin:8px 0 12px">
+          <button type="button" class="${state.modalTab === 'overview' ? 'active' : ''}" data-mtab="overview">Overview</button>
+          <button type="button" class="${state.modalTab === 'charts' ? 'active' : ''}" data-mtab="charts" ${chartsAllowed ? '' : 'disabled title="Charts available for top 50 groups only"'}>Charts (${Math.min(50, g.members.length)})</button>
+        </div>
+        <div class="ss-modal-body">${state.modalTab === 'charts' && chartsAllowed ? charts : overview}</div>
+      </div>
+    </div>`;
+  }
+
+  /* ---------- 7. MATRIX RIGHT-SIDE DRAWER ---------- */
+  function renderDrawer(data) {
+    if (state.drawerStock) {
+      const s = data.matrix.stocks.find(x => x.symbol === state.drawerStock);
+      if (!s) return '';
+      const mc = BC.getMcSnapshot();
+      const tier = G.CAP_TIERS.find(t => t.id === s.capTier)?.label || s.capTier;
+      const rows = [
+        ['Market', 'IN (NSE)'],
+        ['Sector', s.sector],
+        ['Industry Group', s.group],
+        ['Sub-industry', s.subIndustry || '—'],
+        ['Classification source', s.source || 'Unclassified'],
+        ['Classification confidence', `${Math.round((s.confidence || 0) * 100)}%`],
+        ['Market cap (₹ cr)', fmtMcap(s.mcapCr) + ` (${tier})`],
+        ['1-Day Change', fmtVal(s.r1, 'price_change_1d')],
+        ['1-Week Change', fmtVal(s.r5, 'price_change_1w')],
+        ['1-Month Change', fmtVal(s.r21, 'price_change_1m')],
+        ['Stock RS (1-99)', fmtVal(s.rs, 'rs_rating')],
+        ['Daily data', data.latest || '—'],
+        ['Fundamentals snapshot', mc?.date || 'Baseline'],
+        ['Stage (50/200 DMA)', s.stage ? 'Stage ' + s.stage : '—'],
+      ];
+      return `<div class="ss-drawer-backdrop" id="ssDrawerCloseBg"><aside class="ss-drawer" role="dialog" aria-label="${BC.esc(s.symbol)} details">
+        <div class="ss-modal-head">
+          <div><strong style="font-size:17px">${BC.esc(s.symbol)}</strong><div class="muted" style="font-size:11.5px">${BC.esc(s.name)}</div></div>
+          <button type="button" class="bc-btn sm" id="ssDrawerClose">✕</button>
+        </div>
+        <dl class="ss-dl">${rows.map(([k, v]) => `<div><dt>${BC.esc(k)}</dt><dd>${BC.esc(v)}</dd></div>`).join('')}</dl>
+        <div class="bc-controls" style="margin-top:12px">
+          <button type="button" class="bc-btn primary sm" data-openchart="${BC.esc(s.symbol)}">Open Chart ↗</button>
+          <button type="button" class="bc-btn sm" data-openhub="${BC.esc(s.symbol)}">Research Note</button>
+          <button type="button" class="bc-btn sm" id="ssDrawerConstit">View industry constituents</button>
+        </div>
+      </aside></div>`;
+    }
+    if (state.drawerList) {
+      return `<div class="ss-drawer-backdrop" id="ssDrawerCloseBg"><aside class="ss-drawer" role="dialog" aria-label="${BC.esc(state.drawerList.title)}">
+        <div class="ss-modal-head">
+          <strong>${BC.esc(state.drawerList.title)} (${state.drawerList.stocks.length})</strong>
+          <button type="button" class="bc-btn sm" id="ssDrawerClose">✕</button>
+        </div>
+        <div class="ss-drawer-list">
+          ${state.drawerList.stocks.slice(0, 200).map(s => `<button type="button" class="ss-drawer-item" data-mxstock="${BC.esc(s.symbol)}">
+            <div><strong>${BC.esc(s.symbol)}</strong><div class="muted" style="font-size:10.5px">${BC.esc(s.name.slice(0, 28))}</div></div>
+            <div style="text-align:right"><div class="${BC.clsSign(s.r1)}">${fmtVal(s.r1, 'price_change_1d')}</div><div class="muted" style="font-size:10px">RS ${BC.fmt(s.rs, 0)}</div></div>
+          </button>`).join('')}
+        </div>
+      </aside></div>`;
+    }
+    return '';
+  }
+
+  /* ---------- MAIN RENDER ---------- */
+  function render(host) {
+    const snap = BC.snapshot();
+    const data = getData(snap);
+    const body =
+      state.view === 'rrg' ? renderRRGView(data) :
+      state.view === 'matrix' ? renderMatrixView(data) :
+      state.view === 'sectormap' ? renderSectorMapView(data, snap) :
+      state.view === 'breadth' ? renderBreadthView(data) :
+      renderTableView(data);
+
+    host.innerHTML = `<div class="bc-page">
+      <div class="bc-page-head">
+        <div>
+          <div class="bc-eyebrow">India Group Rankings · ${snap.isDemo ? 'Sample Universe' : BC.esc(data.latest || 'Loaded EOD')}</div>
+          <h1>Groups, RRG, Stock Matrix &amp; Sector Map</h1>
+          <p class="bc-sub">${data.groups.length} industry groups · ${data.sectors.length} sectors · ${data.matrix?.stockCount || 0} active symbols · Taxonomy: ${G.getTaxonomy() ? 'india-deep.csv (27 sectors / 175 groups)' : 'loading / T1 fallback'}.</p>
+        </div>
+        <div class="bc-head-actions">
+          <button type="button" class="bc-btn sm" id="ssOpenSectors">Classic Sector Rotation →</button>
+        </div>
+      </div>
+
+      <div class="bc-tabs" role="tablist" aria-label="Group views" style="margin-bottom:12px">
+        <button type="button" class="${state.view === 'table' ? 'active' : ''}" data-gview="table">Table</button>
+        <button type="button" class="${state.view === 'rrg' ? 'active' : ''}" data-gview="rrg">RRG</button>
+        <button type="button" class="${state.view === 'matrix' ? 'active' : ''}" data-gview="matrix">Matrix</button>
+        <button type="button" class="${state.view === 'sectormap' ? 'active' : ''}" data-gview="sectormap">Sector Map</button>
+        <button type="button" class="${state.view === 'breadth' ? 'active' : ''}" data-gview="breadth">Breadth ±4%</button>
+      </div>
+
+      ${body}
+      ${renderModal(data)}
+      ${renderDrawer(data)}
+    </div>`;
+
+    wire(host, data);
+  }
+
+  function wire(host, data) {
+    host.querySelector('#ssOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
+    host.querySelectorAll('[data-gview]').forEach(b => b.onclick = () => { state.view = b.dataset.gview; render(host); });
+    host.querySelectorAll('[data-gmover]').forEach(b => b.onclick = () => { state.moversPeriod = b.dataset.gmover; render(host); });
+    host.querySelectorAll('[data-rmode]').forEach(b => b.onclick = () => { state.rankMode = b.dataset.rmode; render(host); });
+    host.querySelectorAll('[data-gsort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.gsort;
+      if (state.orderBy === k && state.order === 'asc') state.order = 'desc';
+      else { state.orderBy = k; state.order = 'asc'; }
+      render(host);
+    });
+    host.querySelector('#ssExportCsv')?.addEventListener('click', () => {
+      const csv = BC.toCSV(
+        ['Rank', 'Group', 'Sector', 'Stocks', 'Avg RS', '1D RS', '1W RS', '1M RS', '3M RS', '6M RS', 'Med RS', 'Wtd RS', 'Disp', '80+%', 'Top', '1W Δ', '1M Δ', '3M Δ', '6M Δ'],
+        data.groups.map(g => [g.rank, g.name, g.sector, g.numStocks, BC.fmt(g.avgRs, 1), BC.fmt(g.rs1d, 1), BC.fmt(g.rs1w, 1), BC.fmt(g.rs1m, 1), BC.fmt(g.rs3m, 1), BC.fmt(g.rs6m, 1), BC.fmt(g.medRs, 1), BC.fmt(g.wtdRs, 1), BC.fmt(g.disp, 1), BC.fmt(g.pctAbove80, 1), g.topSymbol, g.rank_change_1w, g.rank_change_1m, g.rank_change_3m, g.rank_change_6m])
+      );
+      BC.downloadFile(`india-groups-${data.latest || 'sample'}.csv`, csv, 'text/csv');
+      BC.toast('Group rankings CSV exported');
+    });
+
+    // RRG wiring
+    host.querySelectorAll('[data-rscope]').forEach(b => b.onclick = () => { state.rrgScope = b.dataset.rscope; state.rrgZoom = null; state.rrgRankMin = 1; state.rrgRankMax = 999; render(host); });
+    host.querySelector('#ssRrgTails')?.addEventListener('change', e => { state.rrgTails = e.target.checked; render(host); });
+    host.querySelector('#ssRrgLabels')?.addEventListener('change', e => { state.rrgLabels = e.target.checked; render(host); });
+    host.querySelector('#ssRrgResetZoom')?.addEventListener('click', () => { state.rrgZoom = null; render(host); });
+    host.querySelectorAll('[data-rrgq]').forEach(b => b.onclick = () => {
+      const q = b.dataset.rrgq;
+      if (state.rrgQuadrants.has(q)) state.rrgQuadrants.delete(q); else state.rrgQuadrants.add(q);
+      render(host);
+    });
+    host.querySelector('#ssRrgMin')?.addEventListener('change', e => { state.rrgRankMin = Math.max(1, +e.target.value || 1); render(host); });
+    host.querySelector('#ssRrgMax')?.addEventListener('change', e => { state.rrgRankMax = Math.max(state.rrgRankMin, +e.target.value || 999); render(host); });
+    const rrgSr = host.querySelector('#ssRrgSearch');
+    if (rrgSr) rrgSr.oninput = () => { state.rrgSearch = rrgSr.value; clearTimeout(rrgSr._t); rrgSr._t = setTimeout(() => { render(host); const n = host.querySelector('#ssRrgSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
+
+    // RRG hover dimming + click + drag-to-zoom
+    host.querySelectorAll('[data-rrg-name]').forEach(el => {
+      el.addEventListener('mouseenter', () => {
+        const nm = el.dataset.rrgName;
+        if (state.rrgHover === nm) return;
+        state.rrgHover = nm;
+        host.querySelectorAll('[data-rrg-name]').forEach(x => x.style.opacity = x.dataset.rrgName === nm ? '1' : '0.18');
+      });
+      el.addEventListener('mouseleave', () => {
+        state.rrgHover = '';
+        host.querySelectorAll('[data-rrg-name]').forEach(x => x.style.opacity = '1');
+      });
+      el.addEventListener('click', () => {
+        if (state.rrgScope === 'groups') { state.modalGroup = el.dataset.rrgName; state.modalTab = 'overview'; render(host); }
+      });
+    });
+
+    const wrap = host.querySelector('#ssRrgWrap');
+    const svg = host.querySelector('#ssRrgSvg');
+    const brush = host.querySelector('#ssRrgBrush');
+    if (wrap && svg && brush) {
+      let drag = null;
+      const toSvg = e => {
+        const pt = svg.createSVGPoint();
+        pt.x = e.clientX; pt.y = e.clientY;
+        return pt.matrixTransform(svg.getScreenCTM().inverse());
+      };
+      svg.addEventListener('mousedown', e => {
+        if (e.button !== 0) return;
+        const p = toSvg(e);
+        drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+      });
+      svg.addEventListener('mousemove', e => {
+        if (!drag) return;
+        const p = toSvg(e);
+        drag.x1 = p.x; drag.y1 = p.y;
+        brush.setAttribute('x', Math.min(drag.x0, drag.x1));
+        brush.setAttribute('y', Math.min(drag.y0, drag.y1));
+        brush.setAttribute('width', Math.abs(drag.x1 - drag.x0));
+        brush.setAttribute('height', Math.abs(drag.y1 - drag.y0));
+        brush.setAttribute('visibility', 'visible');
+      });
+      svg.addEventListener('mouseup', () => {
+        if (!drag) return;
+        brush.setAttribute('visibility', 'hidden');
+        const dx = Math.abs(drag.x1 - drag.x0), dy = Math.abs(drag.y1 - drag.y0);
+        if (dx >= 12 && dy >= 12) {
+          const pl = +wrap.dataset.pl, pt = +wrap.dataset.pt, iw = +wrap.dataset.iw, ih = +wrap.dataset.ih;
+          const xmin = +wrap.dataset.xmin, xmax = +wrap.dataset.xmax, ymin = +wrap.dataset.ymin, ymax = +wrap.dataset.ymax;
+          const x1 = Math.max(pl, Math.min(pl + iw, Math.min(drag.x0, drag.x1)));
+          const x2 = Math.max(pl, Math.min(pl + iw, Math.max(drag.x0, drag.x1)));
+          const y1 = Math.max(pt, Math.min(pt + ih, Math.min(drag.y0, drag.y1)));
+          const y2 = Math.max(pt, Math.min(pt + ih, Math.max(drag.y0, drag.y1)));
+          if (x2 - x1 > 8 && y2 - y1 > 8) {
+            state.rrgZoom = {
+              xMin: xmin + ((x1 - pl) / iw) * (xmax - xmin),
+              xMax: xmin + ((x2 - pl) / iw) * (xmax - xmin),
+              yMax: ymax - ((y1 - pt) / ih) * (ymax - ymin),
+              yMin: ymax - ((y2 - pt) / ih) * (ymax - ymin),
+            };
+            render(host);
+          }
+        }
+        drag = null;
+      });
+    }
+
+    // Matrix wiring
+    host.querySelectorAll('[data-mlay]').forEach(b => b.onclick = () => { state.matrixLayout = b.dataset.mlay; render(host); });
+    host.querySelector('#ssMxMetric')?.addEventListener('change', e => { state.matrixMetric = e.target.value; render(host); });
+    host.querySelector('#ssMxSec')?.addEventListener('change', e => { state.matrixSector = e.target.value; render(host); });
+    host.querySelector('#ssMxGrp')?.addEventListener('change', e => { state.matrixGroup = e.target.value; render(host); });
+    host.querySelector('#ssMxReset')?.addEventListener('click', () => { state.matrixSector = ''; state.matrixGroup = ''; state.matrixSearch = ''; state.matrixTiers = new Set(G.CAP_TIERS.map(t => t.id)); render(host); });
+    host.querySelector('#ssMxCovBtn')?.addEventListener('click', () => { state.matrixCoverageOpen = !state.matrixCoverageOpen; render(host); });
+    host.querySelector('#ssMxMatchBtn')?.addEventListener('click', () => {
+      const m = G.buildMatrixModel(data.matrix.stocks, { sector: state.matrixSector, group: state.matrixGroup, search: state.matrixSearch, tiers: [...state.matrixTiers] });
+      state.drawerStock = null; state.drawerList = { title: 'Matching Stocks', stocks: m.matched }; render(host);
+    });
+    const mxSr = host.querySelector('#ssMxSearch');
+    if (mxSr) mxSr.oninput = () => { state.matrixSearch = mxSr.value; clearTimeout(mxSr._t); mxSr._t = setTimeout(() => { render(host); const n = host.querySelector('#ssMxSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
+    host.querySelectorAll('[data-mxtier]').forEach(b => b.onclick = () => {
+      const id = b.dataset.mxtier;
+      if (state.matrixTiers.has(id)) state.matrixTiers.delete(id); else state.matrixTiers.add(id);
+      render(host);
+    });
+    host.querySelectorAll('[data-mxstock]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      state.drawerList = null; state.drawerStock = b.dataset.mxstock; render(host);
+    });
+    host.querySelectorAll('[data-mxgrp]').forEach(b => b.onclick = () => {
+      const [sec, grp, tier] = b.dataset.mxgrp.split('||');
+      const list = data.matrix.stocks.filter(s => s.sector === sec && s.group === grp && (!tier || s.capTier === tier));
+      state.drawerStock = null; state.drawerList = { title: `${grp} (${sec})`, stocks: list }; render(host);
+    });
+
+    // Sector Map wiring
+    host.querySelectorAll('[data-mrange]').forEach(b => b.onclick = () => { state.mapRange = b.dataset.mrange; render(host); });
+    host.querySelectorAll('[data-mapsec]').forEach(el => el.onclick = () => { state.mapSector = el.dataset.mapsec; state.mapStock = ''; render(host); });
+    host.querySelectorAll('[data-mapstock]').forEach(el => el.onclick = () => { state.mapStock = el.dataset.mapstock; render(host); });
+    host.querySelector('#ssMapBack')?.addEventListener('click', () => {
+      if (state.mapStock) state.mapStock = ''; else state.mapSector = '';
+      render(host);
+    });
+
+    // Breadth wiring
+    host.querySelector('#ssBrDate')?.addEventListener('change', e => { state.breadthSessionIdx = +e.target.value || 0; state.breadthExpanded.clear(); render(host); });
+    host.querySelectorAll('[data-bsort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.bsort;
+      if (state.breadthSort === k) state.breadthDir *= -1; else { state.breadthSort = k; state.breadthDir = -1; }
+      render(host);
+    });
+    host.querySelectorAll('[data-bexp]').forEach(el => el.onclick = e => {
+      if (e.target.closest('[data-openchart]')) return;
+      const g = el.dataset.bexp;
+      if (state.breadthExpanded.has(g)) state.breadthExpanded.delete(g); else state.breadthExpanded.add(g);
+      render(host);
+    });
+
+    // Modal & Drawer wiring
+    host.querySelectorAll('[data-gmodal]').forEach(el => el.onclick = () => {
+      state.modalGroup = el.dataset.gmodal; state.modalTab = 'overview'; render(host);
+    });
+    host.querySelector('#ssModalClose')?.addEventListener('click', () => { state.modalGroup = null; render(host); });
+    host.querySelector('#ssModalBackdrop')?.addEventListener('click', e => { if (e.target.id === 'ssModalBackdrop') { state.modalGroup = null; render(host); } });
+    host.querySelectorAll('[data-mtab]').forEach(b => b.onclick = () => { state.modalTab = b.dataset.mtab; render(host); });
+    host.querySelectorAll('[data-unlockchart]').forEach(el => el.onclick = e => {
+      if (e.target.closest('[data-openchart]')) return;
+      state.modalUnlockedChart = state.modalUnlockedChart === el.dataset.unlockchart ? '' : el.dataset.unlockchart;
+      render(host);
+    });
+    host.querySelector('#ssDrawerClose')?.addEventListener('click', () => { state.drawerStock = null; state.drawerList = null; render(host); });
+    host.querySelector('#ssDrawerCloseBg')?.addEventListener('click', e => { if (e.target.id === 'ssDrawerCloseBg') { state.drawerStock = null; state.drawerList = null; render(host); } });
+    host.querySelector('#ssDrawerConstit')?.addEventListener('click', () => {
+      const s = data.matrix.stocks.find(x => x.symbol === state.drawerStock);
+      if (!s) return;
+      state.drawerStock = null;
+      state.drawerList = { title: s.group, stocks: data.matrix.stocks.filter(x => x.sector === s.sector && x.group === s.group) };
+      render(host);
+    });
+
+    host.querySelectorAll('[data-openchart]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      BC.openStock(b.dataset.openchart, { targetRoute: 'scan', forceChart: true, originRoute: 'groups', originTitle: 'Groups' });
+    });
+    host.querySelectorAll('[data-openhub]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      BC.getModule('hub')?.openCompany?.(b.dataset.openhub);
+    });
+  }
+
+  window.addEventListener('bc-taxonomy-ready', () => {
+    _cache.key = '';
+    if (window.BCHub?.current?.() === 'groups') render(document.getElementById('hubView'));
+  });
+
+  function openView(v) {
+    if (v) state.view = v;
+    window.BCHub?.open('groups');
+  }
+
+  BC.register('groups', { render, openView, title: 'Groups & Matrix' });
+})();

@@ -1,0 +1,317 @@
+/* Breakout Charts T1 — Market Lab Swing Lab Workspace (#swinglab)
+ * Renders all 23 swing strategies, VCP forming-pattern radar, regime-filtered portfolio
+ * equity curve with CASH bands, 5-dimension stock profile bars, IS/OOS leaderboard, and
+ * an interactive chart modal with SMC zones + Swing Trades & Risk:Reward boxes.
+ */
+(() => {
+  'use strict';
+  const BC = window.BC;
+  const SW = window.BCSwingLab;
+
+  const state = {
+    sortKey: 'excess',
+    sortDir: -1,
+    kindFilter: 'all',
+    selectedCombo: '',
+    modalSym: '',
+    modalStrat: 'vcp',
+    modalExit: 'rr3_40',
+  };
+  let _cache = { key: '', res: null };
+
+  function runLab(snap) {
+    const key = `${snap.mode}|${snap.latest}|${snap.active.length}`;
+    if (_cache.key === key && _cache.res) return _cache.res;
+    const mc = BC.getMcSnapshot();
+    const secOf = sym => snap.metricsMap.get(sym)?.industry || window.BCGroups?.resolveTaxonomy?.(sym, snap.metricsMap.get(sym), mc?.m?.[sym])?.sector || '';
+    const res = SW.runFullLab(snap.seriesMap, mc, secOf, { maxSyms: 260, minStart: snap.isDemo ? 80 : 180 });
+    _cache = { key, res };
+    if (!state.selectedCombo) state.selectedCombo = res.simCombo;
+    return res;
+  }
+
+  function equitySVG(portF, portU) {
+    const cF = portF?.curve || [];
+    const cU = portU?.curve || [];
+    if (cF.length < 3) return '<div class="bc-empty">Not enough trades to plot a portfolio equity curve.</div>';
+    const W = 820, H = 260, pl = 48, pr = 16, pt = 18, pb = 28;
+    const iw = W - pl - pr, ih = H - pt - pb;
+    const vals = [...cF.map(p => p.eqIdx), ...cF.map(p => p.ewIdx), ...cU.map(p => p.eqIdx)].filter(BC.finite);
+    const lo = Math.min(...vals) * 0.96, hi = Math.max(...vals) * 1.04, span = hi - lo || 1;
+    const xOf = i => pl + (i / (cF.length - 1)) * iw;
+    const yOf = v => pt + ih - ((v - lo) / span) * ih;
+
+    // CASH regime bands (where market <= 200 DMA proxy)
+    let bands = '', inOff = false, startX = 0;
+    for (let i = 0; i < cF.length; i++) {
+      if (!cF[i].mktUp && !inOff) { inOff = true; startX = xOf(i); }
+      else if (cF[i].mktUp && inOff) {
+        inOff = false;
+        bands += `<rect x="${startX.toFixed(1)}" y="${pt}" width="${Math.max(1, xOf(i) - startX).toFixed(1)}" height="${ih}" fill="var(--bc-muted)" fill-opacity="0.14"/>`;
+      }
+    }
+    if (inOff) bands += `<rect x="${startX.toFixed(1)}" y="${pt}" width="${Math.max(1, pl + iw - startX).toFixed(1)}" height="${ih}" fill="var(--bc-muted)" fill-opacity="0.14"/>`;
+
+    const poly = (arr, k) => arr.map((p, i) => BC.finite(p[k]) ? `${xOf(i).toFixed(1)},${yOf(p[k]).toFixed(1)}` : null).filter(Boolean).join(' ');
+    const yTicks = [lo, (lo + hi) / 2, hi];
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
+      ${bands}
+      ${yTicks.map(t => `<line x1="${pl}" y1="${yOf(t).toFixed(1)}" x2="${W - pr}" y2="${yOf(t).toFixed(1)}" stroke="var(--bc-line)" stroke-dasharray="2,3"/><text x="${pl - 6}" y="${(yOf(t) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">${t.toFixed(0)}</text>`).join('')}
+      <polyline points="${poly(cF, 'ewIdx')}" fill="none" stroke="var(--bc-muted)" stroke-width="1.4" stroke-dasharray="4,3"/>
+      ${cU.length === cF.length ? `<polyline points="${poly(cU, 'eqIdx')}" fill="none" stroke="var(--bc-warn)" stroke-width="1.4" opacity="0.75"/>` : ''}
+      <polyline points="${poly(cF, 'eqIdx')}" fill="none" stroke="var(--bc-pos)" stroke-width="2.2"/>
+      <text x="${pl}" y="${H - 8}" font-size="9.5" fill="var(--bc-muted)">${BC.esc(cF[0].d)}</text>
+      <text x="${W - pr}" y="${H - 8}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">${BC.esc(cF.at(-1).d)}</text>
+      <text x="${W - pr}" y="12" text-anchor="end" font-size="10" fill="var(--bc-pos)">━ Filtered  <tspan fill="var(--bc-warn)">━ Unfiltered</tspan>  <tspan fill="var(--bc-muted)">┄ EW Universe  ■ Cash regime</tspan></text>
+    </svg>`;
+  }
+
+  function tradeOverlayChartSVG(sym, bars, stratKey, exitKey, mktProxy) {
+    const { trades } = SW.tradesForSymbol(sym, bars, stratKey, exitKey, mktProxy);
+    const slice = (bars || []).slice(-180);
+    if (slice.length < 15) return { svg: '<div class="bc-empty">Not enough bars for chart overlay.</div>', trades };
+    const startDt = slice[0][0];
+    const dateIdx = new Map(slice.map((b, i) => [b[0], i]));
+    const W = 820, H = 300, pl = 10, pr = 56, pt = 14, pb = 22;
+    const iw = W - pl - pr, ih = H - pt - pb, ph = ih * 0.80;
+    const lo = Math.min(...slice.map(b => b[3])) * 0.97;
+    const hi = Math.max(...slice.map(b => b[2])) * 1.03;
+    const span = hi - lo || 1;
+    const xOf = i => pl + (i + 0.5) * (iw / slice.length);
+    const yOf = v => pt + ph - ((v - lo) / span) * ph;
+    const bw = Math.max(1.5, (iw / slice.length) * 0.62);
+
+    // SMC FVG & OB overlay (from T1's SmartMoney module!)
+    let smcBoxes = '';
+    if (window.SmartMoney?.analyze) {
+      const a = window.SmartMoney.analyze(slice);
+      if (!a.error) {
+        for (const z of (a.activeFvg || []).slice(0, 3)) {
+          const xi = Math.max(0, slice.length - 45);
+          const yt = Math.min(yOf(z.high), yOf(z.low)), h = Math.max(2, Math.abs(yOf(z.low) - yOf(z.high)));
+          smcBoxes += `<rect x="${xOf(xi).toFixed(1)}" y="${yt.toFixed(1)}" width="${(pl + iw - xOf(xi)).toFixed(1)}" height="${h.toFixed(1)}" fill="${z.side === 'Bullish' ? 'rgba(16,185,129,0.12)' : 'rgba(244,63,94,0.12)'}" stroke="${z.side === 'Bullish' ? '#10b981' : '#f43f5e'}" stroke-opacity="0.4" stroke-dasharray="2,2"/>`;
+        }
+        for (const ob of (a.allBlocks || []).slice(-2)) {
+          const xi = Math.max(0, dateIdx.get(ob.date) ?? 0);
+          const yt = Math.min(yOf(ob.high), yOf(ob.low)), h = Math.max(2, Math.abs(yOf(ob.low) - yOf(ob.high)));
+          smcBoxes += `<rect x="${xOf(xi).toFixed(1)}" y="${yt.toFixed(1)}" width="${(pl + iw - xOf(xi)).toFixed(1)}" height="${h.toFixed(1)}" fill="${ob.side === 'Demand' ? 'rgba(56,189,248,0.12)' : 'rgba(251,191,36,0.12)'}" stroke="${ob.side === 'Demand' ? '#38bdf8' : '#fbbf24'}" stroke-opacity="0.5"/>`;
+        }
+      }
+    }
+
+    // Swing Trade R:R Boxes (entry → stop red, entry → target green)
+    const visTrades = trades.filter(t => t.d_out >= startDt);
+    const rrBoxes = visTrades.map(t => {
+      const i1 = dateIdx.get(t.d_in) ?? 0;
+      const i2 = dateIdx.get(t.d_out) ?? (slice.length - 1);
+      const x1 = xOf(i1), x2 = Math.max(x1 + 8, xOf(i2)), w = x2 - x1;
+      const yE = yOf(t.entry), yS = yOf(t.stop);
+      const yT = t.target ? yOf(Math.min(hi, Math.max(lo, t.target))) : yOf(t.exitPx);
+      const riskBox = `<rect x="${x1.toFixed(1)}" y="${Math.min(yE, yS).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(2, Math.abs(yS - yE)).toFixed(1)}" fill="rgba(244,63,94,0.18)" stroke="rgba(244,63,94,0.65)" stroke-width="0.9"/>`;
+      const rewBox = `<rect x="${x1.toFixed(1)}" y="${Math.min(yE, yT).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(2, Math.abs(yE - yT)).toFixed(1)}" fill="rgba(16,185,129,0.18)" stroke="rgba(16,185,129,0.7)" stroke-width="0.9"/>`;
+      return `${riskBox}${rewBox}<circle cx="${x1.toFixed(1)}" cy="${yE.toFixed(1)}" r="3.5" fill="#38bdf8"><title>${BC.esc(t.d_in)} Entry ₹${BC.fmt(t.entry, 1)} · Stop ₹${BC.fmt(t.stop, 1)} · Exit ${BC.esc(t.d_out)} (${BC.esc(t.reason)}) ${BC.fmtSigned(t.net, 1, '%')}</title></circle>`;
+    }).join('');
+
+    const candles = slice.map((b, i) => {
+      const x = xOf(i), up = b[4] >= b[1], c = up ? 'var(--bc-pos)' : 'var(--bc-neg)';
+      return `<line x1="${x.toFixed(1)}" y1="${yOf(b[2]).toFixed(1)}" x2="${x.toFixed(1)}" y2="${yOf(b[3]).toFixed(1)}" stroke="${c}" stroke-width="1"/>
+        <rect x="${(x - bw / 2).toFixed(1)}" y="${Math.min(yOf(b[1]), yOf(b[4])).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, Math.abs(yOf(b[4]) - yOf(b[1]))).toFixed(1)}" fill="${c}"/>`;
+    }).join('');
+
+    const svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:var(--bc-bg);border:1px solid var(--bc-line);border-radius:8px">
+      ${smcBoxes}${rrBoxes}${candles}
+      <text x="${W - 6}" y="${pt + 12}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">₹${BC.fmt(hi, 0)}</text>
+      <text x="${W - 6}" y="${pt + ph}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">₹${BC.fmt(lo, 0)}</text>
+      <text x="${pl}" y="${H - 6}" font-size="9.5" fill="var(--bc-muted)">${BC.esc(slice[0][0])}</text>
+      <text x="${W - pr}" y="${H - 6}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">${BC.esc(slice.at(-1)[0])}</text>
+    </svg>`;
+    return { svg, trades: visTrades.reverse() };
+  }
+
+  function render(host) {
+    const snap = BC.snapshot();
+    const res = runLab(snap);
+
+    const activeCombo = state.selectedCombo || res.simCombo;
+    const simTrades = res.tradesByCombo.get(activeCombo) || [];
+    const pfF = activeCombo === res.simCombo ? res.portFiltered : SW.simulatePortfolio(simTrades, res.featMap, res.mktProxy, { k: 10, useRegime: true });
+    const pfU = activeCombo === res.simCombo ? res.portUnfiltered : SW.simulatePortfolio(simTrades, res.featMap, res.mktProxy, { k: 10, useRegime: false });
+
+    const filteredBoard = res.leaderboard.filter(r => state.kindFilter === 'all' || r.kind === state.kindFilter)
+      .sort((a, b) => {
+        if (state.sortKey === 'stratName') return state.sortDir * a.stratName.localeCompare(b.stratName);
+        return state.sortDir * ((BC.finite(a[state.sortKey]) ? a[state.sortKey] : -1e9) - (BC.finite(b[state.sortKey]) ? b[state.sortKey] : -1e9));
+      });
+    const arrow = k => state.sortKey === k ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '';
+    const [sk, ek] = activeCombo.split('|');
+    const activeLabel = `${SW.STRATS.find(s => s.key === sk)?.name || sk} · ${SW.EXITS[ek]?.name || ek}`;
+
+    let modalHTML = '';
+    if (state.modalSym) {
+      const bars = snap.series(state.modalSym);
+      const { svg, trades } = tradeOverlayChartSVG(state.modalSym, bars, state.modalStrat, state.modalExit, res.mktProxy);
+      modalHTML = `<div class="ss-modal-backdrop" id="slModalBg"><div class="ss-modal" role="dialog" aria-label="${BC.esc(state.modalSym)} swing trades">
+        <div class="ss-modal-head">
+          <div><strong style="font-size:17px">${BC.esc(state.modalSym)}</strong> <span class="muted">· Swing Trades, R:R Boxes &amp; SMC Layers</span></div>
+          <div class="bc-controls">
+            <select class="bc-select" id="slModStrat" style="height:30px">${SW.STRATS.map(s => `<option value="${s.key}" ${state.modalStrat === s.key ? 'selected' : ''}>${BC.esc(s.name)}</option>`).join('')}</select>
+            <select class="bc-select" id="slModExit" style="height:30px">${Object.values(SW.EXITS).map(x => `<option value="${x.key}" ${state.modalExit === x.key ? 'selected' : ''}>${BC.esc(x.name)}</option>`).join('')}</select>
+            <button type="button" class="bc-btn sm primary" data-openchart="${BC.esc(state.modalSym)}">Terminal Chart ↗</button>
+            <button type="button" class="bc-btn sm" id="slModClose">✕</button>
+          </div>
+        </div>
+        <div class="ss-modal-body" style="margin-top:10px">
+          ${svg}
+          <div class="bc-panel-meta" style="margin:8px 0">Green boxes = reward target · Red boxes = risk stop · Shaded bands = active FVG &amp; Demand/Supply order blocks (daily EOD).</div>
+          <div class="bc-table-wrap"><table class="bc-table compact">
+            <thead><tr><th>Entry</th><th>Exit</th><th>Reason</th><th class="num">Entry ₹</th><th class="num">Stop ₹</th><th class="num">Exit ₹</th><th class="num">Net %</th><th class="num">R</th></tr></thead>
+            <tbody>${trades.slice(0, 15).map(t => `<tr><td>${t.d_in}</td><td>${t.d_out}</td><td>${BC.esc(t.reason)}</td><td class="num">${BC.fmt(t.entry, 2)}</td><td class="num">${BC.fmt(t.stop, 2)}</td><td class="num">${BC.fmt(t.exitPx, 2)}</td><td class="num ${BC.clsSign(t.net)}">${BC.fmtSigned(t.net, 1, '%')}</td><td class="num ${BC.clsSign(t.R)}">${BC.fmtSigned(t.R, 2, 'R')}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="text-align:center;padding:12px">No signals in visible window.</td></tr>'}</tbody>
+          </table></div>
+        </div>
+      </div></div>`;
+    }
+
+    host.innerHTML = `<div class="bc-page">
+      <div class="bc-page-head">
+        <div>
+          <div class="bc-eyebrow">Market Lab Swing Lab · ${snap.isDemo ? 'Sample Universe' : BC.esc(res.lastDate || 'EOD')}</div>
+          <h1>23-Strategy Swing Backtester &amp; VCP Radar</h1>
+          <p class="bc-sub">Long-only CNC delivery backtest across ${res.symbolsScanned} stocks (${res.totalTrades.toLocaleString('en-IN')} simulated trades, ~${res.costPct.toFixed(2)}% round-trip Indian delivery costs including STT, stamp, GST, DP ₹15.93 &amp; slippage).</p>
+        </div>
+        <div class="bc-head-actions">
+          <span class="bc-pill ${res.mktUpNow ? 'pos' : 'warn'}">Market Filter: ${res.mktUpNow ? 'ON (> 200 DMA proxy)' : 'CASH (≤ 200 DMA proxy)'}</span>
+        </div>
+      </div>
+
+      <div class="bc-note warn" style="margin-bottom:12px">
+        <strong>Survivorship &amp; honesty notice:</strong> Running on today's loaded stock universe creates survivorship bias. Historical backtests are not promises. Uses equal-weight active universe &gt; 200-DMA as market regime proxy when official Nifty 50 daily bars are absent.
+      </div>
+
+      <div class="bc-kpis">
+        <div class="bc-kpi"><small>Strategies Tested</small><strong>${res.totalStrategies}</strong><span>${res.workingCount} beat EW OOS</span></div>
+        <div class="bc-kpi"><small>Active Combo CAGR</small><strong class="${BC.clsSign(pfF.metrics?.cagr)}">${BC.fmtSigned(pfF.metrics?.cagr, 1, '%')}</strong><span>Unfiltered ${BC.fmtSigned(pfU.metrics?.cagr, 1, '%')}</span></div>
+        <div class="bc-kpi"><small>Max Drawdown</small><strong class="bc-neg">${BC.fmt(pfF.metrics?.maxDD, 1)}%</strong><span>Sharpe ${BC.fmt(pfF.metrics?.sharpe, 2)}</span></div>
+        <div class="bc-kpi"><small>Portfolio Trades</small><strong>${pfF.metrics?.trades ?? 0}</strong><span>Max 10 slots · ${pfF.metrics?.skippedRegime ?? 0} skipped</span></div>
+        <div class="bc-kpi"><small>VCP Forming / Signal</small><strong class="bc-pos">${res.forming.length} / ${res.signals.length}</strong><span>${res.openTrades.length} active open</span></div>
+      </div>
+
+      <section class="bc-panel">
+        <div class="bc-panel-head">
+          <div><h2>Portfolio Equity Curve — ${BC.esc(activeLabel)}</h2><span class="bc-panel-meta">₹10L starting capital · max 10 concurrent slots · exits before entries · grey bands = cash regime</span></div>
+        </div>
+        ${equitySVG(pfF, pfU)}
+      </section>
+
+      <div class="bc-grid-3">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>VCP Setup Ready</h2><span class="bc-panel-meta">Ranked by dist to trigger</span></div>
+          <div class="smr-wf">${res.forming.slice(0, 12).map(x => `<button type="button" class="smr-wf-row" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
+            <span class="smr-wf-sym">${BC.esc(x.sym)}<div class="muted" style="font-size:9.8px">Trig ₹${BC.fmt(x.trigger, 1)} · Stop ₹${BC.fmt(x.stop, 1)}</div></span>
+            <span class="muted">3R ₹${BC.fmt(x.target, 0)}</span>
+            <span class="num bc-pos">${x.dist_pct.toFixed(1)}%</span>
+          </button>`).join('') || '<div class="bc-panel-meta">No stocks currently tightening near 52W high.</div>'}</div>
+        </section>
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Signals &amp; Open Trades</h2><span class="bc-panel-meta">VCP · 3R / 40 days</span></div>
+          <div class="smr-wf">
+            ${res.signals.slice(0, 6).map(x => `<button type="button" class="smr-wf-row" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
+              <span class="smr-wf-sym"><span class="bc-pill pos">NEW</span> ${BC.esc(x.sym)}</span>
+              <span class="muted">RS63 ${BC.fmtSigned(x.rs63, 0, '')}</span>
+              <span class="num">₹${BC.fmt(x.trigger, 1)}</span>
+            </button>`).join('')}
+            ${res.openTrades.slice(0, 8).map(t => `<button type="button" class="smr-wf-row" data-slsym="${BC.esc(t.sym)}" data-slstrat="vcp">
+              <span class="smr-wf-sym">${BC.esc(t.sym)} <span class="muted">(${t.d_in})</span></span>
+              <span class="muted">${t.days}d</span>
+              <span class="num ${BC.clsSign(t.net)}">${BC.fmtSigned(t.net, 1, '%')}</span>
+            </button>`).join('') || (!res.signals.length ? '<div class="bc-panel-meta">No active VCP signals or open trades on latest bar.</div>' : '')}
+          </div>
+        </section>
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Where Rules Worked Best</h2><span class="bc-panel-meta">Click to inspect R:R</span></div>
+          <div class="smr-wf">${res.bestStocks.slice(0, 12).map(x => `<button type="button" class="smr-wf-row" data-slsym="${BC.esc(x.sym)}" data-slstrat="${BC.esc(sk)}">
+            <span class="smr-wf-sym">${BC.esc(x.sym)} <span class="muted">(${x.n})</span></span>
+            <span class="muted">${BC.fmt(x.win, 0)}% win</span>
+            <span class="num ${BC.clsSign(x.avg)}">${BC.fmtSigned(x.avg, 1, '%')}</span>
+          </button>`).join('') || '<div class="bc-panel-meta">Run on full EOD history for symbol-level stats.</div>'}</div>
+        </section>
+      </div>
+
+      ${res.profiles.length ? `<section class="bc-panel">
+        <div class="bc-panel-head"><h2>What Kind of Stocks It Worked In (5 Dimensions)</h2><span class="bc-panel-meta">Avg net % per trade after delivery costs</span></div>
+        <div class="sl-prof-grid">
+          ${res.profiles.map(dim => `<div class="sl-prof-card">
+            <h3>${BC.esc(dim.name)}</h3>
+            ${dim.rows.slice(0, 6).map(r => `<div class="sl-prof-row">
+              <span title="${BC.esc(r.label)}">${BC.esc(r.label)} <small class="muted">(${r.n})</small></span>
+              <span class="sl-prof-bar"><i class="${r.avgNet >= 0 ? 'pos' : 'neg'}" style="width:${Math.min(100, Math.abs(r.avgNet) * 8).toFixed(0)}%"></i></span>
+              <strong class="num ${BC.clsSign(r.avgNet)}">${BC.fmtSigned(r.avgNet, 1, '%')}</strong>
+            </div>`).join('')}
+          </div>`).join('')}
+        </div>
+      </section>` : ''}
+
+      <section class="bc-panel">
+        <div class="bc-panel-head">
+          <div><h2>23-Strategy Swing Leaderboard (${filteredBoard.length})</h2><span class="bc-panel-meta">Click any row to simulate its portfolio equity curve · IS/OOS cut: ${BC.esc(res.cutDate)}</span></div>
+          <div class="ss-seg">
+            <button type="button" class="${state.kindFilter === 'all' ? 'active' : ''}" data-slkind="all">All</button>
+            <button type="button" class="${state.kindFilter === 'trend' ? 'active' : ''}" data-slkind="trend">Trend</button>
+            <button type="button" class="${state.kindFilter === 'mr' ? 'active' : ''}" data-slkind="mr">Mean-Rev</button>
+          </div>
+        </div>
+        <div class="bc-table-wrap">
+          <table class="bc-table">
+            <thead><tr>
+              <th data-slsort="stratName">Strategy${arrow('stratName')}</th>
+              <th>Exit</th><th>Type</th>
+              <th class="num" data-slsort="n">Trades${arrow('n')}</th>
+              <th class="num" data-slsort="winPct">Win%${arrow('winPct')}</th>
+              <th class="num" data-slsort="net">Avg Net%${arrow('net')}</th>
+              <th class="num" data-slsort="avgR">Avg R${arrow('avgR')}</th>
+              <th class="num" data-slsort="days">Days${arrow('days')}</th>
+              <th class="num" data-slsort="excess">Excess%${arrow('excess')}</th>
+              <th class="num" data-slsort="isNet">IS Net${arrow('isNet')}</th>
+              <th class="num" data-slsort="oosNet">OOS Net${arrow('oosNet')}</th>
+              <th>Years</th>
+            </tr></thead>
+            <tbody>${filteredBoard.slice(0, 60).map(r => `<tr class="ss-click-row ${r.key === activeCombo ? 'is-selected' : ''}" data-slcombo="${BC.esc(r.key)}">
+              <td><strong>${BC.esc(r.stratName)}</strong> ${r.working ? '<span class="bc-pill pos">Works</span>' : ''}</td>
+              <td class="muted smr-nowrap">${BC.esc(r.exitName)}</td>
+              <td><span class="bc-pill">${r.kind === 'mr' ? 'MR' : 'Trend'}</span></td>
+              <td class="num">${r.n}</td>
+              <td class="num">${r.winPct.toFixed(1)}%</td>
+              <td class="num ${BC.clsSign(r.net)}">${BC.fmtSigned(r.net, 2, '%')}</td>
+              <td class="num ${BC.clsSign(r.avgR)}">${BC.fmtSigned(r.avgR, 2, 'R')}</td>
+              <td class="num">${r.days.toFixed(1)}</td>
+              <td class="num ${BC.clsSign(r.excess)}"><strong>${BC.fmtSigned(r.excess, 2, '%')}</strong></td>
+              <td class="num ${BC.clsSign(r.isNet)}">${BC.fmtSigned(r.isNet, 2, '%')}</td>
+              <td class="num ${BC.clsSign(r.oosNet)}">${BC.fmtSigned(r.oosNet, 2, '%')}</td>
+              <td class="smr-nowrap">${r.years.map(y => `<span class="sl-yr ${y.avg >= 0 ? 'pos' : 'neg'}" title="${y.y}: ${y.avg.toFixed(1)}% (${y.n})">${y.y.slice(2)}</span>`).join('')}</td>
+            </tr>`).join('')}</tbody>
+          </table>
+        </div>
+      </section>
+      ${modalHTML}
+    </div>`;
+
+    host.querySelectorAll('[data-slkind]').forEach(b => b.onclick = () => { state.kindFilter = b.dataset.slkind; render(host); });
+    host.querySelectorAll('[data-slsort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.slsort;
+      if (state.sortKey === k) state.sortDir *= -1; else { state.sortKey = k; state.sortDir = k === 'stratName' ? 1 : -1; }
+      render(host);
+    });
+    host.querySelectorAll('[data-slcombo]').forEach(el => el.onclick = () => { state.selectedCombo = el.dataset.slcombo; render(host); });
+    host.querySelectorAll('[data-slsym]').forEach(el => el.onclick = () => {
+      state.modalSym = el.dataset.slsym;
+      state.modalStrat = el.dataset.slstrat || 'vcp';
+      render(host);
+    });
+    host.querySelector('#slModClose')?.addEventListener('click', () => { state.modalSym = ''; render(host); });
+    host.querySelector('#slModalBg')?.addEventListener('click', e => { if (e.target.id === 'slModalBg') { state.modalSym = ''; render(host); } });
+    host.querySelector('#slModStrat')?.addEventListener('change', e => { state.modalStrat = e.target.value; render(host); });
+    host.querySelector('#slModExit')?.addEventListener('change', e => { state.modalExit = e.target.value; render(host); });
+    host.querySelectorAll('[data-openchart]').forEach(b => b.onclick = () => BC.openStock(b.dataset.openchart, { targetRoute: 'scan', forceChart: true, originRoute: 'swinglab', originTitle: 'Swing Lab' }));
+  }
+
+  BC.register('swinglab', { render, title: 'Swing Lab (23 Strategies)' });
+})();

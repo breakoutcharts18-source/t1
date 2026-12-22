@@ -2,13 +2,17 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  const ROUTES = ['today', 'radar', 'genesis', 'briefing', 'sectors', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'];
+  const ROUTES = ['today', 'radar', 'genesis', 'briefing', 'sectors', 'groups', 'swinglab', 'smartmoney', 'brokers', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'];
 
   const ICONS = {
     today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
     radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6.2-6.2"/></svg>',
     genesis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.6 6.4L21 11l-6.4 2.6L12 20l-2.6-6.4L3 11l6.4-2.6z"/></svg>',
     sectors: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="10" rx="1.2"/><rect x="13" y="3" width="8" height="6" rx="1.2"/><rect x="13" y="11" width="8" height="10" rx="1.2"/><rect x="3" y="15" width="8" height="6" rx="1.2"/></svg>',
+    groups: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="16.5" r="3"/><path d="M9.6 9.6l1.4 4.2M14.4 9.6l-1.4 4.2M10 8h4"/></svg>',
+    swinglab: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16l4-5 4 3 5-7 5 4"/><path d="M3 20h18"/><circle cx="16" cy="7" r="1.5"/></svg>',
+    smartmoney: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h3M9 6h3M14 10h3M19 4h1M4 18h6M13 15h7"/></svg>',
+    brokers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a7 7 0 0114 0"/><path d="M12 12.5l4-3"/><circle cx="12" cy="12.5" r="1.2"/><path d="M4 19h16"/></svg>',
     scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 6-8 3 3"/><path d="M3 21h18"/></svg>',
     hub: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>',
     edgelab: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h16"/><path d="M7 15l4-5 4 3 5-6"/></svg>',
@@ -110,6 +114,8 @@
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Market Intelligence</div>
         <button type="button" class="hub-btn" data-hub="sectors" title="Markets & Sector Rotation" aria-label="Markets and sector intelligence">${ICONS.sectors}<span>Markets</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="groups" title="Groups, RRG, Matrix & Sector Map" aria-label="Industry groups, RRG, matrix and sector map">${ICONS.groups}<span>Groups</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="smartmoney" title="Smart Money Tape & Replay" aria-label="Smart money tape and replay">${ICONS.smartmoney}<span>Smart Tape</span></button>
         <button type="button" class="hub-btn hub-desktop-only" data-hub="flows" title="FII / DII Flows" aria-label="FII and DII flows">${ICONS.flows}<span>Flows</span></button>
         <button type="button" class="hub-btn hub-desktop-only" data-hub="events" title="Corporate Events" aria-label="Corporate events calendar">${ICONS.events}<span>Events</span></button>
       </div>
@@ -126,6 +132,7 @@
       <div class="hub-group hub-desktop-only">
         <div class="hub-group-label">Trading</div>
         <button type="button" class="hub-btn active" data-hub="scan" title="Chart Terminal" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
+        <button type="button" class="hub-btn" data-hub="swinglab" title="Swing Lab (23 Strategies)" aria-label="Swing lab 23-strategy backtester">${ICONS.swinglab}<span>Swing Lab</span></button>
         <button type="button" class="hub-btn" data-action="edgelab" title="Strategy Backtester" aria-label="Edge Lab backtesting">${ICONS.edgelab}<span>Edge Lab</span></button>
         <button type="button" class="hub-btn" data-hub="portfolio" title="Portfolio & Risk" aria-label="Portfolio and sizing">${ICONS.portfolio}<span>Portfolio</span></button>
         <button type="button" class="hub-btn" data-hub="compare" title="Compare Stocks" aria-label="Compare stocks">${ICONS.compare}<span>Compare</span></button>
@@ -138,6 +145,7 @@
       </div>
       <div class="hub-group hub-desktop-only">
         <div class="hub-group-label">System</div>
+        <button type="button" class="hub-btn" data-hub="brokers" title="12 Broker Live Feed Guides" aria-label="12 broker live feed setup guides">${ICONS.brokers}<span>Brokers</span></button>
         <button type="button" class="hub-btn" data-hub="datahealth" title="Data Health" aria-label="Data integrity centre">${ICONS.datahealth}<span>Data Health</span></button>
       </div>
       <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="More modules">${ICONS.more}<span>More</span></button>
@@ -256,6 +264,10 @@
         <button type="button" class="bc-btn sm" id="bcMoreClose">Close</button>
       </div>
       <div class="bc-more-grid">
+        <button type="button" data-mhub="groups">${ICONS.groups}<span>Groups &amp; Matrix</span></button>
+        <button type="button" data-mhub="swinglab">${ICONS.swinglab}<span>Swing Lab</span></button>
+        <button type="button" data-mhub="smartmoney">${ICONS.smartmoney}<span>Smart Tape</span></button>
+        <button type="button" data-mhub="brokers">${ICONS.brokers}<span>Broker Guides</span></button>
         <button type="button" data-mhub="genesis">${ICONS.genesis}<span>2X Discovery</span></button>
         <button type="button" data-mhub="hub">${ICONS.hub}<span>Research Hub</span></button>
         <button type="button" id="bcMoreEdgeLab">${ICONS.edgelab}<span>Edge Lab</span></button>
@@ -330,6 +342,8 @@
     const CRUMBS = {
       today: ['Market', 'Overview'],
       sectors: ['Market', 'Sectors & Rotation'],
+      groups: ['Market', 'Groups, RRG & Matrix'],
+      smartmoney: ['Market', 'Smart Money Tape'],
       flows: ['Market', 'FII / DII Flows'],
       radar: ['Discovery', 'Smart Money Radar'],
       genesis: ['Discovery', '2X Winner Engine'],
@@ -338,9 +352,11 @@
       hub: ['Research', 'Company Dossier'],
       compare: ['Research', 'Compare'],
       events: ['Research', 'Events Calendar'],
+      swinglab: ['Quant', 'Swing Lab (23 Strategies)'],
       portfolio: ['Quant', 'Portfolio'],
       briefing: ['Quant', 'Daily Briefing'],
       alpha: ['Quant', 'ALPHA Lab'],
+      brokers: ['System', '12 Broker Guides'],
       assistant: ['System', 'Assistant'],
       datahealth: ['System', 'Data Integrity'],
     };
@@ -357,7 +373,7 @@
       const cur = activeRoute || 'scan';
       bar.querySelectorAll('[data-hub]').forEach(b => b.classList.toggle('active', b.dataset.hub === cur));
       more.querySelectorAll('[data-mhub]').forEach(b => b.classList.toggle('active', b.dataset.mhub === cur));
-      const moreActive = ['genesis', 'briefing', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
+      const moreActive = ['groups', 'swinglab', 'smartmoney', 'brokers', 'genesis', 'briefing', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
       bar.querySelector('#hubMoreBtn')?.classList.toggle('active', moreActive);
       document.body.dataset.hub = cur;
       const crumb = document.getElementById('bcBreadcrumb');
@@ -452,6 +468,8 @@
       const entries = [
         { group: 'Market', label: 'Overview — Market Regime & Selections', meta: '#today', run: () => open('today') },
         { group: 'Market', label: 'Markets — Sector Rotation & Heatmap', meta: '#sectors', run: () => open('sectors') },
+        { group: 'Market', label: 'Groups — IBD Rankings, RRG, Matrix & Sector Map', meta: '#groups', run: () => open('groups') },
+        { group: 'Market', label: 'Smart Money Tape — Displacement & EOD Replay', meta: '#smartmoney', run: () => open('smartmoney') },
         { group: 'Market', label: 'FII / DII Flows & Accumulation/Dist.', meta: '#flows', run: () => open('flows') },
         { group: 'Discovery', label: '2X Winner Discovery Engine (All NSE)', meta: '#genesis', run: () => open('genesis') },
         { group: 'Discovery', label: 'Radar — Discovery, SMC & 12-Factor Scores', meta: '#radar', run: () => open('radar') },
@@ -460,10 +478,12 @@
         { group: 'Research', label: 'Research — Company Dossier & XBRL Filings', meta: '#hub', run: () => open('hub') },
         { group: 'Research', label: 'Multi-Stock Comparison (up to 5)', meta: '#compare', run: () => open('compare') },
         { group: 'Research', label: 'Corporate Events & Earnings Calendar', meta: '#events', run: () => open('events') },
+        { group: 'Quant', label: 'Swing Lab — 23 Strategies, VCP Radar & Portfolio Sim', meta: '#swinglab', run: () => open('swinglab') },
         { group: 'Quant', label: 'Edge Lab — Strategy Backtester', meta: 'Quant', run: () => { close(); document.getElementById('labBtn')?.click(); } },
         { group: 'Quant', label: 'Portfolio Intelligence & Risk Desk', meta: '#portfolio', run: () => open('portfolio') },
         { group: 'Quant', label: 'Daily Market Briefing', meta: '#briefing', run: () => open('briefing') },
         { group: 'Quant', label: 'Project ALPHA Research Lab', meta: '#alpha', run: () => open('alpha') },
+        { group: 'System', label: '12 Broker Live Feed Guides & Local Runner', meta: '#brokers', run: () => open('brokers') },
         { group: 'System', label: 'Research Assistant (Local Grounded)', meta: '#assistant', run: () => open('assistant') },
         { group: 'System', label: 'Data Integrity & System Health Centre', meta: '#datahealth', run: () => open('datahealth') },
         { group: 'Action', label: 'Toggle Light / Dark Theme', meta: 'Theme', run: () => document.getElementById('themeToggle')?.click() },
