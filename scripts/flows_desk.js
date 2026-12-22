@@ -55,49 +55,37 @@
     const snap = BC.getMcSnapshot();
     const h = snap.h || {}, m = snap.m || {};
     const valid = v => typeof v === 'number' && BC.finite(v) && v >= 0 && v <= 100;
-    const rows = [];
+    const priorQuarter = qe => {
+      const year = Number(qe.slice(0, 4)), month = Number(qe.slice(5, 7));
+      const previousMonth = month === 3 ? 12 : month - 3;
+      const previousYear = month === 3 ? year - 1 : year;
+      const day = previousMonth === 3 || previousMonth === 12 ? '31' : '30';
+      return previousYear + '-' + String(previousMonth).padStart(2, '0') + '-' + day;
+    };
+    const rows = []; let historySymbols = 0, currentFiiSymbols = 0;
     for (const [sym, rawHist] of Object.entries(h)) {
       if (!Array.isArray(rawHist)) continue;
-      const hist = rawHist.filter(r => /^\d{4}-(03-31|06-30|09-30|12-31)$/.test(r[0])).sort((a, b) => b[0].localeCompare(a[0]));
-      if (hist.length <= horizon) continue;
-      const a = hist[0], b = hist[horizon];
-      if (!valid(a[2]) || !valid(b[2])) continue;
+      const byQuarter = new Map();
+      for (const r of rawHist) if (Array.isArray(r) && /^\d{4}-(03-31|06-30|09-30|12-31)$/.test(r[0]) && !byQuarter.has(r[0])) byQuarter.set(r[0], r);
+      const hist = [...byQuarter.values()].sort((a, b) => b[0].localeCompare(a[0]));
+      if (hist.length > horizon) historySymbols++;
+      if (!hist.length || !valid(hist[0][2])) continue;
+      currentFiiSymbols++;
+      let bDate = hist[0][0]; for (let i = 0; i < horizon; i++) bDate = priorQuarter(bDate);
+      const a = hist[0], b = byQuarter.get(bDate);
+      if (!b || !valid(b[2])) continue;
       const fiiDelta = Math.round((a[2] - b[2]) * 100) / 100;
       const diiCur = valid(a[3]) ? a[3] : null;
       const diiDelta = valid(a[3]) && valid(b[3]) ? Math.round((a[3] - b[3]) * 100) / 100 : null;
       let streak = 0;
-      const priorQuarter = qe => {
-        const year = Number(qe.slice(0, 4)), month = Number(qe.slice(5, 7));
-        const previousMonth = month === 3 ? 12 : month - 3;
-        const previousYear = month === 3 ? year - 1 : year;
-        const day = previousMonth === 3 || previousMonth === 12 ? '31' : '30';
-        return previousYear + '-' + String(previousMonth).padStart(2, '0') + '-' + day;
-      };
       for (let i = 0; i < hist.length - 1; i++) {
         if (priorQuarter(hist[i][0]) !== hist[i + 1][0]) break;
-        if (valid(hist[i][2]) && valid(hist[i + 1][2]) && hist[i][2] > hist[i + 1][2]) streak++;
-        else break;
+        if (valid(hist[i][2]) && valid(hist[i + 1][2]) && hist[i][2] > hist[i + 1][2]) streak++; else break;
       }
-      rows.push({
-        symbol: sym,
-        name: m[sym]?.[0] || sym,
-        period: a[0],
-        prevPeriod: b[0],
-        fiiCur: a[2],
-        fiiPrev: b[2],
-        fiiDelta,
-        diiCur,
-        diiDelta,
-        streak,
-        promoter: valid(a[1]) ? a[1] : null,
-        hist,
-      });
+      rows.push({ symbol: sym, name: m[sym]?.[0] || sym, period: a[0], prevPeriod: b[0], fiiCur: a[2], fiiPrev: b[2], fiiDelta, diiCur, diiDelta, streak, promoter: valid(a[1]) ? a[1] : null, hist });
     }
-    const rawSymbols = Object.keys(h).length;
-    const historySymbols = Object.values(h).filter(v => Array.isArray(v) && v.length > horizon).length;
-    return { rows, date: snap.date, rawSymbols, historySymbols };
+    return { rows, date: snap.date, rawSymbols: Object.keys(h).length, historySymbols, currentFiiSymbols };
   }
-
   function miniTrendSVG(hist) {
     const pts = [...hist].slice(0, 6).reverse().map(r => r[2]).filter(v => typeof v === 'number' && BC.finite(v));
     if (pts.length < 2) return '';
@@ -146,11 +134,13 @@
 
   function render(host) {
     ensureSeedDeals(host);
-    const { rows: allOwn, date: mcDate, rawSymbols, historySymbols } = computeOwnershipRows(ownState.horizon);
+    const { rows: allOwn, date: mcDate, rawSymbols, historySymbols, currentFiiSymbols } = computeOwnershipRows(ownState.horizon);
     const allDeals = getAllDeals();
-    const totalBuy = allDeals.filter(d => d.side === 'buy').reduce((s, d) => s + d.valueCr, 0);
-    const totalSell = allDeals.filter(d => d.side === 'sell').reduce((s, d) => s + d.valueCr, 0);
+    const officialDeals = (fetchedSeed || []).map(cleanDeal).filter(Boolean);
+    const totalBuy = officialDeals.filter(d => d.side === 'buy').reduce((s, d) => s + d.valueCr, 0);
+    const totalSell = officialDeals.filter(d => d.side === 'sell').reduce((s, d) => s + d.valueCr, 0);
     const netFlow = totalBuy - totalSell;
+    const officialFeedReady = !!dealMeta && Array.isArray(dealMeta.rows);
     const fiiUp = allOwn.filter(r => r.fiiDelta > 0).length;
     const fiiDown = allOwn.filter(r => r.fiiDelta < 0).length;
     const dualUp = allOwn.filter(r => r.fiiDelta > 0 && r.diiDelta > 0).length;
@@ -188,7 +178,7 @@
             <button class="bc-btn sm" id="bcOwnCsv">CSV</button>
           </div>
         </div>
-        <div class="bc-panel-meta" style="margin-bottom:10px">${filtered.length.toLocaleString('en-IN')} matching stocks · ${allOwn.length.toLocaleString('en-IN')} comparable of ${rawSymbols.toLocaleString('en-IN')} companies · ${historySymbols.toLocaleString('en-IN')} with sufficient quarter history · Snapshot ${BC.esc(mcDate || '—')} · Changes in percentage points (pp). Click row to view quarterly history.${allOwn.length ? '' : ' No comparable filings are available; zero results are not evidence of zero institutional activity.'}</div>
+        <div class="bc-panel-meta" style="margin-bottom:10px">${filtered.length.toLocaleString('en-IN')} matching stocks · ${allOwn.length.toLocaleString('en-IN')} comparable of ${rawSymbols.toLocaleString('en-IN')} companies · ${historySymbols.toLocaleString('en-IN')} with quarter records · ${currentFiiSymbols.toLocaleString('en-IN')} with a valid latest FII value · Snapshot ${BC.esc(mcDate || '—')} · Changes in percentage points (pp). Click row to view quarterly history.${allOwn.length ? '' : ' No comparable filings are available; zero results are not evidence of zero institutional activity.'}</div>
         <div class="bc-table-wrap">
           <table class="bc-table">
             <thead><tr>
@@ -239,7 +229,7 @@
       body = `
         <div class="bc-grid-2">
           <section class="bc-panel">
-            <div class="bc-panel-head"><h2>Net Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">NSE official feed + local imports</span></div>
+            <div class="bc-panel-head"><h2>Net Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">Official NSE feed + separately retained local imports</span></div>
             <div class="bc-svg-box">${divergingBarsSVG(agg)}</div>
           </section>
           <section class="bc-panel">
@@ -250,7 +240,7 @@
               <button class="bc-btn" id="bcDealsExport">Export Saved</button>
               <button class="bc-btn danger sm" id="bcDealsClear">Clear Local</button>
             </div>
-            <p class="bc-note" style="margin-top:12px">Official NSE historical CSV feed, rolling 366 days. BSE historical page identified but automated ingestion not active. Counterparties are not presumed to be FII/DII.</p>
+            <p class="bc-note" style="margin-top:12px">Official NSE snapshot: ${officialFeedReady ? (officialDeals.length + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'not available; no official flow is calculated'}. Rolling 366-day window. BSE automation is pending. Disclosed clients are not presumed to be FII/DII. Local imports are shown in the ledger but excluded from the official KPI.</p>
           </section>
         </div>
         <section class="bc-panel">
@@ -334,7 +324,7 @@
         <div class="bc-kpi"><small>FII Increased (${ownState.horizon}Q)</small><strong class="bc-pos">${fiiUp.toLocaleString('en-IN')}</strong><span>vs ${fiiDown.toLocaleString('en-IN')} decreased</span></div>
         <div class="bc-kpi"><small>Dual FII + DII Increased</small><strong class="bc-pos">${dualUp.toLocaleString('en-IN')}</strong><span>Simultaneous accumulation</span></div>
         <div class="bc-kpi"><small>Streaks (≥ 3 Quarters)</small><strong style="color:var(--bc-info)">${streaks.toLocaleString('en-IN')}</strong><span>Consecutive FII raises</span></div>
-        <div class="bc-kpi"><small>Bulk / Block Net Flow · NSE rolling 1Y</small><strong class="${BC.clsSign(netFlow)}">${BC.fmtSigned(netFlow, 1)} cr</strong><span>NSE disclosed rows only · BSE pending · Buy ₹${BC.fmt(totalBuy, 1)} / Sell ₹${BC.fmt(totalSell, 1)} cr</span></div>
+        <div class="bc-kpi"><small>Bulk / Block Net Flow · NSE rolling 1Y</small><strong class="${BC.clsSign(netFlow)}">${officialFeedReady ? BC.fmtSigned(netFlow, 1) + ' cr' : 'Feed unavailable'}</strong><span>${officialFeedReady ? (officialDeals.length + ' official NSE rows · Buy ₹' + BC.fmt(totalBuy, 1) + ' / Sell ₹' + BC.fmt(totalSell, 1) + ' cr') : 'No verified official snapshot · BSE pending'} · Local imports excluded from this KPI</span></div>
       </div>
 
       <div class="bc-tabs">
