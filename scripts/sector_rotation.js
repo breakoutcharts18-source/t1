@@ -190,7 +190,7 @@
       <div class="bc-grid-2">
         <section class="bc-panel">
           <div class="bc-panel-head">
-            <h2>Industry Heatmap</h2>
+            <h2>Industry Group Matrix</h2><div class="bc-controls"><button class="bc-btn sm" data-matrix="grid">Grid</button><button class="bc-btn sm" data-matrix="clusters">Clusters</button></div>
             <div class="bc-controls">
               ${Object.entries(metricLabels).map(([k, lbl]) => `<button class="bc-btn sm ${state.metric === k ? 'active' : ''}" data-hmetric="${k}">${lbl.replace(' Median %', '').replace('Median ', '')}</button>`).join('')}
             </div>
@@ -225,8 +225,9 @@
         <div class="bc-table-wrap">
           <table class="bc-table">
             <thead><tr>
-              <th data-sort="name">Sector${arrow('name')}</th>
+              <th data-sort="rank">Rank</th><th data-sort="name">Industry group${arrow('name')}</th>
               <th>Quadrant</th>
+              <th class="num" data-sort="move1w">1W Δ</th><th class="num" data-sort="move1m">1M Δ</th><th class="num" data-sort="move3m">3M Δ</th><th class="num" data-sort="move6m">6M Δ</th>
               <th class="num" data-sort="n">Stocks${arrow('n')}</th>
               <th class="num" data-sort="pctAdv">Adv / Dec${arrow('pctAdv')}</th>
               <th class="num" data-sort="r1">1D %${arrow('r1')}</th>
@@ -240,9 +241,9 @@
             </tr></thead>
             <tbody>
               ${sorted.map(g => `<tr data-sector="${BC.esc(g.name)}" style="cursor:pointer;${activeSector?.name === g.name ? 'background:var(--bc-accent-soft)' : ''}">
-                <td><strong>${BC.esc(g.name)}</strong></td>
+                <td class="num"><strong>${g.rank ?? '—'}</strong></td><td><strong>${BC.esc(g.name)}</strong></td>
                 <td><span class="bc-pill ${qPill(g.quadrant)}">${g.quadrant}</span></td>
-                <td class="num">${g.n}</td>
+                <td class="num">${g.move1w ?? '—'}</td><td class="num">${g.move1m ?? '—'}</td><td class="num">${g.move3m ?? '—'}</td><td class="num">${g.move6m ?? '—'}</td><td class="num">${g.n}</td>
                 <td class="num"><span class="bc-pos">${g.adv ?? 0}</span> / <span class="bc-neg">${g.dec ?? 0}</span></td>
                 <td class="num ${BC.clsSign(g.r1)}">${BC.fmtSigned(g.r1, 1, '%')}</td>
                 <td class="num ${BC.clsSign(g.r5)}">${BC.fmtSigned(g.r5, 1, '%')}</td>
