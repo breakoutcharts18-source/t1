@@ -471,7 +471,7 @@
       const baseDt = liveDt || fiiData?.date || '';
       const baseInd = Array.isArray(liveMc?.i) ? liveMc.i : [];
       if (!_liveFund) {
-        return { h: baseH, m: baseM, q: baseQ, i: baseInd, pledge: {}, date: baseDt, liveMeta: null };
+        return { h: baseH, m: baseM, q: baseQ, i: baseInd, pledge: {}, date: baseDt, ownershipArchive: null, liveMeta: null };
       }
       if (_mergedMcCache && _mergedBaseRef === baseM) return _mergedMcCache;
       const mergedQ = { ...baseQ };
@@ -500,6 +500,7 @@
         pledge: _liveFund.pledge || {},
         date: baseDt,
         xbrlMeta: _liveFund.meta || {},
+        ownershipArchive: _liveFund.ownership_archive || null,
         liveMeta: getLiveMeta().fundamentals,
       };
       return _mergedMcCache;
