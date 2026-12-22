@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replace embedded MCapital snapshots in the published app with live NSE XBRL data."""
 from pathlib import Path
-import re, sys
+import json, re, sys
 
 p = Path(sys.argv[1] if len(sys.argv) > 1 else "_site/index.html")
 s = p.read_text(encoding="utf-8")
@@ -16,20 +16,45 @@ s, n = re.subn(r'const qSeed=.*?;\nconst qRecords=new Map\(\);',
                s, count=1, flags=re.S)
 if n != 1:
     raise SystemExit("Expected static quarterly seed not found")
-s, n = re.subn(r'const mcFull=.*?;\nconst mcURL=.*?;',
-               "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};\nlet mcURL='https://www.nseindia.com/companies-listing/corporate-integrated-filing', mcDate='';",
-               s, count=1, flags=re.S)
+# Preserve the existing provider snapshot as a clearly labelled fallback.
+# Official NSE XBRL below takes precedence for quarterly results and ownership.
+mc_match = re.search(r"const mcFull=(\\{.*?\\});\\nconst mcURL=.*?;", s, flags=re.S)
+if not mc_match:
+    raise SystemExit("Expected embedded market-metrics baseline not found")
+try:
+    baseline = json.loads(mc_match.group(1))
+except json.JSONDecodeError as exc:
+    raise SystemExit(f"Embedded market-metrics baseline is invalid: {exc}")
+date_match = re.search(r"mcDate='([^']*)'", mc_match.group(0))
+baseline_date = date_match.group(1) if date_match else ""
+baseline_payload = {
+    "schema": 1,
+    "asOf": baseline_date,
+    "source": "MCapital third-party baseline; not NSE-verified",
+    "q": baseline.get("q", {}),
+    "m": baseline.get("m", {}),
+    "p": baseline.get("p", {}),
+    "s": baseline.get("s", {}),
+    "i": baseline.get("i", []),
+}
+if not baseline_payload["m"]:
+    raise SystemExit("Market-metrics baseline contains no company metrics")
+baseline_path = p.parent / "data" / "company-metrics-baseline.json"
+baseline_path.parent.mkdir(parents=True, exist_ok=True)
+baseline_path.write_text(json.dumps(baseline_payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+replacement = "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};\\nlet mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='';"
+s, n = re.subn(r"const mcFull=\\{.*?\\};\\nconst mcURL=.*?;", lambda _: replacement, s, count=1, flags=re.S)
 if n != 1:
-    raise SystemExit("Expected embedded MCapital financial dataset not found")
+    raise SystemExit("Could not replace embedded market-metrics snapshot")
 s = s.replace("const mcapitalData=JSON.parse(document.getElementById('mcapitalData').textContent);",
               "let mcapitalData={};")
-s = s.replace("const a=e('a','MCapital');a.href=mcURL;", "const a=e('a','NSE XBRL filings');a.href=mcURL;")
+s = s.replace("const a=e('a','MCapital');a.href=mcURL;", "const a=e('a','Third-party baseline source');a.href=mcURL;")
 s = s.replace("e('p','MCapital industry aggregates · Not mapped to the terminal’s separate technical sector labels.','qMeta')",
-              "e('p','Industry aggregates are shown only when a verified sector dataset is available.','qMeta')")
-s = s.replace("' · MCapital export':' · Source-linked snapshot'", "' · NSE XBRL':' · Source-linked snapshot'")
-s = s.replace("'MCapital export'", "'NSE XBRL filing feed'")
-s = s.replace('MCapital', 'NSE XBRL')
-s = s.replace('https://mcapital.in/tools/financial-market-data-downloader', 'https://www.nseindia.com/companies-listing/corporate-integrated-filing')
+              "e('p','Third-party industry aggregates; fallback only, not verified NSE sector mapping.','qMeta')")
+s = s.replace("' · MCapital export':' · Source-linked snapshot'", "' · Third-party baseline':' · Source-linked snapshot'")
+s = s.replace("'MCapital export'", "'Third-party baseline'")
+s = s.replace('MCapital industry aggregates', 'Third-party industry aggregates')
+s = s.replace('https://mcapital.in/tools/financial-market-data-downloader', 'https://mcapital.in/tools/financial-market-data-downloader')
 s = s.replace("No matching NSE record in the MCapital snapshot (6 Oct–13 Dec 2026).",
               "No matching NSE filing was found in the automatically refreshed dataset.")
 
@@ -47,14 +72,16 @@ hydrate = r"""
 (async()=>{
   const status=(msg)=>{window.__t1FundamentalsStatus=msg;};
   try{
-    const [fr,er]=await Promise.all([
+    const [fr,er,br]=await Promise.all([
       fetch('./data/live-fundamentals.json',{cache:'no-store'}),
-      fetch('./data/live-events.json',{cache:'no-store'}).catch(()=>null)
+      fetch('./data/live-events.json',{cache:'no-store'}).catch(()=>null),
+      fetch('./data/company-metrics-baseline.json',{cache:'no-store'}).catch(()=>null)
     ]);
     if(!fr.ok)throw Error('NSE XBRL fundamentals feed unavailable');
     const d=await fr.json();
     if(!d||(!Object.keys(d.q||{}).length&&!Object.keys(d.h||{}).length))throw Error('NSE XBRL feed has no validated quarterly results or ownership filings');
-    const h=d.h||{}, meta=d.meta||{}, q=d.q||{}, m={}, qOut={};
+    const baseline=br?.ok?await br.json():{};
+    const h=d.h||{}, meta=d.meta||{}, q=d.q||{}, m={...(baseline.m||{})}, qOut={};
     // Include ownership-only symbols as well as financial-result symbols. The
     // previous meta-only loop silently omitted ownership coverage for issuers
     // that had a valid SHP filing but no accepted quarterly-results record.
@@ -71,12 +98,26 @@ hydrate = r"""
       const marketCap=Number.isFinite(price)&&price>0&&Number.isFinite(shares)&&shares>0?price*shares/1e7:null;
       const pe=Number.isFinite(price)&&price>0&&Number.isFinite(eps)&&eps>0?price/eps:null;
       const holding=(h[sym]||[]).slice().sort((a,b)=>String(b[0]).localeCompare(String(a[0])))[0];
-      m[sym]=[v.name||sym,marketCap,pe,null,null,null,null,null,holding?.[1]??null,''];
+      const row=Array.isArray(m[sym])?[...m[sym]]:[v.name||sym,null,null,null,null,null,null,null,null,null];
+      if(v.name)row[0]=v.name;
+      if(Number.isFinite(marketCap))row[1]=marketCap;
+      if(Number.isFinite(pe))row[2]=pe;
+      if(holding&&row[8]==null)row[8]=holding[1]??null;
+      m[sym]=row;
     }
-    mcFull={q:qOut,h,m,p:{},s:{},i:[]};
-    mcDate=d.holdings_qe||d.latest_filed||d.results_qe||'';
-    // Refresh the shared reference consumed by the terminal and FII/DII suite.
-    window.__bcMc={mc:mcFull,date:mcDate};
+    mcFull={
+      q:{...(baseline.q||{}),...qOut},
+      h:{...(baseline.h||{}),...h},
+      m,
+      p:baseline.p||{},
+      s:baseline.s||{},
+      i:baseline.i||[]
+    };
+    mcDate=baseline.asOf||'';
+    const fundamentalsDate=d.holdings_qe||d.latest_filed||d.results_qe||'';
+    // Market-metrics date and official XBRL filing date are separate fields.
+    window.__bcMc={mc:mcFull,date:mcDate,fundamentalsDate,baselineSource:baseline.source||'Third-party fallback'};
+    window.__bcFundamentalsDate=fundamentalsDate;
     if(er?.ok){
       const ev=await er.json(), map={};
       for(const x of ev.events||[])if(x?.symbol){
