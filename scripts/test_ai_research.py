@@ -35,6 +35,11 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_ai(x, "test-model", "a" * 64)
 
+    def test_rejects_page_not_in_supplied_excerpt(self):
+        x = self.sample()
+        with self.assertRaises(ValueError):
+            validate_ai(x, "test-model", "a" * 64, allowed_pages={1, 2, 3})
+
     def test_excerpt_keeps_page_labels(self):
         x = transcript_excerpt("Page one\fPage two\fPage three", limit=200)
         self.assertIn("[PDF PAGE 1]", x)
