@@ -54,7 +54,7 @@ jobs:
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
-      - run: python3 -m py_compile alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py
+      - run: python3 -m py_compile alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
       - run: python3 scripts/test_nse_ingest.py
       - run: python3 scripts/test_refresh_live_data.py && python3 scripts/test_refresh_deals.py && python3 scripts/test_refresh_ownership_history.py
       - run: python3 scripts/test_eod.py
@@ -278,8 +278,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/prepare_eod.py public-market _site/eod-input.json
-          node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
+          python3 scripts/prepare_eod.py public-market _site/eod-raw-input.json
+          python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json
+          EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           test -s _site/eod/radar.json
       - name: Activate server sync only after validated EOD publication is built
         run: |
