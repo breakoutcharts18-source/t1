@@ -103,8 +103,10 @@ jobs:
           fi
       - name: Refresh public concall evidence
         run: |
+          set -euo pipefail
           mkdir -p _site/data
-          timeout 185s python3 -u scripts/concalls.py _site/data/concall-index.json || echo "Call refresh unavailable"
+          timeout 185s python3 -u scripts/concalls.py _site/data/concall-index.next.json
+          test -s _site/data/concall-index.next.json
       - name: Build existing site and connection diagnostic
         shell: bash
         run: |
@@ -139,6 +141,25 @@ jobs:
           done
           if [ -f nse-test.html ]; then cp nse-test.html _site/nse-test.html; fi
           python3 scripts/nse_health.py _site/nse-health.json
+      - name: Publish transcript index and generate grounded AI updates
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          T1_AI_MODEL: ${{ vars.T1_AI_MODEL || 'gpt-4.1-mini' }}
+          T1_AI_MAX_CALLS: '8'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s _site/data/concall-index.next.json
+          mv _site/data/concall-index.next.json _site/data/concall-index.json
+          python3 -u scripts/ai_research.py _site/data/concall-index.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          d=json.loads(Path('_site/data/concall-index.json').read_text())
+          assert d.get('schema') == 1 and isinstance(d.get('companies'), dict)
+          assert isinstance(d.get('ai_status'), dict)
+          print('Transcript index verified:', len(d['companies']), 'companies; AI:', d['ai_status'].get('status'))
+          PY
       # A separate aggregate experiment never publishes the market checkout.
       - name: Restore trial record
         uses: actions/cache/restore@v4
