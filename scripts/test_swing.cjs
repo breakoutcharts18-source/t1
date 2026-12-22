@@ -6,9 +6,11 @@ const html=fs.readFileSync('index.html','utf8');
 const csvRows=vm.runInNewContext(html.split('\n').find(l=>l.startsWith('function csvRows('))+';csvRows');
 const day=iso=>Swing.expected(new Date(iso));
 assert.equal(day('2026-12-17T09:59Z'),'2026-12-16');
-assert.equal(day('2026-12-17T10:00Z'),'2026-12-17');
+assert.equal(day('2026-12-17T10:29Z'),'2026-12-16');
+assert.equal(day('2026-12-17T10:30Z'),'2026-12-17');
 assert.equal(day('2026-12-27T10:00Z'),'2026-12-24');
-assert.equal(day('2026-11-08T10:15Z'),'2026-11-08');
+assert.equal(day('2026-11-08T10:29Z'),'2026-11-07');
+assert.equal(day('2026-11-08T10:30Z'),'2026-11-08');
 assert.equal(day('2026-02-01T10:30Z'),'2026-02-01');
 assert.equal(day('2026-01-15T10:30Z'),'2026-01-14');
 
