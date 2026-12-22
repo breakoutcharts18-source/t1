@@ -315,7 +315,7 @@ def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[list[Any
             continue
         other_pub = round(max(0.0, 100.0 - known_total), 2) if all(x is not None for x in raw) else None
         mf_val = round(float(r["mf"]), 2) if _finite(r.get("mf")) and 0 <= r["mf"] <= 100 else None
-        out[sym] = [[qe, p_val, f_val, d_val, other_pub, None, None, None, filed, mf_val]]
+        out[sym] = [[qe, p_val, f_val, d_val, other_pub, None, None, None, filed, mf_val, xurl]]
     return out
 
 
