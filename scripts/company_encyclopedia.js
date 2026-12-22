@@ -151,7 +151,7 @@
       const goals = Array.isArray(report?.goals) ? report.goals : [];
       const guidance = Array.isArray(report?.guidance) ? report.guidance : [];
       const summary = evidence.slice(0,4).map(x => safe(x.topic || x.text || '')).filter(Boolean).join(' · ');
-      const targets = goals.slice(0,3).map(x => safe([x.metric,x.span,x.low!=null?x.low+'–'+x.high:''].filter(Boolean).join(' '))).filter(Boolean).join(' · ');
+      const targets = goals.slice(0,3).map(x => safe([x.metric,x.span,x.low!=null?(x.high!=null?x.low+'–'+x.high:String(x.low)):null].filter(Boolean).join(' '))).filter(Boolean).join(' · ');
       const outlook = guidance.slice(0,3).map(x => safe(x.text || '')).filter(Boolean).join(' | ');
       return '<tr><td>'+safe(c.date||'—')+'</td><td>'+safe(c.period||'Earnings call')+'</td><td>'+ (report ? '<span class="encStatus partial">Transcript indexed</span>' : '<span class="encStatus unavailable">Transcript link only</span>') +'</td><td>'+link(pdf, report?'Open source transcript PDF':'Open exchange PDF')+(summary?'<div class="encMeta">'+summary+'</div>':'')+(targets?'<div class="encMeta">Comparable numeric targets: '+targets+'</div>':'')+(outlook?'<div class="encMeta">Management outlook: '+outlook+'</div>':'')+'</td></tr>';
     }).join('');
