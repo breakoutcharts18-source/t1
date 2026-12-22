@@ -150,6 +150,8 @@ def run(path):
             ai = report.get("ai")
             if isinstance(ai, dict) and ai.get("version") == 1 and ai.get("source_sha256") == report.get("sha"):
                 continue
+            if report.get("ai_retry_after", "") > dt.datetime.now(dt.timezone.utc).date().isoformat():
+                continue
             pending.append((item.get("date", ""), sym, item))
     pending.sort(key=lambda x: (x[0], x[1]), reverse=True)
     updated = failed = 0
@@ -166,10 +168,12 @@ def run(path):
             allowed_pages = {int(n) for n in re.findall(r"\[PDF PAGE (\d+)\]", excerpt)}
             report["ai"] = validate_ai(result, model, digest, allowed_pages=allowed_pages)
             report.pop("ai_error", None)
+            report.pop("ai_retry_after", None)
             updated += 1
             print("AI transcript synthesis:", sym, item.get("period"), "completed")
         except Exception as exc:
             report["ai_error"] = type(exc).__name__ + ": " + str(exc)[:160]
+            report["ai_retry_after"] = (dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=2)).isoformat()
             failed += 1
             print("AI transcript synthesis:", sym, item.get("period"), "failed:", type(exc).__name__)
     remaining = max(0, len(pending) - min(max_calls, len(pending)))
