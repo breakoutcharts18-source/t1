@@ -239,7 +239,24 @@
     let status = 'Not yet sourced';
     let extra = `<p>${safe(description)}</p><p class="encStatus unavailable">Coverage: not available in the currently connected company dataset.</p>`;
 
-    if (letter === 'F' && dossier?.statement) {
+    if (letter === 'G' && record?.rows?.length) {
+      const rows = record.rows.filter(r => !r.flagged && Number.isFinite(r.revenue) && r.revenue > 0).slice().sort((a,b)=>b.year-a.year).slice(0,8);
+      const pct = v => Number.isFinite(v) ? (v>0?'+':'')+v.toFixed(1)+'%' : '—';
+      const growth = rows.map((r,i) => { const prev=record.rows.find(x=>!x.flagged && x.year===r.year-1); return {year:r.year,revenue:r.revenue,revGrowth:prev&&Number.isFinite(prev.revenue)&&prev.revenue>0?(r.revenue/prev.revenue-1)*100:null,profit:r.profit,profitGrowth:prev&&Number.isFinite(prev.profit)&&prev.profit>0&&Number.isFinite(r.profit)?(r.profit/prev.profit-1)*100:null}; });
+      extra = '<p>'+safe(description)+'</p><p class="encMeta">Annual history · '+safe(record.basis)+' · '+safe(record.kind||'Historical dataset')+'</p><div class="encTableWrap"><table><thead><tr><th>FY</th><th>Revenue</th><th>Revenue YoY</th><th>Profit</th><th>Profit YoY</th></tr></thead><tbody>'+growth.map(r=>'<tr><td>'+r.year+'</td><td>'+Number(r.revenue).toLocaleString('en-IN',{maximumFractionDigits:2})+'</td><td>'+pct(r.revGrowth)+'</td><td>'+(Number.isFinite(r.profit)?Number(r.profit).toLocaleString('en-IN',{maximumFractionDigits:2}):'—')+'</td><td>'+pct(r.profitGrowth)+'</td></tr>').join('')+'</tbody></table></div><p class="encMeta">₹ crore unless source schema specifies otherwise. Growth is calculated only against the immediately preceding fiscal year; missing or non-positive comparison bases are left blank.</p>';
+      status = 'Annual growth history';
+    } else if (letter === 'H' && record?.rows?.length) {
+      const rows = record.rows.filter(r=>!r.flagged && Number.isFinite(r.assets) && Number.isFinite(r.equity)).slice().sort((a,b)=>b.year-a.year).slice(0,10);
+      const num = v => Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
+      extra = '<p>'+safe(description)+'</p>'+(rows.length?'<div class="encTableWrap"><table><thead><tr><th>FY</th><th>Total assets</th><th>Shareholders equity</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+r.year+'</td><td>'+num(r.assets)+'</td><td>'+num(r.equity)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="encStatus unavailable">No paired annual asset and equity values are available.</p>')+'<p class="encMeta">₹ crore · '+safe(record.basis)+' · Third-party historical reference. Debt, cash, current liabilities and interest cover are not inferred from total assets or equity.</p>';
+      status = rows.length ? 'Partial balance-sheet history' : 'Partial data available';
+    } else if (letter === 'K' && record?.rows?.length) {
+      const ordered = record.rows.filter(r=>!r.flagged).slice().sort((a,b)=>a.year-b.year);
+      const rows = ordered.map((r,i)=>{const prev=ordered[i-1];const avg=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&(a+b)>0?(a+b)/2:null;const avgEq=prev?avg(prev.equity,r.equity):null;const avgAssets=prev?avg(prev.assets,r.assets):null;return {year:r.year,roe:avgEq&&Number.isFinite(r.profit)?r.profit/avgEq*100:null,roa:avgAssets&&Number.isFinite(r.profit)?r.profit/avgAssets*100:null,margin:Number.isFinite(r.revenue)&&r.revenue>0&&Number.isFinite(r.profit)?r.profit/r.revenue*100:null};}).sort((a,b)=>b.year-a.year).slice(0,10);
+      const pct = v=>Number.isFinite(v)?v.toFixed(1)+'%':'—';
+      extra = '<p>'+safe(description)+'</p><div class="encTableWrap"><table><thead><tr><th>FY</th><th>ROE*</th><th>ROA*</th><th>Net profit margin</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+r.year+'</td><td>'+pct(r.roe)+'</td><td>'+pct(r.roa)+'</td><td>'+pct(r.margin)+'</td></tr>').join('')+'</tbody></table></div><p class="encMeta">*ROE and ROA use average opening/closing equity and assets and are shown only where consecutive-year balance-sheet data exists. Profit margin uses source-reported profit ÷ revenue. '+safe(record.basis)+' · Historical third-party reference; not exchange-verified.</p>';
+      status = 'Calculated annual ratios';
+    } else if (letter === 'F' && dossier?.statement) {
       const st = dossier.statement;
       const money = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
       const rows = [
