@@ -166,7 +166,7 @@
         const kind = e.tags.includes('investor_presentation') ? 'Investor presentation' : 'Concall notice';
         return '<tr><td>'+safe(e.date||'—')+'</td><td>'+safe(e.title||e.summary||'Exchange disclosure')+'</td><td>'+kind+'</td><td>'+url+'</td></tr>';
       }).join('')+'</tbody></table></div>' : '<p class="encStatus unavailable">No recent matching exchange notices in the event feed.</p>';
-    const transcripts = transcriptRows ? '<h4>Actual transcript archive · '+calls.length+' calls</h4><div class="encTableWrap"><table><thead><tr><th>Date</th><th>Period</th><th>Evidence</th><th>Source / extracted insights</th></tr></thead><tbody>'+transcriptRows+'</tbody></table></div>' : '<p class="encStatus unavailable">No transcript records were returned for this company by the public transcript index.</p>';
+    const transcripts = calls.length ? '<h4>Actual transcript archive · '+calls.length+' calls</h4><div class="encTableWrap"><table><thead><tr><th>Date</th><th>Period</th><th>Evidence</th><th>Source / extracted insights</th></tr></thead><tbody>'+transcriptRows+'</tbody></table></div>' : '<p class="encStatus unavailable">No transcript records were returned for this company by the public transcript index.</p>';
     const checked = eventData?.meta?.checked_at_utc || callData?.meta?.checked || 'timestamp unavailable';
     return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event refresh '+safe(checked)+' · '+rows.length+' recent notices · '+calls.length+' historical call records</span></div>'+
       '<div class="encLinks">'+links.join('')+'</div>'+transcripts+'<h4>Recent exchange notices & presentations</h4>'+eventList+
