@@ -59,8 +59,9 @@ function visibleRows(){
 }
 function showDetail(r){
   detail.hidden=false;
-  detail.replaceChildren(el('b',r.symbol+' · '+r.name),table(['Quarter','FII %','DII %'],r.history.map(x=>[
-    x[4]&&typeof x[4]==='string'&&x[4].startsWith('https://nsearchives.nseindia.com/')?source(x[0],x[4]):x[0],
+  detail.replaceChildren(el('b',r.symbol+' · '+r.name),table(['Quarter / filing','Filed on','FII %','DII %'],r.history.map(x=>[
+    typeof x[10]==='string'&&/^https:\/\/nsearchives\.nseindia\.(?:com|in)\//.test(x[10])?source(x[0],x[10]):x[0],
+    typeof x[8]==='string'?x[8]:'Historical archive',
     valid(x[2])?number(x[2]):'—',valid(x[3])?number(x[3]):'—'
   ])));
   if(mode==='actual'&&metrics.some(x=>x.symbol===r.symbol)){
