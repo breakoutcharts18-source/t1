@@ -42,12 +42,14 @@
     cachedTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]);
     return { events, tags: cachedTags };
   }
-  window.addEventListener('bc-live-data', () => {
+  const refreshHubFromLiveData = () => {
     cachedEvents = null;
     cachedTags = null;
     const hv = document.getElementById('hubView');
     if (hv && window.BCHub?.current() === 'hub') render(hv);
-  });
+  };
+  window.addEventListener('bc-live-data', refreshHubFromLiveData);
+  window.addEventListener('t1:fundamentals-updated', refreshHubFromLiveData);
 
   async function ensureConcalls(host) {
     if (concallFetched) return;
