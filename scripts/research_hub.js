@@ -382,9 +382,9 @@
         const lm = BC.getLiveMeta?.()?.fundamentals;
         const xMeta = mc.xbrlMeta?.[sym];
         const xLink = xMeta?.url && safeUrl(xMeta.url) ? ` · <a href="${BC.esc(safeUrl(xMeta.url))}" target="_blank" rel="noopener noreferrer" style="color:var(--bc-accent)">NSE iXBRL ↗</a>` : '';
-        if (xMeta) return `Quarterly &amp; shareholding: official NSE XBRL (basis: ${BC.esc(xMeta.basis)}, filed ${BC.esc(xMeta.filed)})${xLink}. Balance-sheet ratios (ROE/ROCE/D/E/P/B): MCapital baseline ${BC.esc(mcDt || '—')}. Zero fabricated figures.`;
-        if (lm) return `Live NSE XBRL feed active (${BC.esc(lm.results_qe || '—')}, updated ${BC.esc((lm.updated || '').slice(0, 10))}). Balance-sheet ratios: MCapital baseline ${BC.esc(mcDt || '—')}. Zero fabricated figures.`;
-        return `Strictly reported figures from snapshot ${BC.esc(mcDt || '—')} and linked exchange filings. Zero estimated or fabricated financial data.`;
+        if (xMeta) return `Quarterly &amp; shareholding: official NSE XBRL (basis: ${BC.esc(xMeta.basis)}, filed ${BC.esc(xMeta.filed)})${xLink}. Market cap, valuation and balance-sheet ratios: third-party market-metrics baseline as of ${BC.esc(mcDt || '—')}; not NSE-verified. Zero fabricated figures.`;
+        if (lm) return `Live NSE XBRL feed active (${BC.esc(lm.results_qe || '—')}, updated ${BC.esc((lm.updated || '').slice(0, 10))}). Market cap, valuation and balance-sheet ratios: third-party market-metrics baseline as of ${BC.esc(mcDt || '—')}; not NSE-verified. Zero fabricated figures.`;
+        return `Market metrics use the third-party baseline as of ${BC.esc(mcDt || '—')}; official exchange filings are linked separately where available. Zero estimated or fabricated financial data.`;
       })()}</p>
     </section>`;
   }
