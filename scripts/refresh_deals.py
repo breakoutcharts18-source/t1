@@ -69,13 +69,13 @@ def parse_bse_rows(records, kind, trade_date):
    for n in names:
     if _key(n) in cols:return cols[_key(n)]
    return None
-  symbol=str(pick("Security Code","Scrip Code","Security Id","Scrip ID","Symbol") or "").strip().upper()
+  symbol=str(pick("Security Id","Scrip ID","NSE Symbol","Symbol") or "").strip().upper()
   investor=str(pick("Client Name","Client","Client / Member Name","Name of Client") or "").strip()
   side=str(pick("Buy/Sell","Buy Sell","Transaction Type","Buy/Sell Type") or "").strip().lower()
   side="buy" if side in ("buy","b") else "sell" if side in ("sell","s") else ""
   qty=_num(pick("Quantity","Quantity Traded","Qty"))
   price=_num(pick("Price","Trade Price","Weighted Average Price","Avg Price"))
-  if not re.fullmatch(r"[A-Z0-9][A-Z0-9&_.-]{0,39}",symbol) or not investor or not side or not qty or not price:continue
+  if not re.fullmatch(r"(?=.*[A-Z])[A-Z0-9][A-Z0-9&_.-]{0,39}",symbol) or not investor or not side or not qty or not price:continue
   out.append({"date":trade_date,"symbol":symbol,"name":str(pick("Security Name","Company Name") or symbol).strip(),
    "investor":investor,"classification":"Unclassified disclosed client","side":side,
    "quantity":int(qty),"price":price,"valueCr":round(qty*price/10000000,6),
