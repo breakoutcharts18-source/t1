@@ -211,7 +211,7 @@
     };
     const periodStats = new Map();
     for (const period of [1,5,21,63,126]) {
-      const values=active.map(x=>retAt(barsFor(x),period)).filter(finite);
+      const values=active.map(x=>period===1&&finite(x.change)?x.change:period===21&&finite(x.ret21)?x.ret21:period===63&&finite(x.ret63)?x.ret63:retAt(barsFor(x),period)).filter(finite);
       periodStats.set(period,median(values));
     }
     for (const x of active) {
@@ -278,12 +278,12 @@
       // Weekly RRG trail, each point calculated from the historical cross-section.
       g.trail=[];
       for(const shift of [35,30,25,20,15,10,5,0]){
-        const group21=median(groups.get(g.name).map(m=>retAt(m.a,21,shift)));
-        const group5=median(groups.get(g.name).map(m=>retAt(m.a,5,shift)));
-        const uni21=median(active.map(x=>retAt(barsFor(x),21,shift)));
-        const uni5=median(active.map(x=>retAt(barsFor(x),5,shift)));
-        const group63=median(groups.get(g.name).map(m=>retAt(m.a,63,shift)));
-        const uni63=median(active.map(x=>retAt(barsFor(x),63,shift)));
+        const group21=shift===0?g21:median(groups.get(g.name).map(m=>retAt(m.a,21,shift)));
+        const group5=shift===0?g5:median(groups.get(g.name).map(m=>retAt(m.a,5,shift)));
+        const uni21=shift===0?periodStats.get(21):median(active.map(x=>retAt(barsFor(x),21,shift)));
+        const uni5=shift===0?periodStats.get(5):median(active.map(x=>retAt(barsFor(x),5,shift)));
+        const group63=shift===0?g63:median(groups.get(g.name).map(m=>retAt(m.a,63,shift)));
+        const uni63=shift===0?periodStats.get(63):median(active.map(x=>retAt(barsFor(x),63,shift)));
         const rel21=finite(group21)&&finite(uni21)?group21-uni21:NaN;
         const rel5=finite(group5)&&finite(uni5)?group5-uni5:NaN;
         const rel63=finite(group63)&&finite(uni63)?group63-uni63:NaN;
