@@ -28,17 +28,31 @@ def fetch(url: str, limit: int = 120_000_000) -> bytes:
     return b
 
 def parse_archive(raw: str) -> dict[str, dict[str, list[Any]]]:
-    rd = csv.DictReader(io.StringIO(raw.lstrip("\ufeff")))
-    required = {"ticker","period","promoter_pct","fii_pct","dii_pct","public_pct","pledge_pct"}
-    if not rd.fieldnames or not required.issubset({x.strip() for x in rd.fieldnames}):
+    rd = csv.DictReader(io.StringIO(raw.lstrip("\\ufeff")))
+    required = {"ticker", "period", "promoter_pct", "fii_pct", "dii_pct"}
+    headers = {str(x).strip() for x in (rd.fieldnames or [])}
+    if not required.issubset(headers) or "noninst_pct" not in headers and "public_pct" not in headers:
         raise ValueError("unexpected historical shareholding CSV schema")
     out: dict[str, dict[str, list[Any]]] = {}
     for row in rd:
         sym = str(row.get("ticker") or "").strip().upper()
-        qe = str(row.get("period") or "").strip()
-        if not SYM.fullmatch(sym) or not QE.fullmatch(qe): continue
+        raw_period = str(row.get("period") or "").strip()
+        if not SYM.fullmatch(sym):
+            continue
+        # Upstream archive uses YYYY-MM (not YYYY-MM-DD). Convert month to
+        # the actual calendar quarter end before canonicalizing the history.
+        try:
+            if __import__("re").fullmatch(r"20\\d{2}-(?:03|06|09|12)", raw_period):
+                year, month = map(int, raw_period.split("-"))
+                qe = dt.date(year, month, {3:31, 6:30, 9:30, 12:31}[month]).isoformat()
+            else:
+                qe = dt.date.fromisoformat(raw_period).isoformat()
+                if (dt.date.fromisoformat(qe).month, dt.date.fromisoformat(qe).day) not in {(3,31),(6,30),(9,30),(12,31)}:
+                    continue
+        except (ValueError, KeyError):
+            continue
         vals=[]
-        for key in ("promoter_pct","fii_pct","dii_pct","public_pct","pledge_pct"):
+        for key in ("promoter_pct","fii_pct","dii_pct"):
             rawv=str(row.get(key) or "").strip()
             if not rawv: vals.append(None); continue
             try: v=float(rawv)
@@ -46,10 +60,35 @@ def parse_archive(raw: str) -> dict[str, dict[str, list[Any]]]:
             if not math.isfinite(v) or not 0 <= v <= 100: break
             vals.append(round(v,2))
         else:
-            promoter,fii,dii,public,pledge=vals
-            if promoter is not None and public is not None and abs(promoter+public-100)>1.0: continue
-            # Keep the legacy array positions consumed by T1's ownership screen.
-            out.setdefault(sym,{})[qe]=[qe,promoter,fii,dii,public,None,None,pledge]
+            promoter,fii,dii=vals
+            raw_other=str(row.get("noninst_pct") or "").strip()
+            if raw_other:
+                try: other=float(raw_other)
+                except ValueError: continue
+            else:
+                raw_public=str(row.get("public_pct") or "").strip()
+                if not raw_public: other=None
+                else:
+                    try: public=float(raw_public)
+                    except ValueError: continue
+                    # public_pct includes institutional holders in this archive.
+                    other=public-(fii or 0)-(dii or 0)
+            if other is not None and (not math.isfinite(other) or not 0 <= other <= 100): continue
+            if promoter is not None and other is not None and promoter+other>100.5: continue
+            raw_pledge=str(row.get("pledge_pct") or "").strip()
+            try: pledge=round(float(raw_pledge),2) if raw_pledge else None
+            except ValueError: pledge=None
+            if pledge is not None and (not math.isfinite(pledge) or not 0<=pledge<=100): pledge=None
+            filed_raw=str(row.get("filing_date") or "").strip()
+            filed=""
+            if filed_raw:
+                for fmt in ("%d-%b-%Y","%Y-%m-%d"):
+                    try: filed=dt.datetime.strptime(filed_raw,fmt).date().isoformat(); break
+                    except ValueError: pass
+            filename=str(row.get("source_filename") or "").strip()
+            filing_url=("https://www.bseindia.com/xml-data/corpfiling/AttachHis/"+filename
+                        if __import__("re").fullmatch(r"SHP_[A-Za-z0-9_-]{1,80}\\.xml",filename) else "")
+            out.setdefault(sym,{})[qe]=[qe,promoter,fii,dii,other,None,None,pledge,filed,None,filing_url]
     if not out: raise ValueError("archive contained no valid ownership rows")
     return out
 
