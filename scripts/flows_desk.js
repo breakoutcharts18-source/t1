@@ -84,7 +84,7 @@
       }
       rows.push({ symbol: sym, name: m[sym]?.[0] || sym, period: a[0], prevPeriod: b[0], fiiCur: a[2], fiiPrev: b[2], fiiDelta, diiCur, diiDelta, streak, promoter: valid(a[1]) ? a[1] : null, hist });
     }
-    return { rows, date: snap.date, rawSymbols: Object.keys(h).length, historySymbols, currentFiiSymbols };
+    return { rows, date: snap.date, rawSymbols: Object.keys(h).length, historySymbols, currentFiiSymbols, archiveMeta: snap.ownershipArchive || null };
   }
   function miniTrendSVG(hist) {
     const pts = [...hist].slice(0, 6).reverse().map(r => r[2]).filter(v => typeof v === 'number' && BC.finite(v));
@@ -134,7 +134,7 @@
 
   function render(host) {
     ensureSeedDeals(host);
-    const { rows: allOwn, date: mcDate, rawSymbols, historySymbols, currentFiiSymbols } = computeOwnershipRows(ownState.horizon);
+    const { rows: allOwn, date: mcDate, rawSymbols, historySymbols, currentFiiSymbols, archiveMeta } = computeOwnershipRows(ownState.horizon);
     const allDeals = getAllDeals();
     const officialDeals = (fetchedSeed || []).map(cleanDeal).filter(Boolean);
     const totalBuy = officialDeals.filter(d => d.side === 'buy').reduce((s, d) => s + d.valueCr, 0);
@@ -178,7 +178,7 @@
             <button class="bc-btn sm" id="bcOwnCsv">CSV</button>
           </div>
         </div>
-        <div class="bc-panel-meta" style="margin-bottom:10px">${filtered.length.toLocaleString('en-IN')} matching stocks · ${allOwn.length.toLocaleString('en-IN')} comparable of ${rawSymbols.toLocaleString('en-IN')} companies · ${historySymbols.toLocaleString('en-IN')} with quarter records · ${currentFiiSymbols.toLocaleString('en-IN')} with a valid latest FII value · Snapshot ${BC.esc(mcDate || '—')} · Changes in percentage points (pp). Click row to view quarterly history.${allOwn.length ? '' : ' No comparable filings are available; zero results are not evidence of zero institutional activity.'}</div>
+        <div class="bc-panel-meta" style="margin-bottom:10px">${filtered.length.toLocaleString('en-IN')} matching stocks · ${allOwn.length.toLocaleString('en-IN')} comparable of ${rawSymbols.toLocaleString('en-IN')} companies · ${historySymbols.toLocaleString('en-IN')} with quarter records · ${currentFiiSymbols.toLocaleString('en-IN')} with a valid latest FII value · Snapshot ${BC.esc(mcDate || '—')} · Changes in percentage points (pp). Click row to view quarterly history.${archiveMeta ? ' Historical enrichment: ' + Number(archiveMeta.historical_rows_added || 0).toLocaleString('en-IN') + ' archive rows added from ' + BC.esc(archiveMeta.source || 'public NSE-derived archive') + '; checked ' + BC.esc(archiveMeta.checked_at_utc || 'timestamp unavailable') + '.' : ''}${allOwn.length ? '' : ' No comparable filings are available; zero results are not evidence of zero institutional activity.'}</div>
         <div class="bc-table-wrap">
           <table class="bc-table">
             <thead><tr>
@@ -240,7 +240,7 @@
               <button class="bc-btn" id="bcDealsExport">Export Saved</button>
               <button class="bc-btn danger sm" id="bcDealsClear">Clear Local</button>
             </div>
-            <p class="bc-note" style="margin-top:12px">Official NSE snapshot: ${officialFeedReady ? (officialDeals.length + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'not available; no official flow is calculated'}. Rolling 366-day window. BSE automation is pending. Disclosed clients are not presumed to be FII/DII. Local imports are shown in the ledger but excluded from the official KPI.</p>
+            <p class="bc-note" style="margin-top:12px">Official NSE/BSE snapshot: ${officialFeedReady ? (officialDeals.length + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'not available; no official flow is calculated'}. NSE rolling 366-day history; BSE ${BC.esc(dealMeta?.sources?.BSE?.status || 'not verified')} (${Number(dealMeta?.sources?.BSE?.rows || 0).toLocaleString('en-IN')} rows, current-day tables only). Disclosed clients are not presumed to be FII/DII. Local imports are shown in the ledger but excluded from the official KPI.</p>
           </section>
         </div>
         <section class="bc-panel">
