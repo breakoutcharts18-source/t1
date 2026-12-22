@@ -194,6 +194,8 @@
             <tbody>
               ${filtered.slice(0, ownState.limit).map(r => {
                 const exp = ownState.expanded === r.symbol;
+                const filingIndex = archiveMeta?.symbol_filing_indexes?.[r.symbol]?.filing_index_url || '';
+                const safeIndex = filingIndex.startsWith('https://raw.githubusercontent.com/aditya-jha/nse-historical-membership/main/') ? filingIndex : '';
                 return `<tr data-exp="${BC.esc(r.symbol)}" style="cursor:pointer">
                   <td><strong>${BC.esc(r.symbol)}</strong><div class="muted">${BC.esc(r.name.slice(0, 34))}</div></td>
                   <td>${miniTrendSVG(r.hist)}</td>
@@ -205,10 +207,10 @@
                   <td class="num"><button class="bc-btn sm" data-open="${BC.esc(r.symbol)}">Chart</button></td>
                 </tr>
                 ${exp ? `<tr style="background:var(--bc-surface-2)"><td colspan="8" style="padding:12px 16px">
-                  <div style="font-size:12px;font-weight:660;margin-bottom:6px">${BC.esc(r.symbol)} — Shareholding History</div>
+                   <div style="font-size:12px;font-weight:660;margin-bottom:6px">${BC.esc(r.symbol)} — Shareholding History ${safeIndex ? `· <a href="${BC.esc(safeIndex)}" target="_blank" rel="noopener noreferrer">Filing index / revision history ↗</a>` : ''}</div>
                   <div class="bc-table-wrap"><table class="bc-table">
-                    <thead><tr><th>Quarter</th><th class="num">Promoter %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Public %</th></tr></thead>
-                    <tbody>${r.hist.slice(0, 8).map(q => `<tr><td>${BC.esc(q[0])}</td><td class="num">${BC.finite(q[1]) ? BC.fmt(q[1], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[2]) ? BC.fmt(q[2], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[3]) ? BC.fmt(q[3], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[4]) ? BC.fmt(q[4], 2) + '%' : '—'}</td></tr>`).join('')}</tbody>
+                     <thead><tr><th>Quarter</th><th>Filed</th><th class="num">Promoter %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Public %</th><th>Evidence</th></tr></thead>
+                     <tbody>${r.hist.slice(0, 8).map(q => { const xurl = typeof q[10] === 'string' && /^https:\/\/nsearchives\.nseindia\.(?:com|in)\//.test(q[10]) ? q[10] : ''; return `<tr><td>${BC.esc(q[0])}</td><td>${BC.esc(typeof q[8] === 'string' ? q[8] : 'Archive')}</td><td class="num">${BC.finite(q[1]) ? BC.fmt(q[1], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[2]) ? BC.fmt(q[2], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[3]) ? BC.fmt(q[3], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[4]) ? BC.fmt(q[4], 2) + '%' : '—'}</td><td>${xurl ? `<a href="${BC.esc(xurl)}" target="_blank" rel="noopener noreferrer">NSE XBRL ↗</a>` : 'Historical archive'}</td></tr>`; }).join('')}</tbody>
                   </table></div>
                 </td></tr>` : ''}`;
               }).join('')}
