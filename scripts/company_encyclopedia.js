@@ -226,11 +226,11 @@
           })).filter(x=>!x.flagged);
           if(rows.length) choices.push({basis,rows,kind:d.kind});
         }
-        choices.sort((a,b)=>b.rows[0].year-a.rows[0].year || Number(b.basis==='consolidated')-Number(a.basis==='consolidated'));
+        choices.sort((a,b)=>Math.max(...b.rows.map(r=>r.year))-Math.max(...a.rows.map(r=>r.year)) || Number(b.basis==='consolidated')-Number(a.basis==='consolidated'));
         return choices[0] ? {...choices[0], source:url, years:d.years.length} : null;
       } catch { return null; }
     }));
-    const found = attempts.filter(Boolean).sort((a,b)=>b.rows[0].year-a.rows[0].year || Number(b.source.startsWith('./'))-Number(a.source.startsWith('./')))[0] || null;
+    const found = attempts.filter(Boolean).sort((a,b)=>Math.max(...b.rows.map(r=>r.year))-Math.max(...a.rows.map(r=>r.year)) || Number(b.source.startsWith('./'))-Number(a.source.startsWith('./')))[0] || null;
     cache.set(sym,found);
     return found;
   }
