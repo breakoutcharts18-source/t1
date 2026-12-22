@@ -59,7 +59,7 @@ jobs:
       - run: python3 scripts/test_eod.py
       - run: python3 scripts/test_prepare_eod.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs
-      - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js
+      - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js
       - run: node scripts/test_upgrade.cjs
       - run: node scripts/test_genesis.cjs
       - name: Verify aggregate reports contain no raw price or secret leak
@@ -108,6 +108,9 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html _site/index.html
+          mkdir -p _site/scripts
+          cp scripts/company_encyclopedia.js _site/scripts/company_encyclopedia.js
+          sed -i 's#</body>#<script src="./scripts/company_encyclopedia.js" defer></script></body>#' _site/index.html
           if [ -d data ]; then cp -a data/. _site/data/; fi
           if [ -f manifest.webmanifest ]; then cp manifest.webmanifest _site/manifest.webmanifest; fi
           if [ -f sw.js ]; then cp sw.js _site/sw.js; fi
