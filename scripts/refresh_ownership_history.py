@@ -28,7 +28,7 @@ def fetch(url: str, limit: int = 120_000_000) -> bytes:
     return b
 
 def parse_archive(raw: str) -> dict[str, dict[str, list[Any]]]:
-    rd = csv.DictReader(io.StringIO(raw.lstrip("\\ufeff")))
+    rd = csv.DictReader(io.StringIO(raw.lstrip("\ufeff")))
     required = {"ticker", "period", "promoter_pct", "fii_pct", "dii_pct"}
     headers = {str(x).strip() for x in (rd.fieldnames or [])}
     if not required.issubset(headers) or "noninst_pct" not in headers and "public_pct" not in headers:
@@ -42,7 +42,7 @@ def parse_archive(raw: str) -> dict[str, dict[str, list[Any]]]:
         # Upstream archive uses YYYY-MM (not YYYY-MM-DD). Convert month to
         # the actual calendar quarter end before canonicalizing the history.
         try:
-            if __import__("re").fullmatch(r"20\\d{2}-(?:03|06|09|12)", raw_period):
+            if __import__("re").fullmatch(r"20\d{2}-(?:03|06|09|12)", raw_period):
                 year, month = map(int, raw_period.split("-"))
                 qe = dt.date(year, month, {3:31, 6:30, 9:30, 12:31}[month]).isoformat()
             else:
@@ -87,7 +87,7 @@ def parse_archive(raw: str) -> dict[str, dict[str, list[Any]]]:
                     except ValueError: pass
             filename=str(row.get("source_filename") or "").strip()
             filing_url=("https://www.bseindia.com/xml-data/corpfiling/AttachHis/"+filename
-                        if __import__("re").fullmatch(r"SHP_[A-Za-z0-9_-]{1,80}\\.xml",filename) else "")
+                        if __import__("re").fullmatch(r"SHP_[A-Za-z0-9_-]{1,80}\.xml",filename) else "")
             out.setdefault(sym,{})[qe]=[qe,promoter,fii,dii,other,None,None,pledge,filed,None,filing_url]
     if not out: raise ValueError("archive contained no valid ownership rows")
     return out
