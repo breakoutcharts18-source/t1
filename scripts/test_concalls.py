@@ -18,6 +18,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(report['goals']),1)
         self.assertEqual(report['goals'][0]['page'],2)
         self.assertEqual([x['topic'] for x in report['evidence']],['capacity','revenue'])
+        self.assertTrue(any('commissioned next year' in x['text'] for x in report['guidance']))
+        self.assertTrue(any('grow 15%' in x['text'] for x in report['guidance']))
     def test_index(self):
         key='555555_'+'a'*36
         row={'code':'555555','id':key,'date':DAY,'quarter':'Q1 FY27','pdf':'a'*36+'.pdf'}
