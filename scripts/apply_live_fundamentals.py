@@ -53,6 +53,7 @@ s = s.replace("e('p','MCapital industry aggregates · Not mapped to the terminal
               "e('p','Third-party industry aggregates; fallback only, not verified NSE sector mapping.','qMeta')")
 s = s.replace("' · MCapital export':' · Source-linked snapshot'", "' · Third-party baseline':' · Source-linked snapshot'")
 s = s.replace("'MCapital export'", "'Third-party baseline'")
+s = s.replace('MCapital baseline', 'third-party market metrics')
 s = s.replace('MCapital', 'Third-party baseline')
 s = s.replace('https://mcapital.in/tools/financial-market-data-downloader', 'https://mcapital.in/tools/financial-market-data-downloader')
 s = s.replace("No matching NSE record in the MCapital snapshot (6 Oct–13 Dec 2026).",
@@ -105,8 +106,14 @@ hydrate = r"""
       if(holding&&row[8]==null)row[8]=holding[1]??null;
       m[sym]=row;
     }
+    const qMerged={...(baseline.q||{})};
+    for(const [sym,liveRows] of Object.entries(qOut)){
+      const byPeriod=new Map((qMerged[sym]||[]).filter(r=>Array.isArray(r)&&r[0]).map(r=>[String(r[0]),r]));
+      for(const row of liveRows)if(Array.isArray(row)&&row[0])byPeriod.set(String(row[0]),row);
+      qMerged[sym]=[...byPeriod.values()].sort((a,b)=>String(b[0]).localeCompare(String(a[0]))).slice(0,20);
+    }
     mcFull={
-      q:{...(baseline.q||{}),...qOut},
+      q:qMerged,
       h:{...(baseline.h||{}),...h},
       m,
       p:baseline.p||{},
