@@ -109,17 +109,22 @@ def adjust(payload, records):
                 if prev is None or not (0 < e["factor"] < prev):
                     unresolved.append({**e,"reason":"Dividend amount cannot be converted to a valid theoretical ex-date factor"})
                     continue
-                multiplier = prev / (prev - e["factor"])
-            else: multiplier = float(e["factor"])
-            if not math.isfinite(multiplier) or multiplier <= 0 or multiplier > 1000:
+                price_multiplier = prev / (prev - e["factor"])
+                volume_multiplier = 1.0
+            else:
+                price_multiplier = float(e["factor"])
+                volume_multiplier = float(e["factor"])
+            if not math.isfinite(price_multiplier) or price_multiplier <= 0 or price_multiplier > 1000:
                 unresolved.append({**e,"reason":"Invalid adjustment multiplier"}); continue
-            events_for.setdefault(e["ex_date"], []).append(multiplier)
+            events_for.setdefault(e["ex_date"], []).append((price_multiplier, volume_multiplier))
             applied += 1
         out = []
         for row in rows:
             day,o,h,l,c,v = row
-            multiplier = math.prod(x for ex, fs in events_for.items() if day < ex for x in fs)
-            out.append([day,o/multiplier,h/multiplier,l/multiplier,c/multiplier,v*multiplier])
+            prior = [pair for ex, fs in events_for.items() if day < ex for pair in fs]
+            price_factor = math.prod(pair[0] for pair in prior)
+            volume_factor = math.prod(pair[1] for pair in prior)
+            out.append([day,o/price_factor,h/price_factor,l/price_factor,c/price_factor,v*volume_factor])
         adjusted[symbol] = out
     result = dict(payload)
     result["raw_data"] = raw_data
