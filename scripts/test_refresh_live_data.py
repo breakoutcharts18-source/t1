@@ -255,7 +255,11 @@ const storyRecords=new Map();
              "https://evil.example.com/x.xml"],
             ["bad-date", 10, 20, 30, 40],
         ], "2026-12-22")
+        # Invalid source URLs are stripped, but valid quarterly ownership
+        # figures must survive so one bad link cannot erase the filing.
         self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0:5], ["2026-09-30", 10, 20, 30, 40])
+        self.assertEqual(rows[0][8], "2026-10-19")
         self.assertEqual(rows[0][10], "")
 
     def test_parse_pledge_csv(self):
