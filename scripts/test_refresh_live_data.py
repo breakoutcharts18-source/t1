@@ -168,6 +168,41 @@ class TestRefreshLiveData(unittest.TestCase):
             self.assertEqual([row[0] for row in result["h"]["ABC"]], qes)
             self.assertEqual(result["h"]["ABC"][0][2], 10.0)
 
+
+    def test_parse_fund_statement_doc_preserves_full_reported_components_and_provenance(self):
+        doc = {
+            "ABC": {
+                "n": "ABC Limited", "qe": "2026-09-30", "nat": "Consolidated",
+                "filed": "30-Oct-2026 21:32:55",
+                "x": "https://nsearchives.nseindia.com/corporate/ixbrl/TEST.html",
+                "finco": False, "sh": 1000000,
+                "q": {"rev": 1000, "op": 200, "pat": 100, "pbt": 130, "eps": 5.5,
+                      "oi": 10, "fin": 20, "dep": 10, "exc": 2, "tax": 30,
+                      "s": "2026-07-01", "e": "2026-09-30"},
+                "ytd": {"rev": 1800, "pat": 180, "e": "2026-09-30"},
+                "fy": {"rev": 4000, "op": 700, "pat": 350, "eps": 18.0, "e": "2026-03-31"},
+                "ttm": {"rev": 3900, "pat": 340, "eps": 17.5},
+                "qs": [{"e": "2026-06-30", "rev": 800, "op": 150, "pat": 80}],
+                "revision_history": [{"filed": "02-Nov-2026 10:00:00", "type": "Revision",
+                                      "remarks": "Correction", "x": "https://nsearchives.nseindia.com/corporate/ixbrl/REV.html"}]
+            }
+        }
+        got = R.parse_fund_statement_doc(doc, "2026-12-20")["ABC"]
+        self.assertEqual(got["quarter"]["pbt"], 130.0)
+        self.assertEqual(got["quarter"]["oi"], 10.0)
+        self.assertEqual(got["latest_full_year"]["rev"], 4000.0)
+        self.assertEqual(got["quarterly_history"][0]["e"], "2026-06-30")
+        self.assertEqual(got["filed_date"], "2026-10-30")
+        self.assertEqual(got["revision_history"][0]["submission_type"], "Revision")
+        self.assertTrue(got["revision_history_available"])
+        self.assertNotIn("balance_sheet", got)
+        self.assertNotIn("cash_flow", got)
+
+    def test_parse_fund_statement_doc_rejects_unverified_filing_links(self):
+        doc = {"ABC": {"qe": "2026-09-30", "nat": "Standalone", "filed": "30-Oct-2026",
+                       "x": "https://evil.example.com/TEST.html", "q": {"rev": 10, "pat": 1}}}
+        self.assertEqual(R.parse_fund_statement_doc(doc, "2026-12-20"), {})
+
     def test_parse_pledge_csv(self):
         txt = "symbol,date,promoter_pct,pledged_pct_of_promoter,pledged_pct_of_total\n360ONE,2026-09-30,6.18,12.5,0.77\n"
         out = R.parse_pledge_csv(txt, "2026-12-20")
