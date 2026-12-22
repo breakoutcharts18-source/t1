@@ -16,3 +16,8 @@ assert.equal(rows.length,2);assert.equal(deals(rows,'2026-12-01','2026-12-15')[0
 const unclassified={date:'2026-12-21',symbol:'ABC',investor:'Disclosed Client',classification:'Unclassified disclosed client',side:'buy',valueCr:1.25,exchange:'NSE',dealType:'BULK'};
 const accepted=mergeDeals(unclassified);
 assert.equal(accepted.length,1);assert.equal(accepted[0].classification,'Unclassified disclosed client');assert.equal(accepted[0].dealType,'BULK');
+
+// Same investor/date/side can legitimately have separate BULK and BLOCK disclosures.
+const bulk={date:'2026-12-21',symbol:'ABC',investor:'Fund A',side:'buy',quantity:100,price:10,valueCr:0.001,exchange:'NSE',dealType:'BULK'};
+const block={...bulk,dealType:'BLOCK',quantity:200,valueCr:0.002};
+assert.equal(mergeDeals(bulk,block,{...bulk}).length,2,'only exact duplicate disclosures should collapse');
