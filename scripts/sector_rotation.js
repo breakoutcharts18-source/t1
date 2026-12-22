@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  let state = { metric: 'r21', sortKey: 'r21', sortDir: -1, selectedSector: '', quadrantFilter: 'all' };
+  let state = { metric: 'r21', sortKey: 'r21', sortDir: -1, selectedSector: '', quadrantFilter: 'all', matrixMode: 'grid' };
 
   function tileColor(val, metric) {
     const dark = document.documentElement.dataset.theme === 'dark';
@@ -147,6 +147,8 @@
       return state.sortDir * (va - vb);
     });
     const activeSector = allSectors.find(g => g.name === state.selectedSector) || sorted[0] || null;
+    const rrgSectors = allSectors.filter(g => Array.isArray(g.trail) && g.trail.length >= 2);
+    const matrixSorted = state.matrixMode === 'clusters' ? [...allSectors].sort((a,b) => ['Leading','Improving','Weakening','Lagging'].indexOf(a.quadrant)-['Leading','Improving','Weakening','Lagging'].indexOf(b.quadrant) || a.rank-b.rank) : allSectors;
     const qCounts = { Leading: 0, Improving: 0, Weakening: 0, Lagging: 0 };
     for (const g of allSectors) qCounts[g.quadrant]++;
     const metricLabels = { r1: '1D Median %', r5: '5D Median %', r21: '21D Median %', r63: '63D Median %', rs: 'Median RS', above50: '% Above 50 DMA' };
@@ -167,7 +169,7 @@
         <div>
           <div class="bc-eyebrow">Market Structure ${snap.isDemo ? '· Sample groups' : '· ' + BC.esc(snap.latest)}</div>
           <h1>Sector Rotation &amp; RS Rankings</h1>
-          <p class="bc-sub">Cross-sectional sector performance, JdK-inspired RS-Ratio vs RS-Momentum rotation trails (10/5/0 sessions), and internal SMA breadth across ${snap.universe.count} active symbols.</p>
+          <p class="bc-sub">Cross-sectional industry-group rankings, historical 1W/1M/3M/6M rank movement, weekly RS-Ratio vs RS-Momentum trails, and internal SMA breadth across ${snap.universe.count} active symbols.</p>
         </div>
         <div class="bc-head-actions">
           <button class="bc-btn" id="bcSecCsv">Export CSV</button>
@@ -194,7 +196,7 @@
             </div>
           </div>
           <div class="bc-heatmap">
-            ${allSectors.map(g => `<button class="bc-tile ${activeSector?.name === g.name ? 'selected' : ''}" style="${tileColor(g[state.metric], state.metric)}" data-sector="${BC.esc(g.name)}">
+            ${matrixSorted.map(g => `<button class="bc-tile ${activeSector?.name === g.name ? 'selected' : ''}" style="${tileColor(g[state.metric], state.metric)}" data-sector="${BC.esc(g.name)}">
               <div class="bc-tile-name">${BC.esc(g.name)}</div>
               <div class="bc-tile-val">${formatMetric(g, state.metric)}</div>
               <div class="bc-tile-meta"><span>${g.n} stocks</span><span>${BC.esc(g.quadrant)}</span></div>
@@ -207,7 +209,7 @@
             <h2>Relative Rotation Graph</h2>
             <span class="bc-panel-meta">10D → 5D → Today trail · click node</span>
           </div>
-          <div class="bc-svg-box">${rrgSVG(allSectors, activeSector?.name)}</div>
+          <div class="bc-svg-box">${rrgSVG(rrgSectors, activeSector?.name)}</div>
           <div class="bc-controls" style="margin-top:10px">
             ${['all', 'Leading', 'Improving', 'Weakening', 'Lagging'].map(q => `<button class="bc-btn sm ${state.quadrantFilter === q ? 'active' : ''}" data-qfilter="${q}">${q === 'all' ? 'All (' + allSectors.length + ')' : q + ' (' + qCounts[q] + ')'}</button>`).join('')}
           </div>
@@ -216,7 +218,7 @@
 
       <section class="bc-panel">
         <div class="bc-panel-head">
-          <h2>Market Intelligence — Sector Momentum &amp; Breadth</h2>
+          <h2>Industry Group Rankings &amp; Breadth</h2>
           <span class="bc-panel-meta">Click column to sort · click row to drill down</span>
         </div>
         <div class="bc-note info" style="margin-bottom:10px"><strong>Rotation formula (transparent):</strong> <code>RS-Ratio = 100 + 0.45·(63D−univ) + 0.55·(21D−univ)</code> · <code>RS-Mom = 100 + 0.40·(21D−univ) + 0.90·(5D−univ) − 0.15·(63D−univ)</code>. Benchmark is the active universe median (not official Nifty 50 TRI). Classifications reflect relative price strength, <em>not</em> institutional fund flows.</div>
@@ -319,6 +321,7 @@
       })() : ''}
     </div>`;
 
+    host.querySelectorAll('[data-matrix]').forEach(b => b.onclick = () => { state.matrixMode=b.dataset.matrix; render(host); });
     host.querySelectorAll('[data-hmetric]').forEach(b => b.onclick = () => { state.metric = b.dataset.hmetric; render(host); });
     host.querySelectorAll('[data-qfilter]').forEach(b => b.onclick = () => { state.quadrantFilter = b.dataset.qfilter; render(host); });
     host.querySelectorAll('[data-mfilter]').forEach(b => b.onclick = () => { state.memberFilter = b.dataset.mfilter; render(host); });
