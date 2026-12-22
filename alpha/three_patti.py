@@ -171,8 +171,9 @@ def scan_market(series, sessions, rs_by_symbol=None, eligible_symbols=None, limi
             continue
         if not raw or raw[-1][0] != latest or len(raw) < MIN_BARS:
             continue
-        dates = [r[0] for r in raw[-MIN_BARS:]]
-        if dates != sessions[-MIN_BARS:]:
+        recent = raw[-min(len(raw), 520):]
+        dates = [r[0] for r in recent]
+        if dates != sessions[-len(recent):]:
             continue
         eligible += 1
         result = inspect(raw, rs_by_symbol.get(symbol))
