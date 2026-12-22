@@ -110,7 +110,7 @@ TOPICS={
 }
 FORWARD=r"\b(?:expect\w*|guidance|guide|outlook|plan\w*|anticipat\w*|target\w*|aim\w*|intend\w*|will|going forward|on track|projected|we see|we believe|looking at|confident|hope|forecast|next (?:year|quarter)|likely)\b"
 def interpret(text,filed):
-    best={};goals=[];seen=set()
+    best={};goals=[];guidance=[];seen=set();guidance_seen=set()
     for page,who,parts in turns(text):
         # Map each sentence to the physical PDF page where it begins.
         offsets=[];pos=0
@@ -132,6 +132,15 @@ def interpret(text,filed):
             matches=[k for k,r in TOPICS.items() if re.search(r,s)]
             if not matches:continue
             category=matches[0]
+            # Keep attributable forward-looking management commentary even when
+            # it is not precise enough to qualify as a numeric comparable target.
+            # This prevents valid outlook, execution and risk guidance vanishing
+            # merely because it lacks a dated basis-specific number.
+            if fwd and category in ('guidance','capacity','revenue','margins','risks'):
+                key=(who,line)
+                if key not in guidance_seen:
+                    guidance_seen.add(key)
+                    guidance.append({'topic':category,'speaker':who,'page':offsets[idx][1],'text':line})
             if category in ('revenue','margins','guidance') and not fwd:continue
             if category=='guidance' and not re.search(r'growth|guidance|demand|order book|pipeline|volume|target',s):continue
             if category=='capacity' and not (fwd or re.search(r'\d|commerciali|commission|expan|construction',s)):continue
@@ -139,4 +148,4 @@ def interpret(text,filed):
             rank+=4*bool(re.search(r'\b(?:we (?:expect|aim|target|anticipate|plan)|our (?:guidance|target|aim)|guidance for|double.digit)\b',s))
             if category in best and rank<=best[category][0]:continue
             best[category]=(rank,{'topic':category,'speaker':who,'page':offsets[idx][1],'text':line})
-    return {'evidence':[v[1] for v in best.values()],'goals':goals[:5]}
+    return {'evidence':[v[1] for v in best.values()],'goals':goals[:5],'guidance':guidance[:12]}
