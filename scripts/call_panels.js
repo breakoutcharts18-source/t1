@@ -29,8 +29,10 @@ const callReview=(()=>{
       }
       const values=Object.values(data.companies).filter(Array.isArray);
       health=values.length+' companies · '+values.filter(a=>a.some(r=>r?.report?.evidence?.length)).length+
-        ' with direct excerpts · '+values.filter(a=>a.some(r=>r?.note)).length+' with third-party notes · '+
-        (data.retained?'saved ':'checked ')+data.checked.slice(0,10);
+        ' with direct excerpts · '+values.filter(a=>a.some(r=>r?.report?.ai?.version===1)).length+' with AI briefs · '+
+        values.filter(a=>a.some(r=>r?.note)).length+' with third-party notes · '+
+        (data.retained?'saved ':'checked ')+data.checked.slice(0,10)+
+        (data.ai_status?.status==='not_configured'?' · AI key not configured':'');
       return data;
     })();
     return indexTask;
@@ -120,6 +122,33 @@ const callReview=(()=>{
           return container;
         }
         if(primary)body.append(paint(primary.evidence,true));
+        const ai=item.report?.ai;
+        if(ai&&ai.version===1&&ai.source_sha256===item.report.sha){
+          const brief=e('details',undefined,'callAi');
+          brief.append(e('summary','AI research brief · '+(ai.model||'OpenAI')+' · source-verified transcript'));
+          brief.append(e('p',ai.summary,'reportSource'));
+          const groups=[
+            ['Positives','positives'],['Risks','risks'],['Capex & execution','execution'],
+            ['Management guidance','guidance'],['Analyst Q&A','qa'],['What to monitor','watchlist']
+          ];
+          for(const [label,key] of groups){
+            const entries=Array.isArray(ai[key])?ai[key]:[];
+            if(!entries.length)continue;
+            const block=e('div',undefined,'callAiGroup');
+            block.append(e('h4',label));
+            for(const item of entries){
+              const line=e('div',undefined,'callFact');
+              line.append(e('p',item.text));
+              if(Number.isInteger(item.page)&&item.page>0)
+                refLink(line,(item.speaker||'Transcript')+' · PDF p. '+item.page,kit.original(items[Number(picker.value)||0],sym)+'#page='+item.page);
+              block.append(line);
+            }
+            brief.append(block);
+          }
+          const stamp=e('p','Generated '+(ai.generated_at||'')+' · verify cited passages in the original transcript.','reportSource');
+          brief.append(stamp);
+          body.append(brief);
+        }
         const wait=e('p','Checking the research note…','reportSource');
         if(!primary)body.append(wait);
         const rows=await secondary(path,item);
