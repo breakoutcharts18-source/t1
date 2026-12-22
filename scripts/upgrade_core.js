@@ -243,7 +243,7 @@
         excess5:finite(g5)&&finite(periodStats.get(5))?g5-periodStats.get(5):NaN,
         excess21:finite(g21)&&finite(periodStats.get(21))?g21-periodStats.get(21):NaN,
         excess63:finite(g63)&&finite(periodStats.get(63))?g63-periodStats.get(63):NaN,
-        rs:med('x.rs'),above20:above(20),above50:above(50),above200:above(200),
+        rs:median(members.map(m=>m.x.rs)),above20:above(20),above50:above(50),above200:above(200),
         adv,dec,pctAdv:adv/members.length*100,
         breakoutCount:members.filter(m=>m.x.triggered||m.x.ready||m.x.vcp).length,
         near52Count:members.filter(m=>finite(m.x.near)&&m.x.near>=-5).length,
