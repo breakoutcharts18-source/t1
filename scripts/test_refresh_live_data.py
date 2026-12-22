@@ -136,7 +136,8 @@ class TestRefreshLiveData(unittest.TestCase):
     def test_live_hydrator_refreshes_shared_snapshot_reference(self):
         source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
         self.assertIn('baseline_path = p.parent / "data" / "company-metrics-baseline.json"', source)
-        self.assertIn('q:{...(baseline.q||{}),...qOut}', source)
+        self.assertIn('const qMerged={...(baseline.q||{})}', source)
+        self.assertIn('byPeriod.set(String(row[0]),row)', source)
         self.assertIn('h:{...(baseline.h||{}),...h}', source)
         self.assertIn('p:baseline.p||{}', source)
         self.assertIn('s:baseline.s||{}', source)
