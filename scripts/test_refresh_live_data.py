@@ -236,6 +236,28 @@ const storyRecords=new Map();
                        "x": "https://evil.example.com/TEST.html", "q": {"rev": 10, "pat": 1}}}
         self.assertEqual(R.parse_fund_statement_doc(doc, "2026-12-20"), {})
 
+
+    def test_normalize_ownership_history_parses_legacy_csv_and_deduplicates_period(self):
+        raw = "2026-09-30,6.18,53.97,23.67,16.18,,,,2026-10-19,18.41,https://nsearchives.nseindia.com/corporate/xbrl/SHP_1741965_19102026071436_WEB.xml"
+        structured = ["2026-09-30", 6.18, 53.97, 23.67, 16.18, None, None, None,
+                      "2026-10-19", 18.41,
+                      "https://nsearchives.nseindia.com/corporate/xbrl/SHP_1741965_19102026071436_WEB.xml"]
+        rows = R.normalize_ownership_history([[raw], structured], "2026-12-22")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0:5], ["2026-09-30", 6.18, 53.97, 23.67, 16.18])
+        self.assertEqual(rows[0][8], "2026-10-19")
+        self.assertEqual(rows[0][9], 18.41)
+        self.assertTrue(rows[0][10].endswith("SHP_1741965_19102026071436_WEB.xml"))
+
+    def test_normalize_ownership_history_rejects_bad_period_and_url(self):
+        rows = R.normalize_ownership_history([
+            ["2026-10-01", 10, 20, 30, 40, None, None, None, "2026-10-19", 5,
+             "https://evil.example.com/x.xml"],
+            ["bad-date", 10, 20, 30, 40],
+        ], "2026-12-22")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][10], "")
+
     def test_parse_pledge_csv(self):
         txt = "symbol,date,promoter_pct,pledged_pct_of_promoter,pledged_pct_of_total\n360ONE,2026-09-30,6.18,12.5,0.77\n"
         out = R.parse_pledge_csv(txt, "2026-12-20")
