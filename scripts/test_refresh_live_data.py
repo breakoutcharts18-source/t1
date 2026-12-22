@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 import unittest
 import tempfile
+import json
+import subprocess
 from unittest.mock import patch
 from pathlib import Path
 
@@ -140,6 +142,30 @@ class TestRefreshLiveData(unittest.TestCase):
         self.assertIn('s:baseline.s||{}', source)
         self.assertIn("fundamentalsDate,baselineSource", source)
         self.assertNotIn("mcDate=d.holdings_qe", source)
+
+    def test_apply_script_exports_provider_baseline_without_losing_metrics(self):
+        script = Path(__file__).resolve().parent / "apply_live_fundamentals.py"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            page = root / "index.html"
+            page.write_text("""<script type="application/json" id="mcapitalData">{}</script>
+const qSeed={schema:"quarterly-v1",asOf:"2026-12-13",records:{}};
+const qRecords=new Map();
+const mcFull={"q":{"360ONE":[["2026-09-30",1144,300,7.36,677,59]]},"m":{"360ONE":["360 One Wam",51353.17,43.9,5.22,1.07,14,12,1.67,6.2,"mid"]},"p":{},"s":{},"i":[]};
+const mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='2026-12-13';
+const mcapitalData=JSON.parse(document.getElementById('mcapitalData').textContent);
+const a=e('a','MCapital');a.href=mcURL;
+const storySeed={};const storyRecords=new Map();
+</body></html>""", encoding="utf-8")
+            subprocess.run([sys.executable, str(script), str(page)], check=True, capture_output=True, text=True)
+            baseline = json.loads((root / "data" / "company-metrics-baseline.json").read_text(encoding="utf-8"))
+            self.assertEqual(baseline["asOf"], "2026-12-13")
+            self.assertEqual(baseline["m"]["360ONE"][1], 51353.17)
+            self.assertEqual(baseline["m"]["360ONE"][2], 43.9)
+            output = page.read_text(encoding="utf-8")
+            self.assertIn("let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};", output)
+            self.assertIn("company-metrics-baseline.json", output)
+            self.assertNotIn("MCapital", output)
 
     def test_refresh_fundamentals_merges_five_quarter_histories(self):
         qes = ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30", "2025-06-30", "2025-03-31", "2024-12-31", "2024-09-30", "2024-06-30", "2024-03-31", "2023-12-31"]
