@@ -109,6 +109,8 @@ def _event_tags(subject: str, text: str, link: str = "") -> list[str]:
     tags: list[str] = []
     if re.search(r"transcri(?:pt|bt)|con\s*call|conference call|earnings?\s*call|investor.{0,12}meet", blob):
         tags.append("earnings_call")
+    if re.search(r"investor.{0,20}present(?:ation|ed)|corporate presentation|analyst presentation", blob):
+        tags.append("investor_presentation")
     if re.search(r"financial results?|quarterly results?|earnings release|audited results?", blob):
         tags.append("financial_results")
     if re.search(r"dividend", blob):
