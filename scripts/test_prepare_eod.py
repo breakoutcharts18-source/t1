@@ -1,7 +1,7 @@
 import csv
 import io
 import unittest
-from prepare_eod import read_csv
+from prepare_eod import read_csv, reconcile_rows
 
 class PrepareEodTests(unittest.TestCase):
     def test_parses_eq_and_ignores_other_series(self):
