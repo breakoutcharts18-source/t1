@@ -22,6 +22,15 @@ if(process.env.EOD_REQUIRE_ADJUSTED==='1'){
  assert(input.adjusted===true&&input.adjustment_provenance&&input.adjustment_provenance.source==='NSE corporate-actions API','Adjusted EOD required; refusing to publish raw prices into RS indicators');
  assert(Number.isInteger(input.adjustment_provenance.events_received)&&Number.isInteger(input.adjustment_provenance.events_applied)&&Array.isArray(input.adjustment_provenance.unresolved_events),'Incomplete corporate-action audit provenance');
  assert(input.raw_data&&typeof input.raw_data==='object','Raw OHLCV archive must be preserved alongside adjusted bars');
+ for(const [symbol,rows] of Object.entries(input.data)){
+  const raw=input.raw_data[symbol];
+  assert(Array.isArray(raw)&&raw.length===rows.length,'Raw/adjusted history length mismatch: '+symbol);
+  for(let i=0;i<rows.length;i++){
+   assert(Array.isArray(raw[i])&&raw[i].length===6&&raw[i][0]===rows[i][0],'Raw/adjusted session mismatch: '+symbol);
+   assert([1,2,3,4,5].every(k=>Number.isFinite(raw[i][k])&&raw[i][k]>=0),'Invalid raw OHLCV: '+symbol);
+  }
+  assert(raw.at(-1).every((v,i)=>Math.abs(v-rows.at(-1)[i])<1e-8),'Latest raw and adjusted bar must be identical: '+symbol);
+ }
 }
 assert(typeof input.source==='string'&&input.source.trim()&&input.source.length<=120,'Explicit provider required');
 assert(input.data&&typeof input.data==='object'&&!Array.isArray(input.data),'Missing histories');
