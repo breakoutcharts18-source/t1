@@ -111,6 +111,40 @@
 
   const dossierCache = new Map();
   let liveFundamentalsPromise = null;
+  let liveEventsPromise = null;
+  async function loadCompanyEvents(sym) {
+    if (!liveEventsPromise) {
+      liveEventsPromise = (async () => {
+        try {
+          const response = await fetch('./data/live-events.json', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(12000)});
+          return response.ok ? await response.json() : null;
+        } catch { return null; }
+      })();
+    }
+    const payload = await liveEventsPromise;
+    const rows = Array.isArray(payload?.events) ? payload.events : [];
+    return {meta:payload, events:rows.filter(e => e.symbol === sym && Array.isArray(e.tags) &&
+      (e.tags.includes('earnings_call') || e.tags.includes('investor_presentation')))};
+  }
+
+  function concallMarkup(sym, eventData) {
+    const rows = eventData?.events || [];
+    const links = [
+      link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Screener company documents & concall area'),
+      link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements'),
+      link('https://www.bseindia.com/corporates/ann.html','BSE corporate announcements')
+    ];
+    const list = rows.length ? '<div class="encTableWrap"><table><thead><tr><th>Date</th><th>Document / notice</th><th>Type</th><th>Source</th></tr></thead><tbody>'+
+      rows.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).map(e=>{
+        const url = e.url && /^https:\/\//i.test(e.url) ? link(e.url,'Open filing / document') : '—';
+        const kind = e.tags.includes('investor_presentation') ? 'Investor presentation' : 'Concall / earnings call';
+        return '<tr><td>'+safe(e.date||'—')+'</td><td>'+safe(e.title||e.summary||'Exchange disclosure')+'</td><td>'+kind+'</td><td>'+url+'</td></tr>';
+      }).join('')+'</tbody></table></div>' : '<p class="encStatus unavailable">No matching concall or presentation notices were found in the currently indexed exchange-event window.</p>';
+    const checked = eventData?.meta?.checked_at_utc || 'timestamp unavailable';
+    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event index · refreshed '+safe(checked)+' · '+rows.length+' matching notices</span></div>'+
+      '<div class="encLinks">'+links.join('')+'</div>'+list+
+      '<p class="encMeta">This is a filing/notice index, not a transcript archive. A notice is not proof that a transcript or recording is available. Open the source document and verify the reporting period. Historical coverage depends on the upstream event feed.</p>';
+  }
   async function loadDossier(sym) {
     if (dossierCache.has(sym)) return dossierCache.get(sym);
     if (!liveFundamentalsPromise) {
@@ -231,11 +265,11 @@
     const id = ++loadId;
     pane.dataset.rendered = '';
     pane.innerHTML = `<div class="encIntro"><strong>${safe(sym)} · Company Fundamentals Encyclopedia</strong><span class="encMeta">Loading available annual statements and assembling source-linked sections…</span></div>`;
-    const [record, dossier] = await Promise.all([annual(sym), loadDossier(sym)]);
+    const [record, dossier, eventData] = await Promise.all([annual(sym), loadDossier(sym), loadCompanyEvents(sym)]);
     if (id !== loadId || currentSymbol() !== sym || pane.hidden) return;
     const name = $('rightSymbol')?.textContent?.trim() || sym;
     const links = `<div class="encLinks">${link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Company financial profile')}${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE ownership filings')}${link('https://www.tradingview.com/symbols/NSE-'+encodeURIComponent(sym)+'/','Chart & market overview')}</div>`;
-    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
+    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><div class="encManagement">'+concallMarkup(sym,eventData)+'</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
     pane.dataset.rendered = sym;
     const search = pane.querySelector('.encSearch');
     search.addEventListener('input', () => {
