@@ -59,7 +59,7 @@ jobs:
       - run: python3 scripts/test_refresh_live_data.py && python3 scripts/test_refresh_deals.py && python3 scripts/test_refresh_ownership_history.py
       - run: python3 scripts/test_eod.py
       - run: python3 scripts/test_prepare_eod.py
-      - run: python3 -m py_compile scripts/concalls.py scripts/call_reader.py && python3 scripts/test_concalls.py
+      - run: python3 -m py_compile scripts/concalls.py scripts/call_reader.py scripts/ai_research.py && python3 scripts/test_concalls.py && python3 scripts/test_ai_research.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs
       - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js
       - run: node scripts/test_upgrade.cjs
