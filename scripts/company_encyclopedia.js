@@ -231,9 +231,9 @@
           const parts = x[0].split(',');
           if (parts.length >= 5) x = parts;
         }
-        const rawDate = String(x[0] ?? '').replace(/[\\uFEFF\\u200B-\\u200D\\u2060]/g, '').trim();
-        const m = rawDate.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$/);
-        const period = m ? m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0') : rawDate.replace(/\\s+/g,' ');
+        const rawDate = String(x[0] ?? '').replace(/[\uFEFF\u200B-\u200D\u2060]/g, '').trim();
+        const m = rawDate.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+        const period = m ? m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0') : rawDate.replace(/\s+/g,' ');
         if (!period) return null;
         const number = v => v == null || String(v).trim()==='' || !Number.isFinite(Number(v)) ? null : Number(v);
         return [period,number(x[1]),number(x[2]),number(x[3]),number(x[4]),x[5]??null,x[6]??null,x[7]??null,String(x[8]||''),number(x[9]),String(x[10]||'')];
@@ -242,7 +242,7 @@
       for (const raw of dossier.ownership) {
         const row = normalizeOwnership(raw);
         if (!row) continue;
-        const key = row[0].replace(/[\\s\\u200B-\\u200D\\u2060]/g,'').toLowerCase();
+        const key = row[0].replace(/[\s\u200B-\u200D\u2060]/g,'').toLowerCase();
         const score = r => [r[1],r[2],r[3],r[4],r[8],r[9],r[10]].filter(v=>v!=null && v!=='').length;
         const prior = byPeriod.get(key);
         if (!prior || score(row)>score(prior)) byPeriod.set(key,row);
