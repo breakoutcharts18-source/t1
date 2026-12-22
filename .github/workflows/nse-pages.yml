@@ -155,7 +155,7 @@ jobs:
           timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
 
       - name: Install public BSE deal adapter
-        run: python3 -m pip install --disable-pip-version-check bseindia==1.0.0
+        run: python3 -m pip install --disable-pip-version-check bseindia==1.0.0 || echo '::warning::BSE adapter install unavailable; NSE ingestion remains active.'
       - name: Refresh official NSE bulk and block deal history
         shell: bash
         run: |
