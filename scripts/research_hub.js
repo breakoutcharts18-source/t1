@@ -310,7 +310,7 @@
       : '';
     const hTable = hRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
       <thead><tr><th>Quarter</th><th class="num">Prom. %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Retail / Other %</th><th>Filing</th></tr></thead>
-      <tbody>${hRows.slice(0, 6).map(r => {
+      <tbody>${hRows.map(r => {
         const source = safeUrl(r[10]);
         return `<tr><td>${BC.esc(r[0])}</td><td class="num">${BC.fmt(r[1], 2)}</td><td class="num">${BC.fmt(r[2], 2)}</td><td class="num">${BC.fmt(r[3], 2)}</td><td class="num">${BC.fmt(r[4], 2)}</td><td>${source ? `<a href="${BC.esc(source)}" target="_blank" rel="noopener noreferrer">NSE ↗</a>` : '—'}</td></tr>`;
       }).join('')}</tbody>
