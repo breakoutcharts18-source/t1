@@ -24,5 +24,22 @@ class PrepareEodTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_csv(out.getvalue(), "2026-12-18")
 
+
+    def test_official_mirror_parity_requires_exact_prices(self):
+        official = {"ABC":["2026-12-18",100,105,99,103,1000],
+                    "XYZ":["2026-12-18",50,52,49,51,2000]}
+        mirror = {k:list(v) for k,v in official.items()}
+        report = reconcile_rows(official, mirror)
+        self.assertEqual(report["status"], "exact_match")
+        self.assertEqual(report["symbols_compared"], 2)
+        mirror["XYZ"][4] = 50
+        with self.assertRaisesRegex(ValueError, "price mismatches"):
+            reconcile_rows(official, mirror)
+
+    def test_official_mirror_parity_requires_symbol_overlap(self):
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            reconcile_rows({"A":["2026-12-18",1,1,1,1,1]},
+                           {"B":["2026-12-18",1,1,1,1,1]})
+
 if __name__ == "__main__":
     unittest.main()
