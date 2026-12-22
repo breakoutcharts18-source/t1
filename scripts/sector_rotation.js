@@ -221,7 +221,7 @@
           <h2>Industry Group Rankings &amp; Breadth</h2>
           <span class="bc-panel-meta">Click column to sort · click row to drill down</span>
         </div>
-        <div class="bc-note info" style="margin-bottom:10px"><strong>Rotation formula (approximate, transparent):</strong> <code>RS-Ratio = 100 + 0.45·(63D−univ) + 0.55·(21D−univ)</code> · <code>RS-Mom = 100 + 0.40·(21D−univ) + 0.90·(5D−univ) − 0.15·(63D−univ)</code>. Benchmark is the active universe median (not official Nifty 50 TRI). Classifications reflect relative price strength, <em>not</em> institutional fund flows.</div>
+        <div class="bc-note info" style="margin-bottom:10px"><strong>How to read:</strong> Positive rank change means the group climbed the rankings; negative means it fell. Historical ranks are recalculated from constituent EOD bars at each past session, requiring at least three constituents. Group return/RS aggregates use the median to reduce single-stock outlier influence. RRG is an approximate cross-sectional relative-strength model, not an official Nifty sector index or fund-flow measure. <strong>Rotation formula:</strong> <code>RS-Ratio = 100 + 0.45·(63D−univ) + 0.55·(21D−univ)</code> · <code>RS-Mom = 100 + 0.40·(21D−univ) + 0.90·(5D−univ) − 0.15·(63D−univ)</code>. Benchmark is the active universe median (not official Nifty 50 TRI). Classifications reflect relative price strength, <em>not</em> institutional fund flows.</div>
         <div class="bc-table-wrap">
           <table class="bc-table">
             <thead><tr>
