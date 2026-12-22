@@ -112,6 +112,20 @@
   const dossierCache = new Map();
   let liveFundamentalsPromise = null;
   let liveEventsPromise = null;
+  let liveConcallIndexPromise = null;
+  async function loadConcallIndex(sym) {
+    if (!liveConcallIndexPromise) {
+      liveConcallIndexPromise = (async () => {
+        try {
+          const response = await fetch('./data/concall-index.json', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(15000)});
+          return response.ok ? await response.json() : null;
+        } catch { return null; }
+      })();
+    }
+    const payload = await liveConcallIndexPromise;
+    const companies = payload?.companies && typeof payload.companies === 'object' ? payload.companies : {};
+    return {meta:payload, calls:Array.isArray(companies[sym]) ? companies[sym] : []};
+  }
   async function loadCompanyEvents(sym) {
     if (!liveEventsPromise) {
       liveEventsPromise = (async () => {
@@ -127,23 +141,34 @@
       (e.tags.includes('earnings_call') || e.tags.includes('investor_presentation')))};
   }
 
-  function concallMarkup(sym, eventData) {
+  function concallMarkup(sym, eventData, callData) {
     const rows = eventData?.events || [];
+    const calls = callData?.calls || [];
+    const transcriptRows = calls.map(c => {
+      const report = c.report && typeof c.report === 'object' ? c.report : null;
+      const pdf = report?.pdf || ('https://www.bseindia.com/xml-data/corpfiling/Attach'+(c.bucket === 'Live' ? 'Live' : 'His')+'/'+encodeURIComponent(c.file || ''));
+      const evidence = Array.isArray(report?.evidence) ? report.evidence : [];
+      const goals = Array.isArray(report?.goals) ? report.goals : [];
+      const summary = evidence.slice(0,4).map(x => safe(x.topic || x.text || '')).filter(Boolean).join(' · ');
+      const targets = goals.slice(0,3).map(x => safe([x.metric,x.span,x.low!=null?x.low+'–'+x.high:''].filter(Boolean).join(' '))).filter(Boolean).join(' · ');
+      return '<tr><td>'+safe(c.date||'—')+'</td><td>'+safe(c.period||'Earnings call')+'</td><td>'+ (report ? '<span class="encStatus partial">Transcript indexed</span>' : '<span class="encStatus unavailable">Transcript link only</span>') +'</td><td>'+link(pdf, report?'Open source transcript PDF':'Open exchange PDF')+(summary?'<div class="encMeta">'+summary+'</div>':'')+(targets?'<div class="encMeta">Management targets: '+targets+'</div>':'')+'</td></tr>';
+    }).join('');
     const links = [
       link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Screener company documents & concall area'),
       link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements'),
       link('https://www.bseindia.com/corporates/ann.html','BSE corporate announcements')
     ];
-    const list = rows.length ? '<div class="encTableWrap"><table><thead><tr><th>Date</th><th>Document / notice</th><th>Type</th><th>Source</th></tr></thead><tbody>'+
-      rows.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).map(e=>{
+    const eventList = rows.length ? '<div class="encTableWrap"><table><thead><tr><th>Date</th><th>Document / notice</th><th>Type</th><th>Source</th></tr></thead><tbody>'+
+      rows.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).map(e=>{
         const url = e.url && /^https:\/\//i.test(e.url) ? link(e.url,'Open filing / document') : '—';
-        const kind = e.tags.includes('investor_presentation') ? 'Investor presentation' : 'Concall / earnings call';
+        const kind = e.tags.includes('investor_presentation') ? 'Investor presentation' : 'Concall notice';
         return '<tr><td>'+safe(e.date||'—')+'</td><td>'+safe(e.title||e.summary||'Exchange disclosure')+'</td><td>'+kind+'</td><td>'+url+'</td></tr>';
-      }).join('')+'</tbody></table></div>' : '<p class="encStatus unavailable">No matching concall or presentation notices were found in the currently indexed exchange-event window.</p>';
-    const checked = eventData?.meta?.checked_at_utc || 'timestamp unavailable';
-    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event index · refreshed '+safe(checked)+' · '+rows.length+' matching notices</span></div>'+
-      '<div class="encLinks">'+links.join('')+'</div>'+list+
-      '<p class="encMeta">This is a filing/notice index, not a transcript archive. A notice is not proof that a transcript or recording is available. Open the source document and verify the reporting period. Historical coverage depends on the upstream event feed.</p>';
+      }).join('')+'</tbody></table></div>' : '<p class="encStatus unavailable">No recent matching exchange notices in the event feed.</p>';
+    const transcripts = transcriptRows ? '<h4>Actual transcript archive · '+calls.length+' calls</h4><div class="encTableWrap"><table><thead><tr><th>Date</th><th>Period</th><th>Evidence</th><th>Source / extracted insights</th></tr></thead><tbody>'+transcriptRows+'</tbody></table></div>' : '<p class="encStatus unavailable">No transcript records were returned for this company by the public transcript index.</p>';
+    const checked = eventData?.meta?.checked_at_utc || callData?.meta?.checked || 'timestamp unavailable';
+    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event refresh '+safe(checked)+' · '+rows.length+' recent notices · '+calls.length+' historical call records</span></div>'+
+      '<div class="encLinks">'+links.join('')+'</div>'+transcripts+'<h4>Recent exchange notices & presentations</h4>'+eventList+
+      '<p class="encMeta">Transcript records link to the source PDF. Extracted management evidence and targets are shown only where issuer and quarter attribution checks pass. Exchange notices are not treated as transcripts. Coverage depends on public source availability and refresh success.</p>';
   }
   async function loadDossier(sym) {
     if (dossierCache.has(sym)) return dossierCache.get(sym);
@@ -159,8 +184,17 @@
       if (!data) return null;
       const statement = data?.statements?.[sym] || null;
       const ownership = Array.isArray(data?.h?.[sym]) ? data.h[sym] : [];
-      if (!statement && !ownership.length) return null;
-      return {statement, ownership, checkedAt:data.checked_at_utc || '', sourceUpdated:data.updated || '', source:data.source || 'NSE XBRL filing feed'};
+      const compact = Array.isArray(data?.q?.[sym]) ? data.q[sym] : [];
+      const quarterly = compact.map(r => Array.isArray(r) ? ({e:r[0],rev:r[1],pat:r[2],eps:r[3],op:r[4],opm:r[5]}) : null).filter(r=>r && r.e);
+      if (!statement && !ownership.length && !quarterly.length) return null;
+      const mergedStatement = statement ? {...statement} : null;
+      if (mergedStatement) {
+        const byPeriod = new Map();
+        for (const r of [...(mergedStatement.quarterly_history||[]), ...quarterly]) if (r?.e) byPeriod.set(String(r.e),r);
+        if (mergedStatement.period_end && mergedStatement.quarter) byPeriod.set(String(mergedStatement.period_end),{...mergedStatement.quarter,e:mergedStatement.period_end});
+        mergedStatement.quarterly_history = [...byPeriod.values()].sort((a,b)=>String(b.e).localeCompare(String(a.e))).slice(0,20);
+      }
+      return {statement:mergedStatement, ownership, quarterly, checkedAt:data.checked_at_utc || '', sourceUpdated:data.updated || '', source:data.source || 'NSE XBRL filing feed'};
     });
     dossierCache.set(sym, promise);
     return promise;
@@ -216,7 +250,7 @@
       extra = `<p>${safe(description)}</p><p class="encMeta">${safe(st.reporting_basis)} · Filed ${safe(st.filed_at||st.filed_date)} · Period ended ${safe(st.period_end)} · Source-reported values</p><div class="encTableWrap"><table><thead><tr><th>Period</th>${metrics.map(m=>`<th>${m[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(([label,obj])=>`<tr><td>${safe(label)}</td>${metrics.map(m=>`<td>${money(obj[m[1]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Blank values were not supplied; they are not treated as zero. This is the reported P&amp;L extract, not a substitute for the complete audited statements.</p><p>${link(st.xbrl_url,'Open original NSE XBRL filing')} · ${safe(st.source||'NSE XBRL')}</p>`;
       status = 'NSE XBRL data';
     } else if (letter === 'Q' && dossier?.statement) {
-      const st = dossier.statement, all = [...(st.quarterly_history||[]), {...(st.quarter||{}),e:st.period_end}].filter(x=>x.e).sort((a,b)=>b.e.localeCompare(a.e));
+      const st = dossier.statement || {}, all = (st.quarterly_history||dossier?.quarterly||[]).filter(x=>x.e).sort((a,b)=>String(b.e).localeCompare(String(a.e)));
       const money = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
       extra = `<p>${safe(description)}</p><p class="encMeta">${safe(st.reporting_basis)} · ${all.length} quarters in current source record</p><div class="encTableWrap"><table><thead><tr><th>Quarter ended</th><th>Revenue</th><th>Operating profit</th><th>PBT</th><th>PAT</th><th>EPS</th></tr></thead><tbody>${all.map(x=>`<tr><td>${safe(x.e)}</td><td>${money(x.rev)}</td><td>${money(x.op)}</td><td>${money(x.pbt)}</td><td>${money(x.pat)}</td><td>${money(x.eps)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Only the latest quarter has a direct filing URL in this feed.</p>${link(st.xbrl_url,'Open latest NSE XBRL filing')}`;
       status = 'Quarterly filing history';
@@ -291,11 +325,11 @@
     const id = ++loadId;
     pane.dataset.rendered = '';
     pane.innerHTML = `<div class="encIntro"><strong>${safe(sym)} · Company Fundamentals Encyclopedia</strong><span class="encMeta">Loading available annual statements and assembling source-linked sections…</span></div>`;
-    const [record, dossier, eventData] = await Promise.all([annual(sym), loadDossier(sym), loadCompanyEvents(sym)]);
+    const [record, dossier, eventData, callData] = await Promise.all([annual(sym), loadDossier(sym), loadCompanyEvents(sym), loadConcallIndex(sym)]);
     if (id !== loadId || currentSymbol() !== sym || pane.hidden) return;
     const name = $('rightSymbol')?.textContent?.trim() || sym;
     const links = `<div class="encLinks">${link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Company financial profile')}${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE ownership filings')}${link('https://www.tradingview.com/symbols/NSE-'+encodeURIComponent(sym)+'/','Chart & market overview')}</div>`;
-    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><div class="encManagement">${concallMarkup(sym,eventData)}</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
+    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><div class="encManagement">${concallMarkup(sym,eventData,callData)}</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
     pane.dataset.rendered = sym;
     const search = pane.querySelector('.encSearch');
     search.addEventListener('input', () => {
