@@ -5,7 +5,7 @@ M=importlib.util.module_from_spec(spec);spec.loader.exec_module(M)
 
 class T(unittest.TestCase):
  def test_archive_parse_and_validation(self):
-  csv="ticker,period,promoter_pct,fii_pct,dii_pct,public_pct,pledge_pct\nABC,2026-09-30,50,10,5,50,2\nBAD,2026-10-01,50,10,5,50,2\n"
+  csv="ticker,period,filing_date,submission_date,promoter_pct,fii_pct,dii_pct,public_pct,noninst_pct,total_shares,taxonomy,source_filename\nABC,2026-09,13-OCT-2026,14-OCT-2026,50,10,5,50,35,1000,x,SHP_12345_WEB.xml\nBAD,2026-10,13-OCT-2026,,50,10,5,50,35,1000,x,SHP_12346_WEB.xml\n"
   rows=M.parse_archive(csv)
   self.assertIn("ABC",rows)
   self.assertNotIn("BAD",rows)
@@ -34,7 +34,7 @@ class T(unittest.TestCase):
   self.assertIn("SHP_1741965_19102026071436_WEB.xml",rows[0][10])
 
  def test_rejects_inconsistent_promoter_public(self):
-  csv="ticker,period,promoter_pct,fii_pct,dii_pct,public_pct,pledge_pct\nABC,2026-09-30,50,10,5,20,2\n"
+  csv="ticker,period,promoter_pct,fii_pct,dii_pct,public_pct,noninst_pct\nABC,2026-09,50,10,5,20,95\n"
   with self.assertRaises(ValueError): M.parse_archive(csv)
 
 if __name__=="__main__":unittest.main()
