@@ -143,6 +143,7 @@ def main():
     start = min(r[0] for r in rows)
     end = max(r[0] for r in rows)
     actions = fetch_actions(start, end)
+    if not actions: raise ValueError('NSE corporate-actions API returned no records; refusing to mark raw prices adjusted')
     result = adjust(payload, actions)
     json.dump(result, open(target,"w",encoding="utf-8"), separators=(",",":"))
     print("Corporate actions:", result["adjustment_provenance"]["events_received"], "received;",
