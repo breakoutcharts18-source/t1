@@ -387,6 +387,73 @@ def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[list[Any
     return out
 
 
+def normalize_ownership_history(rows: Any, today: str) -> list[list[Any]]:
+    """Canonicalize ownership rows at ingestion and keep one validated row per quarter.
+
+    Accepts the legacy CSV-in-first-cell shape as well as structured arrays.
+    Output schema: [qe, promoter, fii, dii, other_public, null, null, null,
+                    filed_date, mutual_funds, NSE_XBRL_URL].
+    """
+    if not isinstance(rows, list):
+        return []
+    by_period: dict[str, list[Any]] = {}
+
+    def numeric(value: Any) -> float | None:
+        if value is None or str(value).strip() == "":
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return round(number, 2) if math.isfinite(number) and 0 <= number <= 100 else None
+
+    for raw in rows:
+        cells: Any = raw
+        if isinstance(raw, str):
+            try:
+                cells = next(csv.reader([raw]))
+            except (csv.Error, StopIteration):
+                continue
+        if not isinstance(cells, (list, tuple)):
+            continue
+        if cells and isinstance(cells[0], str) and "," in cells[0]:
+            try:
+                split = next(csv.reader([cells[0]]))
+            except (csv.Error, StopIteration):
+                split = []
+            if len(split) >= 5:
+                cells = split + list(cells[1:])
+        if len(cells) < 5:
+            continue
+        period = str(cells[0] or "").replace("\ufeff", "").strip()
+        if not QE_RE.match(period):
+            continue
+        try:
+            if dt.date.fromisoformat(period).isoformat() != period:
+                continue
+        except ValueError:
+            continue
+        promoter, fii, dii = (numeric(cells[i]) for i in (1, 2, 3))
+        other = numeric(cells[4])
+        if all(v is None for v in (promoter, fii, dii, other)):
+            continue
+        filed_raw = str(cells[8] or "").strip() if len(cells) > 8 else ""
+        if _valid_date(filed_raw):
+            filed = filed_raw if period <= filed_raw <= today else ""
+        else:
+            filed = _parse_filed_date(filed_raw, period, today)
+        mf = numeric(cells[9]) if len(cells) > 9 else None
+        url = _safe_nse_url(str(cells[10] or ""), xbrl_only=True) if len(cells) > 10 else ""
+        row = [period, promoter, fii, dii, other, None, None, None, filed, mf, url]
+        key = period
+        score = sum(value is not None and value != "" for value in row[1:])
+        prior = by_period.get(key)
+        prior_score = sum(value is not None and value != "" for value in prior[1:]) if prior else -1
+        if prior is None or score > prior_score or (score == prior_score and bool(url) and not bool(prior[10])):
+            by_period[key] = row
+    return [by_period[key] for key in sorted(by_period, reverse=True)]
+
+
 def parse_pledge_csv(csv_text: str, today: str) -> dict[str, list[Any]]:
     out: dict[str, list[Any]] = {}
     reader = csv.DictReader(io.StringIO(csv_text))
@@ -525,6 +592,14 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
         pledge = parse_pledge_csv(pl_txt, today)
     except Exception as e:
         errors.append(f"ekdost pledge: {type(e).__name__}")
+
+    # Canonicalize the combined source output before publishing. This catches
+    # legacy CSV-in-first-cell rows and duplicate filings even if an upstream
+    # shard or cached payload changes shape.
+    for sym, history in list(h_all.items()):
+        h_all[sym] = normalize_ownership_history(history, today)
+        if not h_all[sym]:
+            del h_all[sym]
 
     latest_filed = ""
     for m in meta_all.values():
