@@ -18,7 +18,7 @@ if n != 1:
     raise SystemExit("Expected static quarterly seed not found")
 # Preserve the existing provider snapshot as a clearly labelled fallback.
 # Official NSE XBRL below takes precedence for quarterly results and ownership.
-mc_match = re.search(r"const mcFull=(\\{.*?\\});\\nconst mcURL=.*?;", s, flags=re.S)
+mc_match = re.search(r"const mcFull=(\{.*?\});\nconst mcURL=.*?;", s, flags=re.S)
 if not mc_match:
     raise SystemExit("Expected embedded market-metrics baseline not found")
 try:
@@ -42,8 +42,8 @@ if not baseline_payload["m"]:
 baseline_path = p.parent / "data" / "company-metrics-baseline.json"
 baseline_path.parent.mkdir(parents=True, exist_ok=True)
 baseline_path.write_text(json.dumps(baseline_payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-replacement = "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};\\nlet mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='';"
-s, n = re.subn(r"const mcFull=\\{.*?\\};\\nconst mcURL=.*?;", lambda _: replacement, s, count=1, flags=re.S)
+replacement = "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};\nlet mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='';"
+s, n = re.subn(r"const mcFull=\{.*?\};\nconst mcURL=.*?;", lambda _: replacement, s, count=1, flags=re.S)
 if n != 1:
     raise SystemExit("Could not replace embedded market-metrics snapshot")
 s = s.replace("const mcapitalData=JSON.parse(document.getElementById('mcapitalData').textContent);",
