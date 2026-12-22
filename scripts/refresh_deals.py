@@ -101,7 +101,14 @@ def fetch_bse_today():
  return today,rows,errors
 
 def main(argv):
- out=Path(argv[1] if len(argv)>1 else "_site/data");floor,ceiling,rows=fetch_nse()
+ out=Path(argv[1] if len(argv)>1 else "_site/data")
+ today=dt.date.today();floor=(today-dt.timedelta(days=366)).isoformat();ceiling=today.isoformat()
+ rows=[];nse_errors=[]
+ try:
+  floor,ceiling,rows=fetch_nse()
+  nse_status="verified"
+ except Exception as exc:
+  nse_status="unavailable";nse_errors=[type(exc).__name__]
  bse_rows=[];bse_errors=["bseindia package unavailable"]
  try:
   ceiling,bse_rows,bse_errors=fetch_bse_today()
@@ -112,7 +119,7 @@ def main(argv):
  bulk=sum(r["dealType"]=="BULK" for r in rows);block=len(rows)-bulk
  payload={"schema":3,"checked_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"window_start":floor,"window_end":ceiling,
   "count":len(rows),"bulk_count":bulk,"block_count":block,
-  "sources":{"NSE":{"status":"verified","url":SOURCE,"coverage":"rolling 366-day historical CSV","rows":sum(r["exchange"]=="NSE" for r in rows)},
+  "sources":{"NSE":{"status":nse_status,"url":SOURCE,"coverage":"rolling 366-day historical CSV" if nse_status=="verified" else None,"rows":sum(r["exchange"]=="NSE" for r in rows),"errors":nse_errors},
    "BSE":{"status":"verified" if bse_rows else "unavailable","url":BSE_SOURCE,"coverage":"current-day published bulk/block tables only" if bse_rows else None,
     "rows":len(bse_rows),"errors":bse_errors}},
   "classification":"Disclosed clients are not automatically FII or DII.","rows":rows}
