@@ -23,6 +23,7 @@ from pathlib import Path
 import re
 import statistics
 import sys
+from three_patti import scan_market as scan_three_patti
 
 MONTHS = {m: i + 1 for i, m in enumerate(['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'])}
 HORIZONS = (5, 10, 20, 40, 60, 120, 252)
@@ -617,9 +618,21 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
     for c in tech_candidates:
         c.pop('_rank_key', None)
 
+    session_set = set(sessions)
+    continuous_series = {
+        sym: [bar for bar in bars if bar[0] in session_set]
+        for sym, bars in market['series'].items()
+    }
+    rs_by_symbol = {r['symbol']: r.get('rs_pct') for r in liquid}
+    three_patti = scan_three_patti(
+        continuous_series, sessions, rs_by_symbol,
+        eligible_symbols={r['symbol'] for r in liquid}, limit=30
+    )
+
     return {
         'ok': True,
         'latest': latest,
+        'three_patti': three_patti,
         'liquid_count': len(liquid),
         'breadth_universe': n_b,
         'regime': {
@@ -849,6 +862,7 @@ def generate_daily_picks(
             'fundamental_alpha': {'status': 'ACTIVE' if fund['picks'] else ('EMPTY' if fund['ok'] else 'UNAVAILABLE'), 'fundamentals_as_of': fund.get('as_of', ''), 'note': f"Automated filings: {fund.get('source', 'NSE XBRL')} · Latest filed {fund.get('as_of') or 'unavailable'}", 'picks': fund['picks']},
             'high_confluence': {'status': 'SUPPRESSED_NO_DATA', 'message': 'Requires verified live EOD technical data.', 'picks': []},
             'emerging_before_breakout': [],
+            'three_patti': {'status': 'UNAVAILABLE', 'as_of': None, 'eligible_symbols': 0, 'base_matches': 0, 'pro_matches': 0, 'candidates': [], 'reason': 'Verified NSE EOD history unavailable.'},
             'recently_invalidated': [],
             'sectors': {'improving': fund['sectors_improving'], 'weakening': fund['sectors_weakening'], 'note': 'Industry classification feed not yet integrated; no sector rankings are fabricated.'},
             'selection_history': {'total_recorded': 0, 'dates_tracked': 0, 'horizons': {}, 'recent': [], 'policy': 'Immutable append-only forward ledger.'},
@@ -862,6 +876,10 @@ def generate_daily_picks(
     age_days = (now_ist_date - date.fromisoformat(latest)).days
     is_stale = age_days > 5 or market['latest_eq_count'] < 500
     tech = _compute_technicals(market, analogues)
+    three_patti = tech.get('three_patti') or {'status': 'UNAVAILABLE', 'as_of': latest, 'eligible_symbols': 0, 'base_matches': 0, 'pro_matches': 0, 'candidates': []}
+    if is_stale:
+        three_patti = {**three_patti, 'status': 'STALE', 'base_matches': 0, 'pro_matches': 0, 'candidates': [],
+                       'reason': 'Scanner paused because the latest NSE session is stale.'}
     fund = _compute_fundamentals(emb, tech['sym_tech_map']) if tech['ok'] else {'ok': False, 'as_of': '', 'source': 'NSE XBRL', 'picks': [], 'pool': {}, 'sectors_improving': [], 'sectors_weakening': []}
 
     # Suppress fresh technical picks only if coverage critically failed (still show dated read if weekend/holiday lag)
@@ -945,6 +963,7 @@ def generate_daily_picks(
             'picks': confluence,
         },
         'emerging_before_breakout': emerging,
+        'three_patti': three_patti,
         'recently_invalidated': failed,
         'sectors': {
             'improving': fund['sectors_improving'],
