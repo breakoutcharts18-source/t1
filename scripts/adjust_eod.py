@@ -18,12 +18,12 @@ import http.cookiejar
 HOME = "https://www.nseindia.com/"
 API = "https://www.nseindia.com/api/corporates-corporateActions"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
-BONUS = re.compile(r"bonus\\s*(?:issue\\s*)?(\\d+)\\s*:\\s*(\\d+)", re.I)
-SPLIT_FV = re.compile(r"face\\s*value\\s*split.*?from\\s*(?:rs\\.?|re\\.?)?\\s*(\\d+(?:\\.\\d+)?).*?to\\s*(?:rs\\.?|re\\.?)?\\s*(\\d+(?:\\.\\d+)?)", re.I)
-SPLIT_RATIO = re.compile(r"(?:split|sub-division).*?(\\d+)\\s*(?:for|:|/)\\s*(\\d+)", re.I)
-CONSOL = re.compile(r"consolidat\\w*.*?(?:rs\\.?|re\\.?)\\s*(\\d+(?:\\.\\d+)?).*?to\\s+(?:rs\\.?|re\\.?)\\s*(\\d+(?:\\.\\d+)?)", re.I)
-DIV = re.compile(r"^(?:special\\s+)?(?:interim\\s+)?div(?:idend)?\\s*[-:]\\s*(?:rs\\.?|re\\.?)\\s*(\\d+(?:\\.\\d+)?)\\s*per\\s*sh", re.I)
-PCT_DIV = re.compile(r"div(?:idend)?\\s*[-:]?\\s*(\\d+(?:\\.\\d+)?)\\s*%", re.I)
+BONUS = re.compile(r"bonus\s*(?:issue\s*)?(\d+)\s*:\s*(\d+)", re.I)
+SPLIT_FV = re.compile(r"face\s*value\s*split.*?from\s*(?:rs\.?|re\.?)?\s*(\d+(?:\.\d+)?).*?to\s*(?:rs\.?|re\.?)?\s*(\d+(?:\.\d+)?)", re.I)
+SPLIT_RATIO = re.compile(r"(?:split|sub-division).*?(\d+)\s*(?:for|:|/)\s*(\d+)", re.I)
+CONSOL = re.compile(r"consolidat\w*.*?(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?).*?to\s+(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?)", re.I)
+DIV = re.compile(r"^(?:special\s+)?(?:interim\s+)?div(?:idend)?\s*[-:]\s*(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?)\s*per\s*sh", re.I)
+PCT_DIV = re.compile(r"div(?:idend)?\s*[-:]?\s*(\d+(?:\.\d+)?)\s*%", re.I)
 
 def parse_date(value):
     text = str(value or "").strip()
@@ -75,7 +75,7 @@ def classify(record):
     elif (m := CONSOL.search(subject)):
         old, new = map(float, m.groups())
         if old and new: factor, kind = old / new, "consolidation"
-    elif "dividend" in subject.lower() or re.search(r"\\bdivdend\\b", subject, re.I):
+    elif "dividend" in subject.lower() or re.search(r"\bdivdend\b", subject, re.I):
         m = DIV.match(subject)
         amount = float(m.group(1)) if m else None
         if amount is None and face and (m := PCT_DIV.search(subject)): amount = face * float(m.group(1)) / 100
