@@ -291,8 +291,15 @@
       const st=dossier.statement;
       extra = `<p>${safe(description)}</p><div class="encLinks">${link(st.xbrl_url,'Latest NSE XBRL filing')}${link('https://www.nseindia.com/companies-listing/corporate-integrated-filing','NSE integrated financial filings')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE shareholding filings')}</div><p class="encMeta">Filed ${safe(st.filed_at||st.filed_date)} · Period ${safe(st.period_end)} · ${safe(st.reporting_basis)} · Source refresh ${safe(dossier.sourceUpdated||'timestamp unavailable')}</p>`;
       status = 'Filing provenance';
-    } else if (letter === 'P' && dossier?.statement) {
-      extra = `<p>${safe(description)}</p><p class="encStatus unavailable">Cash-flow statement not present in the connected filing payload.</p><p class="encMeta">CFO, capex and free cash flow will remain unavailable until a validated cash-flow filing parser is connected. No proxy value is substituted.</p>${link(dossier.statement.xbrl_url,'Inspect original NSE XBRL filing')}`;
+    } else if (letter === 'P' && (dossier?.statement || record)) {
+      const cashRows = (record?.rows || []).filter(r => !r.flagged && Number.isFinite(r.cfo))
+        .slice().sort((a,b) => b.year-a.year).slice(0,10);
+      const num = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
+      const cashTable = cashRows.length
+        ? '<div class="encTableWrap"><table><thead><tr><th>FY</th><th>Cash flow from operations</th></tr></thead><tbody>' + cashRows.map(r => '<tr><td>'+r.year+'</td><td>'+num(r.cfo)+'</td></tr>').join('') + '</tbody></table></div><p class="encMeta">₹ crore · Annual third-party historical reference · '+safe(record.basis)+' · Source: '+link(record.source.startsWith('./')?'https://github.com/breakoutcharts18-source/t1/tree/main/data/annual':'https://github.com/PhdSatyam/Phddata/blob/main/data/f/'+encodeURIComponent(sym)+'.json','annual dataset')+'</p>'
+        : '<p class="encStatus unavailable">No validated annual CFO series is available in the connected historical dataset.</p>';
+      const filingLink = dossier?.statement?.xbrl_url ? link(dossier.statement.xbrl_url,'Inspect original NSE XBRL filing') : link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results filings');
+      extra = '<p>'+safe(description)+'</p>'+cashTable+'<p class="encMeta">Free cash flow is not calculated because a complete, consistently classified capex series is not available here. CFO is shown separately; no missing capex or cash-flow item is treated as zero.</p><p>'+filingLink+'</p>';
     } else if (letter === 'F' && record) {
 
       status = 'Partial data available';
