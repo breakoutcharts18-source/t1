@@ -73,6 +73,16 @@
     const invalidated = p?.recently_invalidated || [];
     const candidateRows = confluence.length ? confluence : (p?.technical_alpha?.picks || []);
     const candidateSymbols = candidateRows.map(x => x.symbol).filter(Boolean);
+    const patti = p?.three_patti || {};
+    const pattiRows = Array.isArray(patti.candidates) ? patti.candidates : [];
+    const pattiSymbols = pattiRows.map(x => x.symbol).filter(Boolean);
+    const pattiCards = pattiRows.slice(0, 8).map(x =>
+      '<button type="button" class="alpha-candidate" data-alpha-stock="' + BC.esc(x.symbol) + '" data-alpha-group="patti">' +
+      '<span class="alpha-candidate-top"><strong>' + BC.esc(x.symbol) + '</strong><span class="bc-pill ' + (x.pro_match ? 'pos' : '') + '">' + (x.pro_match ? '3 Patti Pro' : '3 Patti') + '</span></span>' +
+      '<span class="alpha-candidate-name">₹' + BC.fmt(x.close, 2) + ' · Rally +' + BC.fmt(x.rally_gain_pct, 1) + '% · ' + x.rally_age + ' sessions ago</span>' +
+      '<span class="alpha-candidate-why">Rally volume ' + BC.fmt(x.rally_volume_multiple, 2) + '× · Pause range ' + BC.fmt(x.pause_range_pct, 1) + '% · RSI ' + BC.fmt(x.rsi14, 0) + ' · RS rank ' + BC.fmt(x.rs_rank, 0) + '</span>' +
+      '<span class="alpha-candidate-evidence">EMA200 ₹' + BC.fmt(x.ema200, 2) + ' · Prior-week pivot ₹' + BC.fmt(x.previous_week_pivot, 2) + '</span></button>'
+    ).join('');
     const asOf = p?.session_date || '—';
     const healthAge = p?.data_health?.age_days;
     const freshness = p?.data_status || 'UNAVAILABLE';
@@ -122,7 +132,20 @@
           <div><small>Recently invalidated</small><strong>${invalidated.length}</strong><span>Failure tracking matters</span></div>
           <div><small>Forward records</small><strong>${Number(p.selection_history?.total_recorded || 0).toLocaleString('en-IN')}</strong><span>Immutable dated selections</span></div>
         </div>` : `<div class="bc-note warn">Live daily shortlist unavailable (${BC.esc(picksError)}). Advanced historical research remains available below. No stale candidate list is presented as live.</div>`}
-        ${p && candidateCards ? `<div class="alpha-candidate-grid">${candidateCards}</div>` : ''}
+        ${p && candidateCards ? `<div class='alpha-candidate-grid'>${candidateCards}</div>` : ''}
+      </section>
+      ${p ? `<section class='bc-panel alpha-patti'>
+        <div class='bc-panel-head'><div><div class='bc-eyebrow'>PRICE-ACTION SCAN · SEPARATE FROM 5-PILLAR RANKING</div><h2>3 Patti · Rally &amp; low-volume pause</h2></div>
+          <span class='bc-pill ${patti.status === 'ACTIVE' ? 'pos' : patti.status === 'STALE' ? 'warn' : ''}'>${BC.esc(patti.status || 'UNAVAILABLE')}</span></div>
+        <div class='bc-kpis'>
+          <div class='bc-kpi'><small>Base matches</small><strong>${Number(patti.base_matches || 0)}</strong><span>All five base checks</span></div>
+          <div class='bc-kpi'><small>3 Patti Pro</small><strong>${Number(patti.pro_matches || 0)}</strong><span>Default RS / volume / range filters</span></div>
+          <div class='bc-kpi'><small>Eligible stocks</small><strong>${Number(patti.eligible_symbols || 0).toLocaleString('en-IN')}</strong><span>200 continuous sessions</span></div>
+          <div class='bc-kpi'><small>As of</small><strong>${BC.esc(patti.as_of || '—')}</strong><span>Completed NSE session</span></div>
+        </div>
+        ${pattiCards ? `<div class='alpha-candidate-grid'>${pattiCards}</div>` : `<div class='bc-note ${patti.status === 'STALE' || patti.status === 'UNAVAILABLE' ? 'warn' : 'info'}'>${BC.esc(patti.reason || (patti.status === 'EMPTY' ? 'No stocks passed all five base conditions on this session.' : 'No current 3 Patti candidates are published.'))}</div>`}
+        <p class='bc-sub'>Base rules: 5%+ rally 2–5 sessions ago, two low-volume pause sessions, price above EMA 10/20/50/200, RSI ≥55, controlled volume and prior-week pivot confirmation. Pro defaults: RS rank ≥80, rally volume ≥1.5× its prior 20-session average, pause range ≤6%. Technical watchlist only—not a buy signal or a forecast.</p>
+      </section>` : ''}
         ${p && invalidated.length ? `<details class="alpha-failures"><summary>Failed / invalidated setups · ${invalidated.length} · inspect what did not work</summary><div class="alpha-failure-list">${invalidated.slice(0, 8).map(x => `<button type="button" data-alpha-stock="${BC.esc(x.symbol)}"><strong>${BC.esc(x.symbol)}</strong><span>${BC.esc(x.reason || 'Setup invalidated')}</span></button>`).join('')}</div></details>` : ''}
         ${p ? `<div class="alpha-live-foot"><span>Selection model ${BC.esc(p.model_version || '—')} · ${Number(p.sessions_loaded || 0).toLocaleString('en-IN')} sessions · ${Number(p.eq_symbols_latest || 0).toLocaleString('en-IN')} EQ symbols</span><button type="button" class="bc-btn sm" id="bcAlphaOpenScanner">Open full 5-pillar scanner →</button></div>` : ''}
         <p class="alpha-caveat">Historical +100% figures are analogue touch rates, not predicted returns or guaranteed executable gains. Sample size and drawdown distribution matter; inspect each candidate's risks and invalidation.</p>
@@ -264,7 +287,9 @@
     host.querySelectorAll('[data-alpha-stock]').forEach(b => b.addEventListener('click', () => {
       const symbol = b.dataset.alphaStock;
       if (!symbol) return;
-      BC.openStock(symbol, { list: candidateSymbols.length ? candidateSymbols : [symbol], label: 'ALPHA · High Confluence', originRoute: 'alpha', originTitle: 'ALPHA Discovery', targetRoute: 'hub' });
+      const isPatti = b.dataset.alphaGroup === 'patti';
+      const list = isPatti && pattiSymbols.length ? pattiSymbols : candidateSymbols.length ? candidateSymbols : [symbol];
+      BC.openStock(symbol, { list, label: isPatti ? '3 Patti · Technical watchlist' : 'ALPHA · High Confluence', originRoute: 'alpha', originTitle: 'ALPHA Discovery', targetRoute: 'hub' });
     }));
   }
 
