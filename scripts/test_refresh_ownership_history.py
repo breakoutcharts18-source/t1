@@ -20,6 +20,19 @@ class T(unittest.TestCase):
   self.assertEqual(len(result["h"]["ABC"]),2)
   self.assertEqual(result["ownership_archive"]["historical_rows_added"],1)
   self.assertIn("filing_index_url",result["ownership_archive"]["symbol_filing_indexes"]["ABC"])
+ def test_legacy_csv_row_is_normalized_before_archive_merge(self):
+  raw="2026-09-30,6.18,53.97,23.67,16.18,,,,2026-10-19,18.41,https://nsearchives.nseindia.com/corporate/xbrl/SHP_1741965_19102026071436_WEB.xml"
+  primary={"h":{"360ONE":[[raw,None,None,None,None,None,None,None,None,None,None],
+    ["2026-09-30",6.18,53.97,23.67,16.18,None,None,None,"2026-10-19",18.41,
+     "https://nsearchives.nseindia.com/corporate/xbrl/SHP_1741965_19102026071436_WEB.xml"]]}}
+  result=M.merge(primary,{}, "2026-12-22T00:00:00+00:00")
+  rows=result["h"]["360ONE"]
+  self.assertEqual(len(rows),1)
+  self.assertEqual(rows[0][0],"2026-09-30")
+  self.assertEqual(rows[0][1:5],[6.18,53.97,23.67,16.18])
+  self.assertEqual(rows[0][8:10],["2026-10-19",18.41])
+  self.assertIn("SHP_1741965_19102026071436_WEB.xml",rows[0][10])
+
  def test_rejects_inconsistent_promoter_public(self):
   csv="ticker,period,promoter_pct,fii_pct,dii_pct,public_pct,pledge_pct\nABC,2026-09-30,50,10,5,20,2\n"
   with self.assertRaises(ValueError): M.parse_archive(csv)
