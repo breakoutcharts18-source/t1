@@ -101,6 +101,7 @@ class TestRefreshLiveData(unittest.TestCase):
         self.assertEqual(h["360ONE"][0][0], "2026-09-30")
         self.assertAlmostEqual(h["360ONE"][0][4], 16.18, places=2)
         self.assertEqual(h["360ONE"][0][9], 18.41)
+        self.assertEqual(h["360ONE"][0][10], "https://nsearchives.nseindia.com/corporate/xbrl/SHP_1.xml")
 
     def test_parse_holdings_preserves_missing_buckets_as_unknown(self):
         doc = {
