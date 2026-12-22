@@ -426,10 +426,13 @@ def normalize_ownership_history(rows: Any, today: str) -> list[list[Any]]:
         if len(cells) < 5:
             continue
         period = str(cells[0] or "").replace("\ufeff", "").strip()
-        if not QE_RE.match(period):
-            continue
+        # Validate the actual calendar date and quarter-end independently of
+        # the regex so valid filings are not discarded by a malformed legacy key.
         try:
-            if dt.date.fromisoformat(period).isoformat() != period:
+            parsed_period = dt.date.fromisoformat(period)
+            if parsed_period.isoformat() != period or (parsed_period.month, parsed_period.day) not in {
+                (3, 31), (6, 30), (9, 30), (12, 31)
+            }:
                 continue
         except ValueError:
             continue
