@@ -25,6 +25,7 @@ class AdjustEodTests(unittest.TestCase):
         out=mod.adjust(raw,[{"symbol":"ABC","subject":"Dividend - Rs 2 Per Share","exDate":"2026-01-02"}])
         self.assertAlmostEqual(out["data"]["ABC"][0][4],98)
         self.assertEqual(out["data"]["ABC"][1][4],98)
+        self.assertEqual(out["data"]["ABC"][0][5],10,"cash dividends must not alter historical share volume")
     def test_unparsed_rights_are_never_guessed(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-02",50,50,50,50,20]]}}
         out=mod.adjust(raw,[{"symbol":"ABC","subject":"Rights 1:1 @ Premium Rs 10","exDate":"2026-01-02"}])
