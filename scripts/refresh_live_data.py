@@ -480,6 +480,8 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
     pledge: dict[str, list[Any]] = {}
     holdings_qe = ""
     results_qe = ""
+    holdings_periods_checked: list[str] = []
+    holdings_periods_with_data: list[str] = []
 
     def fetch_shard(sh: str) -> tuple[dict[str, list[list[Any]]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
         doc = _fetch_json(DESK_BASE + f"fund/{sh}.json", timeout=15)
@@ -501,16 +503,20 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
 
     if isinstance(desk_index, dict) and isinstance(desk_index.get("holdings_qe"), list):
         valid_qes = sorted({x for x in desk_index["holdings_qe"] if isinstance(x, str) and QE_RE.match(x) and x <= today}, reverse=True)
-        # Keep five reporting periods so the terminal can calculate 1Q,
-        # 2Q, 4Q and genuine consecutive-quarter streaks from filing rows.
-        for qe in valid_qes[:5]:
+        # Retain up to 20 quarters (five years) for meaningful ownership
+        # comparisons and consecutive-quarter streaks. Record checked periods
+        # separately from periods that actually contain validated filings.
+        for qe in valid_qes[:20]:
             try:
                 h_doc = _fetch_json(DESK_BASE + f"holdings/{qe}.json", timeout=18)
                 period_rows = parse_holdings_doc(h_doc, qe, today)
+                holdings_periods_checked.append(qe)
                 for sym, rows in period_rows.items():
                     h_all.setdefault(sym, []).extend(rows)
-                if period_rows and (not holdings_qe or qe > holdings_qe):
-                    holdings_qe = qe
+                if period_rows:
+                    holdings_periods_with_data.append(qe)
+                    if not holdings_qe or qe > holdings_qe:
+                        holdings_qe = qe
             except Exception as e:
                 errors.append(f"holdings/{qe}: {type(e).__name__}")
 
@@ -536,6 +542,9 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
         "updated": str((desk_index or {}).get("updated") or ""),
         "results_qe": results_qe,
         "holdings_qe": holdings_qe,
+        "holdings_periods_checked": holdings_periods_checked,
+        "holdings_periods_with_data": holdings_periods_with_data,
+        "holdings_periods_requested": min(len([x for x in (desk_index or {}).get("holdings_qe", []) if isinstance(x, str) and QE_RE.match(x) and x <= today]), 20) if isinstance((desk_index or {}).get("holdings_qe"), list) else 0,
         "latest_filed": latest_filed,
         "fund_count": len(q_all),
         "holdings_count": len(h_all),
