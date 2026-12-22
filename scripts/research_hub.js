@@ -206,7 +206,32 @@
     const periodText = value => String(value ?? '');
     const comparePeriod = (a, b) => periodText(a).localeCompare(periodText(b), undefined, { numeric: true });
     const qRows = (mc?.q?.[sym] || []).filter(r => Array.isArray(r) && r[0] != null && r[0] !== '').sort((a, b) => comparePeriod(a[0], b[0]));
-    const hRows = (mc?.h?.[sym] || []).filter(r => Array.isArray(r) && r[0] != null && r[0] !== '').sort((a, b) => comparePeriod(b[0], a[0]));
+    // Ownership feeds can contain a legacy CSV-serialized row beside the
+    // normalized NSE XBRL array. Expand that row before rendering so its
+    // comma-delimited payload never appears as one giant "Quarter" cell.
+    const normalizeHoldingRow = raw => {
+      if (!Array.isArray(raw)) return null;
+      let r = raw;
+      if (r.length === 1 && typeof r[0] === 'string' && r[0].includes(',')) {
+        const parts = r[0].split(',');
+        r = parts;
+      }
+      if (!r.length || r[0] == null || r[0] === '') return null;
+      const num = v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+      const period = String(r[0]).trim();
+      // Canonical NSE history: [period, promoter, FII, DII, other-public,
+      // reserved, reserved, reserved, filed-date, mutual-fund, source-url].
+      return [period, num(r[1]), num(r[2]), num(r[3]), num(r[4]), r[5] ?? null, r[6] ?? null, r[7] ?? null, r[8] || '', num(r[9]), r[10] || ''];
+    };
+    const holdingByPeriod = new Map();
+    for (const raw of (mc?.h?.[sym] || [])) {
+      const row = normalizeHoldingRow(raw);
+      if (!row) continue;
+      const prior = holdingByPeriod.get(row[0]);
+      const score = x => [x[1], x[2], x[3], x[4], x[10]].filter(v => v != null && v !== '').length;
+      if (!prior || score(row) > score(prior)) holdingByPeriod.set(row[0], row);
+    }
+    const hRows = [...holdingByPeriod.values()].sort((a, b) => comparePeriod(b[0], a[0]));
     const tech = snap.metricsMap?.get(sym) || null;
     const sm = tech && window.SmartMoney?.analyze ? (() => { const r = SmartMoney.analyze(snap.series(sym) || []); return r.error ? null : r; })() : null;
     const filings = events.filter(e => e.symbol === sym).slice(0, 12);
@@ -266,8 +291,11 @@
       ? `<p class="bc-panel-meta" style="margin:6px 0 0">Promoter pledge (${BC.esc(pl[0])}): <strong>${BC.fmt(pl[1], 2)}%</strong> of promoter stake${Number.isFinite(pl[2]) ? ` · ${BC.fmt(pl[2], 2)}% of total` : ''}</p>`
       : '';
     const hTable = hRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
-      <thead><tr><th>Quarter</th><th class="num">Prom. %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Retail / Other %</th></tr></thead>
-      <tbody>${hRows.slice(0, 6).map(r => `<tr><td>${BC.esc(r[0])}</td><td class="num">${BC.fmt(r[1], 2)}</td><td class="num">${BC.fmt(r[2], 2)}</td><td class="num">${BC.fmt(r[3], 2)}</td><td class="num">${BC.fmt(r[4], 2)}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Quarter</th><th class="num">Prom. %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Retail / Other %</th><th>Filing</th></tr></thead>
+      <tbody>${hRows.slice(0, 6).map(r => {
+        const source = safeUrl(r[10]);
+        return `<tr><td>${BC.esc(r[0])}</td><td class="num">${BC.fmt(r[1], 2)}</td><td class="num">${BC.fmt(r[2], 2)}</td><td class="num">${BC.fmt(r[3], 2)}</td><td class="num">${BC.fmt(r[4], 2)}</td><td>${source ? `<a href="${BC.esc(source)}" target="_blank" rel="noopener noreferrer">NSE ↗</a>` : '—'}</td></tr>`;
+      }).join('')}</tbody>
     </table></div>${hNote}` : `<div class="bc-note">No shareholding history loaded for this symbol.</div>${hNote}`;
 
     const pTable = peers.length ? `<div class="bc-table-wrap"><table class="bc-table">
