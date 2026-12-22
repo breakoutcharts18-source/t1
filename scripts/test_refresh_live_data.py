@@ -140,8 +140,8 @@ class TestRefreshLiveData(unittest.TestCase):
         self.assertLess(source.index(assignment), source.index(pointer))
 
     def test_refresh_fundamentals_merges_five_quarter_histories(self):
-        qes = ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30"]
-        filed = ["30-Oct-2026", "30-Jul-2026", "30-Apr-2026", "30-Jan-2026", "30-Oct-2025"]
+        qes = ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30", "2025-06-30", "2025-03-31", "2024-12-31", "2024-09-30", "2024-06-30", "2024-03-31", "2023-12-31"]
+        filed = ["30-Oct-2026", "30-Jul-2026", "30-Apr-2026", "30-Jan-2026", "30-Oct-2025", "30-Jul-2025", "30-Apr-2025", "30-Jan-2025", "30-Oct-2024", "30-Jul-2024", "30-Apr-2024", "30-Jan-2024"]
 
         def fake_json(url, timeout=15):
             if "/fund/" in url:
@@ -164,9 +164,12 @@ class TestRefreshLiveData(unittest.TestCase):
             with patch.object(R, "_fetch_json", side_effect=fake_json), patch.object(R, "_fetch_bytes", return_value=pledge):
                 result = R.refresh_fundamentals(Path(tmp), "2026-12-20", {"holdings_qe": qes})
             self.assertEqual(result["holdings_qe"], qes[0])
-            self.assertEqual(len(result["h"]["ABC"]), 5)
+            self.assertEqual(len(result["h"]["ABC"]), 12)
             self.assertEqual([row[0] for row in result["h"]["ABC"]], qes)
             self.assertEqual(result["h"]["ABC"][0][2], 10.0)
+            self.assertEqual(result["holdings_periods_checked"], qes)
+            self.assertEqual(result["holdings_periods_with_data"], qes)
+            self.assertEqual(result["holdings_periods_requested"], 12)
 
 
     def test_parse_fund_statement_doc_preserves_full_reported_components_and_provenance(self):
