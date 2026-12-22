@@ -30,4 +30,14 @@ class Tests(unittest.TestCase):
         self.assertFalse(test(pdf_url='https://example.invalid/not-a-filing'))
         self.assertFalse(test(quarter='Q2 FY27'))
         self.assertNotIn('note',test(summary='summaries/../test - Q1 FY27.md')['TEST'][0])
+        many={}
+        for q in range(1,5):
+            for fy in range(24,27):
+                quarter=f'Q{q} FY{fy}'
+                date=f'20{fy}-{[3,6,9,12][q-1]:02d}-15'
+                fn=f'{q}{fy:02d}'+'a'*32+'.pdf'
+                k='555555_'+fn[:-4]
+                many[k]={'code':'555555','id':k,'date':date,'quarter':quarter,'pdf':fn}
+        history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1))
+        self.assertEqual(len(history['TEST']),12)
 if __name__=='__main__':unittest.main()
