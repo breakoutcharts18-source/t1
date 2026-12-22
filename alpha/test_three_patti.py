@@ -1,4 +1,3 @@
-'use strict';
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -52,7 +51,6 @@ def run():
     assert report['base_matches'] == 1 and report['pro_matches'] == 1
     assert report['candidates'][0]['symbol'] == 'TEST'
     broken = list(bars)
-    broken[-2] = (broken[-2][0], *broken[-2][1:])
     # Remove one session: a scanner must not bridge the gap.
     broken.pop(-10)
     report = scan_market({'TEST': broken}, days, {'TEST': 91.0})
