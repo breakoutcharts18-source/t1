@@ -34,8 +34,10 @@ class Tests(unittest.TestCase):
         for q in range(1,5):
             for fy in range(24,27):
                 quarter=f'Q{q} FY{fy}'
-                date=f'20{fy}-{[3,6,9,12][q-1]:02d}-15'
-                fn=f'{q}{fy:02d}'+'a'*32+'.pdf'
+                end=dt.date(2000+fy,[3,6,9,12][q-1],30 if q in (2,3) else 31)
+                if q==1:end=dt.date(2000+fy-1,3,31)
+                date=(end+dt.timedelta(days=60)).isoformat()
+                fn=f'{q}{fy:02d}'+'a'*33+'.pdf'
                 k='555555_'+fn[:-4]
                 many[k]={'code':'555555','id':k,'date':date,'quarter':quarter,'pdf':fn}
         history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1))
