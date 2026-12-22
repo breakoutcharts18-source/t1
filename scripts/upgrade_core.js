@@ -202,95 +202,98 @@
 
   /* Compute sector rotation stats + RRG coordinates (RS-Ratio & RS-Momentum) */
   function computeSectorRotation(metrics, seriesBySym, fallbackSectorFn) {
-    const groups = new Map();
-    const uni1d = [], uni5d = [], uni21d = [], uni63d = [];
-    const active = metrics.filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
+    const groups = new Map(), active = metrics.filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
+    const barsFor = x => seriesBySym?.[x.symbol];
+    const retAt = (bars, period, shift=0) => {
+      if (!Array.isArray(bars) || bars.length <= period + shift) return NaN;
+      const c=bars[bars.length-1-shift]?.[4], p=bars[bars.length-1-period-shift]?.[4];
+      return finite(c)&&finite(p)&&p>0?(c/p-1)*100:NaN;
+    };
+    const periodStats = new Map();
+    for (const period of [1,5,21,63,126]) {
+      const values=active.map(x=>retAt(barsFor(x),period)).filter(finite);
+      periodStats.set(period,median(values));
+    }
     for (const x of active) {
-      const a = seriesBySym?.[x.symbol];
-      const r1 = finite(x.change) ? x.change : returnsFromBars(a, 1);
-      const r5 = returnsFromBars(a, 5);
-      const r21 = finite(x.ret21) ? x.ret21 : returnsFromBars(a, 21);
-      const r63 = finite(x.ret63) ? x.ret63 : returnsFromBars(a, 63);
-      if (finite(r1)) uni1d.push(r1);
-      if (finite(r5)) uni5d.push(r5);
-      if (finite(r21)) uni21d.push(r21);
-      if (finite(r63)) uni63d.push(r63);
-      const name = x.industry || (fallbackSectorFn ? fallbackSectorFn(x.symbol) : '') || '';
-      if (!name) continue;
-      if (!groups.has(name)) groups.set(name, []);
-      groups.get(name).push({ x, a, r1, r5, r21, r63 });
+      const a=barsFor(x), name=x.industry||(fallbackSectorFn?fallbackSectorFn(x.symbol):'')||'';
+      if(!name)continue;
+      if(!groups.has(name))groups.set(name,[]);
+      groups.get(name).push({x,a,r1:finite(x.change)?x.change:retAt(a,1),r5:retAt(a,5),
+        r21:finite(x.ret21)?x.ret21:retAt(a,21),r63:finite(x.ret63)?x.ret63:retAt(a,63),r126:retAt(a,126)});
     }
-    const med1 = median(uni1d), med5 = median(uni5d), med21 = median(uni21d), med63 = median(uni63d);
-    const out = [];
-    for (const [name, members] of groups) {
-      if (members.length < 2) continue;
-      const g1 = median(members.map(m => m.r1));
-      const g5 = median(members.map(m => m.r5));
-      const g21 = median(members.map(m => m.r21));
-      const g63 = median(members.map(m => m.r63));
-      const gRS = median(members.map(m => m.x.rs));
-      const above20 = (members.filter(m => finite(m.x.s20) && m.x.close > m.x.s20).length / members.length) * 100;
-      const above50 = (members.filter(m => finite(m.x.s50) && m.x.close > m.x.s50).length / members.length) * 100;
-      const above200 = (members.filter(m => finite(m.x.s200) && m.x.close > m.x.s200).length / members.length) * 100;
-      const adv = members.filter(m => finite(m.r1) && m.r1 > 0).length;
-      const dec = members.filter(m => finite(m.r1) && m.r1 < 0).length;
-      const pctAdv = members.length ? (adv / members.length) * 100 : 0;
-      const breakoutCount = members.filter(m => m.x.triggered || m.x.ready || m.x.vcp).length;
-      const near52Count = members.filter(m => finite(m.x.near) && m.x.near >= -5).length;
-      const volExpCount = members.filter(m => finite(m.x.rvol) && m.x.rvol >= 1.5).length;
-      const turnTotal = members.reduce((s, m) => s + (finite(m.x.turn) ? m.x.turn : 0), 0);
-      // Approximate JdK-inspired RS-Ratio (centered at 100) & RS-Momentum (centered at 100)
-      const rel63 = finite(g63) && finite(med63) ? g63 - med63 : 0;
-      const rel21 = finite(g21) && finite(med21) ? g21 - med21 : 0;
-      const rel5 = finite(g5) && finite(med5) ? g5 - med5 : 0;
-      const rsRatio = 100 + rel63 * 0.45 + rel21 * 0.55;
-      const rsMom = 100 + rel21 * 0.4 + rel5 * 0.9 - rel63 * 0.15;
-      // 5-session-ago trail point using shifted returns
-      const trail = [10, 5, 0].map(shift => {
-        const s21 = median(members.map(m => {
-          const b = m.a;
-          if (!Array.isArray(b) || b.length <= 21 + shift) return NaN;
-          const c = b[b.length - 1 - shift][4], p = b[b.length - 22 - shift][4];
-          return p > 0 ? (c / p - 1) * 100 : NaN;
-        }));
-        const s5 = median(members.map(m => {
-          const b = m.a;
-          if (!Array.isArray(b) || b.length <= 5 + shift) return NaN;
-          const c = b[b.length - 1 - shift][4], p = b[b.length - 6 - shift][4];
-          return p > 0 ? (c / p - 1) * 100 : NaN;
-        }));
-        const dRatio = shift === 0 ? rsRatio : 100 + (finite(s21) && finite(med21) ? (s21 - med21) * 0.85 : 0);
-        const dMom = shift === 0 ? rsMom : 100 + (finite(s5) && finite(med5) ? (s5 - med5) * 1.1 : 0);
-        return { ratio: dRatio, mom: dMom, shift };
-      });
-      const quadrant =
-        rsRatio >= 100 && rsMom >= 100 ? 'Leading' :
-        rsRatio < 100 && rsMom >= 100 ? 'Improving' :
-        rsRatio >= 100 && rsMom < 100 ? 'Weakening' : 'Lagging';
-      const sorted = [...members].sort((a, b) => (b.x.rs || 0) - (a.x.rs || 0));
-      const byRet21 = [...members].sort((a, b) => (finite(b.r21) ? b.r21 : -999) - (finite(a.r21) ? a.r21 : -999));
-      const rising = [...members].filter(m => finite(m.x.rsDelta) && m.x.rsDelta > 0).sort((a, b) => b.x.rsDelta - a.x.rsDelta)[0]?.x || null;
-      out.push({
-        name,
-        n: members.length,
-        r1: g1, r5: g5, r21: g21, r63: g63,
-        excess1: finite(g1) && finite(med1) ? g1 - med1 : NaN,
-        excess5: finite(g5) && finite(med5) ? g5 - med5 : NaN,
-        excess21: finite(g21) && finite(med21) ? g21 - med21 : NaN,
-        excess63: finite(g63) && finite(med63) ? g63 - med63 : NaN,
-        rs: gRS,
-        above20, above50, above200,
-        adv, dec, pctAdv, breakoutCount, near52Count, volExpCount,
-        turnTotal,
-        rsRatio, rsMom, quadrant, trail,
-        leaders: sorted.slice(0, 3).map(m => m.x),
-        laggards: byRet21.slice(-3).reverse().map(m => m.x),
-        rising,
-        members: sorted.map(m => ({ ...m.x, r1: m.r1, r5: m.r5, r21: m.r21, r63: m.r63 })),
-      });
+    const rows=[];
+    for(const [name,members] of groups){
+      if(members.length<3)continue;
+      const med=k=>median(members.map(m=>m[k]));
+      const g1=med('r1'),g5=med('r5'),g21=med('r21'),g63=med('r63'),g126=med('r126');
+      const above=k=>members.filter(m=>finite(m.x['s'+k])&&m.x.close>m.x['s'+k]).length/members.length*100;
+      const adv=members.filter(m=>finite(m.r1)&&m.r1>0).length,dec=members.filter(m=>finite(m.r1)&&m.r1<0).length;
+      const rel63=finite(g63)&&finite(periodStats.get(63))?g63-periodStats.get(63):NaN;
+      const rel21=finite(g21)&&finite(periodStats.get(21))?g21-periodStats.get(21):NaN;
+      const rel5=finite(g5)&&finite(periodStats.get(5))?g5-periodStats.get(5):NaN;
+      const rsRatio=finite(rel63)&&finite(rel21)?100+.45*rel63+.55*rel21:NaN;
+      const rsMom=finite(rel21)&&finite(rel5)?100+.4*rel21+.9*rel5-(finite(rel63)? .15*rel63:0):NaN;
+      const quadrant=!finite(rsRatio)||!finite(rsMom)?'Insufficient history':
+        rsRatio>=100&&rsMom>=100?'Leading':rsRatio<100&&rsMom>=100?'Improving':
+        rsRatio>=100?'Weakening':'Lagging';
+      const byRS=[...members].sort((a,b)=>(b.x.rs??-Infinity)-(a.x.rs??-Infinity));
+      const byReturn=[...members].sort((a,b)=>(b.r21??-Infinity)-(a.r21??-Infinity));
+      rows.push({name,n:members.length,r1:g1,r5:g5,r21:g21,r63:g63,r126:g126,
+        excess1:finite(g1)&&finite(periodStats.get(1))?g1-periodStats.get(1):NaN,
+        excess5:finite(g5)&&finite(periodStats.get(5))?g5-periodStats.get(5):NaN,
+        excess21:finite(g21)&&finite(periodStats.get(21))?g21-periodStats.get(21):NaN,
+        excess63:finite(g63)&&finite(periodStats.get(63))?g63-periodStats.get(63):NaN,
+        rs:med('x.rs'),above20:above(20),above50:above(50),above200:above(200),
+        adv,dec,pctAdv:adv/members.length*100,
+        breakoutCount:members.filter(m=>m.x.triggered||m.x.ready||m.x.vcp).length,
+        near52Count:members.filter(m=>finite(m.x.near)&&m.x.near>=-5).length,
+        volExpCount:members.filter(m=>finite(m.x.rvol)&&m.x.rvol>=1.5).length,
+        turnTotal:members.reduce((v,m)=>v+(finite(m.x.turn)?m.x.turn:0),0),
+        rsRatio,rsMom,quadrant,leaders:byRS.slice(0,3).map(m=>m.x),
+        laggards:byReturn.slice(-3).reverse().map(m=>m.x),
+        rising:[...members].filter(m=>finite(m.x.rsDelta)&&m.x.rsDelta>0).sort((a,b)=>b.x.rsDelta-a.x.rsDelta)[0]?.x||null,
+        members:byRS.map(m=>({...m.x,r1:m.r1,r5:m.r5,r21:m.r21,r63:m.r63,r126:m.r126}))});
     }
-    out.sort((a, b) => (finite(b.r21) ? b.r21 : -999) - (finite(a.r21) ? a.r21 : -999));
-    return { sectors: out, universe: { count: active.length, med1, med5, med21, med63 } };
+    // Reconstruct historical group ranks on the same eligible constituent universe.
+    // Each snapshot uses only bars available at that historical session.
+    const rankShifts=[['1W',5],['1M',21],['3M',63],['6M',126]];
+    const rankAt=shift=>{
+      const values=rows.map(g=>{
+        const ms=groups.get(g.name).map(m=>retAt(m.a,21,shift)).filter(finite);
+        return {name:g.name,value:median(ms),n:ms.length};
+      }).filter(x=>x.n>=3&&finite(x.value)).sort((a,b)=>b.value-a.value);
+      return new Map(values.map((x,i)=>[x.name,i+1]));
+    };
+    const historical=new Map(rankShifts.map(([label,shift])=>[label,rankAt(shift)]));
+    const current=[...rows].filter(g=>finite(g.r21)).sort((a,b)=>b.r21-a.r21);
+    current.forEach((g,i)=>{g.rank=i+1;});
+    for(const g of rows){
+      g.rankChanges={};
+      for(const [label] of rankShifts){
+        const old=historical.get(label).get(g.name);
+        g.rankChanges[label]=Number.isFinite(old)?old-g.rank:null;
+      }
+      g.move1w=g.rankChanges['1W'];g.move1m=g.rankChanges['1M'];
+      g.move3m=g.rankChanges['3M'];g.move6m=g.rankChanges['6M'];
+      // Weekly RRG trail, each point calculated from the historical cross-section.
+      g.trail=[];
+      for(const shift of [35,30,25,20,15,10,5,0]){
+        const group21=median(groups.get(g.name).map(m=>retAt(m.a,21,shift)));
+        const group5=median(groups.get(g.name).map(m=>retAt(m.a,5,shift)));
+        const uni21=median(active.map(x=>retAt(barsFor(x),21,shift)));
+        const uni5=median(active.map(x=>retAt(barsFor(x),5,shift)));
+        const uni63=median(active.map(x=>retAt(barsFor(x),63,shift)));
+        const rel21=finite(group21)&&finite(uni21)?group21-uni21:NaN;
+        const rel5=finite(group5)&&finite(uni5)?group5-uni5:NaN;
+        const rel63=finite(g.r63)&&finite(uni63)?g.r63-uni63:NaN;
+        const ratio=finite(rel21)&&finite(rel63)?100+.45*rel63+.55*rel21:NaN;
+        const mom=finite(rel21)&&finite(rel5)?100+.4*rel21+.9*rel5-(finite(rel63)?.15*rel63:0):NaN;
+        if(finite(ratio)&&finite(mom))g.trail.push({ratio,mom,shift});
+      }
+      g.trail.forEach(p=>{p.ratio=Math.max(80,Math.min(120,p.ratio));p.mom=Math.max(80,Math.min(120,p.mom));});
+    }
+    rows.sort((a,b)=>a.rank-b.rank);
+    return {sectors:rows,universe:{count:active.length,med1:periodStats.get(1),med5:periodStats.get(5),med21:periodStats.get(21),med63:periodStats.get(63)}};
   }
 
   /* Evaluate a custom screener rule against a metric row + optional ownership lookup */
