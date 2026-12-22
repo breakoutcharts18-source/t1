@@ -282,10 +282,11 @@
         const group5=median(groups.get(g.name).map(m=>retAt(m.a,5,shift)));
         const uni21=median(active.map(x=>retAt(barsFor(x),21,shift)));
         const uni5=median(active.map(x=>retAt(barsFor(x),5,shift)));
+        const group63=median(groups.get(g.name).map(m=>retAt(m.a,63,shift)));
         const uni63=median(active.map(x=>retAt(barsFor(x),63,shift)));
         const rel21=finite(group21)&&finite(uni21)?group21-uni21:NaN;
         const rel5=finite(group5)&&finite(uni5)?group5-uni5:NaN;
-        const rel63=finite(g.r63)&&finite(uni63)?g.r63-uni63:NaN;
+        const rel63=finite(group63)&&finite(uni63)?group63-uni63:NaN;
         const ratio=finite(rel21)&&finite(rel63)?100+.45*rel63+.55*rel21:NaN;
         const mom=finite(rel21)&&finite(rel5)?100+.4*rel21+.9*rel5-(finite(rel63)?.15*rel63:0):NaN;
         if(finite(ratio)&&finite(mom))g.trail.push({ratio,mom,shift});
