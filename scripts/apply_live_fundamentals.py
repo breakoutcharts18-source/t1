@@ -74,14 +74,27 @@ hydrate = r"""
   const status=(msg)=>{window.__t1FundamentalsStatus=msg;};
   try{
     const [fr,er,br]=await Promise.all([
-      fetch('./data/live-fundamentals.json',{cache:'no-store'}),
+      fetch('./data/live-fundamentals.json',{cache:'no-store'}).catch(()=>null),
       fetch('./data/live-events.json',{cache:'no-store'}).catch(()=>null),
       fetch('./data/company-metrics-baseline.json',{cache:'no-store'}).catch(()=>null)
     ]);
-    if(!fr.ok)throw Error('NSE XBRL fundamentals feed unavailable');
-    const d=await fr.json();
-    if(!d||(!Object.keys(d.q||{}).length&&!Object.keys(d.h||{}).length))throw Error('NSE XBRL feed has no validated quarterly results or ownership filings');
+    // Publish the independent metrics fallback before validating the NSE feed.
+    // A missing/temporarily unavailable NSE feed must never blank otherwise
+    // valid company market-cap and valuation cards.
     const baseline=br?.ok?await br.json():{};
+    const baseMc={
+      q:baseline.q||{},h:baseline.h||{},m:baseline.m||{},
+      p:baseline.p||{},s:baseline.s||{},i:Array.isArray(baseline.i)?baseline.i:[]
+    };
+    if(Object.keys(baseMc.m).length){
+      mcFull=baseMc;
+      mcDate=baseline.asOf||'';
+      window.__bcMc={mc:baseMc,date:mcDate,fundamentalsDate:'',baselineSource:baseline.source||'Third-party fallback'};
+      document.dispatchEvent(new CustomEvent('t1:fundamentals-updated',{detail:{ok:true,source:'Third-party baseline',companies:Object.keys(baseMc.m).length}}));
+    }
+    if(!fr?.ok)throw Error('NSE XBRL fundamentals feed unavailable; third-party market-metrics fallback remains active');
+    const d=await fr.json();
+    if(!d||(!Object.keys(d.q||{}).length&&!Object.keys(d.h||{}).length))throw Error('NSE XBRL feed has no validated quarterly results or ownership filings; third-party market-metrics fallback remains active');
     const h=d.h||{}, meta=d.meta||{}, q=d.q||{}, m={...(baseline.m||{})}, qOut={};
     // Include ownership-only symbols as well as financial-result symbols. The
     // previous meta-only loop silently omitted ownership coverage for issuers
@@ -134,7 +147,13 @@ hydrate = r"""
     }
     status({ok:true,source:d.source||'NSE XBRL',asOf:mcDate,companies:Object.keys(qOut).length,holdings:Object.keys(h).length});
     document.dispatchEvent(new CustomEvent('t1:fundamentals-updated',{detail:window.__t1FundamentalsStatus}));
-  }catch(e){status({ok:false,error:String(e)});console.warn('T1 NSE XBRL refresh:',e);}
+  }catch(e){
+    status({ok:false,error:String(e),metricsFallbackActive:!!Object.keys(window.__bcMc?.mc?.m||{}).length});
+    console.warn('T1 NSE XBRL refresh:',e);
+    // Refresh the company view even when only the independent fallback loaded.
+    if(Object.keys(window.__bcMc?.mc?.m||{}).length)
+      document.dispatchEvent(new CustomEvent('t1:fundamentals-updated',{detail:window.__t1FundamentalsStatus}));
+  }
 })();
 </script>
 """
