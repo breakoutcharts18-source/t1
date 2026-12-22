@@ -282,6 +282,7 @@ jobs:
           python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           test -s _site/eod/radar.json
+          rm -f _site/eod-raw-input.json _site/eod-input.json
       - name: Activate server sync only after validated EOD publication is built
         run: |
           test -s _site/eod/radar.json
