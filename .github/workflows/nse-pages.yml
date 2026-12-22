@@ -108,6 +108,21 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html _site/index.html
+          # Install the complete application shell and register its route modules.
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          import apply_upgrade
+          page = Path("_site/index.html")
+          html = apply_upgrade.install(page.read_text(encoding="utf-8"))
+          required = ('data-bc-mod="upgrade_core.js"', 'data-bc-mod="research_hub.js"', 'data-bc-mod="upgrade_shell.js"')
+          missing = [marker for marker in required if marker not in html]
+          if missing:
+              raise SystemExit("Upgrade shell installation incomplete: " + ", ".join(missing))
+          page.write_text(html, encoding="utf-8")
+          print("Installed and verified application shell and Companies route modules.")
+          PY
           mkdir -p _site/scripts
           cp scripts/company_encyclopedia.js _site/scripts/company_encyclopedia.js
           sed -i 's#</body>#<script src="./scripts/company_encyclopedia.js" defer></script></body>#' _site/index.html
