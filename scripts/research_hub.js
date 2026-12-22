@@ -222,13 +222,13 @@
       }
       if (!r.length || r[0] == null || r[0] === '') return null;
       const num = v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
-      const rawPeriod = String(r[0]).replace(/^\\uFEFF/, '').trim();
+      const rawPeriod = String(r[0]).replace(/^\uFEFF/, '').trim();
       // Canonicalize date keys so BOMs, whitespace, and slash-vs-dash
       // formatting cannot make one filing appear twice.
-      const dateMatch = rawPeriod.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$/);
+      const dateMatch = rawPeriod.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
       const period = dateMatch
         ? `${dateMatch[1]}-${dateMatch[2].padStart(2, '0')}-${dateMatch[3].padStart(2, '0')}`
-        : rawPeriod.replace(/\\s+/g, ' ');
+        : rawPeriod.replace(/\s+/g, ' ');
       if (!period) return null;
       // Canonical NSE history: [period, promoter, FII, DII, other-public,
       // reserved, reserved, reserved, filed-date, mutual-fund, source-url].
@@ -238,9 +238,9 @@
     for (const raw of (mc?.h?.[sym] || [])) {
       const row = normalizeHoldingRow(raw);
       if (!row) continue;
-      const key = row[0].replace(/\\s+/g, '').toLowerCase();
+      const key = row[0].replace(/\s+/g, '').toLowerCase();
       const prior = holdingByPeriod.get(key);
-      const score = x => [x[1], x[2], x[3], x[4], x[10]].filter(v => v != null && v !== '').length;
+      const score = x => [x[1], x[2], x[3], x[4], x[8], x[9], x[10]].filter(v => v != null && v !== '').length;
       // Prefer the normalized, most complete row; a CSV-serialized duplicate
       // must never survive as a second visible history entry.
       if (!prior || score(row) > score(prior)) holdingByPeriod.set(key, row);
