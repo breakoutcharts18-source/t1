@@ -133,11 +133,13 @@ class TestRefreshLiveData(unittest.TestCase):
 
     def test_live_hydrator_refreshes_shared_snapshot_reference(self):
         source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
-        assignment = "mcFull={q:qOut,h,m,p:{},s:{},i:[]};"
-        pointer = "window.__bcMc={mc:mcFull,date:mcDate};"
-        self.assertIn(assignment, source)
-        self.assertIn(pointer, source)
-        self.assertLess(source.index(assignment), source.index(pointer))
+        self.assertIn('baseline_path = p.parent / "data" / "company-metrics-baseline.json"', source)
+        self.assertIn('q:{...(baseline.q||{}),...qOut}', source)
+        self.assertIn('h:{...(baseline.h||{}),...h}', source)
+        self.assertIn('p:baseline.p||{}', source)
+        self.assertIn('s:baseline.s||{}', source)
+        self.assertIn("fundamentalsDate,baselineSource", source)
+        self.assertNotIn("mcDate=d.holdings_qe", source)
 
     def test_refresh_fundamentals_merges_five_quarter_histories(self):
         qes = ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30", "2025-06-30", "2025-03-31", "2024-12-31", "2024-09-30", "2024-06-30", "2024-03-31", "2023-12-31"]
