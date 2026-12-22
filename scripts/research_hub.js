@@ -212,9 +212,11 @@
     const normalizeHoldingRow = raw => {
       if (!Array.isArray(raw)) return null;
       let r = raw;
-      if (r.length === 1 && typeof r[0] === 'string' && r[0].includes(',')) {
+      if (typeof r[0] === 'string' && r[0].includes(',')) {
+        // Some imported snapshots wrap the entire CSV record in the first
+        // cell and pad the remaining columns with null/empty values.
         const parts = r[0].split(',');
-        r = parts;
+        r = parts.length >= 5 ? parts : [...parts, ...r.slice(1)];
       }
       if (!r.length || r[0] == null || r[0] === '') return null;
       const num = v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
