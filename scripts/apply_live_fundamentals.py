@@ -55,7 +55,12 @@ hydrate = r"""
     const d=await fr.json();
     if(!d||(!Object.keys(d.q||{}).length&&!Object.keys(d.h||{}).length))throw Error('NSE XBRL feed has no validated quarterly results or ownership filings');
     const h=d.h||{}, meta=d.meta||{}, q=d.q||{}, m={}, qOut={};
-    for(const [sym,v] of Object.entries(meta)){
+    // Include ownership-only symbols as well as financial-result symbols. The
+    // previous meta-only loop silently omitted ownership coverage for issuers
+    // that had a valid SHP filing but no accepted quarterly-results record.
+    const symbols=new Set([...Object.keys(meta),...Object.keys(h)]);
+    for(const sym of symbols){
+      const v=meta[sym]||{};
       const rows=(q[sym]||[]).filter(x=>Array.isArray(x)&&x.length>=6);
       if(rows.length){
         qOut[sym]=rows;
