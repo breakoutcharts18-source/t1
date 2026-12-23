@@ -121,3 +121,14 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 6. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
 7. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible.
 8. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
+
+
+## Published GitHub concall ingestion — 2026-12-24
+
+- Corrected product requirement: T1 must not generate concall summaries with its own AI/API key. It must procure and link summaries already published by public GitHub repositories.
+- Verified source: `prasoonvj-del/concalls`, branch `data`, latest checked revision `1581a03b2f156e60fa761aefb426978bc920443e` (2026-12-23). Its `data/library.json` contained 2,907 calls and 2,037 pre-published Markdown summaries across 1,348 BSE company codes at the time checked. Model metadata includes Gemini and Nemotron families; provider supplies `unverified` and `metrics_unchecked` flags.
+- The source summary files have no repository LICENSE file. Therefore T1 links to the exact upstream Markdown at the pinned commit and displays provenance/model/quality flags; it does not copy or republish the full summary text. Redistribution status remains explicitly unverified.
+- `scripts/concalls.py` now fetches the upstream directory/library, publishes summary paths and metadata, and no longer downloads transcripts or calls the local `call_reader.interpret` summarizer. It retains the previous index if upstream availability or summary coverage unexpectedly collapses.
+- Fundamentals now labels the link as an externally published GitHub AI summary, shows the model and upstream repository, and exposes unverified/unchecked flags. The misleading `OPENAI_API_KEY` generation message was removed.
+- `scripts/test_concalls.py` covers summary provenance, source URL, invalid path rejection and the no-local-generation contract. `scripts/test_fundamentals_sources.cjs` covers UI attribution and redistribution status.
+- Other repositories found during discovery were evaluated but not added as data feeds where they only publish analysis code/skills, require a hosted/private API, or lack a stable public data artifact. The renewable-only Solardash dataset has a narrow universe and no LICENSE, so it is not copied into the broad-market Fundamentals feed.
