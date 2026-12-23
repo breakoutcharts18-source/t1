@@ -5,7 +5,7 @@ const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const chart = read('chart.js');
 const terminal = read('chart_terminal.js');
 const calls = read('call_panels.js');
-for (const token of ['xReplay', 'function replayDialog', 'window.T1ChartDesk', 'exitReplay']) {
+for (const token of ['xReplay', 'function replayDialog', 'window.T1ChartDesk', 'exitReplay', 'getDailyBars']) {
   assert(chart.includes(token), 'Chart replay missing ' + token);
 }
 for (const token of ['t1ChartSector','t1ChartStats','t1RightResize','researchConcall','t1SavePlan','t1-trade-plan-v1','Not available']) {
@@ -13,4 +13,6 @@ for (const token of ['t1ChartSector','t1ChartStats','t1RightResize','researchCon
 }
 assert(calls.includes('window.renderConcallPanel'), 'Source-linked concall panel is not exposed to the chart terminal');
 assert(terminal.includes('Sizing formula is not defined'), 'Quantity must remain unavailable until the sizing rule is specified');
-console.log('Chart replay, terminal integration, saved plan and concall bridge tests passed.');
+assert(chart.includes('getDailyBars(){return (data[selected]||[])'), 'Daily OHLC accessor missing');
+assert(terminal.includes("['5D range'"), 'Five-session range statistic missing');
+console.log('Chart replay, daily OHLC stats, terminal integration, saved plan and concall bridge tests passed.');
