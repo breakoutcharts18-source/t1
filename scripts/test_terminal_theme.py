@@ -10,6 +10,8 @@ source = "<!doctype html><html><head></head><body><header></header></body></html
 built = apply_upgrade.install(source)
 assert 'id="bcUpgradeCss"' in built
 assert 'id="t1TerminalCss"' in built
+assert 'data-bc-mod="market_pulse.js"' in built
+assert 'Market Pulse · Evidence-led' in built
 assert built.count('id="t1TerminalCss"') == 1
 assert 'id="t1TerminalShell"' not in built
 assert 'Indian Equity Terminal' in built and 'breakouts-theme' in built
