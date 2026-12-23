@@ -96,6 +96,7 @@ assert.ok(!screener.includes('Number.isFinite(Number(r.rs_pct))'), 'missing Scre
 assert.ok(ui.includes('External GitHub AI note (unverified)'), 'external concall note must be labelled unverified');
 assert.ok(charts.includes('External GitHub AI note (unverified)'), 'chart panel must expose the same external note label');
 assert.ok(adapter.includes('concallMeta:'), 'pinned external note metadata must reach the UI');
+assert.ok(adapter.includes("id: 'companyMaster'"), 'company master provenance must appear in Data Health');
 assert.ok(concalls.includes("'note_license_status':'unverified'"), 'external note rights status must be explicit');
 assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
 assert.ok(ui.includes('meta.sourceUrl'), 'annual source URL must be displayed');
