@@ -161,7 +161,7 @@
       const adDen=d.advancing+d.declining;
       const adScore=adDen>0?100*d.advancing/adDen:null;
       const hlDen=d.newHigh52+d.newLow52;
-      const highLowScore=hlDen>0?100*d.newHigh52/hlDen:50;
+      const highLowScore=d.highLowEligible>0?(hlDen>0?100*d.newHigh52/hlDen:50):null;
       const ratioScore=(window)=>{
         const slice=daily.slice(Math.max(0,i-window+1),i+1);
         const up=slice.reduce((n,x)=>n+x.up4,0),down=slice.reduce((n,x)=>n+x.down4,0);
