@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const dossier=fs.readFileSync('scripts/company_encyclopedia.js','utf8');
+const studio=fs.readFileSync('scripts/studio.css','utf8');
+assert(dossier.includes("tab.textContent = 'Company dossier'"));
+assert(dossier.includes('data-jump="F"'));
+assert(dossier.includes('data-jump="O"'));
+assert(dossier.includes('data-jump="Q"'));
+assert(dossier.includes('target.open = true'));
+assert(dossier.includes('Search financials, ownership, filings'));
+assert(studio.includes('.desk .dailyChoices'));
+assert(studio.includes('.desk .dailyPick'));
+assert(studio.includes('@media(max-width:760px)'));
+console.log('Minimal company dossier navigation and responsive scanner styling verified.');
