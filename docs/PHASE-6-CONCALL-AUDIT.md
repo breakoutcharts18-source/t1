@@ -30,3 +30,13 @@ Official model and pricing references:
 ## Verification
 
 Offline tests cover schema validation, source-page validation, transcript excerpt page labels and cost-estimate bounds. CI also compiles and tests the concall indexer and AI worker. The browser test verifies explicit unavailability rather than a fabricated AI brief in demo/no-transcript states.
+
+## Additional GitHub provider review (2026-12-23)
+
+- `JS12540/concall-parser` is MIT-licensed parser code for Indian earnings-call PDFs, but it requires a Groq API key/model for NLP and its output schema does not enforce the physical-PDF-page citation contract used by T1. It is not substituted for the current page-grounded pipeline.
+- `samyakjain0606/awesome-stock-skills` contains useful fetch/growth-trigger workflow ideas but has no repository LICENSE file in the inspected default branch. Do not copy its code until the owner supplies a licence. Its referenced source sites still need their own terms review.
+- `0vatsa/corporate_disclosures` describes a 75 GB archive of transcripts and presentations in Google Drive, but no data licence is present in the repository. Do not ingest or redistribute those PDFs without permission.
+- `prasoonvj-del/concalls` currently supplies discovery metadata used by T1; no repository LICENSE file was found. T1 fetches and validates the actual transcript from BSE/issuer URLs and does not copy that provider's AI summaries. Keep this dependency under source-rights review.
+- `tapariapurv/indian-stock-data-hub` is MIT-licensed application code, not a freely licensed bulk transcript corpus. It can inform implementation, but each underlying filing/source retains its own terms.
+
+Decision: retain T1's BSE/issuer-PDF evidence, page attribution, SHA-256 verification and AI output validation. Do not import bulk transcript datasets or third-party AI summaries merely because a GitHub repository is public. Add providers only when both code/data rights and issuer/period provenance are explicit.
