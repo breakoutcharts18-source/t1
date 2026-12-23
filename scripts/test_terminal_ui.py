@@ -578,8 +578,9 @@ class Page(http.server.BaseHTTPRequestHandler):
         elif self.path in ('/desktop/','/tablet/','/mobile/'):
             body = site
             content_type = "text/html;charset=utf-8"
-        elif self.path in ('/data/daily_picks.json','/alpha/reports/data_health.json'):
-            source = pathlib.Path(__file__).resolve().parents[1] / self.path.lstrip('/')
+        elif self.path.split('?')[0].endswith('/data/daily_picks.json') or self.path.split('?')[0].endswith('/alpha/reports/data_health.json'):
+            rel = 'data/daily_picks.json' if self.path.split('?')[0].endswith('/data/daily_picks.json') else 'alpha/reports/data_health.json'
+            source = pathlib.Path(__file__).resolve().parents[1] / rel
             if not source.is_file():
                 self.send_error(404)
                 return
