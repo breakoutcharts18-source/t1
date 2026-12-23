@@ -65,7 +65,7 @@ jobs:
       - run: python3 scripts/test_prepare_eod.py
       - run: python3 -m py_compile scripts/concalls.py scripts/call_reader.py scripts/ai_research.py && python3 scripts/test_concalls.py && python3 scripts/test_ai_research.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs
-      - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js
+      - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js && node --check scripts/intel_desks.js
       - run: node --check scripts/build_universe_history.cjs && node --check scripts/security_universe.cjs && node --check scripts/test_security_universe.cjs && node --check scripts/test_build_universe_history.cjs && node --check scripts/build_suite_snapshots.mjs && node --check scripts/market_health_engine.js && node --check scripts/scan_engine.js && node --check scripts/breadth_engine.js && node --check scripts/market_lab_data.js && node --check scripts/groups_engine.js && node --check scripts/groups_suite.js && node --check scripts/swing_lab_engine.js && node --check scripts/swing_lab_view.js && node --check scripts/smart_tape_view.js && node --check scripts/research_note.js && node --check scripts/brokers_view.js
       - run: node scripts/test_upgrade.cjs
       - run: node scripts/test_genesis.cjs
