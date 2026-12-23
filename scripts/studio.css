@@ -177,3 +177,33 @@ html:not([data-theme=dark]) .desk header #mode.demo{color:#9a5d0a;border-color:r
 .desk.focusChart .chartwrap{flex:1 0 285px;height:auto;min-height:285px}
 .desk.focusChart #xStats,.desk.focusChart #xSnapshot,.desk.focusChart #quarterSection{display:none}
 .desk.focusChart{overflow:hidden}
+
+
+/* Minimal scanner results: quiet segmented setup selector and compact evidence rows. */
+.desk .dailyHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 12px}
+.desk .dailyHead>div{display:flex;gap:4px;padding:3px;border-radius:8px;background:var(--pad)}
+.desk .dailyHead button{font-size:11px;padding:7px 10px;border:1px solid transparent;background:transparent;color:var(--faint);border-radius:6px}
+.desk .dailyHead button[aria-pressed=true],.desk .dailyHead button.sw-active{background:var(--pane);color:var(--fg);border-color:var(--edge);box-shadow:0 1px 2px #0001}
+.desk .dailyChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0 13px}
+.desk .dailyChoices button{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding:9px 10px;border:1px solid var(--edge);border-radius:7px;background:var(--pane);color:var(--faint);font-size:11px;text-align:left}
+.desk .dailyChoices button[aria-pressed=true],.desk .dailyChoices button.sw-active{border-color:var(--fg);background:var(--tint);color:var(--fg);font-weight:650}
+.desk .dailyChoices button small{display:block;font-size:9px;color:var(--faint);font-weight:500}
+.desk .dailyChoices button b{font-size:11px;font-variant-numeric:tabular-nums}
+.desk .dailyPick{display:grid;grid-template-columns:minmax(110px,.85fr) minmax(130px,1fr) minmax(110px,.8fr);align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;border-bottom:1px solid var(--edge);border-radius:0;background:transparent;color:var(--fg);text-align:left}
+.desk .dailyPick:hover{background:var(--tint)}
+.desk .dailyPick>span{min-width:0;font-size:11px;line-height:1.4}
+.desk .dailyPick>span:first-child strong{font-size:12px;font-weight:700}
+.desk .dailyPick small{display:block;color:var(--faint);font-size:9.5px;white-space:normal}
+.desk .dailyPick>span:nth-child(2){color:var(--faint)}
+.desk .dailyPick>span:last-child{text-align:right}
+.desk .dailyPick>span:last-child b{font-size:12px;font-variant-numeric:tabular-nums}
+.desk .dailyChoices+div .sw-row{margin-block:8px}
+.desk .dailyList{border-top:1px solid var(--edge)}
+.desk .dailyList .dailyPick:first-child{border-top:0}
+@media(max-width:760px){
+ .desk .dailyChoices{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+ .desk .dailyChoices button{padding:9px 8px;font-size:10.5px}
+ .desk .dailyPick{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;padding:10px 8px}
+ .desk .dailyPick>span:nth-child(2){grid-column:1/-1;grid-row:2;text-align:left}
+ .desk .dailyPick>span:last-child{grid-column:2;grid-row:1}
+}
