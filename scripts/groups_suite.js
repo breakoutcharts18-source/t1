@@ -202,7 +202,8 @@
     if (!p) return '<div class="bc-empty">India Scan snapshot is loading. If it remains unavailable, check the latest EOD build.</div>';
     const source = p.screeners || {};
     const type = state.scanType;
-    const rows = type === 'all' ? p.rows : (source[type] || []);
+    const rowBySymbol = new Map(p.rows.map(x => [x.symbol, x]));
+    const rows = type === 'all' ? p.rows : (source[type] || []).map(symbol => rowBySymbol.get(symbol)).filter(Boolean);
     const q = state.scanSearch.trim().toUpperCase();
     const filtered = rows.filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
     const pct = v => BC.finite(v) ? (v > 0 ? '+' : '') + v.toFixed(1) + '%' : '—';
@@ -1346,7 +1347,8 @@
     host.querySelector('#t1ScanCsv')?.addEventListener('click', () => {
       const p = _scanSrv.data || window.T1ScanServer; if (!p) return;
       const q = state.scanSearch.trim().toUpperCase();
-      const list = (state.scanType === 'all' ? p.rows : (p.screeners[state.scanType] || [])).filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
+      const rowBySymbol = new Map(p.rows.map(x => [x.symbol, x]));
+      const list = (state.scanType === 'all' ? p.rows : (p.screeners[state.scanType] || []).map(symbol => rowBySymbol.get(symbol)).filter(Boolean)).filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
       const keys = ['symbol','name','date','close','rs','ret5','ret21','ret63','fromHigh','fromLow','rvol50','upDownVolumeRatio'];
       const lines = [keys.join(','), ...list.map(x => keys.map(k => JSON.stringify(x[k] ?? '')).join(','))];
       BC.downloadFile('t1-india-scan-' + p.latest + '.csv', lines.join(String.fromCharCode(10)), 'text/csv');
