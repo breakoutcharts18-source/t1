@@ -28,7 +28,7 @@ if(typeof module!=='undefined'&&module.exports){module.exports={ownership,mergeD
 const init=()=>{
 const header=document.querySelector('#utilityMenu .utilityItems');if(!header||document.getElementById('fiiOpen'))return;
 const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt!==undefined)x.textContent=txt;if(cls)x.className=cls;return x};
-const style=el('style');style.textContent='#fiiDialog{width:min(980px,calc(100% - 20px));max-width:980px;max-height:90dvh;padding:14px;border-radius:10px;box-shadow:none;background:var(--bg);color:var(--ink);border:1px solid var(--line);overflow:auto}#fiiDialog .fiiControls{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:12px 0}#fiiDialog .fiiHead{display:flex;align-items:center;justify-content:space-between;gap:8px}#fiiDialog h2{margin:0}#fiiDialog .fiiScroll{overflow:auto;max-height:55dvh}#fiiDialog table{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px;border-collapse:collapse}#fiiDialog td{padding:6px 8px;border-bottom:1px solid var(--line)}#fiiDialog th{position:sticky;top:0;background:var(--bg);z-index:1;font-size:9.5px;letter-spacing:.04em;text-transform:uppercase;padding:7px 8px}#fiiDialog td:first-child{white-space:normal;min-width:140px}#fiiDialog .fiiNote{font-size:12px;color:var(--muted);line-height:1.5}#fiiDialog .fiiDaily{padding:9px 11px;border:1px solid var(--line);border-radius:7px;margin:10px 0;overflow:auto;background:var(--surface,var(--bg))}#fiiDialog .fiiDaily h3{font-size:13px;margin:0 0 6px}#fiiDialog .fiiPos{color:var(--green);font-weight:650}#fiiDialog .fiiNeg{color:var(--red);font-weight:650}#fiiDialog input,#fiiDialog select,#fiiDialog button{background:var(--bg);color:var(--ink);border-color:var(--line);border-radius:6px;font-size:11px;min-height:29px;padding:5px 8px}#fiiDialog button[aria-pressed=true]{border-color:var(--green);color:var(--green);font-weight:700}#fiiDialog a{color:var(--green)}#fiiDialog .fiiDetail{margin:9px 0;padding:9px;border:1px solid var(--line);border-radius:7px;overflow:auto;background:var(--surface,var(--bg))}';document.head.append(style);
+const style=el('style');style.textContent='#fiiDialog{width:min(980px,calc(100% - 20px));max-width:980px;max-height:90dvh;padding:14px;border-radius:10px;box-shadow:none;background:var(--bg);color:var(--ink);border:1px solid var(--line);overflow:auto}#fiiDialog .fiiControls{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:12px 0}#fiiDialog .fiiHead{display:flex;align-items:center;justify-content:space-between;gap:8px}#fiiDialog h2{margin:0}#fiiDialog .fiiScroll{overflow:auto;max-height:55dvh}#fiiDialog table{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px;border-collapse:collapse}#fiiDialog td{padding:6px 8px;border-bottom:1px solid var(--line)}#fiiDialog th{position:sticky;top:0;background:var(--bg);z-index:1;font-size:9.5px;letter-spacing:.04em;text-transform:uppercase;padding:7px 8px}#fiiDialog td:first-child{white-space:normal;min-width:140px}#fiiDialog .fiiNote{font-size:12px;color:var(--muted);line-height:1.5}#fiiDialog .fiiMore{margin-top:7px;border-radius:6px;padding:6px 9px;font-size:10.5px;color:var(--muted);background:var(--surface)}#fiiDialog .fiiDaily{padding:9px 11px;border:1px solid var(--line);border-radius:7px;margin:10px 0;overflow:auto;background:var(--surface,var(--bg))}#fiiDialog .fiiDaily h3{font-size:13px;margin:0 0 6px}#fiiDialog .fiiPos{color:var(--green);font-weight:650}#fiiDialog .fiiNeg{color:var(--red);font-weight:650}#fiiDialog input,#fiiDialog select,#fiiDialog button{background:var(--bg);color:var(--ink);border-color:var(--line);border-radius:6px;font-size:11px;min-height:29px;padding:5px 8px}#fiiDialog button[aria-pressed=true]{border-color:var(--green);color:var(--green);font-weight:700}#fiiDialog a{color:var(--green)}#fiiDialog .fiiDetail{margin:9px 0;padding:9px;border:1px solid var(--line);border-radius:7px;overflow:auto;background:var(--surface,var(--bg))}';document.head.append(style);
 const open=el('button','FII & DII ownership');open.id='fiiOpen';open.type='button';header.prepend(open);
 const d=el('dialog');d.id='fiiDialog';d.setAttribute('aria-label','Quarterly institutional ownership');document.body.append(d);
 const top=el('div',undefined,'fiiHead'),close=el('button','Close');
@@ -102,9 +102,20 @@ async function loadDailyFlows(){
     const history=Array.isArray(payload.rows)?payload.rows:[];
     if(!history.length){dailyBox.append(el('p','Daily NSE FII/DII cash activity is not available yet.','fiiNote'));return;}
     const latest=history[0];
-    dailyBox.append(el('p','NSE · '+latest.date+' · '+(payload.status==='available'?'Current feed':'Stale feed')+' · ₹ crore · '+history.length+' sessions retained','fiiNote'));
-    dailyBox.append(table(['Date','FII net','DII net','FII buy','FII sell','DII buy','DII sell'],
-      history.slice(0,10).map(x=>[x.date,colored(x.fii_net_cr),colored(x.dii_net_cr),number(x.fii_buy_cr,1),number(x.fii_sell_cr,1),number(x.dii_buy_cr,1),number(x.dii_sell_cr,1)])));
+    const backfill=payload.history_backfill||{};
+    dailyBox.append(el('p','NSE · '+latest.date+' · '+(payload.status==='available'?'Current feed':'Stale feed')+' · ₹ crore · '+history.length+' sessions retained'+
+      (backfill.sessions?' · '+backfill.sessions+' historical sessions from tietiy.in (CC BY 4.0)':''),'fiiNote'));
+    if(backfill.sessions&&backfill.source)dailyBox.append(source('Historical archive · tietiy.in',backfill.source));
+    let shown=10;
+    const historyTable=el('div');
+    const renderHistory=()=>historyTable.replaceChildren(table(['Date','FII net','DII net','FII buy','FII sell','DII buy','DII sell'],
+      history.slice(0,shown).map(x=>[x.date,colored(x.fii_net_cr),colored(x.dii_net_cr),number(x.fii_buy_cr,1),number(x.fii_sell_cr,1),number(x.dii_buy_cr,1),number(x.dii_sell_cr,1)])));
+    renderHistory();dailyBox.append(historyTable);
+    if(history.length>shown){
+      const more=el('button','Show 30 more sessions','fiiMore');
+      more.onclick=()=>{shown=Math.min(shown+30,history.length);renderHistory();if(shown>=history.length)more.remove();};
+      dailyBox.append(more);
+    }
   }catch(error){dailyBox.append(el('p','Daily FII/DII cash activity unavailable. '+(error.message||''),'fiiNote'));}
 }
 async function refresh(){
