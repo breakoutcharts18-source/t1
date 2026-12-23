@@ -30,6 +30,7 @@ class AdjustEodTests(unittest.TestCase):
         self.assertFalse(out["adjusted"])
         self.assertEqual(out["adjustment_provenance"]["duplicate_conflicts"],1)
         self.assertIn("disagree",out["adjustment_provenance"]["unresolved_events"][0]["reason"])
+        self.assertEqual(out["adjustment_provenance"]["unresolved_events"][0]["conflict_with"]["factor"],0.5)
 
     def test_duplicate_action_is_applied_only_once(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-02",50,50,50,50,20]]}}
