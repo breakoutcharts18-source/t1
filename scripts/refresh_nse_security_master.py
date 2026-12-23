@@ -87,9 +87,14 @@ def select_security_report(reports: dict[str, Any], expected_date: str) -> dict[
     if not candidates:
         raise ValueError(f"NSE CM MII security master for {expected_date} is not available")
     # Prefer the broader NSE-listed + BSE-exclusive master when NSE publishes it.
+    def size_value(item: dict[str, Any]) -> float:
+        value = str(item.get("fileSize") or "0")
+        match = re.search(r"[0-9]+(?:\\.[0-9]+)?", value.replace(",", ""))
+        return float(match.group(0)) if match else 0.0
+
     candidates.sort(key=lambda x: (
         "NSE Listed and BSE Exclusive" in str(x.get("displayName") or ""),
-        int(x.get("fileSize") or 0),
+        size_value(x),
     ), reverse=True)
     return candidates[0]
 
@@ -109,6 +114,8 @@ def download_security_master(expected_date: str, session: requests.Session | Non
             report = select_security_report(reports, expected_date)
             base = str(report.get("filePath") or "").rstrip("/")
             filename = str(report.get("fileActlName") or "")
+            if base.startswith("/"):
+                base = "https://nsearchives.nseindia.com" + base
             if not base.startswith("https://nsearchives.nseindia.com"):
                 raise ValueError("NSE security-master download URL is outside nsearchives.nseindia.com")
             url = f"{base}/{filename}"
