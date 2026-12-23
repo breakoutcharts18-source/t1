@@ -18,6 +18,8 @@ assert(alerts.includes('ind.extSma50Atr >= (th ?? 3.5)'),'no-value ATR alerts mu
 assert(hub.includes('bc-event'),'research timeline event markup');
 assert(core.includes("String(alert.value).trim() !== '' ? Number(alert.value) : NaN"),'base alert evaluator must reject blank thresholds');
 assert(core.includes('hasValue(rule.minRS)'),'whitespace-only screener thresholds must be treated as unset');
+assert(core.includes("if (x.excluded) return { triggered: false, note: 'Excluded: unresolved corporate action' }"),'base alerts must skip unresolved corporate-action symbols');
+assert(alerts.includes("if (m.excluded) return { triggered: false, note: 'Excluded: unresolved corporate action' }"),'extended alerts must skip unresolved corporate-action symbols');
 assert(hub.includes('parsedDate.toISOString().slice(0, 10) !== date'),'invalid event dates must be rejected');
 assert(hub.includes('sortNumber(b.rs)'),'missing peer RS must not be coerced to zero');
 assert(hub.includes('const chartValues = qRows.flatMap'),'quarterly chart must scale only from observed values');
