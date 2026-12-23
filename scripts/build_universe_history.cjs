@@ -4,7 +4,7 @@ const path=require('node:path');
 
 function sortedSymbols(metrics){
   return [...new Set((metrics||[]).filter(x=>x&&!x.excluded&&Number.isFinite(x.close)&&x.close>0)
-    .map(x=>String(x.symbol||'').trim().toUpperCase().replace(/\\.(NS|BO)$/i,'')))
+    .map(x=>String(x.symbol||'').trim().toUpperCase().replace(/\.(NS|BO)$/i,'')))
     .filter(x=>/^[A-Z0-9&_.-]{1,40}$/.test(x))].sort();
 }
 function reconstruct(index){
