@@ -38,7 +38,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 
 ### `scripts/concalls.py` and `scripts/call_reader.py`
 - Reviewed GitHub catalogue revision pinning, filename/path validation, BSE/issuer source selection, robots.txt checks, redirect blocking, issuer/period matching, PDF page extraction and SHA-256 recording.
-- The GitHub concall repository is used as discovery metadata; the original BSE/issuer PDF is fetched and validated. No third-party AI summary or bulk PDF corpus is copied.
+- The GitHub concall repository is used as discovery metadata and its Markdown note is linked at a pinned commit with an “external/unverified” label. The original BSE/issuer PDF is fetched and validated; no third-party AI summary or bulk PDF corpus is copied.
 - PDF extraction is bounded by page count, CPU, memory and subprocess timeout.
 
 ### `scripts/ai_research.py`
