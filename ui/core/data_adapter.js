@@ -245,6 +245,7 @@
     if (id === 'edgeHistory') return `${Array.isArray(data.blocks) ? data.blocks.length : (data.blocks ? Object.keys(data.blocks).length : 0)} blocks`;
     if (id === 'alphaHealth') return `${data.coverage?.last_session_eq_symbols ?? '—'} EQ symbols`;
     if (id === 'eodRadar') return `${(data.rows || data.symbols || []).length || Object.keys(data.data || {}).length || '—'} symbols`;
+    if (id === 'eodAdjustmentStatus') return `${Array.isArray(data.excludedSymbols) ? data.excludedSymbols.length : '—'} symbols excluded / ${data.unresolvedEventCount ?? '—'} unresolved events`;
     if (id === 'eodBreadth') return `${(data.history || []).length} sessions`;
     if (id === 'eodGroups') return `${(data.sectors || []).length} sectors`;
     if (id === 'liveFundamentals') return `${Object.keys(data.q || {}).length} quarterly`;
