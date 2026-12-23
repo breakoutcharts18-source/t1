@@ -612,7 +612,7 @@
       const { rsMap: histRs } = computeBalancedRS(stockRecords, seriesBySym, 0, dt);
       const grpScores = [];
       for (const g of groups) {
-        const vals = g.members.map(m => histRs.get(m.symbol)).filter(finite);
+        const vals = g.members.map(m => histRs.get(m.symbol)?.rs).filter(finite);
         if (vals.length >= minMembers) {
           const avg = mean(vals);
           grpScores.push({ name: g.name, avg, n: vals.length });
@@ -630,7 +630,7 @@
       // Sector roll-up weighted by numStocks / constituent RS
       const secScores = [];
       for (const sObj of sectors) {
-        const vals = sObj.members.map(m => histRs.get(m.symbol)).filter(finite);
+        const vals = sObj.members.map(m => histRs.get(m.symbol)?.rs).filter(finite);
         if (vals.length >= Math.min(2, minMembers)) {
           secScores.push({ name: sObj.name, avg: mean(vals), n: vals.length });
         }
