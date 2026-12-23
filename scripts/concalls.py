@@ -1,55 +1,26 @@
-"""Incremental public concall index for GitHub Pages. Only metadata and brief
-page references go to Pages. No source PDFs, broker records or API tokens.
-"""
+"""Index links to third-party published concall summaries; T1 does not generate summaries."""
 import datetime as dt
-import hashlib
 import html
 import json
 from pathlib import Path
 import re
-import shutil
-import time
 import urllib.parse
 import urllib.request
-import urllib.error
-import urllib.robotparser
-from call_reader import read_pdf,interpret,period_end
-from research import IST,NoRedirect
+from call_reader import period_end
+from research import IST, NoRedirect
 
 ORIGIN='https://breakoutcharts18-source.github.io/t1/data/'
 UPSTREAM='prasoonvj-del/concalls'
 RAW='https://raw.githubusercontent.com/'+UPSTREAM+'/'
 BSE='https://www.bseindia.com/xml-data/corpfiling/'
-PAGES={
- 'DIVISLAB':('https://www.divislabs.com/investor-relations/statutory-communication/',
-   {'Q2 FY27':'https://www.divislabs.com/wp-content/uploads/2026/11/Transcript-of-Q2FY27-Earnings-Conference-Call-held-on-07.11.2026.pdf'}),
- 'ROSSARI':('https://www.rossari.com/announcement-2/',
-   {'Q2 FY27':'https://www.rossari.com/wp-content/uploads/2026/10/Q2-FY27-Earnings-Conference-call-Transcript-19th-October-2026.pdf'})
-}
-VER=2
-# The Pages workflow gives this stage 185 seconds; keep a safety margin.
-MAX_PROCESS_SECONDS=140
-MAX_ATTEMPTS_PER_RUN=64
 UA='BreakoutChartsResearch/1.0 (+https://breakoutcharts18-source.github.io/terminal/)'
 opener=urllib.request.build_opener(NoRedirect())
-rules={}
+
 def get(url,limit=9_000_000,timeout=8):
     with opener.open(urllib.request.Request(url,headers={'User-Agent':UA}),timeout=timeout) as res:
         data=res.read(limit+1)
     if len(data)>limit:raise ValueError('Oversize response')
     return data
-
-def allowed(url):
-    host=urllib.parse.urlsplit(url).netloc
-    if host not in rules:
-        parser=urllib.robotparser.RobotFileParser()
-        try:parser.parse(get('https://'+host+'/robots.txt',500000,5).decode('utf-8','replace').splitlines())
-        except urllib.error.HTTPError as e:
-            if e.code==404:parser.parse([])
-            else:parser.disallow_all=True
-        except Exception:parser.disallow_all=True
-        rules[host]=parser
-    return rules[host].can_fetch(UA,url)
 
 def build_index(directory,library,today,upstream_rev):
     mapped={};ids={}
@@ -142,8 +113,8 @@ def write_json_atomic(dest,data):
 def build(dest):
     """Publish metadata and links to summaries already published by the upstream GitHub provider.
 
-    T1 does not generate, rewrite, or republish third-party summary text. Repositories
-    without an explicit content licence are linked at their pinned upstream revision.
+    T1 does not generate, rewrite, download, or republish third-party summary text.
+    Repositories without an explicit content licence are linked at a pinned revision.
     """
     today=dt.datetime.now(IST).date()
     try:
@@ -155,6 +126,11 @@ def build(dest):
         prior['retained']=True
         prior['summary_mode']='external_published_only'
         prior['ai_status']={'status':'not_used','reason':'T1 does not generate summaries'}
+        for items in (prior.get('companies') or {}).values():
+            if isinstance(items,list):
+                for item in items:
+                    item.pop('report',None)
+                    item.pop('retry',None)
         write_json_atomic(dest,prior)
         return
     prior=previous()
@@ -162,6 +138,11 @@ def build(dest):
         prior['retained']=True
         prior['summary_mode']='external_published_only'
         prior['ai_status']={'status':'not_used','reason':'T1 does not generate summaries'}
+        for items in (prior.get('companies') or {}).values():
+            if isinstance(items,list):
+                for item in items:
+                    item.pop('report',None)
+                    item.pop('retry',None)
         write_json_atomic(dest,prior)
         return
     rows=[item for calls in companies.values() for item in calls]
@@ -172,6 +153,7 @@ def build(dest):
         'upstream':UPSTREAM,
         'summary_mode':'external_published_only',
         'summary_source':'Published GitHub Markdown summaries; opened at pinned upstream commit',
+        'summary_providers':[UPSTREAM],
         'note_license_status':'unverified',
         'ai_status':{'status':'not_used','reason':'T1 only indexes third-party published summaries; no AI calls are made'},
         'checked':dt.datetime.now(IST).isoformat(timespec='minutes'),
