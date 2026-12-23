@@ -10,14 +10,14 @@ function evaluate(symbol,bars,raw,stock,latest){
  if(!valid(bars)||!valid(raw)||bars.length<50||bars.at(-1)[0]!==latest||raw.at(-1)[0]!==latest)return null;
  const c=bars.map(x=>Number(x[4])),h=bars.map(x=>Number(x[2])),l=bars.map(x=>Number(x[3])),v=raw.map(x=>Number(x[5])),n=c.length,close=c[n-1];
  const s20=sma(c,20),s50=sma(c,50),s150=sma(c,150),s200=sma(c,200),s200prev=sma(c,200,n-21);
- const hi=max(h.slice(-252)),lo=min(l.slice(-252)),fromLow=pct(close,lo),fromHigh=pct(close,hi);
+ const hi=n>=252?max(h.slice(-252)):null,lo=n>=252?min(l.slice(-252)):null,fromLow=pct(close,lo),fromHigh=pct(close,hi);
  const avgVol=sma(v,50),rvol=avgVol>0?v[n-1]/avgVol:null,adr=mean(bars.slice(-20).map(x=>(Number(x[2])-Number(x[3]))/Number(x[4])*100));
  const ret5=pct(close,c[n-6]),ret21=pct(close,c[n-22]),ret63=pct(close,c[n-64]);
  const ups=[],downs=[];for(let i=Math.max(1,n-50);i<n;i++){if(c[i]>c[i-1])ups.push(v[i]);else if(c[i]<c[i-1])downs.push(v[i]);}
  const upDown=mean(ups)!==null&&mean(downs)>0?mean(ups)/mean(downs):null;
- const recentHigh=max(h.slice(-20,-1)),priorVolHigh=max(v.slice(-252,-5)),volumeBreak=v.slice(-5).some(x=>finite(priorVolHigh)&&x>priorVolHigh);
+ const recentHigh=max(h.slice(-20,-1)),priorVolHigh=n>=252?max(v.slice(-252,-5)):null,volumeBreak=n>=252&&v.slice(-5).some(x=>finite(priorVolHigh)&&x>priorVolHigh);
  const aboveStack=[close,s50,s150,s200].every(finite)&&close>s50&&s50>s150&&s150>s200,trend200=finite(s200)&&finite(s200prev)&&s200>s200prev;
- const checks={rs:finite(stock?.rs)&&stock.rs>=70,maStack:aboveStack,rising200:trend200,aboveLow:finite(fromLow)&&fromLow>=30,nearHigh:finite(fromHigh)&&fromHigh>=-25};
+ const checks={history252:n>=252,rs:finite(stock?.rs)&&stock.rs>=70,maStack:aboveStack,rising200:trend200,aboveLow:finite(fromLow)&&fromLow>=30,nearHigh:finite(fromHigh)&&fromHigh>=-25};
  const ranges=[0,1,2].map(k=>{const end=n-k*10,start=Math.max(0,end-10),hh=max(h.slice(start,end)),ll=min(l.slice(start,end));return hh>0?(hh-ll)/hh*100:null;}).reverse();
  const vcp=ranges.length===3&&ranges.every(finite)&&ranges[2]<=8&&ranges[1]<=ranges[0]*.9&&ranges[2]<=ranges[1]*.9&&finite(stock?.rs)&&stock.rs>=70;
  const tight=finite(adr)&&adr<=4&&finite(ret5)&&Math.abs(ret5)<=3&&finite(fromHigh)&&fromHigh>=-15;
