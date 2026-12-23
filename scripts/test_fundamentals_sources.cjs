@@ -100,6 +100,7 @@ assert.ok(!market.includes('Number.isFinite(Number(row.sales_yoy_pct))'), 'missi
 assert.ok(!groups.includes('Number.isFinite(Number(r.medianPe))'), 'missing group P/E must not become zero');
 assert.ok(!groups.includes('Number(av) || -Infinity'), 'zero-valued Groups metrics must remain sortable');
 assert.ok(!screener.includes('Number.isFinite(Number(r.rs_pct))'), 'missing Screener RS must not become zero');
+assert.ok(screener.includes("String(v).trim() === '' || !Number.isFinite(Number(v))"), 'blank or invalid Screener filters must remain unset');
 assert.ok(ui.includes('External GitHub AI note (unverified)'), 'external concall note must be labelled unverified');
 assert.ok(charts.includes('External GitHub AI note (unverified)'), 'chart panel must expose the same external note label');
 assert.ok(adapter.includes('concallMeta:'), 'pinned external note metadata must reach the UI');
