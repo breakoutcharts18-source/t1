@@ -216,7 +216,7 @@
     handle.addEventListener('pointerdown',e=>{
       if(innerWidth<=760)return;
       dragging=true;startX=e.clientX;startWidth=right.getBoundingClientRect().width;
-      handle.setPointerCapture?.(e.pointerId);document.body.style.userSelect='none';e.preventDefault();
+      try{handle.setPointerCapture?.(e.pointerId)}catch{}document.body.style.userSelect='none';e.preventDefault();
     });
     handle.addEventListener('pointermove',e=>{
       if(!dragging)return;
