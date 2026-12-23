@@ -43,6 +43,10 @@ assert(rrg && rrg.tail.length === 8, 'Expected 8-week RRG tail');
 assert(rrg.current.x >= 80 && rrg.current.x <= 120, 'RS-Ratio clamped 80..120');
 assert(rrg.current.y >= 80 && rrg.current.y <= 120, 'RS-Momentum clamped 80..120');
 assert(['Leading', 'Improving', 'Weakening', 'Lagging'].includes(rrg.quadrant));
+assert.equal(G.classifyQuadrant(100, 100), 'Leading');
+assert.equal(G.classifyQuadrant(99, 100), 'Improving');
+assert.equal(G.classifyQuadrant(100, 99), 'Weakening');
+assert.equal(G.classifyQuadrant(99, 99), 'Lagging');
 
 // 5. Verify full group aggregation, movers, matrix & breadth attribution
 const makeBars = (drift, vol = 100000, bigLast = 0) => {
@@ -100,7 +104,15 @@ for (const p of packed) {
   assert(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100 && p.r > 0, 'Circle out of bounds');
 }
 
-// 7. Verify Catmull-Rom + null-last sorting
+// 7. Verify Matrix filters are conjunctive and preserve the selected stock only
+const target = full.matrix.stocks[0];
+const filteredMatrix = G.buildMatrixModel(full.matrix.stocks, {
+  sector: target.sector, group: target.group, tiers: [target.capTier], search: target.symbol,
+});
+assert.equal(filteredMatrix.matched.length, 1);
+assert.equal(filteredMatrix.matched[0].symbol, target.symbol);
+
+// 8. Verify Catmull-Rom + null-last sorting
 const segs = G.catmullRomSegments([{ x: 0, y: 0 }, { x: 20, y: 10 }, { x: 40, y: 30 }]);
 assert.equal(segs.length, 2);
 assert(G.splinePathD(segs).startsWith('M 0.0 0.0 C'));
