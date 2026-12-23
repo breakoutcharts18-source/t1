@@ -80,6 +80,14 @@ class AdjustEodTests(unittest.TestCase):
         out=mod.adjust(raw,[{"symbol":"ABC","subject":"Rights 1:1 @ Premium Rs 10","exDate":"2026-01-02"}])
         self.assertEqual(out["data"]["ABC"][0][4],100)
         self.assertEqual(len(out["adjustment_provenance"]["unresolved_events"]),1)
+    def test_empty_action_window_is_complete_no_applicable_actions(self):
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        out=mod.adjust(raw,[])
+        self.assertFalse(out["adjusted"])
+        self.assertTrue(out["adjustment_complete"])
+        self.assertEqual(out["adjustment_status"],"no_applicable_actions")
+        self.assertEqual(out["data"],out["raw_data"])
+
     def test_future_events_do_not_adjust(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
         out=mod.adjust(raw,[{"symbol":"ABC","subject":"Bonus 1:1","exDate":"2026-02-02"}])
