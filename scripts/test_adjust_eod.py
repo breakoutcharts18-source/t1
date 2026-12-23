@@ -7,6 +7,10 @@ spec=importlib.util.spec_from_file_location("adjust_eod",Path(__file__).with_nam
 mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
 
 class AdjustEodTests(unittest.TestCase):
+    def test_nse_corporate_action_host_allowlist(self):
+        self.assertTrue(mod._safe_nse_api_url("https://www.nseindia.com/api/corporates-corporateActions"))
+        self.assertFalse(mod._safe_nse_api_url("https://evil.example/api/corporateActions"))
+        self.assertFalse(mod._safe_nse_api_url("http://www.nseindia.com/api/corporateActions"))
     def test_unrecognized_event_is_reported_not_silently_dropped(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
         out=mod.adjust(raw,[{"symbol":"ABC","subject":"Corporate action with unknown terms","exDate":"2026-01-02"}])
