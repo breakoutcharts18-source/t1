@@ -205,6 +205,22 @@
     };
     $('scDate').onchange=calc;calc();
   }
+  function withFundamentals(source){
+    const mc=window.BC?.getMcSnapshot?.()||{},engine=window.quarterlyEngine,latest=current()?.latest||'';
+    return source.map(x=>{
+      const m=mc.m?.[x.symbol]||null,rec=engine?.records?.get(x.symbol)||null;
+      let growth=null;
+      if(mode==='actual'&&rec?.automatic&&!rec.saved&&rec.checked&&rec.filed<=latest&&rec.checked>=latest){
+        try{
+          const v=engine.stats(rec);
+          if(v&&!v.stale&&finite(v.sales)&&finite(v.pat)&&!v.row?.derived&&!v.prev?.derived&&!v.old?.derived)growth=v;
+        }catch{}
+      }
+      return {...x,pe:finite(m?.[2])?m[2]:null,roe:finite(m?.[5])?m[5]:null,de:finite(m?.[7])?m[7]:null,
+        salesGrowth:growth?.sales??null,profitGrowth:growth?.pat??null,
+        earningsGrowth:!!(growth&&growth.sales>0&&growth.pat>0)};
+    });
+  }
   const ordinary=filter;
   filter=function(){
     if(window.marketStudies?.applyList())return;
@@ -213,7 +229,7 @@
     const stop=blocked();
     if(!board||rows!==metrics||paused!==stop){
       rows=metrics;paused=stop;
-      board=S.rank(paused?[]:metrics,rules);
+      board=S.rank(paused?[]:withFundamentals(metrics),rules);
       for(const g of groupKeys){
         const b=$('sc-'+g);
         b.classList.toggle('active',g===rules.group);
@@ -270,13 +286,13 @@
     if(!clock.canSave||!metrics.some(x=>finite(x.rs)&&!x.stale))return;
     automatic=archive('auto');
     if(automatic.some(x=>x.date===latest)||storageWarning)return;
-    const frozen=S.freeze(S.rank(metrics,read('rules')),latest,view.state,source,clock.stamp);
+    const frozen=S.freeze(S.rank(withFundamentals(metrics),latest,read('rules')),latest,view.state,source,clock.stamp);
     const next=[frozen,...automatic];
     if(!storageWarning&&write('auto',next))automatic=next;
   }
   window.swingPanel={stock,capture,
     shortlist(){
-      const ranked=S.rank(metrics,read('rules'));
+      const ranked=S.rank(withFundamentals(metrics),read('rules'));
       const prior=archive('auto').find(row=>row.date<current().latest);
       return {...ranked,prior:prior?.picks.map(p=>p.s)||[],description:S.presets[ranked.rules.group]+' · '+describe(ranked.rules)};
     },label:x=>!window.marketStudies?.browsing&&active&&board?.details.get(x.symbol)?.name};
