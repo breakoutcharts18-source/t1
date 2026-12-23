@@ -26,6 +26,7 @@ class CompanyMasterTests(unittest.TestCase):
         self.assertEqual(payload["schema"], "t1-company-master-v1")
         self.assertEqual(payload["count"], 2001)
         self.assertEqual(payload["source"]["revision"], "abc123")
+        self.assertEqual(payload["source"]["data_rights_status"], "not_independently_verified")
         self.assertEqual(payload["companies"][0]["isin"], "INE123456789")
         self.assertEqual(payload["companies"][0]["sector"], "Technology")
 
