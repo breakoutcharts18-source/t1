@@ -200,7 +200,24 @@ const input = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
 const radar = JSON.parse(fs.readFileSync(path.join(outDir, 'radar.json'), 'utf8'));
 const taxPath = path.resolve(path.dirname(htmlPath), 'data', 'india-taxonomy.json');
 const tax = fs.existsSync(taxPath) ? JSON.parse(fs.readFileSync(taxPath, 'utf8')) : { sectors: [], groups: [], subIndustries: [], map: {} };
-G.setTaxonomy(tax);
+
+// The browser loads this same generated company master at runtime. Merge it into
+// the server snapshot too, or Groups/Matrix will have different taxonomy coverage.
+const companyMasterPath = path.resolve(outDir, '..', 'data', 'company-master.json');
+assert(fs.existsSync(companyMasterPath), 'Validated company-master.json is required for production Groups snapshots');
+const companyMaster = JSON.parse(fs.readFileSync(companyMasterPath, 'utf8'));
+assert(companyMaster?.schema === 't1-company-master-v1' && Array.isArray(companyMaster.companies),
+  'Invalid company-master.json schema');
+const mergedTax = G.mergeCompanyMaster(tax, companyMaster);
+G.setTaxonomy(mergedTax);
+console.log('Merged company master into Groups taxonomy:', {
+  taxonomySymbols: Object.keys(tax.map || {}).length,
+  companyMasterSymbols: companyMaster.count,
+  addedSymbols: mergedTax.companyMaster?.added || 0,
+  mergedSymbols: Object.keys(mergedTax.map || {}).length,
+  sourceRevision: companyMaster.source?.revision || null,
+  sourceSha256: companyMaster.source?.sha256 || null,
+});
 
 const seriesMap = input.data || {};
 const version = radar.version;
@@ -209,7 +226,7 @@ const active = (radar.metrics || []).filter(x => x && !x.excluded && finite(x.cl
 assert(active.length > 0 && version && latest, 'Radar metrics/version/latest required');
 
 // 1. Groups, RRG (12-week tails), Matrix, Sector Map, Breadth ±4% (10 sessions)
-const full = G.computeFullGroups(active, seriesMap, { m: mcM }, tax, { minMembers: 3, tailWeeks: 8 });
+const full = G.computeFullGroups(active, seriesMap, { m: mcM }, mergedTax, { minMembers: 3, tailWeeks: 8 });
 const sparks = {};
 for (const s of full.matrix.stocks) {
   const b = s.bars;
@@ -234,6 +251,11 @@ const groupsPayload = {
   formulaRevision: 't1-groups-balanced-rs-r2',
   version,
   latest,
+  taxonomySources: {
+    primary: tax.source || 'T1 india-taxonomy.json',
+    enrichment: companyMaster.source || null,
+    conflictPolicy: 'Existing T1 symbol classifications are never overwritten by company-master enrichment.',
+  },
   methodology: {
     currentAndHistoricalRs: 'Same seven-horizon balanced RS engine; historical ranks are anchored to exact exchange sessions.',
     historicalUniverse: 'Current available universe replayed historically; not survivorship-bias-free until dated constituent archives exist.',
@@ -251,6 +273,9 @@ const groupsPayload = {
     mappedSymbols: full.matrix.mappedCount,
     exactSessionHistoricalRs: true,
     pointInTimeUniverse: false,
+    companyMasterSymbols: companyMaster.count,
+    companyMasterAdded: mergedTax.companyMaster?.added || 0,
+    mergedTaxonomySymbols: Object.keys(mergedTax.map || {}).length,
   },
   generatedAt: new Date().toISOString(),
   groups: full.groups.map(compactBucket),
