@@ -1,0 +1,50 @@
+import unittest
+from refresh_nse_security_master import parse_security_master_text, select_security_report, build_payload
+
+def row(token, symbol, series, instrument_type, isin):
+    return "|".join([token, symbol, series, str(instrument_type), "0", isin])
+
+class SecurityMasterTests(unittest.TestCase):
+    def test_parse_mii_rows_and_final_isin(self):
+        raw = "\n".join([
+            "NEATCM|15.0|1482400000",
+            row("1001", "SELECTIPO", "EQ", 0, "INF769K01ON4"),
+            row("1002", "RAJMET", "EQ", 0, "INE00KV01022"),
+            row("1003", "SBIN", "EQ", 0, "INE062A01020"),
+            row("1004", "SBIN", "BE", 0, "INE062A01020"),
+        ])
+        out = parse_security_master_text(raw)
+        by = {x["symbol"]: x for x in out}
+        self.assertEqual(by["SELECTIPO"]["isin"], "INF769K01ON4")
+        self.assertEqual(by["RAJMET"]["instrumentType"], 0)
+        self.assertEqual(by["SBIN"]["series"], "EQ")
+        self.assertEqual(len(out), 3)
+
+    def test_selects_expected_date_and_broader_master(self):
+        reports = {
+            "CurrentDay": [
+                {"fileActlName":"NSE_CM_security_22122026.csv.gz","tradingDate":"22-Dec-2026",
+                 "displayName":"CM - MII - Security File (NSE Listed securities)","fileSize":100},
+                {"fileActlName":"NSE_CM_security_22122026.csv.gz","tradingDate":"22-Dec-2026",
+                 "displayName":"CM - MII - Security File (NSE Listed and BSE Exclusive securities)","fileSize":150},
+            ],
+            "PreviousDay": [],
+        }
+        picked = select_security_report(reports, "2026-12-22")
+        self.assertIn("BSE Exclusive", picked["displayName"])
+        with self.assertRaisesRegex(ValueError, "not available"):
+            select_security_report(reports, "2026-12-23")
+
+    def test_payload_requires_matching_date_and_nonempty_rows(self):
+        securities = [{"symbol":"RAJMET","series":"EQ","instrumentType":0,"isin":"INE00KV01022"}]
+        source = {"tradingDate":"2026-12-22","sha256":"abc"}
+        payload = build_payload("2026-12-22", securities, source)
+        self.assertEqual(payload["schema"], "t1-nse-security-master-v1")
+        self.assertEqual(payload["count"], 1)
+        with self.assertRaises(ValueError):
+            build_payload("2026-12-23", securities, source)
+        with self.assertRaises(ValueError):
+            build_payload("2026-12-22", [], source)
+
+if __name__ == "__main__":
+    unittest.main()
