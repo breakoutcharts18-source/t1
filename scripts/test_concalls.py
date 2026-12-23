@@ -36,14 +36,24 @@ class Tests(unittest.TestCase):
         self.assertTrue(any('grow 15%' in x['text'] for x in report['guidance']))
     def test_index(self):
         key='555555_'+'a'*36
-        row={'code':'555555','id':key,'date':DAY,'quarter':'Q1 FY27','pdf':'a'*36+'.pdf'}
+        row={'code':'555555','id':key,'date':DAY,'quarter':'Q1 FY27','pdf':'a'*36+'.pdf',
+             'summary':'summaries/Industrials/Test Ltd - Q1 FY27.md','model':'gemini-flash-lite',
+             'unverified':['₹123'],'metrics_unchecked':['revenue_cr']}
         def test(**changes):
             return build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,**changes}}},dt.date(2026,9,1))
-        self.assertIn('TEST',test())
+        indexed=test()
+        self.assertIn('TEST',indexed)
+        self.assertEqual(indexed['TEST'][0]['note_model'],'gemini-flash-lite')
+        self.assertEqual(indexed['TEST'][0]['note_unverified'],['₹123'])
+        self.assertEqual(indexed['TEST'][0]['note_metrics_unchecked'],['revenue_cr'])
+        self.assertTrue(indexed['TEST'][0]['pdf'].startswith('https://www.bseindia.com/'))
         self.assertFalse(test(date='2027-01-01'))
         self.assertFalse(test(pdf_url='https://example.invalid/not-a-filing'))
         self.assertFalse(test(quarter='Q2 FY27'))
-        self.assertNotIn('note',test(summary='summaries/../test - Q1 FY27.md')['TEST'][0])
+        invalid=test(summary='summaries/../test - Q1 FY27.md')['TEST'][0]
+        self.assertNotIn('note',invalid)
+        self.assertNotIn('note_model',invalid)
+        self.assertNotIn('note_unverified',invalid)
         many={}
         for q in range(1,5):
             for fy in range(24,27):
