@@ -24,7 +24,7 @@
     { id: 'eodScan', label: 'Scan Snapshot', url: './eod/scan.json', source: 'CI · scripts/scan_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
     { id: 'liveEvents', label: 'Live Events & Filings', url: './data/live-events.json', source: 'CI · EkDost + NSE Fundamentals Desk (data licence unverified)', group: 'Live CI' },
     { id: 'liveFundamentals', label: 'Live NSE XBRL Fundamentals', url: './data/live-fundamentals.json', source: 'CI · NSE XBRL via NSE Fundamentals Desk + EkDost pledge (data licence unverified)', group: 'Live CI' },
-    { id: 'concalls', label: 'Concall & AI Index', url: './data/concall-index.json', source: 'CI · BSE/issuer disclosures + T1 AI (source terms not assessed)', group: 'Live CI' },
+    { id: 'concalls', label: 'Published GitHub Concall Summaries', url: './data/concall-index.json', source: 'CI · prasoonvj-del/concalls published summaries; no local AI generation; redistribution terms unverified', group: 'Live CI' },
     { id: 'nseHealth', label: 'NSE Feed Diagnostic', url: './nse-health.json', source: 'CI · scripts/nse_health.py', group: 'Live CI' },
   ];
 
