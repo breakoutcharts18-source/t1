@@ -38,13 +38,13 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 
 ### `scripts/concalls.py` and `scripts/call_reader.py`
 - Reviewed GitHub catalogue revision pinning, filename/path validation, BSE/issuer source selection, robots.txt checks, redirect blocking, issuer/period matching, PDF page extraction and SHA-256 recording.
-- The GitHub concall repository is used as discovery metadata and its Markdown note is linked at a pinned commit with an “external/unverified” label. The original BSE/issuer PDF is fetched and validated; no third-party AI summary or bulk PDF corpus is copied.
+- The GitHub concall repository is used as discovery metadata and its Markdown note is linked at a pinned commit with an “external/unverified” label. The original BSE/issuer PDF is fetched and validated; no third-party AI summary or bulk PDF corpus is copied. Both the transcript index and AI enrichment index now write atomically.
 - PDF extraction is bounded by page count, CPU, memory and subprocess timeout.
 
 ### `scripts/ai_research.py`
 - Reviewed secret handling, cost estimate, processed-file skipping, source SHA verification, page citations and numeric cross-checking.
 - Disabled redirects for transcript PDF downloads and revalidated the final URL against the host allowlist.
-- OpenAI credentials remain in GitHub Actions secrets and are not written to published JSON.
+- OpenAI credentials remain in GitHub Actions secrets and are not written to published JSON. AI index writes are atomic, including the no-key status path.
 
 ### FII/DII, ownership, EOD, deals and security-master pipelines
 - `scripts/refresh_fii_dii.py`: validates the Hugging Face rows API host and response size; historical backfill is attributed to the CC BY 4.0 dataset, while the latest session remains NSE/nselib.
@@ -58,7 +58,8 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 
 - `scripts/test_fundamentals_sources.cjs`: symbol/schema checks, basis and source precedence, flagged-year exclusion, null preservation, malformed array rejection, attribution, MR20 absence and null-safe rendering in Market/Groups/Screener.
 - `scripts/test_refresh_live_data.py`: raw GitHub path allowlist, redirect blocking and source-rights metadata.
-- `scripts/test_ai_research.py`: transcript PDF redirect blocking.
+- `scripts/test_ai_research.py`: transcript PDF redirect blocking and atomic AI index writes.
+- `scripts/test_concalls.py`: atomic transcript-index writes.
 - `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py` and `scripts/test_adjust_eod.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
 - `.github/workflows/nse-pages.yml` now runs the new Fundamentals source test and already includes Python compilation and source-pipeline tests.
 
