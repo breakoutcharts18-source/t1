@@ -4,7 +4,7 @@ Branch: `rebuild/phase-0-audit`
 
 ## Existing pipeline
 
-- `scripts/concalls.py` incrementally indexes transcript PDFs from the BSE corporate-filings archive and a small allow-listed set of issuer investor-relations pages (currently DIVISLAB and ROSSARI).
+- `scripts/concalls.py` incrementally indexes a pinned public transcript catalogue that must contain at least 500 companies, then validates each matched PDF against the issuer symbol and call period before fetching the official BSE corporate-filings PDF. It also discovers additional PDFs from a small allow-listed set of issuer investor-relations pages (currently DIVISLAB and ROSSARI). The third-party catalogue is discovery metadata; the PDF evidence is sourced from BSE or the issuer site.
 - `scripts/call_reader.py` extracts text-layer PDF pages with page boundaries and applies conservative attribution/target parsing.
 - `scripts/ai_research.py` sends only the transcript excerpt to the configured OpenAI API model. It validates source SHA-256, requires cited PDF page numbers present in the supplied excerpt, bounds the output schema, and stores short findings rather than source PDFs.
 - The Pages workflow passes `OPENAI_API_KEY` only as a step environment secret. The key is not embedded in the frontend, JSON data, or generated artifacts.
@@ -24,7 +24,7 @@ Official model and pricing references:
 ## Remaining blockers
 
 1. Transcript discovery is not yet broad enough to cover every listed issuer; the currently allow-listed issuer-site discovery is narrow. The pipeline must not claim universal concall coverage.
-2. Promise-vs-delivery comparisons depend on attributable prior-call targets and comparable filed outcomes. Only explicit, date/basis-specific targets can be compared; the system must leave unverified items blank.
+2. Promise-vs-delivery comparisons are limited to explicit, date/basis-specific revenue or net-margin targets with a matching reported filing period and basis. The chart-side panel compares only those exact matches; unsupported targets remain un-compared.
 3. A transcript PDF with no text layer, invalid hash, missing page reference or unsupported issuer source is not summarised. It remains unavailable/failed with a retry state.
 
 ## Verification
