@@ -21,6 +21,7 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   assert.ok(groups?.assetUniverse?.securityMasterSha256,'NSE security master hash must be preserved');
   assert.equal(groups.assetUniverse.commonEquitySymbols,groups.matrix.stockCount,'Common-equity universe and Matrix count mismatch');
   assert.equal(groups.coverage.activeUniverse,groups.assetUniverse.commonEquitySymbols,'Groups active-universe count mismatch');
+  assert.equal(groups.assetUniverse.excludedOtherInstrumentDetails?.length,groups.assetUniverse.excludedOtherInstruments,'Other-instrument exclusion list mismatch');
   assert.equal(groups.assetUniverse.radarActiveSymbols,groups.assetUniverse.commonEquitySymbols+groups.assetUniverse.excludedEtfSymbols+groups.assetUniverse.excludedOtherInstruments,'Asset-universe classification does not reconcile');
   assert.equal(groups.assetUniverse.excludedEtfDetails?.length,groups.assetUniverse.excludedEtfSymbols,'ETF exclusion list mismatch');
   const etfSymbols=new Set((groups.assetUniverse.excludedEtfDetails||[]).map(x=>x.symbol));
