@@ -423,7 +423,10 @@ console.log(`Built market-health.json: score ${marketHealthPayload.healthScore ?
 
 // 1c. India Scan snapshot. Exact raw/adjusted date alignment is mandatory.
 const SCAN = require('./scan_engine.js');
-const scanPayload = SCAN.build({ seriesBySymbol: seriesMap, rawBySymbol: input.raw_data, stocks: full.matrix.stocks, latest });
+const fundamentalsPath = path.join(outDir, '..', 'data', 'live-fundamentals.json');
+const liveFundamentals = fs.existsSync(fundamentalsPath) ? JSON.parse(fs.readFileSync(fundamentalsPath, 'utf8')) : null;
+const scanPayload = SCAN.build({ seriesBySymbol: seriesMap, rawBySymbol: input.raw_data, stocks: full.matrix.stocks, latest, fundamentalsBySymbol: liveFundamentals?.q || {} });
+scanPayload.fundamentals = { source: liveFundamentals?.source || 'NSE XBRL', resultsAsOf: liveFundamentals?.results_qe || null, matchedSymbols: scanPayload.coverage.fundamentalCoverage, annualGrowthAvailable: false, institutionalSponsorshipAvailable: false };
 scanPayload.version = version;
 scanPayload.assetUniverse = { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 };
 assert(scanPayload.coverage.symbolsEvaluated > 0, 'Scan has no aligned stock histories');
