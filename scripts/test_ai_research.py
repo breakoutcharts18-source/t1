@@ -1,5 +1,8 @@
 """Offline validation tests for optional transcript AI enrichment (v1 + v2)."""
 import unittest
+import tempfile
+from pathlib import Path
+import json
 import urllib.request
 from ai_research import (
     validate_ai,
@@ -8,10 +11,18 @@ from ai_research import (
     estimate_cost,
     find_pending,
     NoRedirect,
+    write_json_atomic,
 )
 
 
 class Tests(unittest.TestCase):
+    def test_ai_index_is_written_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "concall-index.json"
+            write_json_atomic(target, {"schema": 1, "companies": {}})
+            self.assertEqual(json.loads(target.read_text()), {"schema": 1, "companies": {}})
+            self.assertFalse(Path(str(target) + ".tmp").exists())
+
     def test_transcript_pdf_redirects_are_disabled(self):
         handler = NoRedirect()
         req = urllib.request.Request("https://www.bseindia.com/test.pdf")
