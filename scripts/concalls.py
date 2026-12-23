@@ -194,7 +194,7 @@ def build(dest):
             row['retry']=(today+dt.timedelta(days=2)).isoformat()
             row['version']=VER
     print('Concall processing',complete,'new,',tried,'attempts,',failures)
-    data={'schema':1,'rev':rev,'checked':dt.datetime.now(IST).isoformat(timespec='minutes'),'companies':companies}
+    data={'schema':1,'rev':rev,'upstream':UPSTREAM,'note_license_status':'unverified','checked':dt.datetime.now(IST).isoformat(timespec='minutes'),'companies':companies}
     dest.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 
 if __name__=='__main__':
