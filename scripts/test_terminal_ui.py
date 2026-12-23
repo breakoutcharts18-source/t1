@@ -315,11 +315,12 @@ smoke = r"""
      if(innerWidth>1000){
        check($('t1RightResize')&&$('t1RightClose')&&$('t1RightOpen'),'Desktop research controls missing');
        const rightPanel=document.querySelector('.panel.right'),resizeHandle=$('t1RightResize');
-       const beforeWidth=rightPanel.getBoundingClientRect().width,handleX=resizeHandle.getBoundingClientRect().left+4;
+       const beforeWidth=rightPanel.getBoundingClientRect().width,beforeCols=getComputedStyle(document.querySelector('.workspace')).gridTemplateColumns,handleX=resizeHandle.getBoundingClientRect().left+4;
        resizeHandle.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1,clientX:handleX}));
        resizeHandle.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:1,clientX:handleX-36}));
        resizeHandle.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1,clientX:handleX-36}));
-       check(rightPanel.getBoundingClientRect().width>beforeWidth+10,'Research panel did not resize');
+       const afterWidth=rightPanel.getBoundingClientRect().width,afterCols=getComputedStyle(document.querySelector('.workspace')).gridTemplateColumns;
+       check(afterWidth>beforeWidth+10&&afterCols!==beforeCols,'Research panel did not resize: '+beforeWidth+'→'+afterWidth+'; '+beforeCols+'→'+afterCols+'; var='+document.querySelector('.workspace').style.getPropertyValue('--t1-right-width'));
        click('t1RightClose');check(document.querySelector('.workspace').classList.contains('t1-right-collapsed'),'Desktop research panel did not close');
        click('t1RightOpen');check(!document.querySelector('.workspace').classList.contains('t1-right-collapsed'),'Desktop research panel did not reopen');
        await checkRecovery();return;
