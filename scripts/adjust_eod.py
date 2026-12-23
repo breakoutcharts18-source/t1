@@ -19,9 +19,19 @@ import http.cookiejar
 HOME = "https://www.nseindia.com/"
 API = "https://www.nseindia.com/api/corporates-corporateActions"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+ALLOWED_NSE_HOSTS = {"www.nseindia.com", "nseindia.com"}
+
+
+def _safe_nse_api_url(url):
+    try:
+        p = urllib.parse.urlparse(url)
+        return (p.scheme == "https" and p.hostname in ALLOWED_NSE_HOSTS
+                and not p.username and not p.password and not p.port)
+    except (TypeError, ValueError):
+        return False
 BONUS = re.compile(r"bonus\s*(?:issue\s*)?(\d+)\s*:\s*(\d+)", re.I)
 SPLIT_FV = re.compile(r"face\s*value\s*split.*?from\s*(?:rs\.?|re\.?)?\s*(\d+(?:\.\d+)?).*?to\s*(?:rs\.?|re\.?)?\s*(\d+(?:\.\d+)?)", re.I)
-SPLIT_RATIO = re.compile(r"(?:split|sub-division).*?(\d+)\s*(?:for|:|/)\s*(\d+)", re.I)
+SPLIT_RATIO = re.compile(r"sub[\s-]*division.*?(\d+)\s*(?:for|:|/)\s*(\d+)", re.I)
 CONSOL = re.compile(r"consolidat\w*.*?(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?).*?to\s+(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?)", re.I)
 DIV = re.compile(r"^(?:special\s+)?(?:interim\s+)?div(?:idend)?\s*[-:]\s*(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?)\s*per\s*sh", re.I)
 PCT_DIV = re.compile(r"div(?:idend)?\s*[-:]?\s*(\d+(?:\.\d+)?)\s*%", re.I)
@@ -37,8 +47,16 @@ def fetch_actions(start, end):
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     def get(url, accept):
+        if not _safe_nse_api_url(url):
+            raise ValueError("NSE corporate-actions URL is not allow-listed")
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept, "Referer": HOME})
-        with opener.open(req, timeout=25) as response: return response.read(20_000_001)
+        with opener.open(req, timeout=25) as response:
+            if not _safe_nse_api_url(response.geturl()):
+                raise ValueError("NSE corporate-actions response redirected outside approved hosts")
+            raw = response.read(20_000_001)
+        if len(raw) > 20_000_000:
+            raise ValueError("NSE corporate-action response too large")
+        return raw
     get(HOME, "text/html,application/xhtml+xml")
     records = []
     cursor = dt.date.fromisoformat(start)
@@ -105,57 +123,115 @@ def classify(record):
 
 def adjust(payload, records):
     raw_data = payload.get("data")
-    if not isinstance(raw_data, dict): raise ValueError("canonical EOD data missing")
-    events = [classify(r) for r in records]
+    if not isinstance(raw_data, dict) or not raw_data:
+        raise ValueError("canonical EOD data missing")
+    if payload.get("adjusted") is True:
+        raise ValueError("input EOD data is already adjusted; refusing a second adjustment")
+    latest_session = max(
+        rows[-1][0] for rows in raw_data.values()
+        if isinstance(rows, list) and rows
+    )
+    events = [classify(r) for r in records if isinstance(r, dict)]
+    # NSE can repeat an action across source pages. Deduplicate exact symbol/date/subject
+    # matches before multiplying adjustment factors.
+    unique_events = []
+    seen = set()
+    for event in events:
+        key = (
+            event.get("symbol"),
+            event.get("ex_date"),
+            re.sub(r"\s+", " ", str(event.get("subject") or "").strip().lower()),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_events.append(event)
+
     by_symbol = {}
-    for e in events:
-        if e["symbol"] and e["ex_date"]: by_symbol.setdefault(e["symbol"], []).append(e)
-    adjusted = {}; unresolved = []; applied = 0
-    for symbol, rows in raw_data.items():
-        rows = sorted(rows, key=lambda r:r[0])
-        mapped = []
-        for e in by_symbol.get(symbol, []):
-            if e["ex_date"] <= rows[-1][0] and e["kind"] not in ("unadjusted","complex_unadjusted"):
-                mapped.append(e)
-            elif e["ex_date"] <= rows[-1][0] and e["kind"] == "complex_unadjusted":
-                unresolved.append({**e,"reason":"Terms require non-standard valuation; not guessed"})
+    unresolved = []
+    for event in unique_events:
+        symbol, ex_date = event.get("symbol"), event.get("ex_date")
+        if not symbol or not ex_date:
+            unresolved.append({**event, "reason": "Missing or invalid symbol/ex-date; event left unadjusted"})
+            continue
+        if ex_date > latest_session:
+            continue
+        if symbol not in raw_data:
+            unresolved.append({**event, "reason": "Symbol is not present in the canonical EOD history"})
+            continue
+        if event["kind"] == "complex_unadjusted":
+            unresolved.append({**event, "reason": "Terms require non-standard valuation; not guessed"})
+            continue
+        if event["kind"] == "unadjusted":
+            unresolved.append({**event, "reason": "No validated adjustment pattern matched; event left unadjusted"})
+            continue
+        by_symbol.setdefault(symbol, []).append(event)
+
+    adjusted = {}
+    applied = 0
+    for symbol, source_rows in raw_data.items():
+        if not isinstance(source_rows, list) or not source_rows:
+            raise ValueError("Empty or malformed EOD history for " + str(symbol))
+        rows = sorted(source_rows, key=lambda r: r[0])
+        mapped = by_symbol.get(symbol, [])
         events_for = {}
-        closes = {r[0]:r[4] for r in rows}
+        closes = {r[0]: r[4] for r in rows}
         dates = [r[0] for r in rows]
-        for e in mapped:
-            if e["kind"] == "dividend":
-                prev = next((closes[d] for d in reversed(dates) if d < e["ex_date"]), None)
-                if prev is None or not (0 < e["factor"] < prev):
-                    unresolved.append({**e,"reason":"Dividend amount cannot be converted to a valid theoretical ex-date factor"})
+        for event in mapped:
+            if event["kind"] == "dividend":
+                previous_close = next((closes[day] for day in reversed(dates) if day < event["ex_date"]), None)
+                amount = event.get("factor")
+                if previous_close is None or not isinstance(amount, (int, float)) or not (0 < amount < previous_close):
+                    unresolved.append({**event, "reason": "Dividend amount cannot be converted to a valid theoretical ex-date factor"})
                     continue
-                price_multiplier = prev / (prev - e["factor"])
+                price_multiplier = previous_close / (previous_close - amount)
                 volume_multiplier = 1.0
             else:
-                price_multiplier = float(e["factor"])
-                volume_multiplier = float(e["factor"])
+                try:
+                    price_multiplier = float(event["factor"])
+                    volume_multiplier = price_multiplier
+                except (TypeError, ValueError, KeyError):
+                    unresolved.append({**event, "reason": "Recognized event has no numeric adjustment factor"})
+                    continue
             if not math.isfinite(price_multiplier) or price_multiplier <= 0 or price_multiplier > 1000:
-                unresolved.append({**e,"reason":"Invalid adjustment multiplier"}); continue
-            events_for.setdefault(e["ex_date"], []).append((price_multiplier, volume_multiplier))
+                unresolved.append({**event, "reason": "Invalid adjustment multiplier"})
+                continue
+            events_for.setdefault(event["ex_date"], []).append((price_multiplier, volume_multiplier))
             applied += 1
-        out = []
+        output_rows = []
         for row in rows:
-            day,o,h,l,c,v = row
-            prior = [pair for ex, fs in events_for.items() if day < ex for pair in fs]
+            day, open_price, high_price, low_price, close_price, volume = row
+            prior = [pair for ex_date, factors in events_for.items() if day < ex_date for pair in factors]
             price_factor = math.prod(pair[0] for pair in prior)
             volume_factor = math.prod(pair[1] for pair in prior)
-            out.append([day,o/price_factor,h/price_factor,l/price_factor,c/price_factor,v*volume_factor])
-        adjusted[symbol] = out
+            output_rows.append([
+                day, open_price / price_factor, high_price / price_factor,
+                low_price / price_factor, close_price / price_factor,
+                volume * volume_factor,
+            ])
+        adjusted[symbol] = output_rows
+
+    unresolved.sort(key=lambda event: (
+        str(event.get("ex_date") or ""), str(event.get("symbol") or ""),
+        str(event.get("kind") or ""), str(event.get("subject") or ""),
+    ))
     result = dict(payload)
     result["raw_data"] = raw_data
     result["data"] = adjusted
-    result["adjusted"] = True
+    result["adjusted"] = bool(applied)
+    result["adjustment_complete"] = not unresolved
+    result["adjustment_status"] = "complete" if applied and not unresolved else (
+        "partial" if applied else "raw_unadjusted"
+    )
     result["adjustment_provenance"] = {
-        "method":"backward-adjusted OHLCV to latest session; raw bars preserved in raw_data",
-        "source":"NSE corporate-actions API",
-        "events_received":len(records),
-        "events_applied":applied,
-        "unresolved_events":unresolved,
-        "as_of":payload.get("provenance",{}).get("latest_session")
+        "method": "backward-adjusted OHLCV to latest session; raw bars preserved in raw_data",
+        "source": "NSE corporate-actions API",
+        "events_received": len(records),
+        "events_unique": len(unique_events),
+        "events_applied": applied,
+        "events_unresolved": len(unresolved),
+        "unresolved_events": unresolved,
+        "as_of": latest_session,
     }
     return result
 
@@ -180,8 +256,13 @@ def unresolved_diagnostics(events):
 def main():
     if len(sys.argv) != 3: raise SystemExit("Usage: adjust_eod.py <canonical-eod.json> <output.json>")
     source, target = sys.argv[1:]
-    payload = json.load(open(source, encoding="utf-8"))
-    rows = [r for bars in payload["data"].values() for r in bars]
+    with open(source, encoding="utf-8") as handle:
+        payload = json.load(handle)
+    if payload.get("adjusted") is True:
+        raise ValueError("Input EOD file is already adjusted")
+    rows = [r for bars in payload.get("data", {}).values() for r in bars]
+    if not rows:
+        raise ValueError("Input EOD file has no price rows")
     start = min(r[0] for r in rows)
     end = max(r[0] for r in rows)
     transport = "direct"
@@ -194,7 +275,12 @@ def main():
     if not actions: raise ValueError('NSE corporate-actions API returned no records; refusing to mark raw prices adjusted')
     result = adjust(payload, actions)
     result["adjustment_provenance"]["transport"] = transport
-    json.dump(result, open(target,"w",encoding="utf-8"), separators=(",",":"))
+    target_path = __import__("pathlib").Path(target)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target_path.with_suffix(target_path.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(result, handle, separators=(",", ":"))
+    temporary.replace(target_path)
     print("Corporate actions:", result["adjustment_provenance"]["events_received"], "received;",
           result["adjustment_provenance"]["events_applied"], "applied;",
           len(result["adjustment_provenance"]["unresolved_events"]), "unresolved;",
