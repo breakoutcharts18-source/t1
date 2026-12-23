@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import json
 import re
 from datetime import datetime, timezone
@@ -29,7 +30,7 @@ SYMBOL_RE = re.compile(r"^[A-Z0-9&_.-]{1,40}$")
 def build_payload(raw: bytes, *, source_revision: str = "main") -> dict:
     digest = hashlib.sha256(raw).hexdigest()
     text = raw.decode("utf-8-sig")
-    reader = csv.DictReader(text.splitlines())
+    reader = csv.DictReader(io.StringIO(text, newline=''))
     if not reader.fieldnames or not set(REQUIRED).issubset(reader.fieldnames):
         raise ValueError("Upstream India company CSV is missing required columns")
 
