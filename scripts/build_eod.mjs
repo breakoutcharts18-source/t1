@@ -29,7 +29,7 @@ if(process.env.EOD_REQUIRE_ADJUSTED==='1'){
    assert(Array.isArray(raw[i])&&raw[i].length===6&&raw[i][0]===rows[i][0],'Raw/adjusted session mismatch: '+symbol);
    assert([1,2,3,4].every(k=>Number.isFinite(raw[i][k])&&raw[i][k]>0)&&Number.isFinite(raw[i][5])&&raw[i][5]>=0,'Invalid raw OHLCV: '+symbol);
   }
-  assert(raw.at(-1).every((v,i)=>Math.abs(v-rows.at(-1)[i])<1e-8),'Latest raw and adjusted bar must be identical: '+symbol);
+  assert(raw.at(-1).every((v,i)=>i===0?v===rows.at(-1)[i]:Math.abs(v-rows.at(-1)[i])<1e-8),'Latest raw and adjusted bar must be identical: '+symbol);
  }
 }
 assert(typeof input.source==='string'&&input.source.trim()&&input.source.length<=120,'Explicit provider required');
