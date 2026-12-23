@@ -68,7 +68,7 @@ const current=eligibleMetrics.filter(x=>x.date===latest);
 assert(current.length>=minimum&&current.length>=eligibleMetrics.length*.8,'Insufficient latest-session eligible coverage');
 assert(current.filter(x=>x.n>=274).length>=current.length*.7,'Insufficient eligible history for RS and 21-day RS change');
 const excludedSymbols=[...unresolvedSymbols].filter(s=>Object.hasOwn(histories,s)).sort();
-const version=crypto.createHash('sha256').update(JSON.stringify([input.source,input.adjusted,input.adjustment_status,excludedSymbols,histories])).digest('hex').slice(0,24);
+const version=crypto.createHash('sha256').update(JSON.stringify([input.source,input.adjusted,input.adjustment_status,adjustmentGuard?.applied,adjustmentGuard?.unresolvedCount,adjustmentGuard?.unresolvedSymbols,excludedSymbols,histories])).digest('hex').slice(0,24);
 const target=path.join(outPath,version);
 fs.mkdirSync(path.join(target,'charts'),{recursive:true});
 for(const [s,rows] of Object.entries(histories))fs.writeFileSync(path.join(target,'charts',s+'.json'),JSON.stringify(rows));
