@@ -8,6 +8,8 @@
   let concallFetched = false;
   let cachedEvents = null;
   let cachedTags = null;
+  const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
+  const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
 
   function loadEvents() {
     BC.ensureLiveOverlays?.();
@@ -18,14 +20,17 @@
     const seen = new Set();
     const tagCounts = new Map();
     const pushEv = ev => {
-      if (!ev || !ev.date || !ev.symbol) return;
-      const urlKey = ev.url ? String(ev.url).replace('nsearchives.nseindia.in/', 'nsearchives.nseindia.com/') : '';
-      const k = urlKey || `${ev.symbol}|${ev.date}|${String(ev.summary || '').slice(0, 60)}`;
+      const symbol = typeof ev?.symbol === 'string' ? ev.symbol.trim().toUpperCase() : '';
+      const date = typeof ev?.date === 'string' ? ev.date.trim().slice(0, 10) : '';
+      if (!symbol || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00Z'))) return;
+      const normalized = { ...ev, symbol, date, tags: Array.isArray(ev.tags) ? ev.tags : [],
+        summary: String(ev.summary || ''), title: String(ev.title || ''), url: String(ev.url || '') };
+      const urlKey = normalized.url ? normalized.url.replace('nsearchives.nseindia.in/', 'nsearchives.nseindia.com/') : '';
+      const k = urlKey || `${symbol}|${date}|${normalized.summary.slice(0, 60)}`;
       if (seen.has(k)) return;
       seen.add(k);
-      const tags = Array.isArray(ev.tags) ? ev.tags : [];
-      for (const t of tags) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
-      events.push(ev);
+      for (const t of normalized.tags) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+      events.push(normalized);
     };
     for (const ev of live) {
       pushEv({ symbol: ev.symbol, date: ev.date, tags: ev.tags || [], summary: String(ev.summary || ''), url: String(ev.url || ''), title: String(ev.title || ''), source: ev.source || 'Live NSE' });
@@ -257,27 +262,34 @@
     const taxInd = taxInfoPre && taxInfoPre.sector && taxInfoPre.sector !== 'Unknown sector' ? (taxInfoPre.group && taxInfoPre.group !== 'Unclassified Group' ? taxInfoPre.group : taxInfoPre.sector) : '';
     const ind = tech?.industry || (sym === '360ONE' ? 'Wealth & Asset Management' : taxInd);
     const indOf = x => x.industry || (() => { const t = window.BCGroups?.resolveTaxonomy?.(x.symbol, x, mc?.m?.[x.symbol]); return t && t.group && t.group !== 'Unclassified Group' ? t.group : ''; })();
-    const peers = ind ? snap.active.filter(x => x.symbol !== sym && !x.excluded && (x.industry === ind || (taxInd && indOf(x) === taxInd))).sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 10) : [];
+    const peers = ind ? snap.active.filter(x => x.symbol !== sym && !x.excluded && (x.industry === ind || (taxInd && indOf(x) === taxInd))).sort((a, b) => sortNumber(b.rs) - sortNumber(a.rs)).slice(0, 10) : [];
     const classification = ind || (mRow?.[9] ? String(mRow[9]).toUpperCase() + '-CAP' : 'Industry unavailable');
 
     let qSvg = '';
-    if (qRows.length >= 2) {
+    const chartValues = qRows.flatMap(r => [r[1], r[2]]).filter(Number.isFinite);
+    if (qRows.length >= 2 && chartValues.length) {
       const W = 700, H = 200, pl = 50, pr = 16, pt = 22, pb = 28, iw = W - pl - pr, ih = H - pt - pb;
-      const maxVal = Math.max(1, ...qRows.map(r => Math.max(r[1] || 0, r[2] || 0)));
-      const minVal = Math.min(0, ...qRows.map(r => Math.min(r[1] || 0, r[2] || 0)));
+      const maxVal = Math.max(1, ...chartValues);
+      const minVal = Math.min(0, ...chartValues);
       const span = maxVal - minVal || 1;
       const y = v => pt + ih - ((v - minVal) / span) * ih;
       const y0 = y(0), yMid = y((maxVal + minVal) / 2);
       const step = iw / qRows.length, bw = Math.max(6, Math.min(24, step * 0.34));
       const barsSvg = qRows.map((r, i) => {
         const cx = pl + (i + 0.5) * step;
-        const rev = Number.isFinite(r[1]) ? r[1] : 0;
-        const pat = Number.isFinite(r[2]) ? r[2] : 0;
-        const rTop = Math.min(y(rev), y0), rH = Math.max(1, Math.abs(y(rev) - y0));
-        const pTop = Math.min(y(pat), y0), pH = Math.max(1, Math.abs(y(pat) - y0));
-        return `<rect x="${(cx - bw - 1).toFixed(1)}" y="${rTop.toFixed(1)}" width="${bw.toFixed(1)}" height="${rH.toFixed(1)}" rx="1" fill="var(--bc-accent)" opacity="0.85"><title>${BC.esc(r[0])} Sales: ${rev} cr</title></rect>
-          <rect x="${(cx + 1).toFixed(1)}" y="${pTop.toFixed(1)}" width="${bw.toFixed(1)}" height="${pH.toFixed(1)}" rx="1" fill="${pat >= 0 ? 'var(--bc-pos)' : 'var(--bc-neg)'}" opacity="0.92"><title>${BC.esc(r[0])} PAT: ${pat} cr</title></rect>
-          <text x="${cx.toFixed(1)}" y="${H - 9}" text-anchor="middle" font-size="9.5" fill="var(--bc-muted)">${BC.esc(String(r[0]).slice(2, 7))}</text>`;
+        const rev = Number.isFinite(r[1]) ? r[1] : null;
+        const pat = Number.isFinite(r[2]) ? r[2] : null;
+        const bars = [];
+        if (rev !== null) {
+          const rTop = Math.min(y(rev), y0), rH = Math.max(1, Math.abs(y(rev) - y0));
+          bars.push(`<rect x="${(cx - bw - 1).toFixed(1)}" y="${rTop.toFixed(1)}" width="${bw.toFixed(1)}" height="${rH.toFixed(1)}" rx="1" fill="var(--bc-accent)" opacity="0.85"><title>${BC.esc(r[0])} Sales: ${rev} cr</title></rect>`);
+        }
+        if (pat !== null) {
+          const pTop = Math.min(y(pat), y0), pH = Math.max(1, Math.abs(y(pat) - y0));
+          bars.push(`<rect x="${(cx + 1).toFixed(1)}" y="${pTop.toFixed(1)}" width="${bw.toFixed(1)}" height="${pH.toFixed(1)}" rx="1" fill="${pat >= 0 ? 'var(--bc-pos)' : 'var(--bc-neg)'}" opacity="0.92"><title>${BC.esc(r[0])} PAT: ${pat} cr</title></rect>`);
+        }
+        bars.push(`<text x="${cx.toFixed(1)}" y="${H - 9}" text-anchor="middle" font-size="9.5" fill="var(--bc-muted)">${BC.esc(String(r[0]).slice(2, 7))}</text>`);
+        return bars.join('');
       }).join('');
       qSvg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;background:var(--bc-bg);border:1px solid var(--bc-line);border-radius:6px" role="img" aria-label="Quarterly revenue and profit trend">
         <line x1="${pl}" y1="${pt}" x2="${W - pr}" y2="${pt}" stroke="var(--bc-line)" stroke-dasharray="2,3"/>
