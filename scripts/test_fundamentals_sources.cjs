@@ -1,0 +1,74 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+global.window = {};
+require('../ui/core/data_adapter.js');
+
+const normalize = global.window.T1Data.normalizePhdAnnual;
+assert.equal(typeof normalize, 'function', 'annual normalizer must be exported for offline tests');
+
+const sample = {
+  s: 'TESTCO',
+  kind: 'core',
+  years: [2024, 2025, 2026],
+  b: {
+    consolidated: {
+      k: {
+        revenue: [100, 110, 120],
+        profit: [10, 11, 12],
+        assets: [1000, 1100, 1200],
+        equity: [500, 550, 600],
+        cfo: [null, 20, 25],
+        eps: [1, 1.1, 1.2],
+      },
+      x: {
+        revenue_from_operations: [100, 110, 120],
+        other_income: [1, null, 2],
+        total_assets: [1000, 1100, 1200],
+        total_current_liabilities: [100, 110, 120],
+        cfo: [null, 20, 25],
+        current_borrowings: [5, 6, 7],
+        non_current_borrowings: [15, 16, 17],
+        capex: [null, -12, -15],
+      },
+      o: [2025],
+    },
+    standalone: {
+      k: { revenue: [80, 90, null], profit: [8, 9, null] },
+      x: { revenue_from_operations: [80, 90, null] },
+      o: [],
+    },
+  },
+};
+
+const result = normalize(sample, 'TESTCO');
+assert.ok(result, 'valid source data should normalize');
+assert.equal(result.meta.basis, 'consolidated', 'newest available basis wins; ties prefer consolidated');
+assert.equal(result.meta.latestFY, 'FY25-26');
+assert.equal(result.meta.license, 'CC BY 4.0');
+assert.equal(result.meta.flaggedYears, 1);
+assert.equal(result.statements['Annual profit & loss']['Revenue from operations']['FY23-24'], 100);
+assert.equal(result.statements['Annual profit & loss']['Revenue from operations']['FY24-25'], undefined, 'flagged year must be excluded');
+assert.equal(result.statements['Annual profit & loss']['Revenue from operations']['FY25-26'], 120);
+assert.equal(result.statements['Cash flow']['Cash flow from operations']['FY23-24'], null, 'null must remain missing, not zero');
+assert.equal(result.statements['Balance sheet']['Current borrowings']['FY25-26'], 7);
+assert.equal(normalize(sample, 'WRONG'), null, 'symbol mismatch must be rejected');
+
+const malformed = structuredClone(sample);
+malformed.b.consolidated.x.revenue_from_operations = [100, 120];
+malformed.b.consolidated.k.revenue = [100, 120];
+malformed.b.consolidated.k.profit = [10, 12];
+malformed.b.consolidated.k.assets = [1000, 1200];
+malformed.b.consolidated.k.equity = [500, 600];
+malformed.b.consolidated.k.cfo = [20, 25];
+malformed.b.consolidated.k.eps = [1, 1.2];
+malformed.b.consolidated.x = {};
+assert.equal(normalize(malformed, 'TESTCO'), null, 'misaligned source arrays must not be joined by index');
+
+const ui = fs.readFileSync(path.join(__dirname, '../ui/views/fundamentals.js'), 'utf8');
+assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
+assert.ok(ui.includes('meta.sourceUrl'), 'annual source URL must be displayed');
+assert.ok(ui.includes('Total borrowings (current + non-current'), 'derived debt chart must be labelled');
+
+console.log('Fundamentals source adapter: schema, basis, flags, nulls, attribution and malformed arrays passed.');
