@@ -256,7 +256,13 @@
     if(innerWidth>760)workspace.removeAttribute('data-mobile');
     new MutationObserver(()=>{if(innerWidth>760&&workspace.dataset.mobile==='chart')workspace.removeAttribute('data-mobile');}).observe(workspace,{attributes:true,attributeFilter:['data-mobile']});
   }
-  ensureHeader();ensureStats();ensureResearchTabs();ensureRightControls();
+  document.addEventListener('click',event=>{
+    const mobileButton=event.target.closest?.('.mobiletabs [data-mobile]');
+    if(mobileButton&&innerWidth>760){
+      event.preventDefault();event.stopImmediatePropagation();workspace.removeAttribute('data-mobile');
+    }
+  },true);
+    ensureHeader();ensureStats();ensureResearchTabs();ensureRightControls();
   updateChartMeta();
   let lastPlanSymbol=symbol();
   right._t1LoadPlan?.();
