@@ -144,21 +144,28 @@ def adjust(payload, records):
     events = [classify(r) for r in records if isinstance(r, dict)]
     # NSE can repeat an action across source pages. Deduplicate exact symbol/date/subject
     # matches before multiplying adjustment factors.
-    unique_events = []
-    seen = set()
+    unique_by_key = {}
+    conflicted_keys = set()
+    duplicate_conflicts = []
     for event in events:
         key = (
             event.get("symbol"),
             event.get("ex_date"),
             re.sub(r"\s+", " ", str(event.get("subject") or "").strip().lower()),
         )
-        if key in seen:
+        if key in conflicted_keys:
             continue
-        seen.add(key)
-        unique_events.append(event)
+        previous = unique_by_key.get(key)
+        if previous is None:
+            unique_by_key[key] = event
+        elif (previous.get("kind"), previous.get("factor")) != (event.get("kind"), event.get("factor")):
+            duplicate_conflicts.append({**event, "reason": "Duplicate source records disagree on classification/factor; not adjusted"})
+            unique_by_key.pop(key, None)
+            conflicted_keys.add(key)
+    unique_events = list(unique_by_key.values())
 
     by_symbol = {}
-    unresolved = []
+    unresolved = list(duplicate_conflicts)
     for event in unique_events:
         symbol, ex_date = event.get("symbol"), event.get("ex_date")
         if not symbol or not ex_date:
@@ -238,6 +245,7 @@ def adjust(payload, records):
         "source": "NSE corporate-actions API",
         "events_received": len(records),
         "events_unique": len(unique_events),
+        "duplicate_conflicts": len(duplicate_conflicts),
         "events_applied": applied,
         "events_unresolved": len(unresolved),
         "unresolved_events": unresolved,
