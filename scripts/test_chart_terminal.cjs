@@ -1,0 +1,16 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
+const chart = read('chart.js');
+const terminal = read('chart_terminal.js');
+const calls = read('call_panels.js');
+for (const token of ['xReplay', 'function replayDialog', 'window.T1ChartDesk', 'exitReplay']) {
+  assert(chart.includes(token), 'Chart replay missing ' + token);
+}
+for (const token of ['t1ChartSector','t1ChartStats','t1RightResize','researchConcall','t1SavePlan','t1-trade-plan-v1','Not available']) {
+  assert(terminal.includes(token), 'Chart terminal integration missing ' + token);
+}
+assert(calls.includes('window.renderConcallPanel'), 'Source-linked concall panel is not exposed to the chart terminal');
+assert(terminal.includes('Sizing formula is not defined'), 'Quantity must remain unavailable until the sizing rule is specified');
+console.log('Chart replay, terminal integration, saved plan and concall bridge tests passed.');
