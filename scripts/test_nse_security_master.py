@@ -1,3 +1,4 @@
+import csv
 import unittest
 from refresh_nse_security_master import parse_date, parse_security_master_text, select_security_report, build_payload, security_master_download_url
 
@@ -91,6 +92,35 @@ class SecurityMasterTests(unittest.TestCase):
             build_payload("2026-12-23", securities, source)
         with self.assertRaises(ValueError):
             build_payload("2026-12-22", [], source)
+
+    def test_parse_iso_tagged_mii_csv_header(self):
+        header = ["FinInstrmId", "TckrSymb", "SctySrs", "FinInstrmNm", "ISIN",
+                  "NewBrdLotQty", "ParVal", "SctyTpFlg", "BidIntrvl"]
+        rows = [
+            ["1001", "RELIANCE", "EQ", "Reliance Industries Limited", "INE002A01018", "1", "10", "0", "0.05"],
+            ["1002", "SBIN", "BE", "State Bank of India", "INE062A01020", "1", "1", "0", "0.05"],
+            ["1003", "SBIN", "EQ", "State Bank of India", "INE062A01020", "1", "1", "0", "0.05"],
+        ]
+        import io
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(header)
+        writer.writerows(rows)
+        parsed = parse_security_master_text(output.getvalue())
+        by = {item["symbol"]: item for item in parsed}
+        self.assertEqual(set(by), {"RELIANCE", "SBIN"})
+        self.assertEqual(by["RELIANCE"]["isin"], "INE002A01018")
+        self.assertEqual(by["RELIANCE"]["name"], "Reliance Industries Limited")
+        self.assertEqual(by["SBIN"]["series"], "EQ")
+        self.assertEqual(by["SBIN"]["instrumentType"], 0)
+
+    def test_iso_tagged_parser_is_column_order_independent(self):
+        raw = """ISIN,FinInstrmNm,SctyTpFlg,SctySrs,TckrSymb,FinInstrmId
+INE002A01018,"Reliance Industries, Limited",0,EQ,RELIANCE,1001
+"""
+        parsed = parse_security_master_text(raw)
+        self.assertEqual(parsed[0]["symbol"], "RELIANCE")
+        self.assertEqual(parsed[0]["name"], "Reliance Industries, Limited")
 
 if __name__ == "__main__":
     unittest.main()
