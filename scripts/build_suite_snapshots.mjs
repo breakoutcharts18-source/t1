@@ -14,6 +14,7 @@ const SW = require('./swing_lab_engine.js');
 const SM = require('./smart_money.js');
 const ML = require('./market_lab_data.js');
 const MH = require('./market_health_engine.js');
+const UH = require('./build_universe_history.cjs');
 
 const [htmlPath, inputPath, outDir] = process.argv.slice(2);
 if (!htmlPath || !inputPath || !outDir) {
@@ -226,7 +227,10 @@ const active = (radar.metrics || []).filter(x => x && !x.excluded && finite(x.cl
 assert(active.length > 0 && version && latest, 'Radar metrics/version/latest required');
 
 // 1. Groups, RRG (12-week tails), Matrix, Sector Map, Breadth ±4% (10 sessions)
-const full = G.computeFullGroups(active, seriesMap, { m: mcM }, mergedTax, { minMembers: 3, tailWeeks: 8 });
+const universeHistoryPath = path.join(outDir, 'universe-history', 'index.json');
+const universeHistory = fs.existsSync(universeHistoryPath) ? JSON.parse(fs.readFileSync(universeHistoryPath, 'utf8')) : null;
+const universeByDate = UH.toUniverseMap(universeHistory);
+const full = G.computeFullGroups(active, seriesMap, { m: mcM }, mergedTax, { minMembers: 3, tailWeeks: 8, universeByDate });
 const sparks = {};
 for (const s of full.matrix.stocks) {
   const b = s.bars;
@@ -256,9 +260,16 @@ const groupsPayload = {
     enrichment: companyMaster.source || null,
     conflictPolicy: 'Existing T1 symbol classifications are never overwritten by company-master enrichment.',
   },
+  historicalUniverse: {
+    ...(full.historicalUniverse || {}),
+    archiveSchema: universeHistory?.schema || null,
+    archiveFirstDate: universeHistory?.firstDate || null,
+    archiveLatestDate: universeHistory?.latest || null,
+    archivedSessionCount: universeHistory?.coverage?.sessions || 0,
+  },
   methodology: {
     currentAndHistoricalRs: 'Same seven-horizon balanced RS engine; historical ranks are anchored to exact exchange sessions.',
-    historicalUniverse: 'Current available universe replayed historically; not survivorship-bias-free until dated constituent archives exist.',
+    historicalUniverse: 'Archived daily NSE radar membership is applied to historical sessions where available; earlier sessions fall back to the current available universe. This remains survivorship-biased because delisted price histories are not present.',
     historicalSampling: 'Every five trading sessions plus explicit 1w/1m/3m/6m rank checkpoints.',
     rrg: 'Weekly last-observation buckets; 5-week EMA RS-Ratio; trailing 26-week z-score; 4-week ratio ROC; 3-week EMA; trailing 13-week momentum z-score; display clamp 80-120.',
     matrix: 'Sector/group taxonomy and cap tiers from T1 reference data; missing classifications and values remain explicit.',
@@ -276,6 +287,9 @@ const groupsPayload = {
     companyMasterSymbols: companyMaster.count,
     companyMasterAdded: mergedTax.companyMaster?.added || 0,
     mergedTaxonomySymbols: Object.keys(mergedTax.map || {}).length,
+    archivedUniverseSessionsAvailable: full.historicalUniverse.availableSessions,
+    historicalSampleSessions: full.historicalUniverse.sampledSessions,
+    archivedUniverseCoveragePct: full.historicalUniverse.sampledSessions ? round(full.historicalUniverse.availableSessions / full.historicalUniverse.sampledSessions * 100, 1) : 0,
   },
   generatedAt: new Date().toISOString(),
   groups: full.groups.map(compactBucket),
