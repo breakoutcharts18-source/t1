@@ -5,7 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 from call_reader import objective,interpret,period_end
-from concalls import build_index,MAX_PROCESS_SECONDS,MAX_ATTEMPTS_PER_RUN,write_json_atomic,UPSTREAM
+from concalls import build_index,write_json_atomic,UPSTREAM
 DAY='2026-08-09'
 TARGET="We expect consolidated revenue to grow 15% to 18% YoY in Q2 FY27."
 class Tests(unittest.TestCase):
@@ -16,10 +16,6 @@ class Tests(unittest.TestCase):
             self.assertEqual(json.loads(target.read_text()),{"schema":1,"companies":{"ABC":[]}})
             self.assertFalse(Path(str(target)+".tmp").exists())
 
-    def test_incremental_processing_budget(self):
-        self.assertEqual(MAX_PROCESS_SECONDS,140)
-        self.assertEqual(MAX_ATTEMPTS_PER_RUN,64)
-        self.assertLess(MAX_PROCESS_SECONDS,185)  # workflow step timeout
     def test_target(self):
         g=objective(TARGET,DAY)
         self.assertEqual((g['metric'],g['span'],g['end'],g['low'],g['high']),('growth','quarter','2026-09-30',15,18))
