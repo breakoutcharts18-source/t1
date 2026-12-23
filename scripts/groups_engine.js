@@ -446,9 +446,10 @@
   function computeFullGroups(active, seriesBySym, mcData, taxOverride, opts = {}) {
     const minMembers = opts.minMembers || 3;
     const tailWeeks = opts.tailWeeks || 8;
+    const universeByDate = opts.universeByDate instanceof Map ? opts.universeByDate : null;
     const list = (active || []).filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
     if (!list.length) {
-      return { groups: [], sectors: [], movers: {}, rrgGroups: [], rrgSectors: [], rsMap: new Map(), benchByH: {}, historyDates: [], latest: '', matrix: null, breadthAttr: null };
+      return { groups: [], sectors: [], movers: {}, rrgGroups: [], rrgSectors: [], rsMap: new Map(), benchByH: {}, historyDates: [], latest: '', matrix: null, breadthAttr: null, historicalUniverse: { availableSessions: 0, sampledSessions: 0 } };
     }
 
     const { rsMap, benchByH } = computeBalancedRS(list, seriesBySym, 0);
@@ -601,15 +602,23 @@
     const secHistMap = new Map(sectors.map(s => [s.name, []]));
     const rankAtShift = new Map();
     const sectorRankAtShift = new Map();
+    let historicalUniverseSessions = 0;
 
     // Fast historical composite strength score per shift using available 21/63/126d returns
+    // When a dated archive exists, only symbols present in that exchange-session universe
+    // participate. Earlier sessions explicitly fall back to the current available universe.
     for (const sh of sampleShifts) {
       const dt = refBars[refBars.length - 1 - sh]?.[0] || '';
       if (!dt) continue;
       // Reuse the same seven-horizon balanced RS calculation as the current
       // snapshot. Historical points are anchored to an exact exchange session;
       // a missing symbol bar is excluded instead of shifting its calendar.
-      const { rsMap: histRs } = computeBalancedRS(stockRecords, seriesBySym, 0, dt);
+      const archivedUniverse = universeByDate?.get(dt);
+      const historicalStocks = archivedUniverse
+        ? stockRecords.filter(s => archivedUniverse.has(s.symbol))
+        : stockRecords;
+      if (archivedUniverse) historicalUniverseSessions++;
+      const { rsMap: histRs } = computeBalancedRS(historicalStocks, seriesBySym, 0, dt);
       const grpScores = [];
       for (const g of groups) {
         const vals = g.members.map(m => histRs.get(m.symbol)?.rs).filter(finite);
@@ -733,6 +742,13 @@
       latest,
       matrix,
       breadthAttr,
+      historicalUniverse: {
+        availableSessions: historicalUniverseSessions,
+        sampledSessions: sampleShifts.length,
+        firstArchivedDate: universeByDate?.size ? [...universeByDate.keys()].sort()[0] : null,
+        latestArchivedDate: universeByDate?.size ? [...universeByDate.keys()].sort().at(-1) : null,
+        method: 'Archived daily radar membership where available; current-universe fallback before archive coverage begins. Delisted price histories remain unavailable.',
+      },
     };
   }
 
