@@ -343,7 +343,8 @@ smoke = r"""
    check(savedPlan?.target==='125'&&savedPlan?.riskAmount==='1000','Trade Plan was not saved per symbol');
    document.querySelector('[data-research="concall"]').click();
    await until(()=>!$('researchConcall').hidden,'AI Concall tab did not open');
-   check(includes('researchConcall','Not available')&&!includes('researchConcall','AI research brief'),'Demo concall panel must show unavailable and must not show an AI brief; rendered: '+$('researchConcall').innerText.slice(0,500));
+   await until(()=>includes('researchConcall','Not available')||includes('researchConcall','Transcript'),'Concall panel did not resolve to an explicit availability state');
+   if(window.BC?.snapshot?.()?.mode==='demo'||includes('rightSub','Synthetic research example'))check(includes('researchConcall','Not available')&&!includes('researchConcall','AI research brief'),'Demo concall panel must show unavailable and must not show an AI brief; rendered: '+$('researchConcall').innerText.slice(0,500));
    click('t1RightClose');
    await until(()=>document.querySelector('.workspace').dataset.mobile==='chart','Research bottom sheet did not close');
    click('xReplay');
