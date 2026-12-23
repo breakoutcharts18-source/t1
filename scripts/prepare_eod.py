@@ -195,8 +195,11 @@ def build(repo, destination):
             "archive_parity": reconciliation
         }
     }
-    pathlib.Path(destination).parent.mkdir(parents=True, exist_ok=True)
-    pathlib.Path(destination).write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    destination_path = pathlib.Path(destination)
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination_path.with_suffix(destination_path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    temporary.replace(destination_path)
     print("Prepared canonical EOD:", latest, len(histories), "symbols;",
           "official NSE refresh" if official_url else "mirror fallback")
 
