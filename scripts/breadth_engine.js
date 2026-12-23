@@ -55,6 +55,8 @@
     const rc=Number(raw[end][4]), volume=Number(raw[end][5]);
     const adtv=mean(raw.slice(Math.max(0,end-19),end+1).map(r=>Number(r[4])*Number(r[5])));
     const liquid=finite(adtv)&&adtv>=POLICY.minAdtv20&&volume>=POLICY.minDailyShares&&rc>=POLICY.minRawPrice;
+    const rawRef20=end>=20?Number(raw[end-20][4]):null;
+    const monthlyEligible=liquid&&finite(rawRef20)&&rawRef20>=POLICY.minRawPrice;
     const prev=Number(adjusted[end-1][4]);
     const daily=ratio(c[end],prev);
     const ret20=ratio(c[end],c[end-20]);
@@ -67,13 +69,13 @@
     const low252=min(adjusted.slice(Math.max(0,end-251),end+1).map(r=>Number(r[3])));
     return {
       symbol, date:adjusted[end][0], close:c[end], rawClose:rc, volume, adtv20:adtv,
-      liquid, dailyPct:daily,
+      liquid, monthlyEligible, dailyPct:daily,
       up4:liquid&&daily!==null&&daily>=4,
       down4:liquid&&daily!==null&&daily<=-4,
-      up25Month:liquid&&ret20!==null&&ret20>=25,
-      down25Month:liquid&&ret20!==null&&ret20<=-25,
-      up50Month:liquid&&ret20!==null&&ret20>=50,
-      down50Month:liquid&&ret20!==null&&ret20<=-50,
+      up25Month:monthlyEligible&&ret20!==null&&ret20>=25,
+      down25Month:monthlyEligible&&ret20!==null&&ret20<=-25,
+      up50Month:monthlyEligible&&ret20!==null&&ret20>=50,
+      down50Month:monthlyEligible&&ret20!==null&&ret20<=-50,
       up13_34:liquid&&ret34!==null&&ret34>=13,
       down13_34:liquid&&down34!==null&&down34<=-13,
       up25Quarter:liquid&&ret65!==null&&ret65>=25,
@@ -128,8 +130,9 @@
         unchanged:rows.filter(x=>x.dailyPct===0).length,
         up4:sum('up4'),down4:sum('down4'),
         ratio5:null,ratio10:null,
-        up25Month:sum('up25Month'),down25Month:sum('down25Month'),
-        up50Month:sum('up50Month'),down50Month:sum('down50Month'),
+        monthlyEligibleCount:rows.filter(x=>x.monthlyEligible).length,
+        up25Month:rows.filter(x=>x.up25Month).length,down25Month:rows.filter(x=>x.down25Month).length,
+        up50Month:rows.filter(x=>x.up50Month).length,down50Month:rows.filter(x=>x.down50Month).length,
         up13_34:sum('up13_34'),down13_34:sum('down13_34'),
         up25Quarter:sum('up25Quarter'),down25Quarter:sum('down25Quarter'),
         aboveSma40:count('aboveSma40'),sma40Eligible:rows.filter(x=>x.sma40!==null).length,
@@ -162,7 +165,8 @@
         movers:'Liquid NSE EQ-series symbols closing at least +4% / -4% versus prior session.',
         ratios:'Sum of up-4% movers divided by down-4% movers; trailing windows include today.',
         monthly:'Adjusted close versus adjusted close 20 sessions earlier; ±25% and ±50%.',
-        trend34:'Adjusted close versus 34-session low/high; ±13%.',
+        trend34:'Adjusted close versus 34-session low/high; ±13%, among liquid eligible symbols.',
+        monthly:'Monthly signals additionally require raw close ≥ ₹15 exactly 20 sessions earlier.',
         quarter:'Adjusted close versus 65-session low; +25%.',
         t2108:'Percentage of available universe with adjusted close above SMA40.',
         atrExtension:'Adjusted close at least 10 ATR14 above SMA50.',
