@@ -24,5 +24,7 @@ assert(hub.includes('parsedDate.toISOString().slice(0, 10) !== date'),'invalid e
 assert(hub.includes('sortNumber(b.rs)'),'missing peer RS must not be coerced to zero');
 assert(hub.includes('const chartValues = qRows.flatMap'),'quarterly chart must scale only from observed values');
 assert(hub.includes('tech && !tech.excluded && window.SmartMoney?.analyze'),'Research Hub must skip Smart Money analysis for unresolved symbols');
+assert(hub.includes('if (!r.ok) { concallFetched = false; return; }'),'Research Hub must retry failed concall index fetches');
+assert(hub.includes('concallFetched = false; }'),'Research Hub must reset concall fetch state on failure');
 assert(!hub.includes('r[1] || 0'),'missing quarterly sales must not be plotted as zero');
 console.log('Minimal Markets, Groups/RRG/Matrix and Alerts UI regression checks passed.');
