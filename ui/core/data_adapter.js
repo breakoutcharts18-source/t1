@@ -268,7 +268,6 @@
             asOf: '',
             count: '',
           };
-          cache.set(id, entry);
           return entry;
         }
         const data = await res.json();
@@ -296,7 +295,6 @@
           asOf: '',
           count: '',
         };
-        cache.set(id, entry);
         return entry;
       } finally {
         inflight.delete(id);
