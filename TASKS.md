@@ -99,7 +99,7 @@ t1/
 │   └── components/
 │       ├── topbar.js            # Logo, 5 tabs, global search (Cmd/Ctrl+K), theme toggle, settings button
 │       ├── states.js            # Loading, empty, error, stale/source badge helpers
-│       └── charts_svg.js        # Lightweight SVG charts (MR20 range bar, fundamental trends) — zero new libs
+│       └── charts_svg.js        # Lightweight SVG fundamental trend charts — zero new libs
 ├── scripts/                     # Existing Python pipelines, tests & calculation engines preserved
 ├── data/                        # Existing committed JSON datasets preserved
 ├── alpha/                       # Existing Project ALPHA research scripts/reports preserved
