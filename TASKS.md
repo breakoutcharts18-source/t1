@@ -43,7 +43,7 @@ Audit artifacts: `docs/PHASE-0-REPO-INVENTORY.md`, `docs/PHASE-0-DATA-AUDIT.md`,
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| A1 | Read the whole repository; inventory every page, feature, and data source. | TODO | Full tracked-file/page/feature/source inventory is documented in `docs/PHASE-0-REPO-INVENTORY.md` (272 files). A line-by-line review of all local-companion and test files remains; no claim that every source file has been read. |
+| A1 | Read the whole repository; inventory every page, feature, and data source. | TODO | Full tracked-file/page/feature/source inventory is documented in `docs/PHASE-0-REPO-INVENTORY.md` (287 files). A line-by-line review of all local-companion and test files remains; no claim that every source file has been read. |
 | A2 | Classify every data item as REAL, SAMPLE, or MISSING. | DONE | `docs/PHASE-0-DATA-AUDIT.md` classifies tracked, generated, sample, derived and missing datasets; unverified Pages outputs are explicitly marked unverified/missing rather than assumed healthy. |
 | A3 | Inventory MR20, U4, D4, W20, RS, VCP, base-status and streak formulas; list missing formulas. | DONE | `docs/PHASE-0-FORMULA-AUDIT.md` records the existing U4/D4 equivalents, breadth composites, both RS/VCP variants, lifecycle and squeeze streak; MR20, W20 and base-age streak are explicitly missing. |
 | A4 | Identify current group view (possibly “Industries”) and confirm with user. | DONE | Default selected: dedicated Groups workspace (Table, RRG, Matrix, Sector Map, Breadth, Scan, Health). Legacy Industries view is retained separately in Settings; no existing group features are removed. |
