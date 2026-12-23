@@ -1,22 +1,24 @@
 import unittest
-from refresh_nse_security_master import parse_security_master_text, select_security_report, build_payload
+from refresh_nse_security_master import parse_date, parse_security_master_text, select_security_report, build_payload
 
-def row(token, symbol, series, instrument_type, isin):
-    return "|".join([token, symbol, series, str(instrument_type), "0", isin])
+def row(token, symbol, series, instrument_type, isin, name=""):
+    fields = [token, symbol, series, str(instrument_type)] + ["0"] * 11 + [name, isin]
+    return "|".join(fields)
 
 class SecurityMasterTests(unittest.TestCase):
     def test_parse_mii_rows_and_final_isin(self):
         raw = "\n".join([
             "NEATCM|15.0|1482400000",
-            row("1001", "SELECTIPO", "EQ", 0, "INF769K01ON4"),
-            row("1002", "RAJMET", "EQ", 0, "INE00KV01022"),
-            row("1003", "SBIN", "EQ", 0, "INE062A01020"),
-            row("1004", "SBIN", "BE", 0, "INE062A01020"),
+            row("1001", "SELECTIPO", "EQ", 0, "INF769K01ON4", "Nippon India ETF"),
+            row("1002", "RAJMET", "EQ", 0, "INE00KV01022", "Rajnandini Metal Limited"),
+            row("1003", "SBIN", "EQ", 0, "INE062A01020", "State Bank of India"),
+            row("1004", "SBIN", "BE", 0, "INE062A01020", "State Bank of India"),
         ])
         out = parse_security_master_text(raw)
         by = {x["symbol"]: x for x in out}
         self.assertEqual(by["SELECTIPO"]["isin"], "INF769K01ON4")
         self.assertEqual(by["RAJMET"]["instrumentType"], 0)
+        self.assertEqual(by["RAJMET"]["name"], "Rajnandini Metal Limited")
         self.assertEqual(by["SBIN"]["series"], "EQ")
         self.assertEqual(len(out), 3)
 
@@ -31,6 +33,7 @@ class SecurityMasterTests(unittest.TestCase):
             "PreviousDay": [],
         }
         picked = select_security_report(reports, "2026-12-22")
+        self.assertEqual(parse_date("2026-12-22"), "2026-12-22")
         self.assertIn("BSE Exclusive", picked["displayName"])
         with self.assertRaisesRegex(ValueError, "not available"):
             select_security_report(reports, "2026-12-23")
