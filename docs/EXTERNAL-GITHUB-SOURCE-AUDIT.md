@@ -10,6 +10,7 @@ Scope: annual fundamentals, ownership history, company reference data, concall t
 | [PhdSatyam/Phddata](https://github.com/PhdSatyam/Phddata) | Annual statements for 1,270 companies, FY2008-09 to FY2025-26; core metrics and detailed P&L, balance sheet and cash flow; consolidated and standalone. | Data CC BY 4.0; code MIT. Underlying issuer annual reports remain issuer property. Provider reports about 7% of company-years flagged and warns of bank/unit quality issues. | Integrated in v2 Fundamentals. Fetches per-symbol raw JSON from GitHub; does not bulk-copy the corpus into T1. Shows basis, source URL, licence, flagged-year count and quality caveat. |
 | [xang1234/stock-screener](https://github.com/xang1234/stock-screener) | Company master/taxonomy and daily-price publication metadata. | Apache-2.0 repository licence. | Existing CI import uses company reference data; not treated as a financial statement source. |
 | [aditya-jha/nse-historical-membership](https://github.com/aditya-jha/nse-historical-membership) | Historical index membership and shareholding archives. | Code MIT; data CC0 per repository README. | Existing ownership history integration remains source-labelled. |
+| [tietiy/nse-fii-dii-daily](https://huggingface.co/datasets/tietiy/nse-fii-dii-daily) | Historical daily FII/FPI and DII cash activity. | CC BY 4.0. | Existing FII/DII backfill uses this licensed dataset; latest session is fetched separately from NSE via nselib and takes precedence. |
 
 ## Licensed code, not a licensed transcript corpus
 
@@ -37,3 +38,12 @@ Scope: annual fundamentals, ownership history, company reference data, concall t
 3. Do not use a third-party AI summary as source evidence. Preserve the original PDF/issuer filing, physical page, source hash and verified figures.
 4. Never merge standalone and consolidated series. Missing values remain null; do not convert them to zero.
 5. Validate source freshness and schema before replacing a previously verified feed.
+
+## Existing official-feed and mirror dependencies
+
+- `scripts/prepare_eod.py` uses NSE's official full-bhavcopy archive for the newest available session and `SandeepMandhan/ekdost-nse-data` as historical warm-up. The mirror repository did not expose a data licence; its historical use remains under rights review.
+- `scripts/refresh_deals.py` fetches NSE and BSE official bulk/block-deal endpoints. Source URLs and exchange labels are retained; redistribution terms were not independently verified in this audit.
+- `scripts/adjust_eod.py` uses the NSE corporate-actions endpoint. Unresolved events are not adjusted by guessing; data redistribution terms still need confirmation.
+- `scripts/refresh_nse_security_master.py` fetches the official NSE CM MII security master and records a SHA-256. The public report endpoint's redistribution terms have not been independently confirmed.
+- `scripts/refresh_ownership_history.py` uses the CC0 historical archive only as fallback enrichment; official NSE XBRL records always win on matching symbol/quarter.
+- The current NSE FII/DII session comes from NSE via nselib; historical backfill is attributed to the CC BY 4.0 `tietiy/nse-fii-dii-daily` dataset.
