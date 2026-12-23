@@ -370,7 +370,7 @@
       const r = research.data || {};
       const defaultEntry = r.entry || (stats ? String(stats.pivot > stats.close ? stats.pivot.toFixed(2) : stats.close.toFixed(2)) : '');
       const capitalValue = pf.capital !== null && pf.capital !== undefined && String(pf.capital).trim() !== '' && Number.isFinite(Number(pf.capital)) ? Number(pf.capital) : 500000;
-      const savedRisk = r.riskAmount !== null && r.riskAmount !== undefined && String(r.riskAmount).trim() !== '' ? String(r.riskAmount) : null;
+      const savedRisk = r.riskAmount !== null && r.riskAmount !== undefined && String(r.riskAmount).trim() !== '' && Number.isFinite(Number(r.riskAmount)) ? String(r.riskAmount) : null;
       const defaultRisk = savedRisk ?? String(Math.round(capitalValue * 0.01));
       body.innerHTML = `
         <form id="tpForm" class="stack">
