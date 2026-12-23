@@ -19,6 +19,19 @@ class AdjustEodTests(unittest.TestCase):
         self.assertEqual(len(out["adjustment_provenance"]["unresolved_events"]),1)
         self.assertIn("No validated adjustment pattern",out["adjustment_provenance"]["unresolved_events"][0]["reason"])
 
+    def test_conflicting_duplicate_action_factors_are_unresolved(self):
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        events=[
+            {"symbol":"ABC","subject":"Bonus 1:1","exDate":"2026-01-02"},
+            {"symbol":"ABC","subject":"Bonus 1:1","exDate":"2026-01-02","faceVal":"different"},
+        ]
+        # Same source event with inconsistent parsed factors is not applied.
+        events[1]["subject"]="Bonus 2:1"
+        out=mod.adjust(raw,events)
+        self.assertFalse(out["adjusted"])
+        self.assertEqual(out["adjustment_provenance"]["duplicate_conflicts"],1)
+        self.assertIn("disagree",out["adjustment_provenance"]["unresolved_events"][0]["reason"])
+
     def test_duplicate_action_is_applied_only_once(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-02",50,50,50,50,20]]}}
         event={"symbol":"ABC","subject":"Bonus 1:1","exDate":"2026-01-02"}
