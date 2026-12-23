@@ -23,10 +23,14 @@ class T(unittest.TestCase):
   self.assertEqual(rows[0]["bseScripCode"],"500325")
  def test_bse_empty_api_table_is_valid(self):
   self.assertEqual(M._bse_records({"Table":[]}),[])
- def test_bse_rejects_unknown_schema(self):
+ def test_bse_rejects_unknown_envelope(self):
   self.assertIsNone(M._bse_records({"unexpected":[]}))
- def test_bse_rejects_unknown_schema(self):
+ def test_bse_rejects_unknown_row_fields(self):
   self.assertEqual(M.parse_bse_rows([{"foo":"bar"}],"BLOCK","2026-12-22"),[])
+ def test_bse_api_requires_reported_trade_date(self):
+  rows=M.parse_bse_rows([{"ScripCode":"500325","ClientName":"Fund A","BuySell":"BUY","Quantity":"1000","Price":"125.50"}],
+   "BULK","2026-12-23","2026-12-16","2026-12-23",require_date=True)
+  self.assertEqual(rows,[])
  def test_window(self):
   s="Date,Symbol,Security Name,Client Name,Buy / Sell,Quantity Traded,Trade Price / Wght. Avg. Price\n01-JAN-2025,ABC,ABC Ltd,F,BUY,1000,10\n"
   self.assertEqual(M.parse_csv(s,"NSE","BLOCK","2026-01-01","2026-12-31"),[])
