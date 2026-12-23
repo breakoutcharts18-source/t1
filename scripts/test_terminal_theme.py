@@ -11,6 +11,8 @@ built = apply_upgrade.install(source)
 assert 'id="bcUpgradeCss"' in built
 assert 'id="t1TerminalCss"' in built
 assert 'data-bc-mod="market_pulse.js"' in built
+assert 'data-bc-mod="chart_terminal.js"' in built
+assert 't1ChartStats' in built and 't1RightResize' in built
 assert 'Market Pulse · Evidence-led' in built
 assert built.count('id="t1TerminalCss"') == 1
 assert 'id="t1TerminalShell"' not in built
