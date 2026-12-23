@@ -70,7 +70,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(history['TEST']),12)
 
     def test_external_only_snapshot_removes_legacy_ai_and_pins_published_notes(self):
-        old={'schema':1,'rev':'a'*40,'companies':{'TEST':[{'note':'summaries/Industrials/Test Ltd - Q1 FY27.md',
+        old={'schema':1,'rev':'a'*40,'companies':{'TEST':[{'period':'Q1 FY27','note':'summaries/Industrials/Test Ltd - Q1 FY27.md',
               'report':{'ai':{'summary':'legacy generated text'}},'retry':'2026-01-01','pdf':'https://www.bseindia.com/example.pdf'}]}}
         clean=external_only_snapshot(old)
         item=clean['companies']['TEST'][0]
