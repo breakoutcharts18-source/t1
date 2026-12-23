@@ -12,7 +12,7 @@ class AdjustEodTests(unittest.TestCase):
         self.assertFalse(mod._safe_nse_api_url("https://evil.example/api/corporateActions"))
         self.assertFalse(mod._safe_nse_api_url("http://www.nseindia.com/api/corporateActions"))
     def test_unrecognized_event_is_reported_not_silently_dropped(self):
-        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-03",100,100,100,100,10]]}}
         out=mod.adjust(raw,[{"symbol":"ABC","subject":"Corporate action with unknown terms","exDate":"2026-01-02"}])
         self.assertFalse(out["adjusted"])
         self.assertEqual(out["adjustment_status"],"raw_unadjusted")
@@ -50,7 +50,7 @@ class AdjustEodTests(unittest.TestCase):
             mod.adjust(raw,[])
 
     def test_unmatched_symbol_is_reported(self):
-        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-03",100,100,100,100,10]]}}
         out=mod.adjust(raw,[{"symbol":"XYZ","subject":"Bonus 1:1","exDate":"2026-01-02"}])
         self.assertEqual(len(out["adjustment_provenance"]["unresolved_events"]),1)
         self.assertIn("not present",out["adjustment_provenance"]["unresolved_events"][0]["reason"])
