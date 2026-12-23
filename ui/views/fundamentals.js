@@ -126,6 +126,8 @@
         { label: 'Quarterly mirror data licence', value: b.liveFundOk ? (b.liveFundTermsStatus === 'unverified' ? 'Unverified — review required' : b.liveFundTermsStatus) : 'Not available' },
         { label: 'Corporate-event source', value: b.liveEventsOk ? b.liveEventsSource : 'Not available' },
         { label: 'Event mirror terms', value: b.liveEventsOk ? (b.liveEventsTermsStatus === 'unverified' ? 'Unverified — review required' : b.liveEventsTermsStatus) : 'Not available' },
+        { label: 'Published concall source', value: b.concallMeta?.upstream || (b.concallOk ? 'GitHub source unavailable' : 'Not available') },
+        { label: 'Concall summary redistribution terms', value: b.concallMeta?.noteLicenseStatus === 'unverified' ? 'Unverified — link to source only' : (b.concallMeta?.noteLicenseStatus || 'Not available') },
         { label: 'Adjusted EOD eligibility', value: b.eodAdjustmentStatus ? (b.eodAdjustmentStatus.excluded ? 'Excluded — unresolved corporate action' : `${b.eodAdjustmentStatus.status} · eligible`) : 'Not available' },
         { label: 'Annual statements', value: b.statementMeta ? `${b.statementMeta.sourceLabel} · ${b.statementMeta.latestFY || 'period unavailable'}` : (b.statements ? 'Embedded baseline · source basis not verified' : 'Not available') },
       ])}
