@@ -31,7 +31,7 @@ HEADERS = {
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{10}$")
 ALLOWED_NSE_HOSTS = {
     "nsearchives.nseindia.com", "archives.nseindia.com", "www.nseindia.com",
-    "nsearchives.nseindia.in", "archives.nseindia.in", "www.nseindia.in",
+    "nsearchives.nseindia.in", "archives.nseindia.in", "www.nseindia.in", "nseindia.com",
 }
 
 
@@ -62,7 +62,8 @@ def _get_nse_response(session: requests.Session, url: str, timeout: int):
             continue
         if not _safe_nse_response_url(response.url):
             raise ValueError("NSE response URL is not allow-listed")
-        response.raise_for_status()
+        if response.status_code not in (401, 403):
+            response.raise_for_status()
         return response
     raise ValueError("Too many NSE redirects")
 
