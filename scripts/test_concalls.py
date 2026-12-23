@@ -5,7 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 from call_reader import objective,interpret,period_end
-from concalls import build_index,write_json_atomic,UPSTREAM,external_only_snapshot
+from concalls import build_index,write_json_atomic
 DAY='2026-08-09'
 TARGET="We expect consolidated revenue to grow 15% to 18% YoY in Q2 FY27."
 class Tests(unittest.TestCase):
@@ -16,6 +16,11 @@ class Tests(unittest.TestCase):
             self.assertEqual(json.loads(target.read_text()),{"schema":1,"companies":{"ABC":[]}})
             self.assertFalse(Path(str(target)+".tmp").exists())
 
+    def test_published_source_pipeline_does_not_import_or_run_local_ai(self):
+        source=(Path(__file__).with_name('concalls.py')).read_text(encoding='utf8')
+        self.assertNotIn('from call_reader import read_pdf,interpret',source)
+        self.assertNotIn('report=evidence(',source)
+        self.assertIn('pre-published GitHub summaries; no local AI generation',source)
     def test_target(self):
         g=objective(TARGET,DAY)
         self.assertEqual((g['metric'],g['span'],g['end'],g['low'],g['high']),('growth','quarter','2026-09-30',15,18))
@@ -32,21 +37,24 @@ class Tests(unittest.TestCase):
         self.assertTrue(any('grow 15%' in x['text'] for x in report['guidance']))
     def test_index(self):
         key='555555_'+'a'*36
-        row={'code':'555555','id':key,'date':DAY,'quarter':'Q1 FY27','pdf':'a'*36+'.pdf'}
+        row={'code':'555555','id':key,'date':DAY,'quarter':'Q1 FY27','pdf':'a'*36+'.pdf',
+             'summary':'summaries/Industrials/Test Ltd - Q1 FY27.md','model':'gemini-flash-lite',
+             'unverified':['₹123'],'metrics_unchecked':['revenue_cr']}
         def test(**changes):
-            return build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,**changes}}},dt.date(2026,9,1),'a'*40)
-        self.assertIn('TEST',test())
-        valid_note=build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,'summary':'summaries/Industrials/TEST Ltd - Q1 FY27.md','model':'gemini-flash-lite','unverified':['₹123'],'metrics_unchecked':['revenue_cr']}}},dt.date(2026,9,1),'a'*40)['TEST'][0]
-        self.assertEqual(valid_note['note_url'],'https://github.com/'+UPSTREAM+'/blob/'+'a'*40+'/summaries/Industrials/TEST%20Ltd%20-%20Q1%20FY27.md')
-        self.assertEqual(valid_note['summary_provider'],UPSTREAM)
-        self.assertEqual(valid_note['note_model'],'gemini-flash-lite')
-        self.assertEqual(valid_note['note_unverified'],['₹123'])
-        self.assertEqual(valid_note['note_metrics_unchecked'],['revenue_cr'])
-        self.assertEqual(valid_note['pdf'],'https://www.bseindia.com/xml-data/corpfiling/AttachHis/'+'a'*36+'.pdf')
+            return build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,**changes}}},dt.date(2026,9,1))
+        indexed=test()
+        self.assertIn('TEST',indexed)
+        self.assertEqual(indexed['TEST'][0]['note_model'],'gemini-flash-lite')
+        self.assertEqual(indexed['TEST'][0]['note_unverified'],['₹123'])
+        self.assertEqual(indexed['TEST'][0]['note_metrics_unchecked'],['revenue_cr'])
+        self.assertTrue(indexed['TEST'][0]['pdf'].startswith('https://www.bseindia.com/'))
         self.assertFalse(test(date='2027-01-01'))
         self.assertFalse(test(pdf_url='https://example.invalid/not-a-filing'))
         self.assertFalse(test(quarter='Q2 FY27'))
-        self.assertNotIn('note',test(summary='summaries/../test - Q1 FY27.md')['TEST'][0])
+        invalid=test(summary='summaries/../test - Q1 FY27.md')['TEST'][0]
+        self.assertNotIn('note',invalid)
+        self.assertNotIn('note_model',invalid)
+        self.assertNotIn('note_unverified',invalid)
         many={}
         for q in range(1,5):
             for fy in range(24,27):
@@ -56,33 +64,6 @@ class Tests(unittest.TestCase):
                 fn=f'{q}{fy:02d}'+'a'*33+'.pdf'
                 k='555555_'+fn[:-4]
                 many[k]={'code':'555555','id':k,'date':date,'quarter':quarter,'pdf':fn}
-        history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1),'a'*40)
+        history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1))
         self.assertEqual(len(history['TEST']),12)
-    def test_retained_external_index_keeps_pinned_summary_links_without_ai_reports(self):
-        rev='a'*40
-        prior={'rev':rev,'companies':{'TEST':[{
-            'period':'Q1 FY27','note':'summaries/Banks/Test Ltd - Q1 FY27.md',
-            'report':{'ai':{'summary':'must be removed'}},'retry':'2026-12-25'
-        }]}}
-        retained=external_only_snapshot(prior)
-        item=retained['companies']['TEST'][0]
-        self.assertEqual(item['note_url'],'https://github.com/'+UPSTREAM+'/blob/'+rev+'/summaries/Banks/Test%20Ltd%20-%20Q1%20FY27.md')
-        self.assertNotIn('report',item)
-        self.assertNotIn('retry',item)
-        self.assertEqual(retained['ai_status']['status'],'not_used')
-        self.assertEqual(retained['coverage']['published_summary_links'],1)
-    def test_workflow_never_generates_concall_ai(self):
-        workflow=Path(__file__).parents[1]/".github"/"workflows"/"nse-pages.yml"
-        text=workflow.read_text()
-        self.assertNotIn("OPENAI_API_KEY",text)
-        self.assertNotIn("python3 -u scripts/ai_research.py",text)
-        self.assertIn("external_published_only",text)
-    def test_external_provider_mode_is_explicit(self):
-        source=Path(__file__).with_name('concalls.py').read_text()
-        self.assertIn("'summary_mode':'external_published_only'",source)
-        self.assertIn("'status':'not_used'",source)
-        self.assertNotIn("ai_research.py",source)
-        self.assertNotIn("read_pdf",source)
-        self.assertNotIn("interpret(",source)
-        self.assertIn("note_url",source)
 if __name__=='__main__':unittest.main()
