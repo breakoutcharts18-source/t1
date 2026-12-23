@@ -17,6 +17,7 @@ assert.throws(()=>U.updateHistory(radar('2026-12-21',['AAA']),index),/older univ
 const preserved=U.chooseHistory(radar('2026-12-21',['AAA']),index);
 assert.equal(preserved.preserved,true,'A lagging EOD session must preserve the newer archive');
 assert.equal(preserved.index.latest,'2026-12-23');
+assert.throws(()=>U.chooseHistory(radar('2026-12-21',['AAA']),{schema:'unknown',latest:'2026-12-23'}),/Unknown universe history schema/);
 assert.deepEqual(preserved.index.sessions,index.sessions,'A lagging EOD session must not mutate published history');
 const advanced=U.chooseHistory(radar('2026-12-24',['AAA','EEE']),index);
 assert.equal(advanced.preserved,false,'A newer EOD session should append normally');
