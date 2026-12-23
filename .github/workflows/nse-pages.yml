@@ -146,8 +146,13 @@ jobs:
           missing = [marker for marker in required if marker not in html]
           if missing:
               raise SystemExit("Upgrade shell installation incomplete: " + ", ".join(missing))
+          link = '<a class="v2-link" href="./v2.html" aria-label="Open advanced terminal">Advanced Terminal ↗</a>'
+          html = html.replace('<div class="toolbar"><button id="sectorBtn">Industries</button>', '<div class="toolbar">' + link + '<button id="sectorBtn">Industries</button>', 1)
+          html = html.replace('</style></head><body>', '.v2-link{display:inline-flex;align-items:center;padding:7px 11px;border:1px solid #167858;border-radius:7px;background:#e7f3ed;color:#126447;text-decoration:none;font-weight:700;font-size:12px;white-space:nowrap}.v2-link:hover{background:#d7ebe1}@media(max-width:520px){.v2-link{padding:6px 8px;font-size:11px}}</style></head><body>', 1)
+          if 'class="v2-link"' not in html:
+              raise SystemExit("Advanced Terminal route injection failed")
           page.write_text(html, encoding="utf-8")
-          print("Installed and verified application shell and Companies route modules.")
+          print("Installed app shell, Companies route modules and Advanced Terminal home link.")
           PY
           mkdir -p _site/scripts
           cp scripts/company_encyclopedia.js _site/scripts/company_encyclopedia.js
