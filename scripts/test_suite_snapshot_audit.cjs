@@ -1,0 +1,14 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {auditSnapshots}=require('./suite_snapshot_audit.cjs');
+const latest='2026-12-22';
+const row={symbol:'TEST',date:latest,dataQuality:{priceDate:latest,volumeDate:latest}};
+const radar={latest};
+const groups={latest,formulaRevision:'t1-groups-balanced-rs-r2',coverage:{exactSessionHistoricalRs:true,matrixSymbols:1,mappedSymbols:1},groups:[],sectors:[],rrgGroups:[],rrgSectors:[],matrix:{asOfDate:latest,stockCount:1,mappedCount:1,missing:{group:0,sector:0,cap:0,rs:0},stocks:[{symbol:'TEST',group:'Alpha',sector:'Industrials',capTier:'mid',rs:80}]}};
+const breadth={latest,history:[{date:latest}],coverage:{universeCount:1,liquidCount:1}};
+const health={latest,revision:'t1-market-health-r1',healthScore:70,exposurePosture:'Constructive',coverage:{availableWeight:1},components:[{key:'breadth',value:70,weight:1}],sources:{breadthLatest:latest,groupsLatest:latest}};
+const scan={latest,schema:'t1-india-scan-v1',coverage:{symbolsEvaluated:1},rows:[row],screeners:{minervini:['TEST'],canslim:[],volume:[],setups:[]}};
+assert.equal(auditSnapshots({radar,groups,breadth,health,scan}).groups.mappedPct,100);
+assert.throws(()=>auditSnapshots({radar,groups,breadth,health,scan:{...scan,screeners:{minervini:['MISSING']}}}),/Unknown scanner member/);
+assert.throws(()=>auditSnapshots({radar,groups,breadth,health:{...health,healthScore:30},scan}),/does not reconcile/);
+console.log('T1 suite snapshot integrity audit tests passed.');
