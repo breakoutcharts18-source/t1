@@ -306,7 +306,9 @@ def main() -> int:
     rows, source = download_security_master(args.expected_date)
     payload = build_payload(args.expected_date, rows, source)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    temporary = args.output.with_suffix(args.output.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    temporary.replace(args.output)
     print("Published validated NSE security master:", json.dumps({
         "asOf": payload["asOf"], "count": payload["count"],
         "fileName": source["fileName"], "sha256": source["sha256"],
