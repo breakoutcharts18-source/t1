@@ -27,7 +27,7 @@ def _safe_nse_api_url(url):
     try:
         p = urllib.parse.urlparse(url)
         return (p.scheme == "https" and p.hostname in ALLOWED_NSE_HOSTS
-                and not p.username and not p.password and not p.port)
+                and not p.username and not p.password and not p.port and not p.fragment)
     except (TypeError, ValueError):
         return False
 BONUS = re.compile(r"bonus\s*(?:issue\s*)?(\d+)\s*:\s*(\d+)", re.I)
