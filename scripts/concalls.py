@@ -106,8 +106,10 @@ def external_only_snapshot(prior):
             if not isinstance(item, dict):
                 continue
             rows += 1
-            item.pop('report', None)
-            item.pop('retry', None)
+            for legacy_key in ('report', 'retry', 'ai', 'generated_at'):
+                item.pop(legacy_key, None)
+            item.pop('note_url', None)
+            item.pop('summary_provider', None)
             path = item.get('note') or ''
             period = item.get('period') or ''
             valid_path = bool(path and re.fullmatch(
@@ -121,42 +123,17 @@ def external_only_snapshot(prior):
     prior['schema'] = 2
     prior['summary_mode'] = 'external_published_only'
     prior['summary_providers'] = [UPSTREAM]
+    prior['upstream'] = UPSTREAM
+    prior['source_url'] = 'https://github.com/'+UPSTREAM+'/tree/data'
     prior['note_license_status'] = 'unverified'
     prior['ai_status'] = {'status': 'not_used', 'reason': 'T1 indexes provider-published summaries only; no AI generation'}
+    prior['summary_count'] = linked
+    prior['company_count'] = sum(bool(calls) for calls in companies.values())
     prior['coverage'] = {'companies': len(companies), 'call_items': rows,
                          'published_summary_links': linked, 'unlinked_call_items': rows-linked}
     prior['companies'] = companies
     return prior
 
-
-def external_only_snapshot(source):
-    """Strip legacy generated reports and retain only official filing/provider links."""
-    data=dict(source or {})
-    rev=data.get('rev') if re.fullmatch(r'[0-9a-f]{40}',str(data.get('rev') or '')) else ''
-    companies={}
-    for symbol,calls in (data.get('companies') or {}).items():
-        if not isinstance(calls,list):continue
-        clean=[]
-        for original in calls:
-            if not isinstance(original,dict):continue
-            item={k:v for k,v in original.items() if k not in ('report','retry','ai','generated_at')}
-            path=item.get('note')
-            if isinstance(path,str) and path.startswith('summaries/') and path.endswith('.md') and '..' not in path and rev:
-                item['note_url']='https://github.com/'+UPSTREAM+'/blob/'+rev+'/'+urllib.parse.quote(path,safe='/')
-                item['summary_provider']=UPSTREAM
-            clean.append(item)
-        if clean:companies[str(symbol)]=clean
-    rows=[item for calls in companies.values() for item in calls]
-    linked=sum(bool(item.get('note_url')) for item in rows)
-    return {
-        **data,'schema':2,'upstream':UPSTREAM,'summary_mode':'external_published_only',
-        'summary_providers':[UPSTREAM],'note_license_status':'unverified',
-        'source_url':'https://github.com/'+UPSTREAM+'/tree/data',
-        'ai_status':{'status':'not_used','reason':'T1 only indexes third-party published summaries; no AI calls are made'},
-        'summary_count':linked,'company_count':sum(bool(calls) for calls in companies.values()),
-        'coverage':{'companies':len(companies),'call_items':len(rows),'published_summary_links':linked,'unlinked_call_items':len(rows)-linked},
-        'companies':companies,
-    }
 
 def build(dest):
     today=dt.datetime.now(IST).date()
