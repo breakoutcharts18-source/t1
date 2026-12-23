@@ -163,6 +163,28 @@
     };
   }
 
+  function selectAnnualStatementSource(annualHistory, baselineStatements) {
+    const baselinePeriodMeta = statementPeriodMeta(baselineStatements);
+    const baselineMeta = baselineStatements ? {
+      source:'MCapital embedded baseline',
+      sourceLabel:'MCapital embedded baseline',
+      basis:'Not explicitly tagged',
+      latestFY:baselinePeriodMeta.latestFY,
+      yearCount:baselinePeriodMeta.periods.length,
+      flaggedYears:0,
+      license:'Provider terms not independently verified',
+      qualityNote:'Embedded baseline source terms and reporting basis are not independently verified.',
+    } : null;
+    const annualYear = annualHistory?.meta?.latestFY
+      ? (Number((annualHistory.meta.latestFY.match(/\d{2}$/)||[])[0]) + 2000) : 0;
+    const useOnline = !!annualHistory && (!baselineStatements || annualYear >= baselinePeriodMeta.latestYear);
+    return {
+      statements: useOnline ? annualHistory.statements : (baselineStatements || annualHistory?.statements || null),
+      meta: useOnline ? annualHistory.meta : (baselineMeta || annualHistory?.meta || null),
+      usingOnline: useOnline,
+    };
+  }
+
   async function loadPhdAnnual(symbol) {
     const sym = String(symbol || '').trim().toUpperCase();
     if (!sym) return null;
@@ -536,22 +558,9 @@
     const pledgeRow = liveFund.ok ? (liveFund.data?.pledge?.[sym] || null) : null;
     const peHistory = Array.isArray(mc.p?.[sym]) ? mc.p[sym] : [];
     const baselineStatements = mc.s?.[sym] || null;
-    const baselinePeriodMeta = statementPeriodMeta(baselineStatements);
-    const baselineMeta = baselineStatements ? {
-      source:'MCapital embedded baseline',
-      sourceLabel:'MCapital embedded baseline',
-      basis:'Not explicitly tagged',
-      latestFY:baselinePeriodMeta.latestFY,
-      yearCount:baselinePeriodMeta.periods.length,
-      flaggedYears:0,
-      license:'Provider terms not independently verified',
-      qualityNote:'Embedded baseline source terms and reporting basis are not independently verified.',
-    } : null;
-    const annualYear = annualHistory?.meta?.latestFY
-      ? (Number((annualHistory.meta.latestFY.match(/\d{2}$/)||[])[0]) + 2000) : 0;
-    const useOnlineAnnual = !!annualHistory && (!baselineStatements || annualYear >= baselinePeriodMeta.latestYear);
-    const statements = useOnlineAnnual ? annualHistory.statements : (baselineStatements || annualHistory?.statements || null);
-    const statementMeta = useOnlineAnnual ? annualHistory.meta : (baselineMeta || annualHistory?.meta || null);
+    const annualSelection = selectAnnualStatementSource(annualHistory, baselineStatements);
+    const statements = annualSelection.statements;
+    const statementMeta = annualSelection.meta;
     const xMeta = liveFund.ok ? (liveFund.data?.meta?.[sym] || null) : null;
 
     // Merge announcements (live-events.json + embedded mcapitalData)
@@ -692,6 +701,8 @@
     loadEmbeddedBaseline,
     isFinancialCompany,
     normalizePhdAnnual,
+    statementPeriodMeta,
+    selectAnnualStatementSource,
     getCompanyBundle,
   };
 })();
