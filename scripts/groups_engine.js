@@ -1093,7 +1093,7 @@
   return {
     DAILY_COLORS, RS_SOLID_COLORS, QUADRANT_COLORS, CAP_TIERS, HORIZONS,
     capTierFor, rsTone, rsCellStyle, matrixColor, rankColor,
-    setTaxonomy, getTaxonomy, ensureTaxonomy, resolveTaxonomy,
+    setTaxonomy, getTaxonomy, ensureTaxonomy, resolveTaxonomy, mergeCompanyMaster,
     percentileRatings, computeBalancedRS,
     ema, centeredZScore, bucketWeekly, classifyQuadrant, computeGroupRRGSeries,
     deriveStage, computeFullGroups, computeBreadthAttribution,
