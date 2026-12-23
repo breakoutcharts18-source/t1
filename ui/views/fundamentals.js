@@ -122,7 +122,8 @@
       ${sourceStrip([
         { label: 'Reporting basis', value: b.basisLabel },
         { label: 'Baseline date', value: b.mcDate || 'Not available' },
-        { label: 'Live XBRL', value: b.liveFundOk ? 'Loaded' : 'Not published locally' },
+        { label: 'Live XBRL source', value: b.liveFundOk ? b.liveFundSource : 'Not published locally' },
+        { label: 'Mirror data licence', value: b.liveFundOk ? (b.liveFundTermsStatus === 'unverified' ? 'Unverified — review required' : b.liveFundTermsStatus) : 'Not available' },
         { label: 'Annual statements', value: b.statementMeta ? `${b.statementMeta.sourceLabel} · ${b.statementMeta.latestFY || 'period unavailable'}` : (b.statements ? 'Embedded baseline · source basis not verified' : 'Not available') },
       ])}
 
