@@ -102,6 +102,12 @@ def build(dest):
         return
     note_count=sum('note' in item for calls in companies.values() for item in calls)
     company_count=sum(bool(calls) for calls in companies.values())
+    prior_count=int(previous_data.get('summary_count') or sum('note' in item for calls in previous_data.get('companies',{}).values() for item in calls))
+    if prior_count and note_count<prior_count*.65:
+        print('Published summary coverage collapsed; retaining previous index',note_count,'vs',prior_count)
+        previous_data['retained']=True
+        write_json_atomic(dest,previous_data)
+        return
     print('Published concall index',company_count,'companies,',sum(map(len,companies.values())),'calls,',note_count,'pre-published GitHub summaries; no local AI generation')
     data={'schema':2,'rev':rev,'upstream':UPSTREAM,'note_license_status':'unverified',
           'source_url':'https://github.com/'+UPSTREAM+'/tree/data',
