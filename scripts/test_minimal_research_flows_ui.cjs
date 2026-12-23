@@ -14,4 +14,6 @@ assert(flows.includes('BSE scrip code; chart ticker crosswalk unavailable'));
 assert(alerts.includes('BSE scrip code; chart ticker crosswalk unavailable'));
 assert(fii.includes('#fiiDialog{width:min(980px'));
 assert(fii.includes('#fiiDialog .fiiDaily'));
+assert(fii.includes('Historical archive · tietiy.in'));
+assert(fii.includes('CC BY 4.0'));
 console.log('Minimal Research Hub and institutional flows UI checks passed.');
