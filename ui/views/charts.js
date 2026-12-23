@@ -442,7 +442,6 @@
     body.innerHTML = `
       <div class="stack">
         ${calls.slice(0, 4).map(c => {
-          const ai = c.report?.ai || null;
           const pdfUrl = Data.safeExternalUrl(c.report?.pdf || c.pdf);
           const notePath = typeof c.note === 'string' && /^summaries\/[^/\\\x00-\x1f]{1,120}\/[^/\\\x00-\x1f]{1,210}\.md$/.test(c.note) && !c.note.includes('..') ? c.note : '';
           const noteRevision = b.concallMeta?.revision || '';
@@ -457,13 +456,7 @@
               </div>
               ${pdfUrl ? `<a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
               ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">External published AI summary (licence unverified) ↗</a>` : ''}
-              ${ai ? `
-                <div class="row" style="margin-top:6px">${statusBadge('accent', 'AI-generated', '●')}<span class="card-meta">${esc(String(ai.generated_at || '').slice(0, 10))} · ${esc(ai.model || '')}</span></div>
-                <p style="font-size:12px;margin:6px 0 0">${esc(ai.summary || '')}</p>
-                ${ai.tone?.label ? `<div class="card-meta" style="margin-top:4px">Tone: <strong>${esc(ai.tone.label)}</strong>${ai.tone.page ? ` (p.${esc(ai.tone.page)})` : ''}</div>` : ''}
-                ${Array.isArray(ai.guidance) && ai.guidance.length ? `<div class="card-meta" style="margin-top:6px"><strong>Guidance:</strong> ${esc(ai.guidance[0].text)} (p.${esc(ai.guidance[0].page)})</div>` : ''}
-                ${Array.isArray(ai.risks) && ai.risks.length ? `<div class="card-meta" style="margin-top:4px"><strong>Risk:</strong> ${esc(ai.risks[0].text)} (p.${esc(ai.risks[0].page)})</div>` : ''}
-              ` : `<div class="card-meta" style="margin-top:6px">Transcript indexed; AI summary: Not available yet.</div>`}
+              <div class="card-meta" style="margin-top:6px">${externalNote ? 'Summary is published by an external GitHub provider and opens at its pinned source revision.' : 'No third-party summary is indexed for this call yet.'}</div>
             </div>`;
         }).join('')}
       </div>
