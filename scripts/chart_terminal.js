@@ -252,8 +252,10 @@
       try{localStorage.setItem('bc-chart-right-hidden','1')}catch{}
     }
     function open(){
+      workspace.classList.remove('t1-right-collapsed','bc-hide-right');
+      try{localStorage.setItem('bc-chart-right-hidden','0')}catch{}
       if(innerWidth<=760){workspace.dataset.mobile='research';return;}
-      workspace.removeAttribute('data-mobile');workspace.classList.remove('t1-right-collapsed','bc-hide-right');
+      workspace.removeAttribute('data-mobile');
       try{localStorage.setItem('bc-chart-right-hidden','0')}catch{}
     }
     $('t1RightClose')?.addEventListener('click',close);
