@@ -1,12 +1,12 @@
 /* Breakout Charts T1 v2 — Groups Tab (Phase 5: G1)
- * Preserves existing Industries (mcFull.i), Taxonomy (india-taxonomy.json), and RS/RRG snapshot
- * under the new theme until A4 confirms a single default view.
+ * Preserves legacy Industries, Taxonomy and RS/RRG data while the full Groups/RRG/Matrix workspace is integrated.
  */
 (() => {
   'use strict';
   const { esc, fmtInt, fmtNum, statusBadge, sourceStrip, renderLoading, renderError, renderEmpty } = window.T1UI;
   const Data = window.T1Data;
   const Router = window.T1Router;
+  const hasNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 
   let subTab = 'industries'; // 'industries' | 'taxonomy' | 'rs'
   let indSearch = '';
@@ -97,11 +97,11 @@
                 <td>${verdictBadge(r.verdict)}</td>
                 <td class="num">${fmtInt(r.companies)}</td>
                 <td class="num">${fmtInt(r.marketCapCr)}</td>
-                <td class="num">${Number.isFinite(Number(r.salesUpPct)) ? `${fmtNum(r.salesUpPct, 0)}%` : '—'}</td>
-                <td class="num ${r.medianSalesGrowth > 0 ? 'txt-up' : r.medianSalesGrowth < 0 ? 'txt-down' : ''}">${Number.isFinite(Number(r.medianSalesGrowth)) ? `${fmtNum(r.medianSalesGrowth, 1)}%` : '—'}</td>
-                <td class="num ${r.medianProfitGrowth > 0 ? 'txt-up' : r.medianProfitGrowth < 0 ? 'txt-down' : ''}">${Number.isFinite(Number(r.medianProfitGrowth)) ? `${fmtNum(r.medianProfitGrowth, 1)}%` : '—'}</td>
-                <td class="num">${Number.isFinite(Number(r.medianPe)) ? `${fmtNum(r.medianPe, 1)}×` : '—'}</td>
-                <td class="num ${r.median3m > 0 ? 'txt-up' : r.median3m < 0 ? 'txt-down' : ''}">${Number.isFinite(Number(r.median3m)) ? `${r.median3m > 0 ? '+' : ''}${fmtNum(r.median3m, 1)}%` : '—'}</td>
+                <td class="num">${hasNum(r.salesUpPct) ? `${fmtNum(r.salesUpPct, 0)}%` : '—'}</td>
+                <td class="num ${r.medianSalesGrowth > 0 ? 'txt-up' : r.medianSalesGrowth < 0 ? 'txt-down' : ''}">${hasNum(r.medianSalesGrowth) ? `${fmtNum(r.medianSalesGrowth, 1)}%` : '—'}</td>
+                <td class="num ${r.medianProfitGrowth > 0 ? 'txt-up' : r.medianProfitGrowth < 0 ? 'txt-down' : ''}">${hasNum(r.medianProfitGrowth) ? `${fmtNum(r.medianProfitGrowth, 1)}%` : '—'}</td>
+                <td class="num">${hasNum(r.medianPe) ? `${fmtNum(r.medianPe, 1)}×` : '—'}</td>
+                <td class="num ${r.median3m > 0 ? 'txt-up' : r.median3m < 0 ? 'txt-down' : ''}">${hasNum(r.median3m) ? `${r.median3m > 0 ? '+' : ''}${fmtNum(r.median3m, 1)}%` : '—'}</td>
               </tr>`).join('')}
             </tbody>
           </table></div>
@@ -195,7 +195,7 @@
         <tbody>${sectors.map(s => {
           const name = s.name || s.sector || '—';
           const q = rrgMap.get(name) || '—';
-          return `<tr><td><strong>${esc(name)}</strong></td><td class="num">${Number.isFinite(Number(s.avgRs)) ? fmtNum(s.avgRs, 1) : '—'}</td><td>${esc(q)}</td><td class="num">${fmtInt(s.count || s.members)}</td></tr>`;
+          return `<tr><td><strong>${esc(name)}</strong></td><td class="num">${hasNum(s.avgRs) ? fmtNum(s.avgRs, 1) : '—'}</td><td>${esc(q)}</td><td class="num">${fmtInt(s.count || s.members)}</td></tr>`;
         }).join('')}</tbody>
       </table></div></div>
     `;
