@@ -74,6 +74,8 @@ jobs:
         run: python3 -m py_compile scripts/apply_upgrade.py && python3 scripts/test_terminal_theme.py && node --check scripts/upgrade_shell.js
       - name: Test Market Pulse data adapter
         run: node --check scripts/market_pulse.js && node scripts/test_market_pulse.cjs
+      - name: Test Chart Terminal integration
+        run: node --check scripts/chart.js && node --check scripts/chart_terminal.js && node --check scripts/call_panels.js && node scripts/test_chart_terminal.cjs
       - name: Browser smoke test rebuilt terminal at desktop and mobile widths
         run: |
           python3 - <<'PY'
