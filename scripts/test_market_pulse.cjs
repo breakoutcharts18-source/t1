@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 require('./market_pulse.js');
 const build = globalThis.T1MarketPulse?.build;
 assert.equal(typeof build, 'function', 'Market Pulse adapter did not register');
@@ -56,4 +57,8 @@ assert.equal(absent.u4, null);
 assert.equal(absent.d4, null);
 assert.equal(absent.status, 'Strong');
 assert.equal(absent.closeTime, null);
-console.log('Market Pulse same-session, delta, missing-data and no-fabrication tests passed.');
+const ui = fs.readFileSync(require('node:path').join(__dirname, 'today_desk.js'), 'utf8');
+for (const label of ['Market Pulse · Evidence-led','Exchange close time','MR20 range','U4 · +4% movers','D4 · −4% movers','W20','Think three sessions ahead','Sources:']) {
+  assert(ui.includes(label), `Market Pulse UI missing ${label}`);
+}
+console.log('Market Pulse same-session, delta, missing-data and UI-content tests passed.');
