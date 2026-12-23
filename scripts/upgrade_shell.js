@@ -106,35 +106,19 @@
     const bar = document.createElement('nav');
     bar.id = 'hubBar';
     bar.setAttribute('aria-label', 'Primary navigation');
+    bar.classList.add('t1-primary-nav');
     bar.innerHTML = `
-      <div class="hub-group">
-        <div class="hub-group-label hub-desktop-only">Workspace</div>
-        <button type="button" class="hub-btn" data-hub="today" title="Market overview" aria-label="Market overview">${ICONS.today}<span>Overview</span></button>
+      <div class="t1-primary-tabs">
+        <button type="button" class="hub-btn" data-hub="today" title="Market overview" aria-label="Market overview">${ICONS.today}<span>Market</span></button>
+        <button type="button" class="hub-btn" data-hub="scan" title="Trading charts" aria-label="Trading charts">${ICONS.scan}<span>Charts</span></button>
+        <button type="button" class="hub-btn" data-hub="hub" title="Company fundamentals and research" aria-label="Company fundamentals and research">${ICONS.hub}<span>Fundamentals</span></button>
+        <button type="button" class="hub-btn" data-hub="radar" title="Stock screener" aria-label="Stock screener">${ICONS.radar}<span>Screener</span></button>
+        <button type="button" class="hub-btn" data-hub="groups" title="Groups, RRG and Matrix" aria-label="Groups, RRG and Matrix">${ICONS.groups}<span>Groups</span></button>
       </div>
-      <div class="hub-group">
-        <div class="hub-group-label hub-desktop-only">Market</div>
-        <button type="button" class="hub-btn" data-hub="sectors" title="Markets and sector rotation" aria-label="Markets and sector rotation">${ICONS.sectors}<span>Markets</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="groups" title="Groups, RRG and Matrix" aria-label="Groups, RRG and Matrix">${ICONS.groups}<span>Groups</span></button>
-      </div>
-      <div class="hub-group">
-        <div class="hub-group-label hub-desktop-only">Discover</div>
-        <button type="button" class="hub-btn" data-hub="radar" title="Stock discovery and scanner" aria-label="Stock discovery scanner">${ICONS.radar}<span>Radar</span></button>
-        <button type="button" class="hub-btn" data-hub="alerts" title="Alerts and custom screens" aria-label="Alerts and custom screens">${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
-      </div>
-      <div class="hub-group hub-desktop-only">
-        <div class="hub-group-label">Research</div>
-        <button type="button" class="hub-btn" data-hub="hub" title="Company research and fundamentals" aria-label="Company research and fundamentals">${ICONS.hub}<span>Companies</span></button>
-        <button type="button" class="hub-btn" data-hub="scan" title="Chart terminal" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
-      </div>
-      <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="More workspaces">${ICONS.more}<span>More</span></button>
-      <div class="hub-spacer hub-desktop-only"></div>
-      <div class="hub-foot hub-desktop-only">
-        <button type="button" class="hub-btn hub-install" id="bcInstallBtn" hidden aria-label="Install app"><span>Install App</span></button>
-        <button type="button" class="hub-btn hub-cmd" id="bcCmdOpen" title="Command palette (⌘K)" aria-label="Quick jump search">${ICONS.search}<span>Search</span><span class="hub-kbd">⌘K</span></button>
-        <button type="button" class="hub-btn hub-rail-btn" id="bcRailToggle" title="Collapse sidebar" aria-label="Toggle sidebar width">${ICONS.collapse}<span>Collapse</span></button>
-      </div>
+      <div class="hub-spacer"></div>
+      <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="Settings and tools">${ICONS.more}<span>Settings</span></button>
     `;
-    header.after(bar);
+    header.append(bar);
 
     // 2b. Persistent Stock Research Context Strip (#bcCtxBar)
     const ctxBar = document.createElement('div');
@@ -238,7 +222,7 @@
     more.setAttribute('aria-label', 'More modules');
     more.innerHTML = `
       <div class="bc-more-head">
-        <div><strong>Workspaces</strong><p>All T1 tools, grouped by task.</p></div>
+        <div><strong>Settings &amp; tools</strong><p>Journal, Edge Lab, data controls, backup and additional workspaces.</p></div>
         <button type="button" class="bc-btn sm" id="bcMoreClose">Close</button>
       </div>
       <div class="bc-more-section">
@@ -280,6 +264,27 @@
       </div>
     `;
     document.body.append(more);
+
+    // Keep existing data, import and legacy industry controls available inside Settings.
+    const settingsSection = document.createElement('div');
+    settingsSection.className = 'bc-more-section t1-settings-tools';
+    settingsSection.innerHTML = '<div class="bc-more-heading">Data, storage &amp; legacy tools</div>';
+    const settingsControls = document.createElement('div');
+    settingsControls.className = 't1-settings-controls';
+    const utilityMenu = document.getElementById('utilityMenu');
+    const importButton = document.getElementById('importBtn');
+    const industryButton = document.getElementById('sectorBtn');
+    if (utilityMenu) settingsControls.append(utilityMenu);
+    if (importButton) settingsControls.append(importButton);
+    if (industryButton) {
+      industryButton.textContent = 'Industry view';
+      settingsControls.append(industryButton);
+    }
+    settingsSection.append(settingsControls);
+    more.append(settingsSection);
+    const legacyToolbar = header.querySelector('.toolbar');
+    if (legacyToolbar && !legacyToolbar.children.length) legacyToolbar.remove();
+    header.querySelector('.spacer')?.remove();
 
     function renderCtxBar() {
       const c = BC.ctx?.get?.();
@@ -358,8 +363,8 @@
       const mobile = matchMedia('(max-width:760px)').matches;
       const top = Math.max(0, Math.round(header.getBoundingClientRect().bottom));
       const ctxH = !ctxBar.hidden ? Math.max(36, Math.round(ctxBar.getBoundingClientRect().height || 36)) : 0;
-      ctxBar.style.top = (mobile ? top : 52) + 'px';
-      view.style.top = ((mobile ? top : 52) + ctxH) + 'px';
+      ctxBar.style.top = top + 'px';
+      view.style.top = (top + ctxH) + 'px';
     }
 
     function updateActiveButtons() {
