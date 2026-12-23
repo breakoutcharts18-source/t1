@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const G = require('./groups_engine.js');
+const fs = require('node:fs');
 
 const base = {
   count: 1,
@@ -28,4 +29,8 @@ assert.equal(merged.groups.includes('Engineering'), true);
 assert.equal(merged.subIndustries.includes('Capital Goods'), true);
 assert.equal(merged.companyMaster.added, 1);
 assert.equal(merged.count, 2);
-console.log('Stock Screener company master merge tests passed.');
+const t1Taxonomy = JSON.parse(fs.readFileSync('data/india-taxonomy.json', 'utf8'));
+assert.deepEqual(t1Taxonomy.map.RAJMET, [0, 9, 128, 'Rajnandini Metal', 'INE00KV01022', 'XNSE']);
+assert.equal(t1Taxonomy.overrides.RAJMET.group, 'Copper & Specialty Metallurgy');
+assert.match(t1Taxonomy.overrides.RAJMET.source, /NSE Integrated Filing/);
+console.log('Stock Screener company master merge and T1 override tests passed.');
