@@ -425,14 +425,15 @@
       if (!mod && route === 'hub') {
         activeRoute = route;
         view.hidden = false;
-        view.innerHTML = '<div class="bc-panel" style="margin:24px;padding:24px"><strong>Loading Companies workspace…</strong><p class="bc-muted">Recovering the research module.</p></div>';
+        view.setAttribute('aria-busy', 'true');
+        view.innerHTML = '<div class="bc-panel" style="margin:24px;padding:24px"><strong>Loading Fundamentals workspace…</strong><p class="bc-muted">Recovering the research module.</p></div>';
         document.body.style.overflow = 'hidden';
         const retry = document.createElement('script');
         retry.src = './scripts/research_hub.js?recovery=' + Date.now();
         retry.onload = () => {
           const recovered = BC.getModule('hub');
           if (recovered) {
-            try { recovered.render(view); updateActiveButtons(); }
+            try { recovered.render(view); view.removeAttribute('aria-busy'); if (!view.children.length && !view.textContent.trim()) showRouteEmpty(route); updateActiveButtons(); }
             catch (err) { showRouteError(route, err); }
           } else showRouteError(route, new Error('Research module loaded but did not register BC hub.'));
         };
