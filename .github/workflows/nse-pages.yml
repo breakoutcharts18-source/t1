@@ -340,11 +340,12 @@ jobs:
           python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
-          python3 scripts/refresh_nse_security_master.py _site/data/nse-security-master.json --expected-date "$RADAR_LATEST"
+          python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"
           mkdir -p _site/eod/universe-history
           curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/eod/universe-history/index.json" --output /tmp/t1-universe-history-index.json || rm -f /tmp/t1-universe-history-index.json
           node scripts/build_universe_history.cjs _site/eod/radar.json /tmp/t1-universe-history-index.json _site/eod/universe-history
           node scripts/build_suite_snapshots.mjs index.html _site/eod-input.json _site/eod
+          rm -f _site/eod/nse-security-master.json
           node scripts/suite_snapshot_audit.cjs _site/eod
           test -s _site/eod/radar.json
           test -s _site/eod/groups.json
