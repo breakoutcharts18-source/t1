@@ -137,6 +137,7 @@
     const paneMap={finance:$('researchFinance'),story:$('researchStory'),plan:notes,concall:$('researchConcall')};
     let activeTab='finance';
     function setTab(key){
+      if(key==='plan')tabs.querySelector('[data-research="finance"]')?.click();
       activeTab=key;
       for(const [name,pane] of Object.entries(paneMap))if(pane)pane.hidden=name!==key;
       tabs.querySelectorAll('[data-research]').forEach(b=>{
@@ -230,6 +231,7 @@
     };
     handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
     function close(){
+      tabs?.querySelector('[data-research="finance"]')?.click();
       if(innerWidth<=760){workspace.dataset.mobile='chart';return;}
       workspace.classList.add('t1-right-collapsed');
     }
@@ -243,13 +245,15 @@
   }
   ensureHeader();ensureStats();ensureResearchTabs();ensureRightControls();
   updateChartMeta();
+  let lastPlanSymbol=symbol();
+  right._t1LoadPlan?.();
   let scheduled=false;
   const refresh=()=>{
     if(scheduled)return;scheduled=true;
     requestAnimationFrame(()=>{
       scheduled=false;updateChartMeta();
-      if(right._t1LoadPlan)right._t1LoadPlan();
-      if(right._t1RenderConcall&&right.querySelector('[data-research="concall"][aria-selected="true"]'))right._t1RenderConcall();
+      const currentSymbol=symbol();
+      if(currentSymbol!==lastPlanSymbol){lastPlanSymbol=currentSymbol;if(right._t1LoadPlan)right._t1LoadPlan();if(right._t1RenderConcall&&right.querySelector('[data-research="concall"][aria-selected="true"]'))right._t1RenderConcall();}
     });
   };
   for(const id of ['symbol','rightSub','chips','metrics']){
@@ -258,6 +262,5 @@
   document.addEventListener('bc-ctx-change',refresh);
   document.addEventListener('prices-active',refresh);
   document.addEventListener('prices-ready',refresh);
-  $('t1RightOpen')?.addEventListener('click',()=>{if(innerWidth<=760)workspace.dataset.mobile='research';});
   if(workspace.dataset.mobile!=='research'&&innerWidth<=760)workspace.dataset.mobile='chart';
 })();
