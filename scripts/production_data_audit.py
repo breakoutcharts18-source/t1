@@ -107,6 +107,19 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     else:
         items["concalls"] = dataset("unavailable", notes=["concall-index.json missing or invalid."])
 
+    daily_flows = read_json(data / "fii-dii-activity.json")
+    if daily_flows:
+        flow_age = date_age(str(daily_flows.get("latest_date") or ""), today)
+        flow_status = daily_flows.get("status")
+        status = "healthy" if flow_status == "available" and flow_age is not None and flow_age <= 7 else "stale" if flow_age is not None and flow_age > 7 else "partial" if flow_status == "stale" else "unavailable"
+        latest_row = next((x for x in (daily_flows.get("rows") or []) if x.get("date") == daily_flows.get("latest_date")), {})
+        items["institutional_flows"] = dataset(status, latest_date=daily_flows.get("latest_date"),
+            age_days=flow_age, sessions=daily_flows.get("count", 0),
+            fii_net_cr=latest_row.get("fii_net_cr"), dii_net_cr=latest_row.get("dii_net_cr"),
+            source=daily_flows.get("source"), notes=[] if status == "healthy" else ["Daily NSE FII/DII cash activity is missing or stale."])
+    else:
+        items["institutional_flows"] = dataset("unavailable", notes=["Daily NSE FII/DII cash activity file missing."])
+
     deals = read_json(data / "live-deals.json")
     if deals:
         sources = deals.get("sources") or {}
