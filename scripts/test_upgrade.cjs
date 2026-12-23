@@ -30,6 +30,13 @@ const files = [
 for (const f of files) {
   execFileSync('node', ['--check', path.join(root, f)]);
 }
+// Minimal navigation keeps core workspaces visible and moves secondary tools into More.
+const shellSrc = fs.readFileSync(path.join(root, 'scripts/upgrade_shell.js'), 'utf8');
+for (const route of ['today', 'sectors', 'groups', 'radar', 'alerts', 'hub', 'scan', 'smartmoney', 'flows', 'events', 'briefing', 'genesis', 'alpha', 'compare', 'assistant', 'swinglab', 'portfolio', 'brokers', 'datahealth']) {
+  assert(shellSrc.includes('data-hub="' + route + '"') || shellSrc.includes('data-mhub="' + route + '"'), 'Navigation route missing: ' + route);
+}
+assert(shellSrc.includes('bcMoreEdgeLab') && shellSrc.includes('bcMoreJournal') && shellSrc.includes('bcMoreTheme'), 'More workspace actions missing');
+assert.equal((shellSrc.match(/data-hub="(?:today|sectors|groups|radar|alerts|hub|scan)"/g) || []).length, 7, 'Core navigation should stay focused');
 // Regression checks for ISS-002 (honest regime gating claim) & ISS-003 (failed breakouts excluded)
 const alphaSrc = fs.readFileSync(path.join(root, 'scripts/alpha_view.js'), 'utf8');
 assert(!alphaSrc.includes('Improves Sharpe in both 2013–19 &amp; 2020–23') && !alphaSrc.includes('Improves Sharpe in both 2013-19'), 'ISS-002 false Sharpe claim must stay removed');
