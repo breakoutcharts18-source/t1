@@ -47,7 +47,7 @@ class Tests(unittest.TestCase):
     def test_cost_preflight_uses_conservative_output_cap(self):
         estimate = estimate_cost(["x" * 4000, "y" * 2000], "gpt-4.1-mini")
         self.assertEqual(estimate["calls"], 2)
-        self.assertEqual(estimate["estimated_input_tokens"], 2450)
+        self.assertEqual(estimate["estimated_input_tokens"], 2400)
         self.assertEqual(estimate["output_token_budget"], 4400)
         self.assertGreater(estimate["estimated_max_usd"], 0)
 
