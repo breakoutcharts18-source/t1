@@ -60,6 +60,7 @@ jobs:
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
+      - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
       - name: Test Stock Screener company master and release manifest importers
         run: python3 -m unittest discover -s scripts -p 'test_stock_screener_*.py'
       - run: python3 scripts/test_production_data_audit.py && python3 scripts/test_refresh_fii_dii.py && python3 -m py_compile scripts/refresh_fii_dii.py && python3 scripts/test_nse_ingest.py
@@ -192,6 +193,9 @@ jobs:
           assert payload['source']['sha256']
           print('Published source-labelled company master:', payload['count'], payload['exchange_counts'])
           PY
+      - name: Refresh official NSE listing dates
+        continue-on-error: true
+        run: python3 scripts/refresh_nse_listing_dates.py --output _site/data/listing-dates.json
       - name: Track latest Stock Screener India daily-price publication
         continue-on-error: true
         shell: bash
