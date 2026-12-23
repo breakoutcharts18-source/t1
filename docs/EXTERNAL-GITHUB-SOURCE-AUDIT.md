@@ -27,7 +27,7 @@ Scope: annual fundamentals, ownership history, company reference data, concall t
 |---|---|---|
 | [0vatsa/corporate_disclosures](https://github.com/0vatsa/corporate_disclosures) | 75 GB transcript/presentation archive linked through Google Drive; no data licence found. | Do not ingest or redistribute the corpus without permission. |
 | [samyakjain0606/awesome-stock-skills](https://github.com/samyakjain0606/awesome-stock-skills) | Research skills and workflows; no repository LICENSE found in inspected default branch. | Do not copy code until a licence is supplied. |
-| [prasoonvj-del/concalls](https://github.com/prasoonvj-del/concalls) | Public concall catalogue and AI summaries; no repository LICENSE found. | Existing T1 use is discovery metadata only; fetch and validate the original BSE/issuer PDF. Do not copy AI summaries or bulk transcript data. |
+| [prasoonvj-del/concalls](https://github.com/prasoonvj-del/concalls) | Public concall catalogue and AI summaries; no repository LICENSE found. | Used only for discovery metadata and a pinned external Markdown-note link labelled unverified; fetch and validate the original BSE/issuer PDF. T1 does not copy the external AI summary or bulk transcript data. |
 | [vs916491-maker/NSE-fundamentals-desk](https://github.com/vs916491-maker/NSE-fundamentals-desk) | Public JSON mirror derived from NSE/XBRL; no repository LICENSE found. | Existing adapter dependency requires rights review before expanding redistribution. |
 | [SandeepMandhan/ekdost-nse-data](https://github.com/SandeepMandhan/ekdost-nse-data) | Public NSE-derived data mirror; no repository LICENSE found. | Existing adapter dependency requires rights review. |
 
