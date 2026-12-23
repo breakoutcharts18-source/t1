@@ -146,7 +146,7 @@
       Number(b?.exchange === 'XNSE') - Number(a?.exchange === 'XNSE'));
     let added = 0;
     for (const row of rows) {
-      const key = String(row?.symbol || '').trim().toUpperCase().replace(/\\.(NS|BO)$/i, '');
+      const key = String(row?.symbol || '').trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
       if (!/^[A-Z0-9&_.-]{1,40}$/.test(key) || Object.prototype.hasOwnProperty.call(merged.map, key)) continue;
       const sector = String(row.sector || '').trim();
       const group = String(row.group || '').trim();
