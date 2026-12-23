@@ -2532,3 +2532,87 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
   .smr-presets .bc-btn.sm{height:28px;padding-inline:8px}
   .smr-detail{padding:11px}
 }
+
+
+/* Minimal Markets, Groups/RRG/Matrix and Alerts surfaces. */
+.bc-section{min-width:0}
+.bc-section-head{gap:8px 14px;margin-bottom:10px;padding-bottom:9px}
+.bc-section-head h2{font-size:18px;letter-spacing:-.025em}
+.bc-section-head p{font-size:11.5px;line-height:1.5;max-width:760px}
+.bc-section .bc-panel{border-radius:8px;box-shadow:none}
+.bc-section .bc-panel-head{margin-bottom:8px;gap:8px}
+.bc-section .bc-panel-head h2,.bc-section .bc-panel-head h3{font-size:12.5px;letter-spacing:-.01em}
+.bc-section .bc-panel-meta{font-size:10.5px;line-height:1.45}
+.bc-section .bc-grid{gap:8px!important}
+.bc-section .bc-grid>.bc-panel{padding:11px}
+.bc-section .bc-table-wrap{border-radius:7px}
+.bc-section .bc-table thead th{font-size:9px;letter-spacing:.045em}
+.bc-section .bc-table tbody td{font-size:10.8px;padding:6px 8px}
+.bc-section .bc-toolbar{gap:5px!important;margin:8px 0!important}
+.bc-section details{border-top:1px solid var(--bc-line);padding-top:8px}
+.bc-section details summary{font-size:11px;color:var(--bc-ink-2);cursor:pointer}
+.ss-table-layout{gap:8px}
+.ss-movers-pair{gap:8px;margin-top:6px}
+.ss-mover-title{font-size:9px;letter-spacing:.065em;margin-bottom:4px}
+.ss-mover-block{padding:7px 8px;border:1px solid var(--bc-line);border-radius:7px;background:transparent}
+.ss-rank-tbl thead th{font-size:8.8px!important}
+.ss-rank-tbl tbody td{font-size:10px!important}
+.ss-rank-badge{min-width:21px;padding:1px 4px;font-size:9.5px;border-radius:4px}
+.ss-seg{border-color:var(--bc-line);background:transparent;border-radius:6px}
+.ss-seg button{padding:5px 8px;font-size:10.5px}
+.ss-seg button.active{background:var(--bc-surface-2);color:var(--bc-ink);box-shadow:inset 0 0 0 1px var(--bc-line)}
+.ss-scroll-table{max-height:66vh}
+.ss-rrg-filters{gap:6px;margin-bottom:8px}
+.ss-rrg-wrap{border-radius:7px}
+.bc-heatmap{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:5px}
+.bc-tile{min-height:74px;padding:8px 9px;border-radius:7px;gap:4px;box-shadow:none}
+.bc-tile:hover{transform:none;border-color:var(--bc-line-strong)}
+.bc-tile-name{font-size:10.8px}
+.bc-tile-val{font-size:16px}
+.bc-tile-meta{font-size:9px}
+.bc-breadth-meter{height:4px;margin:5px 0}
+.bc-page-head{gap:8px 14px;margin-bottom:10px}
+.bc-page-head h1{font-size:20px;letter-spacing:-.03em}
+.bc-page-head .bc-sub{font-size:11.5px;line-height:1.5;max-width:760px}
+.bc-head-actions{gap:5px}
+.bc-head-actions .bc-btn{min-height:29px;padding:5px 9px;font-size:10.5px}
+.bc-kpis{border:0;border-bottom:1px solid var(--bc-line);border-radius:0;background:transparent;gap:0}
+.bc-kpi{background:transparent;padding:8px 10px}
+.bc-kpi+.bc-kpi{border-left:1px solid var(--bc-line)}
+.bc-kpi small{font-size:9px;letter-spacing:.055em}
+.bc-kpi strong{font-size:15px}
+.bc-kpi span{font-size:9.5px;line-height:1.35}
+.bc-grid-2,.bc-grid-even,.bc-grid-3{gap:8px}
+.bc-timeline{gap:0}
+.bc-event{grid-template-columns:74px minmax(0,1fr) auto;gap:8px;padding:8px 2px}
+.bc-event-date{font-size:9.5px}
+.bc-event-title{font-size:11.5px;line-height:1.4;margin-top:2px}
+.bc-event-tags{gap:3px}
+.bc-event-actions{gap:4px}
+.bc-event-actions .bc-btn{padding:4px 7px;font-size:9.5px;min-height:25px}
+.bc-note{padding:8px 10px;border-radius:7px;font-size:10.5px;line-height:1.45}
+.bc-form-grid{gap:7px}
+.bc-field label{font-size:9.5px}
+.bc-field .bc-input,.bc-field .bc-select{height:31px;font-size:11px}
+@media(max-width:760px){
+ .bc-section-head h2{font-size:16px}
+ .bc-section .bc-panel{padding:10px}
+ .bc-section .bc-table-wrap{max-width:100%}
+ .bc-heatmap{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:4px}
+ .bc-tile{min-height:68px;padding:7px}
+ .bc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bc-kpi{padding:7px 8px}
+ .bc-kpi:nth-child(odd){border-left:0}
+ .bc-kpi:nth-child(n+3){border-top:1px solid var(--bc-line)}
+ .bc-event{grid-template-columns:58px minmax(0,1fr);gap:5px 8px}
+ .bc-event-actions{grid-column:2;justify-content:flex-start}
+ .bc-event-date{font-size:9px}
+ .bc-event-title{font-size:11px}
+ .bc-head-actions{flex-wrap:wrap}
+ .ss-movers-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:420px){
+ .ss-movers-pair{grid-template-columns:minmax(0,1fr)}
+ .bc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bc-section .bc-table tbody td{padding:5px 6px}
+}
