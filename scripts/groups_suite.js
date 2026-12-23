@@ -148,7 +148,7 @@
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
         if (j && j.schema === 't1-india-scan-v1' && Array.isArray(j.rows) && j.latest) {
-          _scanSrv.data = j; _scanSrv.version = j.latest; _scanSrv.failed = false;
+          _scanSrv.data = j; _scanSrv.version = j.version || ver; _scanSrv.failed = false;
           window.T1ScanServer = j;
           window.dispatchEvent(new CustomEvent('t1-scan-ready', { detail: { latest: j.latest, revision: j.revision } }));
           const hv = document.getElementById('hubView');
@@ -1306,7 +1306,7 @@
       const list = (state.scanType === 'all' ? p.rows : (p.screeners[state.scanType] || [])).filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
       const keys = ['symbol','name','date','close','rs','ret5','ret21','ret63','fromHigh','fromLow','rvol50','upDownVolumeRatio'];
       const lines = [keys.join(','), ...list.map(x => keys.map(k => JSON.stringify(x[k] ?? '')).join(','))];
-      BC.downloadFile('t1-india-scan-' + p.latest + '.csv', lines.join('\\n'), 'text/csv');
+      BC.downloadFile('t1-india-scan-' + p.latest + '.csv', lines.join(String.fromCharCode(10)), 'text/csv');
     });
 
     host.querySelectorAll('[data-gview]').forEach(b => b.onclick = () => { state.view = b.dataset.gview; render(host); });
