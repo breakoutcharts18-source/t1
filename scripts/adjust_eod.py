@@ -159,9 +159,10 @@ def adjust(payload, records):
         if previous is None:
             unique_by_key[key] = event
         elif (previous.get("kind"), previous.get("factor")) != (event.get("kind"), event.get("factor")):
-            duplicate_conflicts.append({**event, "reason": "Duplicate source records disagree on classification/factor; not adjusted", "conflict_with": {"kind": previous.get("kind"), "factor": previous.get("factor"), "subject": previous.get("subject"), "source": previous.get("source")}})
             unique_by_key.pop(key, None)
             conflicted_keys.add(key)
+            if not event.get("ex_date") or event["ex_date"] <= latest_session:
+                duplicate_conflicts.append({**event, "reason": "Duplicate source records disagree on classification/factor; not adjusted", "conflict_with": {"kind": previous.get("kind"), "factor": previous.get("factor"), "subject": previous.get("subject"), "source": previous.get("source")}})
     unique_events = list(unique_by_key.values())
 
     by_symbol = {}
