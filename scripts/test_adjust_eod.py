@@ -7,6 +7,37 @@ spec=importlib.util.spec_from_file_location("adjust_eod",Path(__file__).with_nam
 mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
 
 class AdjustEodTests(unittest.TestCase):
+    def test_unrecognized_event_is_reported_not_silently_dropped(self):
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        out=mod.adjust(raw,[{"symbol":"ABC","subject":"Corporate action with unknown terms","exDate":"2026-01-02"}])
+        self.assertFalse(out["adjusted"])
+        self.assertEqual(out["adjustment_status"],"raw_unadjusted")
+        self.assertEqual(len(out["adjustment_provenance"]["unresolved_events"]),1)
+        self.assertIn("No validated adjustment pattern",out["adjustment_provenance"]["unresolved_events"][0]["reason"])
+
+    def test_duplicate_action_is_applied_only_once(self):
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-02",50,50,50,50,20]]}}
+        event={"symbol":"ABC","subject":"Bonus 1:1","exDate":"2026-01-02"}
+        out=mod.adjust(raw,[event,event])
+        self.assertEqual(out["data"]["ABC"][0][4],50)
+        self.assertEqual(out["adjustment_provenance"]["events_unique"],1)
+        self.assertEqual(out["adjustment_provenance"]["events_applied"],1)
+
+    def test_ambiguous_split_ratio_is_not_guessed(self):
+        self.assertEqual(mod.classify({"symbol":"ABC","subject":"Stock Split 1:10","exDate":"2026-01-02"})["kind"],"unadjusted")
+        self.assertEqual(mod.classify({"symbol":"ABC","subject":"Sub-division 1:10","exDate":"2026-01-02"})["kind"],"split")
+
+    def test_already_adjusted_input_is_rejected(self):
+        raw={"adjusted":True,"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        with self.assertRaisesRegex(ValueError,"already adjusted"):
+            mod.adjust(raw,[])
+
+    def test_unmatched_symbol_is_reported(self):
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        out=mod.adjust(raw,[{"symbol":"XYZ","subject":"Bonus 1:1","exDate":"2026-01-02"}])
+        self.assertEqual(len(out["adjustment_provenance"]["unresolved_events"]),1)
+        self.assertIn("not present",out["adjustment_provenance"]["unresolved_events"][0]["reason"])
+
     def test_bonus_adjusts_only_pre_ex_date_and_preserves_raw(self):
         raw={"format":"breakouts-eod-v1","adjusted":False,"data":{"ABC":[
             ["2026-01-01",100,110,90,100,1000],["2026-01-02",50,55,45,50,2000]]}}
