@@ -72,11 +72,15 @@ function main(){
   if(!radarPath||!indexPath||!outDir)throw new Error('Usage: node build_universe_history.cjs radar.json previous-index.json output-dir');
   const radar=JSON.parse(fs.readFileSync(radarPath,'utf8'));
   const previous=fs.existsSync(indexPath)?JSON.parse(fs.readFileSync(indexPath,'utf8')):null;
-  const index=updateHistory(radar,previous);
+  const previousLatest=previous?.latest||previous?.firstDate||'';
+  // An exchange/archive refresh can legitimately lag the last published session.
+  // Preserve the newer immutable archive rather than rolling it back or failing the whole Pages build.
+  const staleRadar=!!previousLatest&&String(radar.latest)<String(previousLatest);
+  const index=staleRadar?previous:updateHistory(radar,previous);
   fs.mkdirSync(outDir,{recursive:true});
   fs.writeFileSync(path.join(outDir,'index.json'),JSON.stringify(index));
   if(path.resolve(indexPath)!==path.resolve(path.join(outDir,'index.json')))fs.rmSync(indexPath,{force:true});
-  console.log('Archived T1 point-in-time EOD universe:',JSON.stringify({firstDate:index.firstDate,latest:index.latest,sessions:index.coverage.sessions,latestSymbols:index.coverage.latestSymbols,added:index.sessions.at(-1)?.added.length||0,removed:index.sessions.at(-1)?.removed.length||0}));
+  console.log(staleRadar?'Preserved newer T1 point-in-time EOD universe; stale radar was not appended:':'Archived T1 point-in-time EOD universe:',JSON.stringify({radarDate:radar.latest,firstDate:index.firstDate,latest:index.latest,sessions:index.coverage.sessions,latestSymbols:index.coverage.latestSymbols,added:staleRadar?0:(index.sessions.at(-1)?.added.length||0),removed:staleRadar?0:(index.sessions.at(-1)?.removed.length||0)}));
 }
 module.exports={sortedSymbols,reconstruct,delta,updateHistory,toUniverseMap};
 if(require.main===module)main();
