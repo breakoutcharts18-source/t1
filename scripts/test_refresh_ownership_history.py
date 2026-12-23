@@ -19,6 +19,8 @@ class T(unittest.TestCase):
   self.assertEqual(result["h"]["ABC"][0][1],40)
   self.assertEqual(len(result["h"]["ABC"]),2)
   self.assertEqual(result["ownership_archive"]["historical_rows_added"],1)
+  self.assertEqual(result["ownership_archive"]["license"],"CC0-1.0")
+  self.assertEqual(result["ownership_archive"]["code_license"],"MIT")
   self.assertIn("filing_index_url",result["ownership_archive"]["symbol_filing_indexes"]["ABC"])
  def test_legacy_csv_row_is_normalized_before_archive_merge(self):
   raw="2026-09-30,6.18,53.97,23.67,16.18,,,,2026-10-19,18.41,https://nsearchives.nseindia.com/corporate/xbrl/SHP_1741965_19102026071436_WEB.xml"
