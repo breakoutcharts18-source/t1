@@ -11,6 +11,7 @@ import math
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import http.cookiejar
@@ -26,9 +27,9 @@ DIV = re.compile(r"^(?:special\s+)?(?:interim\s+)?div(?:idend)?\s*[-:]\s*(?:rs\.
 PCT_DIV = re.compile(r"div(?:idend)?\s*[-:]?\s*(\d+(?:\.\d+)?)\s*%", re.I)
 
 def parse_date(value):
-    text = str(value or "").strip()
+    text = str(value or "").strip().split("T")[0].split(" ")[0]
     for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d-%b-%Y", "%d-%b-%y", "%d/%m/%Y"):
-        try: return dt.datetime.strptime(text[:10], fmt).date().isoformat()
+        try: return dt.datetime.strptime(text, fmt).date().isoformat()
         except ValueError: pass
     return None
 
@@ -50,6 +51,24 @@ def fetch_actions(start, end):
         batch = json.loads(raw.decode("utf-8-sig"))
         if not isinstance(batch, list): raise ValueError("Unexpected NSE corporate-action response shape")
         records.extend(x for x in batch if isinstance(x, dict))
+        cursor = chunk_end + dt.timedelta(days=1)
+        time.sleep(.4)
+    return records
+
+def fetch_actions_via_nselib(start, end):
+    """Fallback adapter using nselib's public NSE corporate-actions client (matches refresh_deals.py)."""
+    from nselib import capital_market
+    records = []
+    cursor = dt.date.fromisoformat(start)
+    last = dt.date.fromisoformat(end)
+    while cursor <= last:
+        chunk_end = min(cursor + dt.timedelta(days=29), last)
+        frame = capital_market.corporate_actions_for_equity(
+            from_date=cursor.strftime("%d-%m-%Y"),
+            to_date=chunk_end.strftime("%d-%m-%Y"),
+        )
+        if frame is not None and hasattr(frame, "to_dict") and not getattr(frame, "empty", False):
+            records.extend(x for x in frame.to_dict(orient="records") if isinstance(x, dict))
         cursor = chunk_end + dt.timedelta(days=1)
         time.sleep(.4)
     return records
@@ -147,12 +166,20 @@ def main():
     rows = [r for bars in payload["data"].values() for r in bars]
     start = min(r[0] for r in rows)
     end = max(r[0] for r in rows)
-    actions = fetch_actions(start, end)
+    transport = "direct"
+    try:
+        actions = fetch_actions(start, end)
+    except Exception as exc:
+        print(f"Direct NSE corporate-actions fetch unavailable ({type(exc).__name__}); falling back to nselib.")
+        actions = fetch_actions_via_nselib(start, end)
+        transport = "nselib"
     if not actions: raise ValueError('NSE corporate-actions API returned no records; refusing to mark raw prices adjusted')
     result = adjust(payload, actions)
+    result["adjustment_provenance"]["transport"] = transport
     json.dump(result, open(target,"w",encoding="utf-8"), separators=(",",":"))
     print("Corporate actions:", result["adjustment_provenance"]["events_received"], "received;",
           result["adjustment_provenance"]["events_applied"], "applied;",
-          len(result["adjustment_provenance"]["unresolved_events"]), "unresolved")
+          len(result["adjustment_provenance"]["unresolved_events"]), "unresolved;",
+          "transport=" + transport)
 
 if __name__ == "__main__": main()

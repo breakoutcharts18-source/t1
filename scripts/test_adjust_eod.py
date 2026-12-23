@@ -37,5 +37,11 @@ class AdjustEodTests(unittest.TestCase):
         self.assertEqual(out["data"]["ABC"],raw["data"]["ABC"])
     def test_unknown_or_invalid_date_is_ignored(self):
         self.assertIsNone(mod.classify({"symbol":"ABC","subject":"Bonus 1:1","exDate":"bad"})["ex_date"])
+    def test_nse_dd_mon_yyyy_ex_date(self):
+        self.assertEqual(mod.parse_date("18-Dec-2026"), "2026-12-18")
+        c = mod.classify({"symbol":"CHOICEIN","subject":"Bonus 1:1","exDate":"18-Dec-2026","faceVal":"10"})
+        self.assertEqual(c["ex_date"], "2026-12-18")
+        self.assertEqual(c["kind"], "bonus")
+        self.assertEqual(c["factor"], 2.0)
 
 if __name__=="__main__": unittest.main()
