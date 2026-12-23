@@ -590,12 +590,14 @@
     }
 
     const basisLabel = xMeta?.basis
-      ? `${xMeta.basis} (NSE XBRL)`
-      : statements
-        ? 'Basis not explicitly tagged in baseline export (verify against filing)'
-        : liveQ.length
-          ? 'NSE XBRL'
-          : `MCapital baseline (${base.mcDate || 'undated'}) — verify consolidated vs standalone`;
+      ? `${xMeta.basis} (NSE XBRL quarterly data)`
+      : annualHistory?.meta?.basis
+        ? `Annual ${annualHistory.meta.basis} (PhdSatyam/Phddata)`
+        : baselineStatements
+          ? 'Basis not explicitly tagged in MCapital baseline (verify against filing)'
+          : liveQ.length
+            ? 'NSE XBRL'
+            : `MCapital baseline (${base.mcDate || 'undated'}) — verify consolidated vs standalone`;
 
     return {
       symbol: sym,
