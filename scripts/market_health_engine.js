@@ -48,6 +48,7 @@
       schema:'t1-market-health-v1',
       revision:REVISION,
       latest,
+      version:groups.version||breadth.source?.eodVersion||latest,
       generatedAt:new Date().toISOString(),
       market:'IN',
       currency:'INR',
