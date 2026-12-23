@@ -115,8 +115,8 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
                                     published_summary_links=summary_links,
                                     official_filing_links=official_filing_links,
                                     unlinked_call_items=unlinked,
-                                    summary_mode=mode, ai_status=ai_status,
-                                    checked_at=calls.get("checked"), notes=notes)
+                                    summary_mode=mode, summary_providers=calls.get("summary_providers", []),
+                                    ai_status=ai_status, checked_at=calls.get("checked"), notes=notes)
     else:
         items["concalls"] = dataset("unavailable", notes=["concall-index.json missing or invalid."])
 
