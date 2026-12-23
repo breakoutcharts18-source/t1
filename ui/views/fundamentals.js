@@ -439,7 +439,7 @@
         </div>
 
         <div class="card">
-          <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; Published AI Summaries</h2></div>
+          <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; Published Summaries</h2></div>
           <p class="card-meta" style="margin:0 0 10px">T1 does not generate concall summaries. It indexes summaries already published by external GitHub providers and opens them at the pinned source revision. Provider content is not copied into T1; source licence status is shown as unverified where no licence is declared.</p>
           ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 12).map(c => {
             const pdf = Data.safeExternalUrl(c.report?.pdf || c.pdf);
@@ -449,7 +449,7 @@
               <div class="row-between"><strong>${esc(c.period)}</strong><span class="card-meta tnum">${esc(c.date)}</span></div>
               <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">
                 ${pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
-                ${summaryUrl ? `<a href="${esc(summaryUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">External GitHub AI note (unverified) · ${esc(provider)} ↗</a>` : ''}
+                ${summaryUrl ? `<a href="${esc(summaryUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">External GitHub summary (unverified) · ${esc(provider)} ↗</a>` : ''}
               </div>
               <p class="card-meta" style="margin:6px 0 0">${summaryUrl ? 'Externally published summary; opened at a pinned upstream commit.' : 'No third-party summary is indexed for this call yet.'} ${esc(b.concallMeta?.noteLicenseStatus || 'Provider licence unverified')}.</p>
             </div>`;
