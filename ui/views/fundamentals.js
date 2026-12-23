@@ -434,12 +434,18 @@
           ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 6).map(c => {
             const ai = c.report?.ai || null;
             const pdf = Data.safeExternalUrl(c.report?.pdf || c.pdf);
+            const notePath = typeof c.note === 'string' && /^summaries\/[^/\\\x00-\x1f]{1,120}\/[^/\\\x00-\x1f]{1,210}\.md$/.test(c.note) && !c.note.includes('..') ? c.note : '';
+            const noteRevision = b.concallMeta?.revision || '';
+            const externalNote = notePath && b.concallMeta?.upstream === 'prasoonvj-del/concalls' && /^[a-f0-9]{40}$/.test(noteRevision)
+              ? `https://github.com/prasoonvj-del/concalls/blob/${noteRevision}/${notePath.split('/').map(encodeURIComponent).join('/')}`
+              : '';
             const listSec = (title, items) => Array.isArray(items) && items.length
               ? `<div style="margin-top:8px"><strong style="font-size:12px">${esc(title)}</strong><ul class="playbook-list">${items.map(it => `<li>${esc(it.text)} <span class="card-meta">(p.${esc(it.page)}${it.speaker ? `, ${esc(it.speaker)}` : ''}${it.unverified_numbers?.length ? ` · ⚠ unverified: ${esc(it.unverified_numbers.join(', '))}` : ''})</span></li>`).join('')}</ul></div>`
               : '';
             return `<div class="stat-mini">
               <div class="row-between"><strong>${esc(c.period)}</strong><span class="card-meta tnum">${esc(c.date)}</span></div>
               ${pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
+              ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">External GitHub AI note (unverified) ↗</a>` : ''}
               ${ai ? `
                 <div class="row" style="margin-top:8px">${statusBadge('accent', 'AI-generated', '●')}<span class="card-meta">${esc(String(ai.generated_at || '').slice(0, 10))} · ${esc(ai.model || '')}</span></div>
                 <p style="font-size:13px;margin:8px 0 0">${esc(ai.summary)}</p>
