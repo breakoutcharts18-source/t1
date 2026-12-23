@@ -554,8 +554,8 @@ class Page(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == '/':
-            body = b'<iframe width="1440" height="900" src="/desktop/"></iframe><iframe width="390" height="844" src="/mobile/"></iframe>'
-        elif self.path in ('/desktop/','/mobile/'):
+            body = b'<iframe width="1440" height="900" src="/desktop/"></iframe><iframe width="1024" height="900" src="/tablet/"></iframe><iframe width="390" height="844" src="/mobile/"></iframe>'
+        elif self.path in ('/desktop/','/tablet/','/mobile/'):
             body = site
         else:
             self.send_error(404)
@@ -581,13 +581,13 @@ with tempfile.TemporaryDirectory() as profile, http.server.ThreadingHTTPServer((
                            '--user-data-dir='+profile,'--window-size=1600,1900','http://127.0.0.1:%d/'%server.server_port])
     try:
         results=set()
-        while len(results)<2:
+        while len(results)<3:
             result=out.get(timeout=35)
             print(result,flush=True)
             if result.startswith('AUDIT '):continue
             assert result.startswith('PASS '),result
             results.add(result)
-        assert results=={'PASS 1440','PASS 390'}
+        assert results=={'PASS 1440','PASS 1024','PASS 390'}
     finally:
         proc.terminate()
         proc.wait(timeout=10)
