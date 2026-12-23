@@ -71,6 +71,11 @@ const ui = fs.readFileSync(path.join(__dirname, '../ui/views/fundamentals.js'), 
 const market = fs.readFileSync(path.join(__dirname, '../ui/views/market.js'), 'utf8');
 assert.ok(!market.includes('MR20'), 'MR20 must be absent from the Market UI');
 assert.ok(!market.includes('rangeBarHtml'), 'MR20 range bar must be removed');
+const groups = fs.readFileSync(path.join(__dirname, '../ui/views/groups.js'), 'utf8');
+const screener = fs.readFileSync(path.join(__dirname, '../ui/views/screener.js'), 'utf8');
+assert.ok(!market.includes('Number.isFinite(Number(row.sales_yoy_pct))'), 'missing Market sales growth must not become zero');
+assert.ok(!groups.includes('Number.isFinite(Number(r.medianPe))'), 'missing group P/E must not become zero');
+assert.ok(!screener.includes('Number.isFinite(Number(r.rs_pct))'), 'missing Screener RS must not become zero');
 assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
 assert.ok(ui.includes('meta.sourceUrl'), 'annual source URL must be displayed');
 assert.ok(ui.includes('Total Borrowings (current + non-current'), 'derived debt chart must be labelled');
