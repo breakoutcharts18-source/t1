@@ -253,7 +253,7 @@
     }
     const hRows = [...holdingByPeriod.values()].sort((a, b) => comparePeriod(b[0], a[0]));
     const tech = snap.metricsMap?.get(sym) || null;
-    const sm = tech && window.SmartMoney?.analyze ? (() => { const r = SmartMoney.analyze(snap.series(sym) || []); return r.error ? null : r; })() : null;
+    const sm = tech && !tech.excluded && window.SmartMoney?.analyze ? (() => { const r = SmartMoney.analyze(snap.series(sym) || []); return r.error ? null : r; })() : null;
     const filings = events.filter(e => e.symbol === sym).slice(0, 12);
 
     // 360 ONE WAM is classified as a wealth/asset-management business.
