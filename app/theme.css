@@ -29,7 +29,7 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
   background:var(--bc-surface)!important;border-bottom:1px solid var(--bc-line)!important;box-shadow:none!important;
 }
 .desk header .x-brand{font-size:15px!important;font-weight:750!important;letter-spacing:-.45px!important;color:var(--bc-ink)!important;white-space:nowrap}
-.desk header .x-brand::after{background:var(--bc-accent-soft)!important;color:var(--bc-accent)!important;border-color:var(--bc-line)!important}
+.desk header .x-brand::after{background:var(--bc-accent-soft)!important;color:var(--bc-accent)!important;border-color:var(--bc-line)!important}\n.desk header .x-brand::after{display:none!important}\n.t1-brand-mark{display:inline-grid;place-items:center;width:27px;height:27px;border-radius:8px;background:linear-gradient(145deg,#6C8CFF,#8A73F6);color:#fff;font-size:11px;font-weight:800;letter-spacing:-.4px}\n.t1-brand-name{font-size:13px;font-weight:750;letter-spacing:-.35px}
 .desk #deskNav{display:none!important}
 .desk header .bc-hdr-search{min-width:160px;max-width:230px;flex:0 1 220px;background:var(--bc-bg)!important;border:1px solid var(--bc-line)!important;color:var(--bc-muted)!important;border-radius:8px!important}
 .desk header #mode{white-space:nowrap;color:var(--bc-muted)!important;background:transparent!important;border:1px solid var(--bc-line)!important;border-radius:7px!important;padding:5px 8px!important;font-size:10px!important}
