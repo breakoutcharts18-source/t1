@@ -59,6 +59,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - `scripts/test_fundamentals_sources.cjs`: symbol/schema checks, basis selection, flagged-year exclusion, null preservation, malformed array rejection, attribution, MR20 absence and null-safe rendering in Market/Groups/Screener.
 - `scripts/test_refresh_live_data.py`: raw GitHub path allowlist, redirect blocking and source-rights metadata.
 - `scripts/test_ai_research.py`: transcript PDF redirect blocking.
+- `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py` and `scripts/test_adjust_eod.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
 - `.github/workflows/nse-pages.yml` now runs the new Fundamentals source test and already includes Python compilation and source-pipeline tests.
 
 ## Outstanding work — do not mark the repository audit complete
