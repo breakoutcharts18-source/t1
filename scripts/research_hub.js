@@ -51,6 +51,8 @@
   const refreshHubFromLiveData = () => {
     cachedEvents = null;
     cachedTags = null;
+    concalls = null;
+    concallFetched = false;
     const hv = document.getElementById('hubView');
     if (hv && window.BCHub?.current() === 'hub') render(hv);
   };
@@ -62,11 +64,15 @@
     concallFetched = true;
     try {
       const r = await fetch('./data/concall-index.json', { cache: 'no-store' });
-      if (r.ok) {
-        concalls = await r.json();
-        if (window.BCHub?.current() === 'hub') render(host);
+      if (!r.ok) { concallFetched = false; return; }
+      const data = await r.json();
+      if (!data || typeof data !== 'object' || !data.companies || typeof data.companies !== 'object') {
+        concallFetched = false;
+        return;
       }
-    } catch {}
+      concalls = data;
+      if (window.BCHub?.current() === 'hub') render(host);
+    } catch { concallFetched = false; }
   }
 
   const labelTag = t => String(t).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
