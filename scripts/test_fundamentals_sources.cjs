@@ -21,6 +21,8 @@ assert.equal(selectAnnualStatementSource(olderOnline, baseline).usingOnline, fal
 assert.equal(selectAnnualStatementSource(null, baseline).statements, baseline, 'embedded data remains fallback');
 assert.equal(selectAnnualStatementSource(null, baseline).meta.flaggedYears, null, 'baseline must not claim provider flag checks');
 assert.ok(adapter.includes('sourceLastModified'), 'online annual source freshness metadata must be retained');
+assert.ok(ui.includes('Corporate-event source'), 'corporate event source must be visible');
+assert.ok(ui.includes('Event mirror terms'), 'corporate event data rights status must be visible');
 
 const sample = {
   s: 'TESTCO',
