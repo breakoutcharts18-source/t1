@@ -39,7 +39,7 @@ This is a target proposal, not a commitment to split the existing 8 MB monolithi
 
 ## Phase 0 — Audit (no application code changes)
 
-Audit artifacts: `docs/PHASE-0-REPO-INVENTORY.md`, `docs/PHASE-0-DATA-AUDIT.md`, and `docs/PHASE-0-FORMULA-AUDIT.md`.
+Audit artifacts: `docs/PHASE-0-REPO-INVENTORY.md`, `docs/PHASE-0-DATA-AUDIT.md`, `docs/PHASE-0-FORMULA-AUDIT.md`, and `docs/EXTERNAL-GITHUB-SOURCE-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
@@ -131,7 +131,7 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 |---|---|---|---|
 | R1 | Display source and as-of date for every data item. | BLOCKED | New dossier/filing panels expose source and date where available, but the legacy app-wide modules do not yet provide a common provenance contract for every metric and derived value. A full cross-module provenance audit is still required; do not claim universal coverage. |
 | R2 | Label missing values “Not available”; never present sample data as real. | BLOCKED | Rebuilt dossier and concall paths explicitly withhold missing values, and the audit distinguishes demo mode, but legacy views still use mixed empty markers and need a full module-by-module sample/missing-state review. |
-| R3 | Verify NSE/BSE/provider terms and permitted use before ingestion or redistribution. | BLOCKED | NSE MCP integration is deliberately deferred per the user's instruction; no MCP ingestion or production data-source changes are being made. The existing source assessment records the licensing questions to revisit when the user is ready: `docs/NSE-MCP-SOURCE-ASSESSMENT.md`. |
+| R3 | Verify NSE/BSE/provider terms and permitted use before ingestion or redistribution. | PARTIAL | External GitHub source rights are documented in `docs/EXTERNAL-GITHUB-SOURCE-AUDIT.md`. NSE MCP is requested, but public storage/redistribution in GitHub Pages remains blocked pending written permission for automated retrieval, caching and public display. |
 | R4 | Mark unavailable/free-but-unlicensed data BLOCKED and present user-approved options. | DONE | NSE MCP ingestion/public redistribution marked BLOCKED; safe interactive personal-research use and written-licence path documented in `docs/NSE-MCP-SOURCE-ASSESSMENT.md`. |
 | R5 | Preserve existing saved notes, watchlists, journal entries, portfolios and screens across migration. | DONE | Reload regression test verifies existing watchlist, saved plan, journal entry, legacy portfolio key/position and custom screen survive the rebuilt terminal. Full Chrome browser suite passed at desktop/tablet/mobile widths in run `51352337856`. |
 | R6 | Keep work on a non-production branch; deploy only after explicit user approval. | DONE | All rebuild commits remain on `rebuild/phase-0-audit` / PR #32; no merge or production deployment performed. |
