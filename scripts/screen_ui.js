@@ -21,7 +21,7 @@
   $('search').insertAdjacentHTML('afterend',`<div id="swingPanel" class="sw" hidden>
     <div class="scHeading"><b id="scHeading"></b><button class="sw-link" id="scEdit">Edit rules</button></div>
     <div id="scGroups" class="sw-scan">${groupKeys.map(k=>`<button id="sc-${k}" data-screen="${k}" title="${groupCopy[k]}">${S.presets[k]}<span></span></button>`).join('')}</div>
-    <div class="scActions"><button class="sw-primary" id="scSave">Save top 10</button><button id="scReview">Review</button></div>
+    <div class="scActions"><button class="sw-primary" id="scSave">Save top 10</button><button id="scReview">Review</button><button id="scCustomSave">Save screen</button><select id="scCustomSelect" aria-label="Saved custom screens"><option value="">Saved screens…</option></select><button id="scCustomLoad">Load</button><button id="scResults">Results &amp; columns</button><button id="scExport">Export CSV</button></div>
     <div role="status" id="scStatus"></div>
   </div>`);
   $('xStats').insertAdjacentHTML('beforebegin','<div hidden id="swingWhy" class="sw"></div>');
