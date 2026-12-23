@@ -106,34 +106,34 @@
     const bar = document.createElement('nav');
     bar.id = 'hubBar';
     bar.setAttribute('aria-label', 'Primary navigation');
-    bar.innerHTML = \`
+    bar.innerHTML = `
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Workspace</div>
-        <button type="button" class="hub-btn" data-hub="today" title="Market overview" aria-label="Market overview">\${ICONS.today}<span>Overview</span></button>
+        <button type="button" class="hub-btn" data-hub="today" title="Market overview" aria-label="Market overview">${ICONS.today}<span>Overview</span></button>
       </div>
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Market</div>
-        <button type="button" class="hub-btn" data-hub="sectors" title="Markets and sector rotation" aria-label="Markets and sector rotation">\${ICONS.sectors}<span>Markets</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="groups" title="Groups, RRG and Matrix" aria-label="Groups, RRG and Matrix">\${ICONS.groups}<span>Groups</span></button>
+        <button type="button" class="hub-btn" data-hub="sectors" title="Markets and sector rotation" aria-label="Markets and sector rotation">${ICONS.sectors}<span>Markets</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="groups" title="Groups, RRG and Matrix" aria-label="Groups, RRG and Matrix">${ICONS.groups}<span>Groups</span></button>
       </div>
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Discover</div>
-        <button type="button" class="hub-btn" data-hub="radar" title="Stock discovery and scanner" aria-label="Stock discovery scanner">\${ICONS.radar}<span>Radar</span></button>
-        <button type="button" class="hub-btn" data-hub="alerts" title="Alerts and custom screens" aria-label="Alerts and custom screens">\${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
+        <button type="button" class="hub-btn" data-hub="radar" title="Stock discovery and scanner" aria-label="Stock discovery scanner">${ICONS.radar}<span>Radar</span></button>
+        <button type="button" class="hub-btn" data-hub="alerts" title="Alerts and custom screens" aria-label="Alerts and custom screens">${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
       </div>
       <div class="hub-group hub-desktop-only">
         <div class="hub-group-label">Research</div>
-        <button type="button" class="hub-btn" data-hub="hub" title="Company research and fundamentals" aria-label="Company research and fundamentals">\${ICONS.hub}<span>Companies</span></button>
-        <button type="button" class="hub-btn" data-hub="scan" title="Chart terminal" aria-label="Chart terminal">\${ICONS.scan}<span>Chart</span></button>
+        <button type="button" class="hub-btn" data-hub="hub" title="Company research and fundamentals" aria-label="Company research and fundamentals">${ICONS.hub}<span>Companies</span></button>
+        <button type="button" class="hub-btn" data-hub="scan" title="Chart terminal" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
       </div>
-      <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="More workspaces">\${ICONS.more}<span>More</span></button>
+      <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="More workspaces">${ICONS.more}<span>More</span></button>
       <div class="hub-spacer hub-desktop-only"></div>
       <div class="hub-foot hub-desktop-only">
         <button type="button" class="hub-btn hub-install" id="bcInstallBtn" hidden aria-label="Install app"><span>Install App</span></button>
-        <button type="button" class="hub-btn hub-cmd" id="bcCmdOpen" title="Command palette (⌘K)" aria-label="Quick jump search">\${ICONS.search}<span>Search</span><span class="hub-kbd">⌘K</span></button>
-        <button type="button" class="hub-btn hub-rail-btn" id="bcRailToggle" title="Collapse sidebar" aria-label="Toggle sidebar width">\${ICONS.collapse}<span>Collapse</span></button>
+        <button type="button" class="hub-btn hub-cmd" id="bcCmdOpen" title="Command palette (⌘K)" aria-label="Quick jump search">${ICONS.search}<span>Search</span><span class="hub-kbd">⌘K</span></button>
+        <button type="button" class="hub-btn hub-rail-btn" id="bcRailToggle" title="Collapse sidebar" aria-label="Toggle sidebar width">${ICONS.collapse}<span>Collapse</span></button>
       </div>
-    \`;
+    `;
     header.after(bar);
 
     // 2b. Persistent Stock Research Context Strip (#bcCtxBar)
@@ -236,7 +236,7 @@
     const more = document.createElement('dialog');
     more.id = 'bcMoreDialog';
     more.setAttribute('aria-label', 'More modules');
-    more.innerHTML = \`
+    more.innerHTML = `
       <div class="bc-more-head">
         <div><strong>Workspaces</strong><p>All T1 tools, grouped by task.</p></div>
         <button type="button" class="bc-btn sm" id="bcMoreClose">Close</button>
@@ -244,39 +244,39 @@
       <div class="bc-more-section">
         <div class="bc-more-heading">Market intelligence</div>
         <div class="bc-more-grid">
-          <button type="button" data-mhub="smartmoney">\${ICONS.smartmoney}<span>Smart Tape</span></button>
-          <button type="button" data-mhub="flows">\${ICONS.flows}<span>FII / DII</span></button>
-          <button type="button" data-mhub="events">\${ICONS.events}<span>Events</span></button>
-          <button type="button" data-mhub="briefing">\${ICONS.briefing}<span>Briefing</span></button>
+          <button type="button" data-mhub="smartmoney">${ICONS.smartmoney}<span>Smart Tape</span></button>
+          <button type="button" data-mhub="flows">${ICONS.flows}<span>FII / DII</span></button>
+          <button type="button" data-mhub="events">${ICONS.events}<span>Events</span></button>
+          <button type="button" data-mhub="briefing">${ICONS.briefing}<span>Briefing</span></button>
         </div>
       </div>
       <div class="bc-more-section">
         <div class="bc-more-heading">Discovery &amp; research</div>
         <div class="bc-more-grid">
-          <button type="button" data-mhub="genesis">\${ICONS.genesis}<span>5-Pillar</span></button>
-          <button type="button" data-mhub="alpha">\${ICONS.alpha}<span>ALPHA Lab</span></button>
-          <button type="button" data-mhub="compare">\${ICONS.compare}<span>Compare</span></button>
-          <button type="button" data-mhub="hub">\${ICONS.hub}<span>Company Dossier</span></button>
-          <button type="button" data-mhub="assistant">\${ICONS.assistant}<span>Assistant</span></button>
+          <button type="button" data-mhub="genesis">${ICONS.genesis}<span>5-Pillar</span></button>
+          <button type="button" data-mhub="alpha">${ICONS.alpha}<span>ALPHA Lab</span></button>
+          <button type="button" data-mhub="compare">${ICONS.compare}<span>Compare</span></button>
+          <button type="button" data-mhub="hub">${ICONS.hub}<span>Company Dossier</span></button>
+          <button type="button" data-mhub="assistant">${ICONS.assistant}<span>Assistant</span></button>
         </div>
       </div>
       <div class="bc-more-section">
         <div class="bc-more-heading">Portfolio &amp; tools</div>
         <div class="bc-more-grid">
-          <button type="button" data-mhub="swinglab">\${ICONS.swinglab}<span>Swing Lab</span></button>
-          <button type="button" data-mhub="portfolio">\${ICONS.portfolio}<span>Portfolio</span></button>
-          <button type="button" data-mhub="brokers">\${ICONS.brokers}<span>Broker Guides</span></button>
-          <button type="button" data-mhub="datahealth">\${ICONS.datahealth}<span>Data Health</span></button>
-          <button type="button" id="bcMoreEdgeLab">\${ICONS.edgelab}<span>Edge Lab</span></button>
-          <button type="button" id="bcMoreJournal">\${ICONS.journal}<span>Journal</span></button>
+          <button type="button" data-mhub="swinglab">${ICONS.swinglab}<span>Swing Lab</span></button>
+          <button type="button" data-mhub="portfolio">${ICONS.portfolio}<span>Portfolio</span></button>
+          <button type="button" data-mhub="brokers">${ICONS.brokers}<span>Broker Guides</span></button>
+          <button type="button" data-mhub="datahealth">${ICONS.datahealth}<span>Data Health</span></button>
+          <button type="button" id="bcMoreEdgeLab">${ICONS.edgelab}<span>Edge Lab</span></button>
+          <button type="button" id="bcMoreJournal">${ICONS.journal}<span>Journal</span></button>
         </div>
       </div>
       <div class="bc-more-actions">
-        <button type="button" id="bcMoreCmd">\${ICONS.search}<span>Quick Jump</span></button>
+        <button type="button" id="bcMoreCmd">${ICONS.search}<span>Quick Jump</span></button>
         <button type="button" id="bcMoreTheme">◐ <span>Switch Theme</span></button>
         <button type="button" id="bcMoreInstall" hidden>↓ <span>Install App</span></button>
       </div>
-    \`;
+    `;
     document.body.append(more);
 
     function renderCtxBar() {
