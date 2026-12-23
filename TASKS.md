@@ -88,7 +88,7 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 | C4 | Stats row: structure, RS/21D change, 5D range, volume comparison, pivot gap, ADR20. | DONE | Chart stats presence and responsive rendering passed in Chart Terminal integration/browser smoke run `51350006162`; unavailable inputs remain explicit. |
 | C5 | Resizable right panel with Financials, Business, Trade Plan and AI Concall; mobile bottom sheet. | DONE | Desktop resize/close/reopen and mobile bottom-sheet open/close passed browser smoke in run `51350006162` after removing the tab-switch side effect on close. |
 | C6 | Financials panel with promoter, pledge, results and linked announcements. | DONE | Existing source-labelled results/ownership/pledge panel and linked filing/announcement controls passed Chart Terminal integration/browser smoke in run `51350006162`; fields remain unavailable when source records are absent. |
-| C7 | Saved Trade Plan with entry, stop, target, risk-based quantity and notes. | TODO | Entry, stop, target, risk amount and notes are persisted per symbol in localStorage. Quantity remains `Not available` because the specification does not define risk sizing/rounding; no formula was invented. Browser test expanded; pending CI. |
+| C7 | Saved Trade Plan with entry, stop, target, risk-based quantity and notes. | DONE | Whole-share quantity is `floor(risk budget / abs(entry − stop))`; invalid/equal prices are unavailable; the UI shows planned per-share and total risk, excluding fees/slippage. Per-symbol plan persistence and valid/invalid/recalculation cases passed Chart Terminal/browser tests in run `51350961059`. |
 
 ## Phase 4 — Fundamentals tab
 
@@ -118,12 +118,12 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
 | I1 | Obtain transcripts from official exchange filings or issuer websites. | BLOCKED | BSE filing archive and issuer-site discovery are implemented, but the issuer-site allow-list currently covers only a narrow subset (DIVISLAB and ROSSARI); this is not broad enough for universal issuer coverage. See `docs/PHASE-6-CONCALL-AUDIT.md`. |
-| I2 | Generate via GitHub Actions; keep API key only in repository secrets, never frontend/logs/JSON. | TODO | |
-| I3 | Analyse summary, guidance, drivers, margins, capex, risks, Q&A, tone, quarter changes and promises vs delivery. | TODO | Expanded the cited AI schema/prompt and panel renderer with margins, capex, management-tone evidence and explicit quarter comparisons. Existing transcript-goal checks provide promise-vs-reported-result comparisons. Offline/CI tests pending. |
-| I4 | Cite source document and page for every point; check figures against source. | TODO | |
-| I5 | Display “Not available” without a transcript; never summarise from memory. | TODO | |
-| I6 | Label AI-generated output with date; skip already-processed source files. | TODO | |
-| I7 | Estimate API cost before processing many companies. | TODO | Implemented a bounded preflight that fetches/validates pending PDFs, estimates input tokens and full output-token cap, prints/stores an upper cost estimate, and halts for unknown-model pricing unless explicit rates are configured. Awaiting CI after final model/test changes. |
+| I2 | Generate via GitHub Actions; keep API key only in repository secrets, never frontend/logs/JSON. | DONE | Workflow passes `OPENAI_API_KEY` only as a step environment secret; worker emits no credential values. Workflow and secret-leak audit passed run `51350961059`. |
+| I3 | Analyse summary, guidance, drivers, margins, capex, risks, Q&A, tone, quarter changes and promises vs delivery. | BLOCKED | Summary, positives/risks, execution, guidance, Q&A, margins, capex, tone and quarter-change fields are implemented. Numeric dated goals are extracted conservatively, but a robust promise-to-reported-delivery matching engine is not yet implemented; do not claim that comparison is complete. |
+| I4 | Cite source document and page for every point; check figures against source. | DONE | Transcript PDF hash is verified; every AI item requires a page number present in the exact supplied excerpt; unsupported pages/schema are rejected. Offline citation/hash tests passed run `51350961059`. |
+| I5 | Display “Not available” without a transcript; never summarise from memory. | DONE | Chart-side concall panel explicitly reports unavailable for demo/no symbol/no transcript bridge; browser smoke checks that demo mode never renders a synthetic AI brief. Run `51350961059`. |
+| I6 | Label AI-generated output with date; skip already-processed source files. | DONE | Generated records include timestamp/model/source SHA-256; unchanged version+hash records are skipped. AI schema and pipeline tests passed run `51350961059`. |
+| I7 | Estimate API cost before processing many companies. | DONE | Preflight fetches and validates the bounded batch, estimates input plus full output-token budget, logs/stores the cost estimate before model calls, and refuses unknown-model pricing without explicit rates. Default uses GPT-5.4 mini published rates; cost-preflight unit tests and full CI passed run `51350961059`. |
 
 ## Cross-phase data and release controls
 
