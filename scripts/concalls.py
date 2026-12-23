@@ -96,7 +96,7 @@ def external_only_snapshot(prior):
             item.pop('retry', None)
             path = item.get('note') or ''
             period = item.get('period') or ''
-            if (re.fullmatch(r'summaries/[^/\\\\\\x00-\\\\\\x1f]{1,120}/[^/\\\\\\x00-\\\\\\x1f]{1,210}\\.md', path)
+            if (re.fullmatch(r'summaries/[^/\\\x00-\x1f]{1,120}/[^/\\\x00-\x1f]{1,210}\.md', path)
                     and '..' not in path and path.endswith(' - '+period+'.md')
                     and re.fullmatch(r'[0-9a-f]{40}', rev)):
                 item['note_url'] = 'https://github.com/'+UPSTREAM+'/blob/'+rev+'/'+urllib.parse.quote(path, safe='/')
