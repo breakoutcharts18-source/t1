@@ -18,8 +18,8 @@ Implementation branch: `rebuild/phase-0-audit`
 | Requested item | Status | Why it is not fabricated |
 |---|---|---|
 | M1 Bullish / Neutral / Weak mapping | BLOCKED | Current engines emit Risk-on / Constructive / Cautious / Defensive and Strong / Constructive / Mixed / Weakening / Defensive. No approved mapping to the three requested labels exists. Exchange close time is also not recorded in the source snapshots. |
-| M2 MR20 range marker | BLOCKED | No MR20 formula or eligible universe exists in the repository. The five requested display bands are shown, but no marker is plotted. |
-| M3 MR20 and W20 cards | BLOCKED (partial) | U4 and D4 counts and previous-session deltas are implemented from the existing breadth snapshot. MR20 and W20 remain unavailable because their formulas are missing. |
+| M2 MR20 range marker | SKIPPED | User explicitly instructed to skip MR20. No MR20 marker, substitute, approximation or UI is to be added. |
+| M3 U4, D4 and W20 cards | PARTIAL | U4 and D4 counts and previous-session deltas are implemented from the existing breadth snapshot. MR20 is excluded; W20 remains unavailable because its formula is missing. |
 | M5 three-session forward view | BLOCKED | No market-state-conditioned +1/+2/+3 session study or all-three sample exists. Stock-level analogues are not substituted. |
 | M4 Do / Don't playbook | DONE | Existing model guidance and current qualified-pick state drive the playbook; limitations are shown explicitly. |
 | M6 data-derived values | DONE | Displayed counts, dates, posture and source metadata are read from same-session JSON data. Missing values remain unavailable. |
@@ -33,7 +33,6 @@ Implementation branch: `rebuild/phase-0-audit`
 
 ## Required definitions before the remaining Market metrics can be completed
 
-1. Exact MR20 calculation, eligible universe and treatment of missing symbols.
-2. Exact W20 calculation and whether it is a count, ratio or other measure.
-3. Desired mapping from existing regime/posture labels to Bullish / Neutral / Weak.
-4. Forward-study event definition, conditioning regime, lookback window and minimum sample-size policy.
+1. W20 calculation and whether it is a count, ratio or other measure.
+2. Desired mapping from existing regime/posture labels to Bullish / Neutral / Weak.
+3. Forward-study event definition, conditioning regime, lookback window and minimum sample-size policy.
