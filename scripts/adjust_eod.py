@@ -241,7 +241,7 @@ def adjust(payload, records):
                                    "partial" if applied else
                                    "raw_unadjusted" if unresolved else "no_applicable_actions")
     result["adjustment_provenance"] = {
-        "method": "backward-adjusted OHLCV to latest session; raw bars preserved in raw_data",
+        "method": "backward-adjusted OHLCV for validated events only; unresolved events remain unadjusted and raw bars are preserved in raw_data",
         "source": "NSE corporate-actions API",
         "events_received": len(records),
         "events_unique": len(unique_events),
