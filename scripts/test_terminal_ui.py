@@ -332,7 +332,7 @@ smoke = r"""
    click('t1RightOpen');
    await until(()=>document.querySelector('.workspace').dataset.mobile==='research','Research bottom sheet did not open');
    check(getComputedStyle(document.querySelector('.panel.right')).position==='fixed','Research panel is not a mobile bottom sheet');
-   document.querySelector('[data-research="plan"]').click();
+   document.querySelector('[data-research="trade"]').click();
    await until(()=>$('researchNotes')&&!$('researchNotes').hidden,'Trade Plan tab did not open');
    check($('t1Target')&&$('t1RiskAmount')&&$('t1Quantity')?.textContent==='Not available','Trade Plan fields or explicit quantity state missing');
    $('t1Target').value='125';$('t1RiskAmount').value='1000';
