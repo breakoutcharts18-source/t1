@@ -72,6 +72,19 @@ jobs:
       - run: node scripts/test_upgrade.cjs
       - name: Test T1 terminal theme and navigation integration
         run: python3 -m py_compile scripts/apply_upgrade.py && python3 scripts/test_terminal_theme.py && node --check scripts/upgrade_shell.js
+      - name: Browser smoke test rebuilt terminal at desktop and mobile widths
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess, sys
+          target = Path('/tmp/t1-terminal-shell.html')
+          target.write_text(Path('index.html').read_text(encoding='utf-8'), encoding='utf-8')
+          subprocess.run(['python3', 'scripts/apply_theme.py', str(target)], check=True)
+          sys.path.insert(0, 'scripts')
+          import apply_upgrade
+          target.write_text(apply_upgrade.install(target.read_text(encoding='utf-8')), encoding='utf-8')
+          PY
+          python3 scripts/test_terminal_ui.py /tmp/t1-terminal-shell.html
       - run: node scripts/test_genesis.cjs
       - run: node scripts/test_groups_suite.cjs
       - run: node scripts/test_breadth_engine.cjs
