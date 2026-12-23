@@ -456,7 +456,7 @@
                 <span class="card-meta tnum">${esc(c.date || '')}</span>
               </div>
               ${pdfUrl ? `<a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
-              ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">External GitHub AI note (unverified) ↗</a>` : ''}
+              ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">External published AI summary (licence unverified) ↗</a>` : ''}
               ${ai ? `
                 <div class="row" style="margin-top:6px">${statusBadge('accent', 'AI-generated', '●')}<span class="card-meta">${esc(String(ai.generated_at || '').slice(0, 10))} · ${esc(ai.model || '')}</span></div>
                 <p style="font-size:12px;margin:6px 0 0">${esc(ai.summary || '')}</p>
