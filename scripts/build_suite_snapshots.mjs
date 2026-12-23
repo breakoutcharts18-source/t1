@@ -304,6 +304,11 @@ const groupsPayload = {
     mappedCount: full.matrix.mappedCount,
     coveragePct: full.matrix.coveragePct,
     missing: full.matrix.missing,
+    classificationGaps: {
+      unclassifiedGroup: full.matrix.stocks.filter(s => s.group === 'Unclassified Group').map(s => ({ symbol: s.symbol, name: s.name, sector: s.sector, source: s.source, confidence: s.confidence })),
+      unknownSector: full.matrix.stocks.filter(s => s.sector === 'Unknown sector').map(s => ({ symbol: s.symbol, name: s.name, group: s.group, source: s.source, confidence: s.confidence })),
+      unknownCapTier: full.matrix.stocks.filter(s => s.capTier === 'unknown').map(s => ({ symbol: s.symbol, name: s.name, mcapCr: sanitizeNum(s.mcapCr, 1) })),
+    },
     tiers: full.matrix.tiers,
     stocks: full.matrix.stocks.map(compactStock),
   },
