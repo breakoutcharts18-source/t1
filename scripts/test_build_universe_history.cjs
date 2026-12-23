@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const U=require('./build_universe_history.cjs');
 const radar=(latest,symbols)=>({latest,metrics:symbols.map((symbol,i)=>({symbol,close:100+i,excluded:false}))});
-let index=U.updateHistory(radar('2026-12-22',['AAA','BBB']),null);
+let index=U.updateHistory(radar('2026-12-22',['AAA.NS','BBB.BO']),null);
 index=U.updateHistory(radar('2026-12-23',['AAA','CCC']),index);
 let map=U.toUniverseMap(index);
 assert.deepEqual([...map.get('2026-12-22')].sort(),['AAA','BBB']);
