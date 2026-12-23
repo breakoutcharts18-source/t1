@@ -9,7 +9,10 @@ assert(dossier.includes('data-jump="O"'));
 assert(dossier.includes('data-jump="Q"'));
 assert(dossier.includes('target.open = true'));
 assert(dossier.includes('Search financials, ownership, filings'));
-assert(studio.includes('.desk .dailyChoices'));
-assert(studio.includes('.desk .dailyPick'));
-assert(studio.includes('@media(max-width:760px)'));
+const upgrade=fs.readFileSync('scripts/upgrade.css','utf8');
+assert(upgrade.includes('.smr-summary-strip'));
+assert(upgrade.includes('.smr-presets .bc-btn.sm.active'));
+assert(upgrade.includes('.smr-detail'));
+assert(upgrade.includes('@media(max-width:760px)'));
+
 console.log('Minimal company dossier navigation and responsive scanner styling verified.');
