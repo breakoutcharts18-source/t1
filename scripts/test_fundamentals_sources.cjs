@@ -106,7 +106,7 @@ assert.ok(ui.includes('Externally published summary'), 'external concall source 
 assert.ok(ui.includes('Published concall source'), 'concall upstream provenance must be visible');
 assert.ok(ui.includes('Concall summary redistribution terms'), 'concall redistribution status must be visible');
 assert.ok(!ui.includes('OPENAI_API_KEY secret'), 'Fundamentals must not claim to generate concall AI notes locally');
-assert.ok(charts.includes('External GitHub AI note (unverified)'), 'chart panel must expose the same external note label');
+assert.ok(charts.includes('External GitHub summary (licence unverified)'), 'chart panel must expose the same external note label');
 assert.ok(adapter.includes('concallMeta:'), 'pinned external note metadata must reach the UI');
 assert.ok(adapter.includes("id: 'companyMaster'"), 'company master provenance must appear in Data Health');
 assert.ok(adapter.includes("id: 'eodAdjustmentStatus'"), 'corporate-action adjustment status feed must be loaded');
