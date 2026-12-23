@@ -23,6 +23,18 @@ class T(unittest.TestCase):
   self.assertEqual(rows[0]["bseScripCode"],"500325")
  def test_bse_empty_api_table_is_valid(self):
   self.assertEqual(M._bse_records({"Table":[]}),[])
+ def test_bse_actual_production_schema(self):
+  row={"DEAL_DATE":"2026-12-16T00:00:00","SCRIP_CODE":"500325","scripname":"ABC Ltd",
+   "CLIENT_NAME":"Fund A","TRANSACTION_TYPE":"BUY","QUANTITY":"100000","PRICE":"125.50"}
+  records=M._bse_records({"Table":[row]})
+  parsed=M.parse_bse_rows(records,"BULK","2026-12-23","2026-12-16","2026-12-23",require_date=True)
+  self.assertEqual(len(parsed),1)
+  self.assertEqual(parsed[0]["date"],"2026-12-16")
+  self.assertEqual(parsed[0]["symbol"],"BSE:500325")
+  self.assertEqual(parsed[0]["bseScripCode"],"500325")
+  self.assertEqual(parsed[0]["side"],"buy")
+  self.assertAlmostEqual(parsed[0]["valueCr"],1.255)
+
  def test_bse_rejects_unknown_envelope(self):
   self.assertIsNone(M._bse_records({"unexpected":[]}))
  def test_bse_rejects_unknown_row_fields(self):
