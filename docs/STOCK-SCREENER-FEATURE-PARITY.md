@@ -14,8 +14,8 @@ T1's NSE-backed adjusted/raw EOD history, dated exchange filings, XBRL, sharehol
 |---|---|---|---|
 | 0 | Company reference and upstream release monitor | Source revision, SHA-256, freshness metadata; no unauthorized OHLCV mirroring | Merged in PR #2 |
 | 1 | StockBee-style India Breadth | Fixed INR eligibility, ±4% movers, 5D/10D ratios, 20-session ±25/±50%, 34-session ±13%, 65-session +25%, T2108, 52-week H/L, ATR extension, dated history and CSV | Published and validated in Pages run #641; 252 sessions. Historical universe still has survivorship limitations. |
-| 2 | India Scan | Minervini technical template, CANSLIM technical proxy, 252-session volume breakthrough, setup proxies and custom technical filters | Published and validated in Pages run #641; current snapshot has 0 fundamental-coverage and 0 listing-date-coverage rows, so it is technical-only. |
-| 3 | Groups, RRG and Matrix | Canonical seven-horizon RS reused for historical ranks; exact-session alignment; rank checkpoints; RRG methodology and Matrix coverage exposed | EOD Groups/RRG/Matrix snapshot published and validated in #641 (1,543 mapped symbols); v2 Groups UI still lacks Matrix rendering. |
+| 2 | India Scan | Minervini technical template, CANSLIM technical proxy, 252-session volume breakthrough, setup proxies and custom technical filters | v2 India Scan now consumes EOD scan snapshot and joins validated NSE XBRL quarterly growth where current and year-ago filings match. Annual EPS, institutional sponsorship and listing-date coverage remain unavailable; no fabricated values. |
+| 3 | Groups, RRG and Matrix | Canonical seven-horizon RS reused for historical ranks; exact-session alignment; rank checkpoints; RRG methodology and Matrix coverage exposed | EOD Groups/RRG/Matrix snapshot published and validated in #641 (1,543 mapped symbols); v2 Matrix UI now integrated with search, filters, sorting, progressive rows and chart/fundamentals navigation. |
 | 4 | Market Health & Exposure | Explainable 0–100 breadth/sector-rotation score, qualitative exposure posture, component contributions, data dates and unavailable-input handling | Published in #641; 32 / Defensive on 2026-12-23 with limited confidence because index trend, distribution days and India VIX are unavailable. |
 | 5 | Watchlists and Themes | Browser-local watchlists first; curated theme hierarchy, dated source links and transparent theme confidence | Planned |
 | 6 | Alerts and AI research | Deterministic rule alerts from dated snapshots; AI output grounded in retrieved filings/news and linked evidence | Planned |
@@ -70,3 +70,12 @@ Benchmark 50/200-DMA trend, distribution-day history and India VIX are explicitl
 ## Production audit update — 2026-12-23
 
 The first production Pages artifact was successfully published by workflow #641. The current v2 Groups view still renders only Industries, Taxonomy and RS/RRG tabs; Matrix data exists in the EOD snapshot but is not yet exposed in that UI. The current scanner snapshot has zero fundamental and listing-date coverage. See `docs/LINE-BY-LINE-AUDIT.md` for the full artifact-level findings and remaining gates.
+
+
+## v2 integration update — 2026-12-24
+
+- Matrix is now a first-class Groups sub-tab in v2.
+- India Scan is now a first-class Screener mode with quarterly XBRL growth metrics and transparent coverage.
+- Legacy home page gains an Advanced Terminal link through the Pages workflow build step.
+- Stale EOD universe sessions are skipped without rolling back the newer archive.
+- Deployment validation is pending for the integration branch.
