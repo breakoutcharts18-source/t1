@@ -15,7 +15,7 @@ BSE_HOSTS={"api.bseindia.com","www.bseindia.com"}
 def _allowed_response_url(url, hosts):
  try:
   p=urllib.parse.urlparse(url)
-  return p.scheme=="https" and p.hostname in hosts and not p.username and not p.password and not p.port
+  return p.scheme=="https" and p.hostname in hosts and not p.username and not p.password and not p.port and not p.fragment
  except (TypeError,ValueError):
   return False
 def _date(raw):
