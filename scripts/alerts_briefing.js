@@ -362,7 +362,7 @@
           </table></div>`}
         </section>
 
-        <div class="bc-note info"><strong>Background &amp; Telegram monitoring:</strong> Because Breakout Charts runs statically on GitHub Pages with zero backend server, user-specific browser alerts evaluate when the app loads/syncs. For unattended post-market alerts without a browser open, configure optional GitHub Actions repository secrets (<code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_ID</code>) — never store tokens in frontend code or public repos.</div>`;
+        <div class="bc-note info"><strong>Notification scope:</strong> Alerts are stored in this browser and evaluate when T1 is open and market data loads or syncs. Unattended Telegram or server-side notifications are not currently implemented; adding repository secrets alone will not enable them.</div>`;
     }
 
     host.innerHTML = `<div class="bc-page">
