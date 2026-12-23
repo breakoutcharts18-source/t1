@@ -36,6 +36,7 @@ for (const route of ['today', 'sectors', 'groups', 'radar', 'alerts', 'hub', 'sc
   assert(shellSrc.includes('data-hub="' + route + '"') || shellSrc.includes('data-mhub="' + route + '"'), 'Navigation route missing: ' + route);
 }
 assert(shellSrc.includes('bcMoreEdgeLab') && shellSrc.includes('bcMoreJournal') && shellSrc.includes('bcMoreTheme'), 'More workspace actions missing');
+assert(shellSrc.includes('data-mhub="groups"') && shellSrc.includes('data-mhub="scan"'), 'Mobile More drawer must expose desktop-only Groups and Chart routes');
 assert.equal((shellSrc.match(/data-hub="(?:today|sectors|groups|radar|alerts|hub|scan)"/g) || []).length, 7, 'Core navigation should stay focused');
 // Regression checks for ISS-002 (honest regime gating claim) & ISS-003 (failed breakouts excluded)
 const alphaSrc = fs.readFileSync(path.join(root, 'scripts/alpha_view.js'), 'utf8');
