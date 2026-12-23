@@ -66,17 +66,32 @@
 
   async function buildUniverseRows() {
     if (cachedRows) return cachedRows;
-    const [base, taxFeed, picksFeed] = await Promise.all([
+    const [base, taxFeed, picksFeed, liveFundamentals, scanFeed] = await Promise.all([
       Data.loadEmbeddedBaseline(),
       Data.fetchFeed('taxonomy'),
       Data.fetchFeed('dailyPicks'),
+      Data.fetchFeed('liveFundamentals'),
+      Data.fetchFeed('eodScan'),
     ]);
     const mc = base.mcFull || { m: {}, q: {}, h: {} };
     const taxMap = taxFeed.ok ? (taxFeed.data.map || {}) : {};
     const secs = taxFeed.ok ? (taxFeed.data.sectors || []) : [];
+    const liveQ = liveFundamentals.ok && liveFundamentals.data?.q ? liveFundamentals.data.q : {};
+    const liveMeta = liveFundamentals.ok && liveFundamentals.data?.meta ? liveFundamentals.data.meta : {};
 
-    // Index technical info from daily_picks.json (only real published picks carry RS/setup here without local EOD DB)
+    // Prefer the dated NSE XBRL quarterly feed; retain the embedded baseline only as fallback.
     const techMap = new Map();
+    if (scanFeed.ok && Array.isArray(scanFeed.data?.rows)) {
+      for (const r of scanFeed.data.rows) {
+        if (!r?.symbol) continue;
+        techMap.set(r.symbol, {
+          rs: hasNum(r.rs) ? Number(r.rs) : NaN,
+          setup: Array.isArray(r.setups?.signals) ? r.setups.signals.join(', ') : '',
+          minervini: !!r.minervini?.pass,
+          scanDate: r.date || scanFeed.data.latest || '',
+        });
+      }
+    }
     if (picksFeed.ok && picksFeed.data) {
       const addList = v => {
         const arr = Array.isArray(v) ? v : (Array.isArray(v?.picks) ? v.picks : []);
@@ -95,11 +110,11 @@
       addList(picksFeed.data.fundamental_alpha);
     }
 
-    const syms = new Set([...Object.keys(mc.m || {}), ...techMap.keys()]);
+    const syms = new Set([...Object.keys(mc.m || {}), ...Object.keys(liveQ), ...techMap.keys()]);
     const rows = [];
     for (const sym of syms) {
       const m = mc.m?.[sym] || null;
-      const qArr = Array.isArray(mc.q?.[sym]) ? mc.q[sym] : [];
+      const qArr = Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? liveQ[sym] : (Array.isArray(mc.q?.[sym]) ? mc.q[sym] : []);
       const q0 = qArr[0] || null;
       const qYoy = q0 && q0[0]
         ? qArr.find(x => x && typeof x[0] === 'string' && x[0].slice(0, 7) === `${Number(q0[0].slice(0, 4)) - 1}${q0[0].slice(4, 7)}`)
@@ -124,9 +139,15 @@
         patYoy: q0 && qYoy ? yoyPct(q0[2], qYoy[2]) : NaN,
         rs: Number.isFinite(tech.rs) ? tech.rs : NaN,
         setup: tech.setup || '',
+        minervini: tech.minervini === true,
+        quarterlySource: Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? 'NSE XBRL' : 'Embedded baseline',
+        latestQuarter: q0?.[0] || '',
+        fundamentalsFiled: liveMeta?.[sym]?.filed || '',
       });
     }
-    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size };
+    const fundamentalCount = rows.filter(r => r.quarterlySource === 'NSE XBRL').length;
+    const quarterlyYoYCount = rows.filter(r => Number.isFinite(r.salesYoy) || Number.isFinite(r.patYoy)).length;
+    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size, scanCount: scanFeed.ok ? (scanFeed.data?.coverage?.symbolsEvaluated || techMap.size) : 0, fundamentalCount, quarterlyYoYCount, fundamentalsFiled: liveFundamentals.ok ? (liveFundamentals.data?.latest_filed || '') : '', scanDate: scanFeed.ok ? (scanFeed.data?.latest || '') : '' };
     return cachedRows;
   }
 
@@ -213,9 +234,10 @@
 
     body.innerHTML = `
       ${sourceStrip([
-        { label: 'Fundamentals', value: `mcFull (${uni.mcDate})` },
-        { label: 'Universe', value: `${fmtInt(uni.rows.length)} companies` },
-        { label: 'Technical picks joined', value: `${uni.techCount} symbols (daily_picks.json)` },
+        { label: 'Quarterly XBRL', value: `${fmtInt(uni.fundamentalCount)} symbols · ${uni.fundamentalsFiled || 'latest filing unavailable'}` },
+        { label: 'YoY comparable', value: `${fmtInt(uni.quarterlyYoYCount)} symbols` },
+        { label: 'Scan snapshot', value: `${fmtInt(uni.scanCount)} symbols · ${uni.scanDate || 'unavailable'}` },
+        { label: 'Embedded baseline', value: `MCapital ${uni.mcDate} · fallback only` },
       ])}
 
       <div class="subtabs">
