@@ -75,7 +75,7 @@ jobs:
       - name: Test Market Pulse data adapter
         run: node --check scripts/market_pulse.js && node scripts/test_market_pulse.cjs
       - name: Test Chart Terminal integration
-        run: node --check scripts/chart.js && node --check scripts/chart_terminal.js && node --check scripts/call_panels.js && node scripts/test_chart_terminal.cjs
+        run: node --check scripts/chart.js && node --check scripts/chart_terminal.js && node --check scripts/call_panels.js && node --check scripts/research_panels.js && node --check scripts/research_hub.js && node scripts/test_chart_terminal.cjs
       - name: Browser smoke test rebuilt terminal at desktop and mobile widths
         run: |
           python3 - <<'PY'
