@@ -6,6 +6,7 @@ short cited findings only; source PDFs and credentials are never published.
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -124,6 +125,29 @@ Transcript:
     return parsed
 
 
+def estimate_cost(excerpts, model, input_rate=None, output_rate=None, output_cap=2200):
+    """Conservative standard-API estimate; output is budgeted at max_tokens."""
+    defaults = {"gpt-4.1-mini": (0.70, 2.80)}
+    rates = defaults.get(model)
+    try:
+        input_rate = float(input_rate) if input_rate is not None else (rates[0] if rates else None)
+        output_rate = float(output_rate) if output_rate is not None else (rates[1] if rates else None)
+    except (TypeError, ValueError):
+        return None
+    if (input_rate is None or output_rate is None or
+            not math.isfinite(input_rate) or not math.isfinite(output_rate) or
+            input_rate < 0 or output_rate < 0 or output_cap < 0):
+        return None
+    # Approximate 4 characters/token and include a fixed allowance for the
+    # system/user instructions and JSON framing. Output uses the full cap.
+    input_tokens = sum(math.ceil((len(x) + 1800) / 4) for x in excerpts)
+    output_tokens = len(excerpts) * int(output_cap)
+    usd = input_tokens * input_rate / 1_000_000 + output_tokens * output_rate / 1_000_000
+    return {"calls": len(excerpts), "estimated_input_tokens": input_tokens,
+            "output_token_budget": output_tokens, "estimated_max_usd": round(usd, 6),
+            "input_usd_per_million": input_rate, "output_usd_per_million": output_rate}
+
+
 def run(path):
     path = Path(path)
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -155,6 +179,7 @@ def run(path):
             pending.append((item.get("date", ""), sym, item))
     pending.sort(key=lambda x: (x[0], x[1]), reverse=True)
     updated = failed = 0
+    prepared = []
     for date, sym, item in pending[:max_calls]:
         report = item["report"]
         try:
@@ -162,10 +187,35 @@ def run(path):
             digest = hashlib.sha256(raw).hexdigest()
             if digest != report["sha"]:
                 raise ValueError("Transcript PDF hash differs from indexed evidence")
-            text = read_pdf(raw)
-            excerpt = transcript_excerpt(text)
+            excerpt = transcript_excerpt(read_pdf(raw))
+            prepared.append((date, sym, item, digest, excerpt))
+        except Exception as exc:
+            report["ai_error"] = type(exc).__name__ + ": " + str(exc)[:160]
+            report["ai_retry_after"] = (dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=2)).isoformat()
+            failed += 1
+            print("AI transcript preflight:", sym, item.get("period"), "failed:", type(exc).__name__)
+
+    pricing = estimate_cost(
+        [x[4] for x in prepared], model,
+        os.environ.get("T1_AI_INPUT_USD_PER_MILLION"),
+        os.environ.get("T1_AI_OUTPUT_USD_PER_MILLION"))
+    if pricing is None and prepared:
+        data["ai_status"] = {
+            "status": "pricing_required", "model": model, "updated": 0,
+            "failed": failed, "pending": len(pending),
+            "message": "No AI calls made: configure T1_AI_INPUT_USD_PER_MILLION and T1_AI_OUTPUT_USD_PER_MILLION for this model."
+        }
+        path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print("AI synthesis halted: pricing unknown for model", model)
+        return
+    if pricing:
+        print("AI cost preflight (upper estimate):", json.dumps(pricing, sort_keys=True))
+
+    for date, sym, item, digest, excerpt in prepared:
+        report = item["report"]
+        try:
             result = ask_openai(excerpt, sym, item.get("period", ""), date, model, key)
-            allowed_pages = {int(n) for n in re.findall(r"\[PDF PAGE (\d+)\]", excerpt)}
+            allowed_pages = {int(n) for n in re.findall(r"\\[PDF PAGE (\\d+)\\]", excerpt)}
             report["ai"] = validate_ai(result, model, digest, allowed_pages=allowed_pages)
             report.pop("ai_error", None)
             report.pop("ai_retry_after", None)
@@ -180,7 +230,7 @@ def run(path):
     data["ai_status"] = {
         "status": "complete" if remaining == 0 and failed == 0 else "partial",
         "model": model, "updated": updated, "failed": failed,
-        "pending": remaining,
+        "pending": remaining, "cost_estimate": pricing,
         "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     }
     path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
