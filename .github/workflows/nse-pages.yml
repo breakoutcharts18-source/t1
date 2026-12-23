@@ -67,6 +67,7 @@ jobs:
       - run: python3 scripts/test_eod.py
       - run: python3 scripts/test_nse_security_master.py
       - run: python3 scripts/test_prepare_eod.py
+      - run: node --check scripts/build_eod.mjs && node --check scripts/eod_adjustment_guard.cjs && node scripts/test_eod_adjustment_guard.cjs
       - run: python3 -m py_compile scripts/concalls.py scripts/call_reader.py scripts/ai_research.py && python3 scripts/test_concalls.py && python3 scripts/test_ai_research.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs && node scripts/test_minimal_research_flows_ui.cjs
       - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js && node scripts/test_minimal_ui.cjs && node scripts/test_minimal_markets_alerts_ui.cjs && node --check scripts/intel_desks.js
