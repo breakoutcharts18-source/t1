@@ -45,10 +45,12 @@ class Tests(unittest.TestCase):
             validate_ai(x, "test-model", "a" * 64, allowed_pages={1, 2, 3})
 
     def test_cost_preflight_uses_conservative_output_cap(self):
-        estimate = estimate_cost(["x" * 4000, "y" * 2000], "gpt-4.1-mini")
+        estimate = estimate_cost(["x" * 4000, "y" * 2000], "gpt-5.4-mini")
         self.assertEqual(estimate["calls"], 2)
         self.assertEqual(estimate["estimated_input_tokens"], 2400)
         self.assertEqual(estimate["output_token_budget"], 4400)
+        self.assertEqual(estimate["input_usd_per_million"], 0.75)
+        self.assertEqual(estimate["output_usd_per_million"], 4.5)
         self.assertGreater(estimate["estimated_max_usd"], 0)
 
     def test_unknown_model_requires_explicit_pricing(self):
