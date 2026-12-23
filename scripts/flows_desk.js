@@ -39,6 +39,13 @@
     return { date, symbol, name: String(row.name || symbol), investor, classification: String(row.classification || 'Unclassified disclosed client'), dealType: String(row.dealType || 'Imported'), side, valueCr, exchange };
   }
 
+  function dealSymbolControl(symbol) {
+    const match = /^BSE:(\d{1,12})$/.exec(String(symbol || '').toUpperCase());
+    return match
+      ? '<span class="bc-code-pill" title="BSE scrip code; chart ticker crosswalk unavailable">BSE ' + match[1] + '</span>'
+      : '<button class="bc-link-sym" data-open="' + BC.esc(symbol) + '">' + BC.esc(symbol) + '</button>';
+  }
+
   function getAllDeals() {
     const saved = BC.readStore(DEALS_KEY, []);
     const seed = fetchedSeed || [];
@@ -258,10 +265,10 @@
           <div class="bc-table-wrap">
             ${dealState.view === 'agg' ? `<table class="bc-table">
               <thead><tr><th>Stock</th><th class="num">Deals</th><th class="num">Buy ₹ cr</th><th class="num">Sell ₹ cr</th><th class="num">Net ₹ cr</th><th>Last Date</th></tr></thead>
-              <tbody>${agg.map(x => `<tr><td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button><div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td>${x.lastDate}</td></tr>`).join('')}</tbody>
+              <tbody>${agg.map(x => `<tr><td>${dealSymbolControl(x.symbol)}<div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td>${x.lastDate}</td></tr>`).join('')}</tbody>
             </table>` : `<table class="bc-table">
               <thead><tr><th>Date</th><th>Type</th><th>Stock</th><th>Disclosed client</th><th>Exch</th><th>Side</th><th class="num">Value ₹ cr</th></tr></thead>
-              <tbody>${filteredDeals.map(d => `<tr><td>${d.date}</td><td>${BC.esc(d.dealType)}</td><td><strong>${BC.esc(d.symbol)}</strong><div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td>${d.exchange}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side.toUpperCase()}</span></td><td class="num">${BC.fmt(d.valueCr, 2)}</td></tr>`).join('')}</tbody>
+              <tbody>${filteredDeals.map(d => `<tr><td>${d.date}</td><td>${BC.esc(d.dealType)}</td><td>${dealSymbolControl(d.symbol)}<div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td>${d.exchange}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side.toUpperCase()}</span></td><td class="num">${BC.fmt(d.valueCr, 2)}</td></tr>`).join('')}</tbody>
             </table>`}
           </div>
         </section>`;
