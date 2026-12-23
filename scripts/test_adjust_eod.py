@@ -11,6 +11,7 @@ class AdjustEodTests(unittest.TestCase):
         self.assertTrue(mod._safe_nse_api_url("https://www.nseindia.com/api/corporates-corporateActions"))
         self.assertFalse(mod._safe_nse_api_url("https://evil.example/api/corporateActions"))
         self.assertFalse(mod._safe_nse_api_url("http://www.nseindia.com/api/corporateActions"))
+        self.assertFalse(mod._safe_nse_api_url("https://www.nseindia.com/api/corporateActions#fragment"))
     def test_unrecognized_event_is_reported_not_silently_dropped(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-03",100,100,100,100,10]]}}
         out=mod.adjust(raw,[{"symbol":"ABC","subject":"Corporate action with unknown terms","exDate":"2026-01-02"}])
