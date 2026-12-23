@@ -105,7 +105,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         unlinked = max(0, len(rows) - summary_links)
         ai_status = (calls.get("ai_status") or {}).get("status", "not_used")
         mode = calls.get("summary_mode", "unknown")
-        status = "healthy" if companies and summary_links > 0 and mode == "external_published_only" else "partial"
+        status = "healthy" if companies and summary_links > 0 and unlinked == 0 and mode == "external_published_only" else "partial"
         notes = []
         if unlinked:
             notes.append(f"{unlinked} call item(s) have no published provider-summary link yet; official filing links remain available.")
