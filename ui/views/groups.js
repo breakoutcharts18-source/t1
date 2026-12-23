@@ -8,7 +8,14 @@
   const Router = window.T1Router;
   const hasNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 
-  let subTab = 'industries'; // 'industries' | 'taxonomy' | 'rs'
+  let subTab = 'industries'; // 'industries' | 'taxonomy' | 'rs' | 'matrix'
+  let matrixSearch = '';
+  let matrixSector = '';
+  let matrixGroup = '';
+  let matrixTier = '';
+  let matrixSort = 'rs';
+  let matrixDir = -1;
+  let matrixLimit = 100;
   let indSearch = '';
   let indSort = 'marketCapCr';
   let indDir = -1;
@@ -27,6 +34,7 @@
         <button type="button" class="subtab-btn ${subTab === 'industries' ? 'active' : ''}" data-gsub="industries">Industries (mcFull.i)</button>
         <button type="button" class="subtab-btn ${subTab === 'taxonomy' ? 'active' : ''}" data-gsub="taxonomy">Taxonomy (2,950)</button>
         <button type="button" class="subtab-btn ${subTab === 'rs' ? 'active' : ''}" data-gsub="rs">RS &amp; RRG</button>
+        <button type="button" class="subtab-btn ${subTab === 'matrix' ? 'active' : ''}" data-gsub="matrix">Matrix</button>
       </div>
       <div id="grpBody">${renderLoading('Loading group view', 'Fetching industry and taxonomy datasets.')}</div>
     `;
@@ -174,6 +182,78 @@
       body.querySelector('#txSec')?.addEventListener('change', e => { taxSector = e.target.value; paintBody(host); });
       body.querySelectorAll('[data-tc]').forEach(b => b.addEventListener('click', () => Router.navigate('charts', { symbol: b.dataset.tc, list: syms, listLabel: taxSector || 'Groups' })));
       body.querySelectorAll('[data-tf]').forEach(b => b.addEventListener('click', () => Router.navigate('fundamentals', { symbol: b.dataset.tf, list: syms, listLabel: taxSector || 'Groups' })));
+      return;
+    }
+
+    if (subTab === 'matrix') {
+      const feed = await Data.fetchFeed('eodGroups');
+      if (!feed.ok || !Array.isArray(feed.data?.matrix?.stocks)) {
+        body.innerHTML = renderError('Matrix unavailable', feed.error || 'The published Groups snapshot has no Matrix rows.');
+        return;
+      }
+      const matrix = feed.data.matrix;
+      const rows = matrix.stocks;
+      const sectors = [...new Set(rows.map(r => r.sector).filter(Boolean))].sort();
+      const groups = [...new Set(rows.map(r => r.group).filter(Boolean))].sort();
+      const tiers = [...new Set(rows.map(r => r.capTier).filter(Boolean))].sort();
+      const q = matrixSearch.trim().toUpperCase();
+      const filtered = rows.filter(r =>
+        (!matrixSector || r.sector === matrixSector) &&
+        (!matrixGroup || r.group === matrixGroup) &&
+        (!matrixTier || r.capTier === matrixTier) &&
+        (!q || String(r.symbol || '').toUpperCase().includes(q) || String(r.name || '').toUpperCase().includes(q) || String(r.sector || '').toUpperCase().includes(q) || String(r.group || '').toUpperCase().includes(q))
+      ).slice().sort((a,b) => {
+        const av=a[matrixSort], bv=b[matrixSort];
+        const an=hasNum(av)?Number(av):null, bn=hasNum(bv)?Number(bv):null;
+        if(an===null&&bn===null)return String(av||'').localeCompare(String(bv||''))*matrixDir;
+        if(an===null)return 1;if(bn===null)return -1;
+        return (an-bn)*matrixDir;
+      });
+      const pct = v => hasNum(v) ? (Number(v)>0?'+':'')+fmtNum(v,1)+'%' : '—';
+      body.innerHTML = `
+        ${sourceStrip([
+          {label:'Snapshot',value:feed.data.latest||'—'},
+          {label:'Universe',value:fmtInt(matrix.stockCount)},
+          {label:'Mapped',value:fmtInt(matrix.mappedCount)+' · '+fmtNum(matrix.coveragePct||0,1)+'%'},
+          {label:'Showing',value:fmtInt(Math.min(matrixLimit,filtered.length))+' / '+fmtInt(filtered.length)}
+        ])}
+        <div class="card">
+          <div class="grid grid-2" style="margin-bottom:14px">
+            <div class="field"><label for="mxQ">Search symbol, company, sector or group</label><input id="mxQ" class="input" type="search" value="${esc(matrixSearch)}" placeholder="e.g. HDFCBANK, Pharma, Capital Goods"></div>
+            <div class="field"><label for="mxSector">Sector</label><select id="mxSector" class="select"><option value="">All sectors</option>${sectors.map(x=>`<option value="${esc(x)}" ${matrixSector===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+            <div class="field"><label for="mxGroup">Industry group</label><select id="mxGroup" class="select"><option value="">All groups</option>${groups.map(x=>`<option value="${esc(x)}" ${matrixGroup===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+            <div class="field"><label for="mxTier">Market-cap tier</label><select id="mxTier" class="select"><option value="">All tiers</option>${tiers.map(x=>`<option value="${esc(x)}" ${matrixTier===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+          </div>
+          <div class="table-wrap"><table class="table">
+            <thead><tr>
+              <th data-mx-sort="symbol">Symbol</th><th>Company</th><th data-mx-sort="sector">Sector / Group</th>
+              <th class="num" data-mx-sort="mcapCr">Mkt Cap (cr)</th><th data-mx-sort="capTier">Tier</th>
+              <th class="num" data-mx-sort="close">Close</th><th class="num" data-mx-sort="rs">RS</th>
+              <th class="num" data-mx-sort="r1">1D %</th><th class="num" data-mx-sort="r21">1M %</th>
+              <th class="num" data-mx-sort="r63">3M %</th><th>Open</th>
+            </tr></thead>
+            <tbody>${filtered.slice(0,matrixLimit).map(r=>`<tr>
+              <td><strong>${esc(r.symbol)}</strong></td><td>${esc(r.name||'—')}</td>
+              <td><span>${esc(r.sector||'—')}</span><div class="txt-muted">${esc(r.group||'—')}</div></td>
+              <td class="num">${hasNum(r.mcapCr)?fmtInt(r.mcapCr):'—'}</td><td>${esc(r.capTier||'—')}</td>
+              <td class="num">${hasNum(r.close)?fmtNum(r.close,2):'—'}</td><td class="num">${hasNum(r.rs)?fmtNum(r.rs,1):'—'}</td>
+              <td class="num">${pct(r.r1)}</td><td class="num">${pct(r.r21)}</td><td class="num">${pct(r.r63)}</td>
+              <td><div class="row"><button type="button" class="btn btn-sm" data-mx-chart="${esc(r.symbol)}">Chart</button><button type="button" class="btn btn-sm" data-mx-fund="${esc(r.symbol)}">Fundamentals</button></div></td>
+            </tr>`).join('')}</tbody>
+          </table></div>
+          ${filtered.length>matrixLimit?`<div style="display:flex;justify-content:center;padding:14px"><button type="button" class="btn" id="mxMore">Show next 100</button></div>`:''}
+          <p class="txt-muted" style="margin-top:10px">Matrix values are snapshot-derived. Missing values remain blank; cap tiers and taxonomy source/confidence are preserved in the underlying dataset.</p>
+        </div>
+      `;
+      body.querySelector('#mxQ')?.addEventListener('input',e=>{matrixSearch=e.target.value;matrixLimit=100;paintBody(host);});
+      body.querySelector('#mxSector')?.addEventListener('change',e=>{matrixSector=e.target.value;matrixLimit=100;paintBody(host);});
+      body.querySelector('#mxGroup')?.addEventListener('change',e=>{matrixGroup=e.target.value;matrixLimit=100;paintBody(host);});
+      body.querySelector('#mxTier')?.addEventListener('change',e=>{matrixTier=e.target.value;matrixLimit=100;paintBody(host);});
+      body.querySelector('#mxMore')?.addEventListener('click',()=>{matrixLimit+=100;paintBody(host);});
+      body.querySelectorAll('[data-mx-sort]').forEach(th=>th.addEventListener('click',()=>{if(matrixSort===th.dataset.mxSort)matrixDir*=-1;else{matrixSort=th.dataset.mxSort;matrixDir=matrixSort==='symbol'||matrixSort==='sector'||matrixSort==='capTier'?1:-1;}paintBody(host);}));
+      const symbols=filtered.map(r=>r.symbol);
+      body.querySelectorAll('[data-mx-chart]').forEach(b=>b.addEventListener('click',()=>Router.navigate('charts',{symbol:b.dataset.mxChart,list:symbols,listLabel:'Groups Matrix'})));
+      body.querySelectorAll('[data-mx-fund]').forEach(b=>b.addEventListener('click',()=>Router.navigate('fundamentals',{symbol:b.dataset.mxFund,list:symbols,listLabel:'Groups Matrix'})));
       return;
     }
 
