@@ -15,7 +15,7 @@ T1's NSE-backed adjusted/raw EOD history, dated exchange filings, XBRL, sharehol
 | 0 | Company reference and upstream release monitor | Source revision, SHA-256, freshness metadata; no unauthorized OHLCV mirroring | Merged in PR #2 |
 | 1 | StockBee-style India Breadth | Fixed INR eligibility, ±4% movers, 5D/10D ratios, 20-session ±25/±50%, 34-session ±13%, 65-session +25%, T2108, 52-week H/L, ATR extension, dated history and CSV | Merged; production build pending |
 | 2 | India Scan | Minervini technical template, CANSLIM technical proxy, 252-session volume breakthrough, setup proxies and custom technical filters | Implemented in PR #4; CI pending |
-| 3 | Groups, RRG and Matrix | Existing T1 engines retained; parity checks for canonical RS, group history, RRG tails, sector rollups and matrix filters | Existing baseline; parity audit pending |
+| 3 | Groups, RRG and Matrix | Canonical seven-horizon RS reused for historical ranks; exact-session alignment; rank checkpoints; RRG methodology and Matrix coverage exposed | Implemented in `feat/groups-rrg-matrix-parity`; CI pending |
 | 4 | Market Health & Exposure | Explainable 0–100 regime score with component values, data dates and unavailable-input handling | Planned |
 | 5 | Watchlists and Themes | Browser-local watchlists first; curated theme hierarchy, dated source links and transparent theme confidence | Planned |
 | 6 | Alerts and AI research | Deterministic rule alerts from dated snapshots; AI output grounded in retrieved filings/news and linked evidence | Planned |
@@ -36,6 +36,16 @@ The ratios are the sum of up-4% movers divided by down-4% movers, including the 
 The snapshot also includes a transparent T1 breadth-only 0–100 regime score: advance/decline (25%), T2108 (25%), 52-week high/low balance (20%), and 5-session/10-session ±4% participation (15% each). It is not presented as the upstream full Market Health & Exposure model because index trend, VIX and distribution-day inputs are not included.
 
 The engine does not claim exact upstream revision parity. It is a T1 India implementation of the documented StockBee-style indicator family; any formula differences, eligibility coverage and session-calendar differences must be validated before replacing existing breadth consumers.
+
+
+
+## Groups / RRG / Matrix parity audit
+
+The Groups snapshot now uses the same seven-horizon balanced relative-strength calculation for current and historical rankings. Historical points are tied to an exact exchange session for every constituent; symbols missing that session are omitted from that point rather than silently using a stale close or a different calendar offset. Sector rank changes use explicit 1W/1M/3M/6M checkpoint ranks instead of assuming fixed positions in a five-session sampled history.
+
+The RRG transform retains the upstream documented temporal method: UTC Sunday-origin weekly buckets using the last observation in each week, 5-week EMA, 26-week trailing RS-Ratio z-score, 4-week ROC, 3-week EMA, 13-week trailing momentum z-score, and 80–120 display clamp. The snapshot publishes its formula revision, methodology, universe coverage and the historical-universe limitation.
+
+**Important limitation:** exact-session alignment fixes date drift, but historical group membership still replays today's available universe and taxonomy. It is not a point-in-time constituent backtest until T1 has dated constituent and taxonomy archives.
 
 ## Release gates
 
