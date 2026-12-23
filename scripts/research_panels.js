@@ -172,9 +172,9 @@ function companyReports(host,sym){
   host.append(auto,native);
   window.autoResearch?.panel(auto,sym,'finance');
   native.append(researchBar(sym+' financials',sym));
-  const figures=e('div'),holders=e('div'),annual=e('div',undefined,'annualReport');
+  const figures=e('div'),holders=e('div'),pledge=e('div'),announcements=e('div'),annual=e('div',undefined,'annualReport');
   const archive=archiveBlock('Reference tables');
-  native.append(figures,holders,annual,archive);
+  native.append(figures,holders,pledge,announcements,annual,archive);
   const referenceQ=e('div'),ref=e('div');archive.append(referenceQ,ref);
   for(const [render,title] of [[mcSummary,'Key metrics'],[mcOwnership,'Shareholding'],[mcValuation,'Valuations'],[mcStatements,'Reported statements']])
     reportCard(ref,m=>render(m,sym),title);
@@ -217,5 +217,50 @@ function companyReports(host,sym){
   }
   paint(true);reports.load(sym,'fund').then(()=>paint(false));
   ownershipBlock(holders,sym);
+  function paintPledge(){
+    if(!host.isConnected||selected!==sym||tab!=='finance'||mode!=='actual')return;
+    pledge.replaceChildren();
+    const mc=window.BC?.getMcapitalData?.()||{},row=mc.pledge?.[sym];
+    if(Array.isArray(row)&&Number.isFinite(Number(row[1]))){
+      const card=e('div',undefined,'mcPanel');
+      card.append(e('h4','Promoter pledge · '+String(row[0]||'date unavailable')));
+      card.append(e('p',fmt(Number(row[1]),2)+'% of promoter stake'+(Number.isFinite(Number(row[2]))?' · '+fmt(Number(row[2]),2)+'% of total share capital':'')));
+      card.append(e('p','MCapital reference snapshot · '+String(mcDate||'as-of date unavailable')+' · Verify against the official exchange filing.','reportSource'));
+      const link=e('a','NSE shareholding-pattern filings ↗');link.href='https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern';link.target='_blank';link.rel='noopener noreferrer';card.append(link);
+      pledge.append(card);
+    }else noticeRow(pledge,'Promoter pledge: Not available in the current reference snapshot.');
+  }
+  function paintAnnouncements(){
+    if(!host.isConnected||selected!==sym||tab!=='finance'||mode!=='actual')return;
+    announcements.replaceChildren();
+    const mc=window.BC?.getMcapitalData?.()||{},live=window.BC?.getLiveEvents?.()?.events||[];
+    const rows=[],seen=new Set();
+    const push=(date,title,summary,url,source)=>{
+      const href=typeof url==='string'&&/^https:\/\/(?:www\.)?(?:nseindia|nsearchives\.nseindia|bseindia)\.(?:com|in)\//i.test(url)?url:'';
+      const key=href||[date,title,summary].join('|');
+      if(!date||seen.has(key))return;seen.add(key);
+      rows.push({date,title:String(title||summary||'Exchange filing'),summary:String(summary||''),url:href,source});
+    };
+    for(const item of live)if(item?.symbol===sym)push(item.date,item.title,item.summary,item.url,item.source||'Live exchange feed');
+    const archived=mc[sym];
+    if(Array.isArray(archived))for(const item of archived)if(Array.isArray(item))push(item[0],item[4],item[2],item[3],'MCapital archive');
+    rows.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    announcements.append(e('h4','Recent announcements & exchange filings'));
+    if(rows.length){
+      for(const row of rows.slice(0,8)){
+        const item=e('div',undefined,'reportRow');
+        item.append(e('b',row.title),e('small',row.date+' · '+row.source));
+        if(row.summary&&row.summary!==row.title)item.append(e('p',row.summary));
+        if(row.url){const a=e('a','Open source filing ↗');a.href=row.url;a.target='_blank';a.rel='noopener noreferrer';item.append(a);}
+        announcements.append(item);
+      }
+    }else noticeRow(announcements,'No announcements for '+sym+' in the currently loaded event snapshot.');
+    const source=e('p',undefined,'reportSource');
+    refLink(source,'NSE company announcements','https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym));
+    source.append(document.createTextNode(' · '));refLink(source,'BSE corporate announcements','https://www.bseindia.com/corporates/ann.html');
+    announcements.append(source);
+  }
+  paintPledge();paintAnnouncements();
+  window.addEventListener('bc-live-data',paintAnnouncements);
   loadReport(annual,sym,'annual',(element,record)=>annualSummary(element,record,false));
 }
