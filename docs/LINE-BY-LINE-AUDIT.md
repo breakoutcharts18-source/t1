@@ -1,7 +1,7 @@
 # Line-by-line audit log
 
 Checked: 2026-12-23  
-Branch: `ui-rebuild-v2`  
+Original review branch: `ui-rebuild-v2`; production head: `main` at `af5f46f32c74a2612f4381d05e06dc4d8e5bf56e`  
 Scope: new fundamentals integration and high-risk market-data / concall ingestion paths. This is not a claim that every line of the full repository and the 8 MB legacy page has been audited.
 
 ## Files reviewed and changes
@@ -85,12 +85,39 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py`, `scripts/test_adjust_eod.py`, `scripts/test_eod_adjustment_guard.cjs`, `scripts/test_scan_engine.cjs`, `scripts/test_breadth_engine.cjs` and `scripts/test_stock_screener_company_master.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
 - `.github/workflows/nse-pages.yml` now runs the new Fundamentals source test and already includes Python compilation and source-pipeline tests.
 
-## Outstanding work — do not mark the repository audit complete
+## Historical outstanding work from the initial branch review
 
-1. Wait for and inspect the latest GitHub Actions run; the new tests have been added but their result is not yet verified.
+1. Superseded: production workflow run #641 completed successfully on 2026-12-23; both test and deploy jobs passed and the Pages artifact was published.
 2. Confirm redistribution/data rights for the existing NSE Fundamentals Desk and EkDost mirrors and the concall discovery catalogue. Their repositories did not expose a data licence in this review; the feeds are explicitly labelled unverified.
 3. Continue the same line-by-line review for group/RRG, market health, screener and the legacy `index.html` pipeline; `sw.js`, Alerts and Research Hub have been reviewed. Source-by-source resolution of the remaining corporate-action events against official disclosures is still outstanding.
 4. NSE MCP remains blocked for public caching/display pending written permission; see `docs/NSE-MCP-SOURCE-ASSESSMENT.md`.
-5. CI #536 passed Python compilation but failed two `test_adjust_eod.py` assertions because the fixtures placed event ex-dates after the latest EOD session; the engine correctly treated those as future events. The fixtures were corrected. CI #571 then passed Python compilation, ingestion tests, EOD/ownership/deal/security-master tests, concall/AI tests and UI syntax checks, but failed `test_fundamentals_sources.cjs` because three assertions referenced `adapter`/`ui` before declaration. Those assertions were moved below initialization on the latest head. The new EOD adjustment guard, per-symbol exclusions and null-volume tests were added after #571; no run has verified the current latest head. Remaining steps in #571 were skipped after the static test failure.
+5. Superseded for production head `af5f46f`: workflow #641 ran the full current test suite successfully. The additional browser-adapter exclusion regression and corporate-action counter tests are being added in follow-up PR #34.
 
-No production merge or deployment has been performed.
+Production deployment #641 completed successfully. This remains a scoped audit, not a claim that every line of the full repository or the 11.9 MB deployed legacy page has been reviewed.
+ 
+## Production artifact audit — 2026-12-23 (Pages run #641)
+
+- Verified the successful Pages artifact downloaded from workflow run #641 (commit `af5f46f32c74a2612f4381d05e06dc4d8e5bf56e`). The artifact contains 1,926 files and approximately 97.8 MB uncompressed.
+- The deployed root `index.html` is approximately 11.9 MB. `v2.html` is also published, but the root page has no link to it; the root continues to serve the legacy terminal with the EOD and FII overlays. The v2 Groups view exposes Industries, Taxonomy and RS/RRG only; it does not yet render the published Matrix data.
+- Production manifest `data/data-quality.json` reports `attention`: 9 healthy, 3 partial, 0 stale and 0 unavailable datasets. Partial datasets are concalls, corporate actions and point-in-time universe history.
+- EOD radar is dated 2026-12-23 with 1,855 symbols and an official NSE archive latest-session refresh. Corporate-action adjustment remains partial: 1,691 applied events, 659 unresolved events and 66 symbols excluded by the build. No unresolved factor is guessed.
+- Groups/RRG/Matrix snapshot is dated 2026-12-23 and includes 1,543 mapped Matrix symbols. The point-in-time membership archive contains only 2 sessions (2.3% coverage); historical replay before that archive is not survivorship-bias-safe.
+- Market Health is 32 / Defensive with limited confidence. The published model is breadth and sector rotation only; benchmark-index trend, distribution-day history and India VIX are not joined.
+- Scanner snapshot evaluates 1,855 symbols, but its published coverage reports 0 fundamental rows and 0 listing-date rows. Treat current scan results as technical-only until those inputs are joined.
+- Fundamentals snapshot contains 2,417 quarterly-result symbols and 3,005 ownership symbols through 2026-09-30; latest filed date is 2026-12-18. Corporate events contain 4,500 rows through 2026-12-23.
+- Concall index contains 1,388 companies and 2,773 call items, but AI status is `not_configured`; 1,256 items are pending in the production quality manifest. AI synthesis is not active without the required Actions secret.
+- FII/DII activity is available through 2026-12-23 (325 sessions). Deal snapshot contains 32,878 rows, but source redistribution terms remain not assessed and the NSE direct endpoint reported a ValueError while the nselib adapter supplied the verified feed.
+- NSE MCP diagnostic connected and discovered 25 tools, but `market_data_published=false`. This is connectivity/schema verification only, not a live market-data integration.
+- The manifest's corporate-action `received` field was null because the radar omitted received/unique event counters. Follow-up PR #34 adds those counters and preserves per-symbol exclusions in the browser adapter.
+- The live website could not be loaded by the available web viewer; checks above are against the exact successful Pages artifact, not a real-browser interaction session.
+
+## Current remaining production work
+
+1. Complete and merge PR #34 after CI verifies that the browser adapter cannot override unresolved corporate-action exclusions and that received/unique counters are published.
+2. Wire the published Groups Matrix snapshot into the v2 Groups UI, and expose a clear route from the root page to v2 (or make an explicit product decision about the default route).
+3. Join validated fundamentals and listing-date coverage into the scanner; currently both coverage counts are zero.
+4. Build a point-in-time constituent archive over a meaningful history window before making survivorship-safe historical claims.
+5. Configure and validate grounded AI concall synthesis; until then label AI as not configured and do not imply automatic AI summaries are running.
+6. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
+7. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible.
+8. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
