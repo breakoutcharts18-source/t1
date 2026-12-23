@@ -95,11 +95,11 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
 | F1 | Overview and ratios; bank/financial-specific metrics where appropriate. | TODO | |
-| F2 | Quarterly results with YoY and QoQ comparisons. | TODO | |
+| F2 | Quarterly results with YoY and QoQ comparisons. | TODO | Prefer dated NSE XBRL quarterly rows when available, show reporting basis and compute YoY/QoQ comparisons; MCapital fallback explicitly labels basis unavailable. CI pending. |
 | F3 | Annual P&L, balance sheet and cash flow, up to ten years where available. | TODO | |
-| F4 | Trend charts for sales, profit, margins, ROE, ROCE and debt. | TODO | |
-| F5 | Shareholding and pledge history. | TODO | |
-| F6 | Peer comparison. | TODO | |
+| F4 | Trend charts for sales, profit, margins, ROE, ROCE and debt. | TODO | Added annual trend sparklines for sales, profit, net margin and ROE. ROCE and debt explicitly remain Not available where the source lacks EBIT/capital-employed/liability schedules. |
+| F5 | Shareholding and pledge history. | TODO | Existing Hub shows filed ownership history and pledge; chart financial panel now shows dated pledge where present. Full history/runtime checks pending. |
+| F6 | Peer comparison. | TODO | Existing Company Deep Dive provides same-industry peers and withholds comparisons when mappings are not verified. Runtime check pending. |
 | F7 | Linked annual reports, presentations, transcripts and announcements. | TODO | |
 | F8 | Explicit consolidated/standalone basis labels; validate company-type-specific ratios. | TODO | |
 
@@ -107,7 +107,7 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| S1 | Combine technical and fundamental filters. | TODO | |
+| S1 | Combine technical and fundamental filters. | TODO | Added optional Sales YoY, PAT YoY, ROE, debt/equity and P/E filters joined from dated quarterly filings and the existing market-metrics snapshot. CI pending. |
 | S2 | Implement breakout-ready, VCP, high-RS, earnings-growth and quality presets. | TODO | |
 | S3 | Save custom screens; sorting, column chooser and CSV export. | TODO | |
 | S4 | Open chart from a row and navigate previous/next within filtered results. | TODO | |
