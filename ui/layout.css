@@ -1133,6 +1133,8 @@ button {
   font-weight: 600;
 }
 
+.matrix-group-row td { background: var(--card-subtle); border-top: 1px solid var(--border); padding-top: 9px; padding-bottom: 9px; }
+.matrix-group-row strong { color: var(--text); }
 /* Playbook 2-col list */
 .playbook-list {
   margin: var(--sp-1) 0 0;
