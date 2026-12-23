@@ -87,7 +87,7 @@ function chipSectorOf(sym, fallbackInd) {
 }
 
 function medianSorted(arr) {
-  if (!arr.length) return 0;
+  if (!arr.length) return null;
   const s = arr.slice().sort((a, b) => a - b);
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
@@ -438,8 +438,9 @@ const liqRanked = active
     const b = seriesMap[x.symbol];
     if (!Array.isArray(b) || b.length < 220) return null;
     const recent = b.slice(-20);
-    const medTurn = medianSorted(recent.map(r => (finite(r[4]) && finite(r[5]) ? r[4] * r[5] : 0)));
-    return { sym: x.symbol, turn: medTurn };
+    const turnover = recent.filter(r => finite(r[4]) && finite(r[5]) && r[4] > 0 && r[5] >= 0).map(r => r[4] * r[5]);
+    const medTurn = medianSorted(turnover);
+    return finite(medTurn) ? { sym: x.symbol, turn: medTurn } : null;
   })
   .filter(Boolean)
   .sort((a, b) => b.turn - a.turn)
