@@ -30,7 +30,7 @@ ASSETS_JS = [
 ]
 
 def install(html):
-    if 'id="bcUpgradeCss"' in html:
+    if 'id="bcUpgradeCss"' in html and 'id="t1TerminalCss"' in html and 'id="t1TerminalShell"' in html:
         return html
     folder = Path(__file__).parent
     css = (folder / 'upgrade.css').read_text(encoding='utf-8')
@@ -42,6 +42,10 @@ def install(html):
         '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">'
     )
     html = html.replace('</head>', f'{fonts}<style id="bcUpgradeCss">{css}</style></head>', 1)
+    app = folder.parent / 'app'
+    terminal_css = (app / 'theme.css').read_text(encoding='utf-8')
+    if 'id="t1TerminalCss"' not in html:
+        html = html.replace('</head>', f'<style id="t1TerminalCss">{terminal_css}</style></head>', 1)
     mc_anchor = "const mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='2026-12-13';"
     if html.count(mc_anchor) == 1:
         html = html.replace(mc_anchor, mc_anchor + 'window.__bcMc={mc:mcFull,date:mcDate};', 1)
@@ -49,5 +53,7 @@ def install(html):
         f'<script data-bc-mod="{name}">\n{(folder / name).read_text(encoding="utf-8")}\n</script>'
         for name in ASSETS_JS
     )
-    html = html.replace('</body></html>', scripts + '</body></html>', 1)
+    terminal_js = (app / 'shell.js').read_text(encoding='utf-8')
+    terminal = '' if 'id="t1TerminalShell"' in html else f'<script id="t1TerminalShell">\\n{terminal_js}\\n</script>'
+    html = html.replace('</body></html>', scripts + terminal + '</body></html>', 1)
     return html
