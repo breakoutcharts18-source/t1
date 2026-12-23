@@ -77,7 +77,6 @@ function main(){
   if(!radarPath||!indexPath||!outDir)throw new Error('Usage: node build_universe_history.cjs radar.json previous-index.json output-dir');
   const radar=JSON.parse(fs.readFileSync(radarPath,'utf8'));
   const previous=fs.existsSync(indexPath)?JSON.parse(fs.readFileSync(indexPath,'utf8')):null;
-  const previousLatest=previous?.latest||previous?.firstDate||'';
   // An exchange/archive refresh can legitimately lag the last published session.
   // Preserve the newer immutable archive rather than rolling it back or failing the whole Pages build.
   const selected=chooseHistory(radar,previous);
