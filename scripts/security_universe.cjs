@@ -25,10 +25,12 @@ function classifyCommonEquity(active, securityMaster) {
     const series = String(master.series || '').toUpperCase();
     const instrumentType = Number(master.instrumentType);
     const isin = String(master.isin || '').toUpperCase();
-    if (series !== 'EQ' || instrumentType !== 0) {
+    if (!['EQ', 'BE', 'BZ', 'SM', 'ST', 'SZ'].includes(series) || instrumentType !== 0) {
       otherExcluded.push({ symbol, reason: 'not an EQ-series ordinary equity instrument', series, instrumentType, isin });
     } else if (isin.startsWith('INF')) {
       etfs.push({ symbol, isin, reason: 'NSE MII ISIN prefix INF (fund/ETF unit)' });
+    } else if (series === 'BE' && /RIGHTS\\s+ENTITLEMENT/i.test(String(master.name || ''))) {
+      otherExcluded.push({ symbol, reason: 'rights entitlement, not an ordinary share', series, instrumentType, isin });
     } else {
       common.push(row);
     }
