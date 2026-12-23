@@ -31,3 +31,6 @@
  #screenDialog .scReturns strong{font-size:14px}
  #swingWhy{padding:7px 10px;font-size:11px;gap:5px 9px}
 }
+
+#scCustomSelect{min-width:0;width:100%;padding:7px 5px;font-size:11px}.sc-column-picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0}.sc-column-picks label{display:flex;align-items:center;gap:5px;font-size:11px;min-width:0}.sc-column-picks input{width:auto;min-width:0;accent-color:var(--key)}#screenDialog [data-screen-open]{cursor:pointer}#screenDialog [data-screen-open]:hover{background:var(--tint)}
+@media(max-width:760px){.sc-column-picks{grid-template-columns:repeat(2,minmax(0,1fr))}}
