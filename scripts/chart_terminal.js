@@ -62,7 +62,8 @@
     const row=metricRow();
     const sector=$('t1ChartSector');
     if(sector){
-      const source=row?.industry||row?.sector||'';
+      let source=row?.industry||row?.sector||'';
+      if(!source){try{source=window.autoResearch?.sector?.(symbol())||''}catch{}}
       sector.textContent=source||'Not available';
       sector.title='Company sector / industry from the existing instrument reference';
     }
