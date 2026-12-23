@@ -338,7 +338,11 @@ smoke = r"""
    document.querySelector('[data-research="trade"]').click();
    await until(()=>$('researchNotes')&&!$('researchNotes').hidden,'Trade Plan tab did not open');
    check($('t1Target')&&$('t1RiskAmount')&&$('t1Quantity')?.textContent==='Not available','Trade Plan fields or explicit quantity state missing');
-   $('entry').value='100';$('stop').value='95';$('notes').value='Test plan note';$('t1Target').value='125';$('t1RiskAmount').value='1000';
+   $('entry').value='100';$('entry').dispatchEvent(new Event('input',{bubbles:true}));
+   $('stop').value='95';$('stop').dispatchEvent(new Event('input',{bubbles:true}));
+   $('notes').value='Test plan note';$('t1Target').value='125';
+   $('t1RiskAmount').value='1000';$('t1RiskAmount').dispatchEvent(new Event('input',{bubbles:true}));
+   check($('t1Quantity').textContent==='200 shares'&&includes('t1QuantityBasis','₹5.00 risk/share'),'Risk-based whole-share sizing failed');
    click('t1SavePlan');
    const planKey='t1-trade-plan-v1:'+encodeURIComponent($('symbol').textContent.trim());
    const savedPlan=JSON.parse(localStorage.getItem(planKey)||'null');
