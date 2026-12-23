@@ -9,13 +9,17 @@ class Tests(unittest.TestCase):
             "positives": [{"text": "Management reported improving demand visibility.", "page": 4, "speaker": "Chief Executive"}],
             "risks": [], "execution": [], "guidance": [],
             "qa": [{"text": "Analyst question: asked about margin pressure.", "page": 17, "speaker": "Analyst question"}],
-            "watchlist": []
+            "watchlist": [], "margins": [], "capex": [], "tone": [], "quarter_changes": []
         }
 
     def test_accepts_grounded_shape(self):
         out = validate_ai(self.sample(), "test-model", "a" * 64, "2026-12-22T00:00:00Z")
         self.assertEqual(out["provider"], "OpenAI")
         self.assertEqual(out["positives"][0]["page"], 4)
+        self.assertEqual(out["margins"], [])
+        self.assertEqual(out["capex"], [])
+        self.assertEqual(out["tone"], [])
+        self.assertEqual(out["quarter_changes"], [])
 
     def test_rejects_missing_summary(self):
         x = self.sample()
