@@ -167,3 +167,53 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
  .t1-forward-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
  .t1-market-pulse-head{align-items:flex-start;flex-direction:column}
 }
+
+
+/* Chart terminal header, compact statistics, and research sidecar */
+.workspace{--t1-right-width:300px;grid-template-columns:260px minmax(0,1fr) var(--t1-right-width)!important}
+@media(max-width:1150px) and (min-width:761px){.workspace{grid-template-columns:200px minmax(0,1fr) var(--t1-right-width)!important}}
+.t1-chart-sector{margin-top:2px;font-size:10px;color:var(--bc-muted);line-height:1.25}
+.t1-research-open{display:none;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--bc-line);border-radius:8px;background:var(--bc-surface);color:var(--bc-ink);font-size:11px}
+.workspace.t1-right-collapsed{grid-template-columns:260px minmax(0,1fr) 0!important}
+.workspace.t1-right-collapsed .panel.right{display:none!important}
+.workspace.t1-right-collapsed #t1RightOpen{display:inline-flex}
+.panel.right{position:relative;min-width:0}
+#t1RightResize{position:absolute;left:-4px;top:0;bottom:0;width:8px;z-index:12;cursor:col-resize;touch-action:none}
+#t1RightResize:hover,#t1RightResize:active{background:var(--bc-accent);opacity:.65}
+.t1-research-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;padding-bottom:8px;border-bottom:1px solid var(--bc-line);font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--bc-muted)}
+#t1RightClose{border:1px solid var(--bc-line);border-radius:7px;padding:5px 8px;background:var(--bc-surface-2);color:var(--bc-muted);font-size:10px}
+.researchTabs{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.researchTabs button{font-size:10px!important;white-space:nowrap;padding:9px 1px!important}
+#researchNotes{display:block!important}
+#researchSetup{display:block!important}
+#researchConcall{min-width:0}
+#t1PlanFields{display:grid;gap:10px;margin:14px 0;padding-top:12px;border-top:1px solid var(--bc-line)}
+#t1PlanFields .notegrid{gap:8px}
+#t1PlanFields input{width:100%;min-width:0}
+.t1-plan-quantity{display:grid;gap:5px;padding:10px;border:1px solid var(--bc-line);border-radius:9px;background:var(--bc-surface-2)}
+.t1-plan-quantity small{display:block;font-size:10px;color:var(--bc-muted);text-transform:uppercase;font-weight:650}
+.t1-plan-quantity strong{font-size:15px}
+.t1-plan-quantity p{margin:0;font-size:10px;line-height:1.45;color:var(--bc-muted)}
+#t1SavePlan{justify-self:start}
+#t1PlanSaved{font-size:10px}
+.t1-plan-setup{margin-top:14px}
+.t1-chart-stats{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:0 0 12px}
+.t1-chart-stat{display:grid;gap:5px;min-width:0;padding:9px 10px;background:var(--bc-surface);border:1px solid var(--bc-line);border-radius:9px}
+.t1-chart-stat small{font-size:9px;line-height:1.25;color:var(--bc-muted);font-weight:650;text-transform:uppercase;letter-spacing:.025em}
+.t1-chart-stat strong{font-size:13px;line-height:1.2;font-weight:700;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.t1-more-metrics{margin-top:8px;border-top:1px solid var(--bc-line);padding-top:8px}
+.t1-more-metrics summary{cursor:pointer;font-size:11px;color:var(--bc-muted);font-weight:650}
+.t1-more-metrics #metrics{margin-top:10px}
+@media(max-width:1150px) and (min-width:761px){.t1-chart-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:760px){
+ .workspace.t1-right-collapsed{display:block!important}
+ .workspace.t1-right-collapsed .panel.right{display:none!important}
+ .t1-research-open{display:inline-flex}
+ #t1RightResize{display:none}
+ .workspace[data-mobile="research"] .panel.right{position:fixed!important;left:8px;right:8px;top:auto!important;bottom:64px;height:min(70vh,620px);max-height:70vh!important;z-index:90;display:flex!important;flex-direction:column;padding:12px!important;overflow:hidden;border:1px solid var(--bc-line);border-radius:12px;background:var(--bc-surface);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+ .workspace[data-mobile="research"] .researchHeader{flex:none;padding:0 0 8px}
+ .workspace[data-mobile="research"] #researchBody{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 4px 16px}
+ .researchTabs{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+ .researchTabs button{font-size:9px!important}
+ .t1-chart-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
