@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import math
 import re
+from pathlib import Path
 import sys
 import time
 import urllib.error
@@ -127,10 +128,10 @@ def adjust(payload, records):
         raise ValueError("canonical EOD data missing")
     if payload.get("adjusted") is True:
         raise ValueError("input EOD data is already adjusted; refusing a second adjustment")
-    latest_session = max(
-        rows[-1][0] for rows in raw_data.values()
-        if isinstance(rows, list) and rows
-    )
+    all_rows = [row for rows in raw_data.values() if isinstance(rows, list) for row in rows]
+    if not all_rows:
+        raise ValueError("canonical EOD history has no price rows")
+    latest_session = max(row[0] for row in all_rows)
     events = [classify(r) for r in records if isinstance(r, dict)]
     # NSE can repeat an action across source pages. Deduplicate exact symbol/date/subject
     # matches before multiplying adjustment factors.
@@ -220,9 +221,9 @@ def adjust(payload, records):
     result["data"] = adjusted
     result["adjusted"] = bool(applied)
     result["adjustment_complete"] = not unresolved
-    result["adjustment_status"] = "complete" if applied and not unresolved else (
-        "partial" if applied else "raw_unadjusted"
-    )
+    result["adjustment_status"] = ("complete" if applied and not unresolved else
+                                   "partial" if applied else
+                                   "raw_unadjusted" if unresolved else "no_applicable_actions")
     result["adjustment_provenance"] = {
         "method": "backward-adjusted OHLCV to latest session; raw bars preserved in raw_data",
         "source": "NSE corporate-actions API",
@@ -231,6 +232,7 @@ def adjust(payload, records):
         "events_applied": applied,
         "events_unresolved": len(unresolved),
         "unresolved_events": unresolved,
+        "source_terms_status": "not_assessed",
         "as_of": latest_session,
     }
     return result
@@ -275,7 +277,7 @@ def main():
     if not actions: raise ValueError('NSE corporate-actions API returned no records; refusing to mark raw prices adjusted')
     result = adjust(payload, actions)
     result["adjustment_provenance"]["transport"] = transport
-    target_path = __import__("pathlib").Path(target)
+    target_path = Path(target)
     target_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = target_path.with_suffix(target_path.suffix + ".tmp")
     with temporary.open("w", encoding="utf-8") as handle:
