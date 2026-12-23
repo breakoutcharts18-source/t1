@@ -1228,7 +1228,7 @@
         <button type="button" class="${state.view === 'rrg' ? 'active' : ''}" data-gview="rrg">RRG</button>
         <button type="button" class="${state.view === 'matrix' ? 'active' : ''}" data-gview="matrix">Matrix</button>
         <button type="button" class="${state.view === 'sectormap' ? 'active' : ''}" data-gview="sectormap">Sector Map</button>
-        <button type="button" class="${state.view === 'breadth' ? 'active' : ''}" data-gview="breadth">Breadth ±4%</button>
+        <button type="button" class="${state.view === 'breadth' ? 'active' : ''}" data-gview="breadth">Breadth</button>
       </div>
 
       ${body}
