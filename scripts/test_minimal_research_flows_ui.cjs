@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const css=fs.readFileSync('scripts/upgrade.css','utf8');
+const hub=fs.readFileSync('scripts/research_hub.js','utf8');
+const flows=fs.readFileSync('scripts/flows_desk.js','utf8');
+const alerts=fs.readFileSync('scripts/alerts_briefing.js','utf8');
+const fii=fs.readFileSync('scripts/fii_flows.js','utf8');
+for(const marker of ['.rh-header','.bc-page .bc-tabs','.bc-page .bc-event','.bc-code-pill','@media(max-width:760px)']) assert(css.includes(marker),marker);
+for(const marker of ['Research &amp; Filings Hub','Announcements Timeline','Earnings &amp; Concalls']) assert(hub.includes(marker),marker);
+assert(flows.includes('function dealSymbolControl'));
+assert(alerts.includes('function dealSymbolControl'));
+assert(flows.includes('BSE scrip code; chart ticker crosswalk unavailable'));
+assert(alerts.includes('BSE scrip code; chart ticker crosswalk unavailable'));
+assert(fii.includes('#fiiDialog{width:min(980px'));
+assert(fii.includes('#fiiDialog .fiiDaily'));
+console.log('Minimal Research Hub and institutional flows UI checks passed.');
