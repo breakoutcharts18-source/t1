@@ -13,7 +13,7 @@ T1's NSE-backed adjusted/raw EOD history, dated exchange filings, XBRL, sharehol
 | Phase | Scope | Acceptance criteria | Status |
 |---|---|---|---|
 | 0 | Company reference and upstream release monitor | Source revision, SHA-256, freshness metadata; no unauthorized OHLCV mirroring | Merged in PR #2 |
-| 1 | StockBee-style India Breadth | Fixed INR eligibility, ±4% movers, 5D/10D ratios, 20-session ±25/±50%, 34-session ±13%, 65-session +25%, T2108, 52-week H/L, ATR extension, dated history and CSV | Implemented on feature branch; CI pending |
+| 1 | StockBee-style India Breadth | Fixed INR eligibility, ±4% movers, 5D/10D ratios, 20-session ±25/±50%, 34-session ±13%, 65-session +25%, T2108, 52-week H/L, ATR extension, dated history and CSV | Merged; production build pending |
 | 2 | Scan | Minervini, CANSLIM, IPO, Volume Breakthrough, Setup Engine and custom filters; each field source/coverage visible; missing fundamentals never treated as zero | Planned |
 | 3 | Groups, RRG and Matrix | Existing T1 engines retained; parity checks for canonical RS, group history, RRG tails, sector rollups and matrix filters | Existing baseline; parity audit pending |
 | 4 | Market Health & Exposure | Explainable 0–100 regime score with component values, data dates and unavailable-input handling | Planned |
