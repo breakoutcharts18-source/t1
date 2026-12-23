@@ -18,7 +18,7 @@ assert(finance.includes('Promoter pledge') && finance.includes('Recent announcem
 assert(finance.includes('NSE company announcements') && finance.includes('NSE shareholding-pattern filings'), 'Financial research panel is missing official source links');
 assert(hub.includes('officialQuarter') && hub.includes('quarterlyBasis') && hub.includes('Sales QoQ') && hub.includes('PAT QoQ'), 'Quarterly results must expose source basis and YoY/QoQ comparisons');
 assert(hub.includes('Annual Statements') && hub.includes('annualLoad(annualSymbol)') && hub.includes('ROCE: Not available') && hub.includes('Debt trend: Not available'), 'Annual statement coverage or explicit unavailable ratios missing');
-assert(terminal.includes('Sizing formula is not defined'), 'Quantity must remain unavailable until the sizing rule is specified');
+assert(terminal.includes('function updateQuantity()') && terminal.includes('Math.floor(risk/perShare)') && terminal.includes('₹ risk budget'), 'Risk-budget whole-share quantity calculation missing');
 assert(chart.includes('getDailyBars(){return (data[selected]||[])'), 'Daily OHLC accessor missing');
 assert(terminal.includes("['5D range'"), 'Five-session range statistic missing');
 console.log('Chart replay, daily OHLC stats, financial statements, annual trends, saved plan and concall bridge tests passed.');
