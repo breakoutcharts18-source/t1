@@ -102,7 +102,10 @@ async function loadDailyFlows(){
     const history=Array.isArray(payload.rows)?payload.rows:[];
     if(!history.length){dailyBox.append(el('p','Daily NSE FII/DII cash activity is not available yet.','fiiNote'));return;}
     const latest=history[0];
-    dailyBox.append(el('p','NSE · '+latest.date+' · '+(payload.status==='available'?'Current feed':'Stale feed')+' · ₹ crore · '+history.length+' sessions retained','fiiNote'));
+    const backfill=payload.history_backfill||{};
+    dailyBox.append(el('p','NSE · '+latest.date+' · '+(payload.status==='available'?'Current feed':'Stale feed')+' · ₹ crore · '+history.length+' sessions retained'+
+      (backfill.sessions?' · '+backfill.sessions+' historical sessions from tietiy.in (CC BY 4.0)':''),'fiiNote'));
+    if(backfill.sessions&&backfill.source)dailyBox.append(source('Historical archive · tietiy.in',backfill.source));
     dailyBox.append(table(['Date','FII net','DII net','FII buy','FII sell','DII buy','DII sell'],
       history.slice(0,10).map(x=>[x.date,colored(x.fii_net_cr),colored(x.dii_net_cr),number(x.fii_buy_cr,1),number(x.fii_sell_cr,1),number(x.dii_buy_cr,1),number(x.dii_sell_cr,1)])));
   }catch(error){dailyBox.append(el('p','Daily FII/DII cash activity unavailable. '+(error.message||''),'fiiNote'));}
