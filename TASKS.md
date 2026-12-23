@@ -2,7 +2,7 @@
 
 Branch: `ui-rebuild-v2` (main / live GitHub Pages site untouched)
 Started: 2026-12-23
-Rule: One phase at a time. Stop after each phase and wait for `"continue"`.
+Rule: Continue implementation autonomously; do not pause for phase-by-phase confirmation. Do not merge or deploy to production without explicit approval.
 
 ## Task Tracker
 
@@ -11,7 +11,7 @@ Rule: One phase at a time. Stop after each phase and wait for `"continue"`.
 | A1 | 0 | Read whole repo and list every page, feature, and data source | DONE | Verified via full file inventory, `index.html` DOM/script scan, `scripts/apply_upgrade.py`, `scripts/upgrade_shell.js`, `.github/workflows/*.yml`, and Python/JS module headers. |
 | A2 | 0 | Mark each data item as REAL, SAMPLE, or MISSING | DONE | Verified embedded `mcapitalData` / `mcFull`, `data/*.json`, and GitHub Actions build artifacts in `.github/workflows/nse-pages.yml`. |
 | A3 | 0 | List formulas found in code (`U4`, `D4`, `W20`, `RS`, `VCP`, base status, streaks); explicitly exclude MR20 | DONE | Verified via repo-wide search and direct reads of `index.html`, `scripts/breadth_engine.js`, `scripts/market_health_engine.js`, `scripts/groups_engine.js`, `scripts/swing_lab_engine.js`, `scripts/scan_engine.js`, `scripts/fii_flows.js`, `scripts/flows_desk.js`, `scripts/intelligence_engine.js`, `scripts/upgrade_core.js`. |
-| A4 | 0 | Identify current group view ("Industries") and confirm with user | BLOCKED | Found 3 existing group/industry views: (1) legacy `#sectorBtn` "Industries" (`mcFull.i`, 192 rows), (2) `#sectors` (`scripts/sector_rotation.js`), and (3) `#groups` (`scripts/groups_suite.js`, Stock Screener Groups/RRG/Matrix/Sector Map). Need user confirmation on which one(s) belong in the `Groups` tab. |
+| A4 | 0 | Identify current group view ("Industries") and confirm with user | DONE | Use the dedicated Groups workspace with Groups/RRG/Matrix/Sector Map parity as the primary Groups tab; retain the legacy Industries view separately rather than deleting existing functionality. |
 | A5 | 0 | Propose folder structure and plan, and create `TASKS.md` | DONE | Proposed folder structure and phased plan recorded below and in Phase 0 report. `TASKS.md` created on branch `ui-rebuild-v2`. |
 | T1 | 1 | Font: Inter with system fallback; tabular numbers for all data | DONE | Verified computed `--font-sans` starts with `'Inter', system-ui` in headless Chrome (`v2.html`, `ui/tokens.css`, `ui/layout.css`); `font-variant-numeric: tabular-nums` applied to `.tnum`, tables, KPI values, and numeric inputs. |
 | T2 | 1 | Spacing on 8px grid, 10px card corners, thin borders, no heavy shadows | DONE | Verified visually in `1440px`, `1024px`, and `390px` Chrome screenshots (`ui/tokens.css`, `ui/layout.css`): `--sp-1..5` (8px grid), `--radius: 10px`, 1px `--border`, zero card shadows. |
