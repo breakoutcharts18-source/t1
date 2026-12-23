@@ -55,17 +55,17 @@ jobs:
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
-      - run: python3 -m py_compile scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
+      - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
       - name: Test Stock Screener company master and release manifest importers
         run: python3 -m unittest discover -s scripts -p 'test_stock_screener_*.py'
-      - run: python3 scripts/test_nse_ingest.py
+      - run: python3 scripts/test_production_data_audit.py && python3 scripts/test_refresh_fii_dii.py && python3 scripts/test_nse_ingest.py
       - run: python3 scripts/test_refresh_live_data.py && python3 scripts/test_refresh_deals.py && python3 scripts/test_refresh_ownership_history.py
       - run: python3 scripts/test_eod.py
       - run: python3 scripts/test_nse_security_master.py
       - run: python3 scripts/test_prepare_eod.py
       - run: python3 -m py_compile scripts/concalls.py scripts/call_reader.py scripts/ai_research.py && python3 scripts/test_concalls.py && python3 scripts/test_ai_research.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs
-      - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js
+      - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js && node --check scripts/intel_desks.js
       - run: node --check scripts/build_universe_history.cjs && node --check scripts/security_universe.cjs && node --check scripts/test_security_universe.cjs && node --check scripts/test_build_universe_history.cjs && node --check scripts/build_suite_snapshots.mjs && node --check scripts/market_health_engine.js && node --check scripts/scan_engine.js && node --check scripts/breadth_engine.js && node --check scripts/market_lab_data.js && node --check scripts/groups_engine.js && node --check scripts/groups_suite.js && node --check scripts/swing_lab_engine.js && node --check scripts/swing_lab_view.js && node --check scripts/smart_tape_view.js && node --check scripts/research_note.js && node --check scripts/brokers_view.js
       - run: node scripts/test_upgrade.cjs
       - run: node scripts/test_genesis.cjs
@@ -255,8 +255,18 @@ jobs:
 
       - name: Install public BSE deal adapter
         run: |
-          python3 -m pip install --disable-pip-version-check bseindia==1.0.0 || echo '::warning::BSE adapter install unavailable.'
+          python3 -m pip install --disable-pip-version-check bseindia==1.1 || echo '::warning::BSE adapter install unavailable.'
           python3 -m pip install --disable-pip-version-check nselib || echo '::warning::nselib fallback unavailable; direct NSE endpoint remains active.'
+      - name: Restore prior daily FII DII history
+        shell: bash
+        run: |
+          mkdir -p _site/data
+          if curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/fii-dii-activity.json" --output /tmp/t1-fii-dii-activity.json; then
+            cp /tmp/t1-fii-dii-activity.json _site/data/fii-dii-activity.json
+          fi
+      - name: Refresh daily NSE FII DII cash activity
+        shell: bash
+        run: python3 -u scripts/refresh_fii_dii.py _site/data
       - name: Refresh official NSE bulk and block deal history
         shell: bash
         run: |
@@ -380,6 +390,8 @@ jobs:
           PY
           cp scripts/fii_flows.js _site/fii_flows.js
           python3 -c 'from pathlib import Path; p=Path("_site/index.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script src=\"./fii_flows.js\"></script></body></html>"))'
+      - name: Publish production data-quality manifest
+        run: python3 scripts/production_data_audit.py _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

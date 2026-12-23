@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Build a public, non-sensitive production data-quality manifest for T1."""
+from __future__ import annotations
+import datetime as dt
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
+def read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def quarter_end(day: dt.date) -> str:
+    if day.month >= 10:
+        return f"{day.year}-09-30"
+    if day.month >= 7:
+        return f"{day.year}-06-30"
+    if day.month >= 4:
+        return f"{day.year}-03-31"
+    return f"{day.year - 1}-12-31"
+
+
+def date_age(value: str, today: dt.date) -> int | None:
+    try:
+        return (today - dt.date.fromisoformat(value[:10])).days
+    except (ValueError, TypeError):
+        return None
+
+
+def dataset(status: str, **fields: Any) -> dict[str, Any]:
+    return {"status": status, **fields}
+
+
+def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
+    now = now or dt.datetime.now(IST)
+    today = now.date()
+    data = site / "data"
+    eod = site / "eod"
+    items: dict[str, Any] = {}
+
+    fundamentals = read_json(data / "live-fundamentals.json")
+    if fundamentals:
+        q_data = fundamentals.get("q") or {}
+        h_data = fundamentals.get("h") or {}
+        q_count = len(q_data)
+        h_count = len(h_data)
+        q_rows = [row for rows in q_data.values() if isinstance(rows, list) for row in rows if isinstance(row, list) and row]
+        h_rows = [row for rows in h_data.values() if isinstance(rows, list) for row in rows if isinstance(row, list) and row]
+        q_periods = sorted({str(row[0]) for row in q_rows if isinstance(row[0], str) and len(row[0]) == 10})
+        h_periods = sorted({str(row[0]) for row in h_rows if isinstance(row[0], str) and len(row[0]) == 10})
+        result_qe = str(fundamentals.get("results_qe") or "")
+        holdings_qe = str(fundamentals.get("holdings_qe") or "")
+        expected_qe = quarter_end(today)
+        errors = len(fundamentals.get("errors") or [])
+        status = "healthy"
+        notes = []
+        if not q_count or not h_count:
+            status = "partial"
+            notes.append("Quarterly results or ownership coverage is empty.")
+        if result_qe < expected_qe or holdings_qe < expected_qe:
+            status = "partial"
+            notes.append(f"Latest completed quarter expected: {expected_qe}.")
+        if errors:
+            status = "partial"
+            notes.append(f"{errors} upstream shard/period error(s).")
+        items["fundamentals"] = dataset(
+            status, source=fundamentals.get("source", "NSE XBRL"),
+            results_symbols=q_count, results_as_of=result_qe or None,
+            quarterly_records=len(q_rows), quarterly_periods=len(q_periods),
+            ownership_symbols=h_count, ownership_as_of=holdings_qe or None,
+            ownership_periods=len(h_periods),
+            pledge_symbols=len(fundamentals.get("pledge") or {}),
+            latest_filed=fundamentals.get("latest_filed") or None,
+            errors=errors, notes=notes)
+    else:
+        items["fundamentals"] = dataset("unavailable", notes=["live-fundamentals.json missing or invalid."])
+
+    events = read_json(data / "live-events.json")
+    if events:
+        ev_age = date_age(str(events.get("latest_date") or ""), today)
+        errors = len(events.get("errors") or [])
+        status = "healthy" if events.get("count", 0) and ev_age is not None and ev_age <= 7 and not errors else "partial"
+        items["corporate_events"] = dataset(
+            status, count=events.get("count", 0), latest_date=events.get("latest_date") or None,
+            age_days=ev_age, errors=errors,
+            notes=[] if status == "healthy" else ["Event feed is empty, old, or has source errors."])
+    else:
+        items["corporate_events"] = dataset("unavailable", notes=["live-events.json missing or invalid."])
+
+    calls = read_json(data / "concall-index.json")
+    if calls:
+        companies = calls.get("companies") or {}
+        rows = [call for company_calls in companies.values() if isinstance(company_calls, list)
+                for call in company_calls if isinstance(call, dict)]
+        notes_count = sum(bool(x.get("note")) for x in rows)
+        pending = sum(not bool(x.get("report")) for x in rows)
+        ai_status = (calls.get("ai_status") or {}).get("status", "unknown")
+        status = "healthy" if companies and pending == 0 and ai_status == "ready" else "partial"
+        notes = []
+        if pending:
+            notes.append(f"{pending} transcript item(s) still pending attribution/processing.")
+        if ai_status != "ready":
+            notes.append(f"Grounded AI status: {ai_status}.")
+        items["concalls"] = dataset(status, companies=len(companies), call_items=len(rows),
+                                    ai_note_links=notes_count, pending=pending,
+                                    ai_status=ai_status, checked_at=calls.get("checked"), notes=notes)
+    else:
+        items["concalls"] = dataset("unavailable", notes=["concall-index.json missing or invalid."])
+
+    daily_flows = read_json(data / "fii-dii-activity.json")
+    if daily_flows:
+        flow_age = date_age(str(daily_flows.get("latest_date") or ""), today)
+        flow_status = daily_flows.get("status")
+        status = "healthy" if flow_status == "available" and flow_age is not None and flow_age <= 7 else "stale" if flow_age is not None and flow_age > 7 else "partial" if flow_status == "stale" else "unavailable"
+        latest_row = next((x for x in (daily_flows.get("rows") or []) if x.get("date") == daily_flows.get("latest_date")), {})
+        items["institutional_flows"] = dataset(status, latest_date=daily_flows.get("latest_date"),
+            age_days=flow_age, sessions=daily_flows.get("count", 0),
+            fii_net_cr=latest_row.get("fii_net_cr"), dii_net_cr=latest_row.get("dii_net_cr"),
+            source=daily_flows.get("source"), notes=[] if status == "healthy" else ["Daily NSE FII/DII cash activity is missing or stale."])
+    else:
+        items["institutional_flows"] = dataset("unavailable", notes=["Daily NSE FII/DII cash activity file missing."])
+
+    deals = read_json(data / "live-deals.json")
+    if deals:
+        sources = deals.get("sources") or {}
+        nse = sources.get("NSE") or {}
+        bse = sources.get("BSE") or {}
+        status = "healthy" if nse.get("status", "").startswith("verified") and bse.get("status") == "verified" else "partial"
+        notes = []
+        if not nse.get("status", "").startswith("verified"):
+            notes.append("NSE bulk/block deal source is not verified.")
+        if bse.get("status") != "verified":
+            notes.append("BSE daily bulk/block deal source unavailable.")
+        items["deals"] = dataset(status, count=deals.get("count", 0),
+                                 window_start=deals.get("window_start"), window_end=deals.get("window_end"),
+                                 nse_status=nse.get("status"), nse_rows=nse.get("rows", 0),
+                                 bse_status=bse.get("status"), bse_rows=bse.get("rows", 0),
+                                 classification=deals.get("classification"), notes=notes)
+    else:
+        items["deals"] = dataset("unavailable", notes=["live-deals.json missing or invalid."])
+
+    radar = read_json(eod / "radar.json")
+    groups = read_json(eod / "groups.json")
+    breadth = read_json(eod / "breadth.json")
+    health = read_json(eod / "market-health.json")
+    scan = read_json(eod / "scan.json")
+    if radar:
+        age = date_age(str(radar.get("latest") or ""), today)
+        adj = radar.get("adjustment") or {}
+        unresolved = adj.get("unresolved_events", 0)
+        items["eod_radar"] = dataset("healthy" if age is not None and age <= 4 else "stale",
+                                     latest=radar.get("latest"), age_days=age,
+                                     symbols=radar.get("count", 0), adjusted=radar.get("adjusted"),
+                                     corporate_actions_received=adj.get("events_received"),
+                                     corporate_actions_applied=adj.get("events_applied"),
+                                     corporate_actions_unresolved=unresolved,
+                                     notes=[] if age is not None and age <= 4 else ["EOD session is older than four calendar days."])
+        if unresolved:
+            items["corporate_actions"] = dataset("partial", received=adj.get("events_received"),
+                applied=adj.get("events_applied"), unresolved=unresolved,
+                notes=["Unresolved corporate actions are excluded from adjusted-history certainty."])
+        else:
+            items["corporate_actions"] = dataset("healthy", received=adj.get("events_received"),
+                applied=adj.get("events_applied"), unresolved=0, notes=[])
+    else:
+        items["eod_radar"] = dataset("unavailable", notes=["eod/radar.json missing or invalid."])
+        items["corporate_actions"] = dataset("unavailable", notes=["Corporate-action adjustment metadata missing."])
+
+    if groups:
+        hist = groups.get("historicalUniverse") or {}
+        cov = groups.get("coverage") or {}
+        archive_sessions = hist.get("archivedSessionCount", 0)
+        matrix = groups.get("matrix") or {}
+        items["groups_rrg_matrix"] = dataset("healthy" if groups.get("latest") == (radar or {}).get("latest") else "partial",
+            latest=groups.get("latest"), groups=len(groups.get("groups") or []),
+            sectors=len(groups.get("sectors") or []), rrg_groups=len(groups.get("rrgGroups") or []),
+            matrix_symbols=matrix.get("stockCount", 0), mapped_symbols=matrix.get("mappedCount", 0),
+            archived_universe_sessions=archive_sessions,
+            archived_universe_coverage_pct=cov.get("archivedUniverseCoveragePct"),
+            notes=[])
+        items["point_in_time_universe"] = dataset("healthy" if archive_sessions >= 252 else "partial",
+            sessions=archive_sessions, first_date=hist.get("archiveFirstDate"),
+            latest_date=hist.get("archiveLatestDate"),
+            coverage_pct=cov.get("archivedUniverseCoveragePct"),
+            notes=[] if archive_sessions >= 252 else ["Point-in-time membership archive is not yet a full year; older replay can be survivorship-biased."])
+    else:
+        items["groups_rrg_matrix"] = dataset("unavailable", notes=["eod/groups.json missing or invalid."])
+        items["point_in_time_universe"] = dataset("unavailable", notes=["Universe archive metadata missing."])
+
+    if breadth:
+        items["breadth"] = dataset("healthy" if breadth.get("latest") == (radar or {}).get("latest") else "partial",
+            latest=breadth.get("latest"), sessions=len(breadth.get("history") or []),
+            universe=(breadth.get("coverage") or {}).get("universeCount"),
+            notes=[])
+    else:
+        items["breadth"] = dataset("unavailable", notes=["eod/breadth.json missing or invalid."])
+
+    if scan:
+        items["scanner"] = dataset("healthy" if scan.get("latest") == (radar or {}).get("latest") else "partial",
+            latest=scan.get("latest"), symbols=(scan.get("coverage") or {}).get("symbolsEvaluated", 0),
+            rows=len(scan.get("rows") or []), screeners=len(scan.get("screeners") or {}),
+            notes=[])
+    else:
+        items["scanner"] = dataset("unavailable", notes=["eod/scan.json missing or invalid."])
+
+    if health:
+        items["market_health"] = dataset("healthy" if health.get("latest") == (radar or {}).get("latest") else "partial",
+            latest=health.get("latest"), score=health.get("healthScore"),
+            posture=health.get("exposurePosture"), available_weight=(health.get("coverage") or {}).get("availableWeight"),
+            notes=[])
+    else:
+        items["market_health"] = dataset("unavailable", notes=["eod/market-health.json missing or invalid."])
+
+    statuses = [x.get("status") for x in items.values()]
+    overall = "healthy" if statuses and all(x == "healthy" for x in statuses) else "attention"
+    return {"schema": "t1-production-data-quality-v1", "checked_at_utc": now.astimezone(dt.timezone.utc).isoformat(),
+            "overall_status": overall, "healthy": statuses.count("healthy"),
+            "partial": statuses.count("partial"), "stale": statuses.count("stale"),
+            "unavailable": statuses.count("unavailable"), "datasets": items}
+
+
+def main(argv: list[str]) -> int:
+    site = Path(argv[1] if len(argv) > 1 else "_site")
+    payload = audit(site)
+    target = site / "data" / "data-quality.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    tmp.replace(target)
+    print("T1 production data audit:", payload["overall_status"],
+          f"healthy={payload['healthy']} partial={payload['partial']} stale={payload['stale']} unavailable={payload['unavailable']}")
+    for name, item in payload["datasets"].items():
+        print(f"  {name}: {item['status']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

@@ -1,0 +1,62 @@
+import datetime as dt
+import json
+import tempfile
+import unittest
+from pathlib import Path
+import production_data_audit as M
+
+class ProductionDataAuditTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name)
+        (self.site / "data").mkdir()
+        (self.site / "eod").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, path, value):
+        target = self.site / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(value), encoding="utf-8")
+
+    def test_reports_all_major_domains_and_partial_gaps(self):
+        self.put("data/live-fundamentals.json", {
+            "source":"NSE XBRL", "results_qe":"2026-09-30", "holdings_qe":"2026-09-30",
+            "fund_count":2, "q":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]],"BBB":[["2026-09-30"]]}, "h":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]]}, "pledge":{"AAA":[]}, "errors":[]})
+        self.put("data/live-events.json", {"count":3,"latest_date":"2026-12-23","errors":[]})
+        self.put("data/concall-index.json", {"checked":"2026-12-23","companies":{"AAA":[{"report":{},"note":"x"},{"retry":"2026-12-25"}]},
+            "ai_status":{"status":"not_configured"}})
+        self.put("data/fii-dii-activity.json", {"status":"available","latest_date":"2026-12-22","count":2,"rows":[{"date":"2026-12-22","fii_net_cr":-999.5,"dii_net_cr":2000.0}]})
+        self.put("data/live-deals.json", {"count":1,"window_start":"2025-12-23","window_end":"2026-12-23",
+            "classification":"not inferred","sources":{"NSE":{"status":"verified","rows":1},"BSE":{"status":"unavailable","rows":0}}})
+        self.put("eod/radar.json", {"latest":"2026-12-22","count":1000,"adjusted":True,
+            "adjustment":{"events_received":100,"events_applied":90,"unresolved_events":2}})
+        self.put("eod/groups.json", {"latest":"2026-12-22","groups":[1],"sectors":[1],"rrgGroups":[1],
+            "matrix":{"stockCount":10,"mappedCount":10},"historicalUniverse":{"archivedSessionCount":1},
+            "coverage":{"archivedUniverseCoveragePct":2.3}})
+        self.put("eod/breadth.json", {"latest":"2026-12-22","history":[1,2],"coverage":{"universeCount":10}})
+        self.put("eod/scan.json", {"latest":"2026-12-22","rows":[1,2],"coverage":{"symbolsEvaluated":2},"screeners":{"a":[]}})
+        self.put("eod/market-health.json", {"latest":"2026-12-22","healthScore":31,"exposurePosture":"Defensive","coverage":{"availableWeight":1}})
+        result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
+        self.assertEqual(result["schema"],"t1-production-data-quality-v1")
+        self.assertEqual(result["datasets"]["fundamentals"]["status"],"healthy")
+        self.assertEqual(result["datasets"]["fundamentals"]["quarterly_periods"],4)
+        self.assertEqual(result["datasets"]["fundamentals"]["ownership_periods"],4)
+        self.assertEqual(result["datasets"]["concalls"]["ai_status"],"not_configured")
+        self.assertEqual(result["datasets"]["deals"]["status"],"partial")
+        self.assertEqual(result["datasets"]["institutional_flows"]["status"],"healthy")
+        self.assertEqual(result["datasets"]["institutional_flows"]["fii_net_cr"],-999.5)
+        self.assertEqual(result["datasets"]["corporate_actions"]["unresolved"],2)
+        self.assertEqual(result["datasets"]["point_in_time_universe"]["status"],"partial")
+        self.assertEqual(result["datasets"]["breadth"]["sessions"],2)
+        self.assertEqual(result["overall_status"],"attention")
+
+    def test_missing_files_are_explicit_not_zero_filled(self):
+        result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
+        self.assertEqual(result["datasets"]["fundamentals"]["status"],"unavailable")
+        self.assertIn("missing", result["datasets"]["fundamentals"]["notes"][0])
+        self.assertEqual(result["datasets"]["scanner"]["status"],"unavailable")
+
+if __name__ == "__main__":
+    unittest.main()

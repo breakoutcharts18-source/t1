@@ -28,15 +28,15 @@ if(typeof module!=='undefined'&&module.exports){module.exports={ownership,mergeD
 const init=()=>{
 const header=document.querySelector('#utilityMenu .utilityItems');if(!header||document.getElementById('fiiOpen'))return;
 const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt!==undefined)x.textContent=txt;if(cls)x.className=cls;return x};
-const style=el('style');style.textContent='#fiiDialog{width:min(1100px,calc(100% - 20px));max-width:1100px;max-height:90dvh;padding:18px;background:var(--bg);color:var(--ink);border:1px solid var(--line);overflow:auto}#fiiDialog .fiiControls{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:12px 0}#fiiDialog .fiiHead{display:flex;align-items:center;justify-content:space-between;gap:8px}#fiiDialog h2{margin:0}#fiiDialog .fiiScroll{overflow:auto;max-height:55dvh}#fiiDialog table{white-space:nowrap;font-variant-numeric:tabular-nums}#fiiDialog th{position:sticky;top:0;background:var(--bg);z-index:1}#fiiDialog td:first-child{white-space:normal;min-width:140px}#fiiDialog .fiiNote{font-size:12px;color:var(--muted);line-height:1.5}#fiiDialog .fiiPos{color:var(--green);font-weight:650}#fiiDialog .fiiNeg{color:var(--red);font-weight:650}#fiiDialog input,#fiiDialog select,#fiiDialog button{background:var(--bg);color:var(--ink);border-color:var(--line)}#fiiDialog button[aria-pressed=true]{border-color:var(--green);color:var(--green);font-weight:700}#fiiDialog a{color:var(--green)}#fiiDialog .fiiDetail{margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:6px;overflow:auto}';document.head.append(style);
+const style=el('style');style.textContent='#fiiDialog{width:min(1100px,calc(100% - 20px));max-width:1100px;max-height:90dvh;padding:18px;background:var(--bg);color:var(--ink);border:1px solid var(--line);overflow:auto}#fiiDialog .fiiControls{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:12px 0}#fiiDialog .fiiHead{display:flex;align-items:center;justify-content:space-between;gap:8px}#fiiDialog h2{margin:0}#fiiDialog .fiiScroll{overflow:auto;max-height:55dvh}#fiiDialog table{white-space:nowrap;font-variant-numeric:tabular-nums}#fiiDialog th{position:sticky;top:0;background:var(--bg);z-index:1}#fiiDialog td:first-child{white-space:normal;min-width:140px}#fiiDialog .fiiNote{font-size:12px;color:var(--muted);line-height:1.5}#fiiDialog .fiiDaily{padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin:12px 0;overflow:auto}#fiiDialog .fiiDaily h3{font-size:13px;margin:0 0 6px}#fiiDialog .fiiPos{color:var(--green);font-weight:650}#fiiDialog .fiiNeg{color:var(--red);font-weight:650}#fiiDialog input,#fiiDialog select,#fiiDialog button{background:var(--bg);color:var(--ink);border-color:var(--line)}#fiiDialog button[aria-pressed=true]{border-color:var(--green);color:var(--green);font-weight:700}#fiiDialog a{color:var(--green)}#fiiDialog .fiiDetail{margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:6px;overflow:auto}';document.head.append(style);
 const open=el('button','FII & DII ownership');open.id='fiiOpen';open.type='button';header.prepend(open);
 const d=el('dialog');d.id='fiiDialog';d.setAttribute('aria-label','Quarterly institutional ownership');document.body.append(d);
 const top=el('div',undefined,'fiiHead'),close=el('button','Close');
 top.append(el('h2','Quarterly ownership'),close);close.onclick=()=>d.close();
-const controls=el('div',undefined,'fiiControls'),note=el('p',undefined,'fiiNote'),status=el('p',undefined,'fiiNote');
+const dailyBox=el('section',undefined,'fiiDaily'),controls=el('div',undefined,'fiiControls'),note=el('p',undefined,'fiiNote'),status=el('p',undefined,'fiiNote');
 const scroll=el('div',undefined,'fiiScroll'),detail=el('div',undefined,'fiiDetail'),more=el('button','Show more');
 status.setAttribute('role','status');detail.hidden=true;
-d.append(top,note,controls,status,scroll,detail);
+d.append(top,dailyBox,note,controls,status,scroll,detail);
 const search=el('input');search.placeholder='Search stock';search.setAttribute('aria-label','Search stock');
 const side=el('select');side.setAttribute('aria-label','Ownership change');
 for(const [key,text] of [['up','FII increased'],['both','FII and DII increased'],['down','FII decreased'],['all','All stocks']])side.add(new Option(text,key));
@@ -93,6 +93,20 @@ function render(){
 }
 side.onchange=search.oninput=()=>{limit=100;render()};
 more.onclick=()=>{limit+=100;render()};
+async function loadDailyFlows(){
+  dailyBox.replaceChildren(el('h3','Daily cash-market activity'));
+  try{
+    const response=await fetch('./data/fii-dii-activity.json',{cache:'no-store'});
+    if(!response.ok)throw new Error('HTTP '+response.status);
+    const payload=await response.json();
+    const history=Array.isArray(payload.rows)?payload.rows:[];
+    if(!history.length){dailyBox.append(el('p','Daily NSE FII/DII cash activity is not available yet.','fiiNote'));return;}
+    const latest=history[0];
+    dailyBox.append(el('p','NSE · '+latest.date+' · '+(payload.status==='available'?'Current feed':'Stale feed')+' · ₹ crore · '+history.length+' sessions retained','fiiNote'));
+    dailyBox.append(table(['Date','FII net','DII net','FII buy','FII sell','DII buy','DII sell'],
+      history.slice(0,10).map(x=>[x.date,colored(x.fii_net_cr),colored(x.dii_net_cr),number(x.fii_buy_cr,1),number(x.fii_sell_cr,1),number(x.dii_buy_cr,1),number(x.dii_sell_cr,1)])));
+  }catch(error){dailyBox.append(el('p','Daily FII/DII cash activity unavailable. '+(error.message||''),'fiiNote'));}
+}
 async function refresh(){
   const id=++request;
   const live=await window.filingDesk?.comparison().catch(()=>null);
@@ -126,7 +140,7 @@ open.onclick=()=>{
   if(d.open)return;
   side.value='up';search.value='';limit=100;
   controls.hidden=detail.hidden=true;more.remove();scroll.replaceChildren();note.replaceChildren();
-  status.textContent='Checking quarterly filings…';d.showModal();refresh();
+  status.textContent='Checking quarterly filings…';d.showModal();loadDailyFlows();refresh();
 };
 // Do not discard prior local imports. Keep the archive separate from filing data.
 try{
@@ -137,7 +151,7 @@ try{
     d.append(saved);
   }
 }catch{}
-setInterval(()=>{if(d.open&&!document.hidden)refresh()},3600000);
+setInterval(()=>{if(d.open&&!document.hidden){loadDailyFlows();refresh()}},3600000);
 };
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

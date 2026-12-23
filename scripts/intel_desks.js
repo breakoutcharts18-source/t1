@@ -157,7 +157,7 @@
   }
 
   /* ================= 2. Data Integrity & System Monitoring Centre (#datahealth) ================= */
-  let dhCache = { loaded: false, serverHealth: null, archiveHealth: null, picksHealth: null, errors: [] };
+  let dhCache = { loaded: false, serverHealth: null, archiveHealth: null, picksHealth: null, productionQuality: null, errors: [] };
 
   async function loadHealthFeeds(host) {
     const errs = [];
@@ -171,12 +171,13 @@
         return null;
       }
     };
-    const [sh, ah, ph] = await Promise.all([
+    const [sh, ah, ph, qa] = await Promise.all([
       getJson('./nse-health.json', 'NSE feed diagnostic'),
       getJson('./alpha/reports/data_health.json', 'Research archive gates'),
       getJson('./data/daily_picks.json', 'Daily picks status'),
+      getJson('./data/data-quality.json', 'Production data audit'),
     ]);
-    dhCache = { loaded: true, serverHealth: sh, archiveHealth: ah, picksHealth: ph, errors: errs };
+    dhCache = { loaded: true, serverHealth: sh, archiveHealth: ah, picksHealth: ph, productionQuality: qa, errors: errs };
     if (window.BCHub?.current() === 'datahealth') renderDataHealth(host);
   }
 
@@ -192,9 +193,13 @@
     const ah = dhCache.archiveHealth;
     const ph = dhCache.picksHealth?.data_health;
     const sh = dhCache.serverHealth;
+    const qa = dhCache.productionQuality;
+    const qd = qa?.datasets || {};
+    const qaBadge = x => { const status = x?.status || x?.overall_status; return status ? '<span class="bc-pill ' + (status === 'healthy' ? 'pos' : status === 'partial' || status === 'attention' || status === 'stale' ? 'warn' : 'neg') + '">' + BC.esc(status) + '</span>' : '<span class="bc-pill">Pending</span>'; };
+    const qaNote = x => (x?.notes || []).map(note => BC.esc(note)).join(' · ');
     const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'EkDost mirror' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
     const phProviderShort = ph?.provider ? String(ph.provider).split(' (')[0] : '';
-    const allOk = audit.ok && (!ah || ah.all_gates_passed);
+    const allOk = audit.ok && (!ah || ah.all_gates_passed) && !!qa && qa.overall_status === 'healthy';
     const mcBaseCount = Object.keys(mc.m || {}).length.toLocaleString('en-IN');
 
     host.innerHTML = `<div class="bc-page">
@@ -244,6 +249,14 @@
               <tr><td>Ratios Baseline</td><td><span class="bc-pill info">MCapital ${BC.esc(mc.date || '—')}</span></td><td class="muted">${mcBaseCount} cos · ROE/ROCE/D/E/P/B/MCap (not in quarterly XBRL)</td></tr>
               <tr><td>Historical Research Archive</td><td>${ah ? `<span class="bc-pill ${ah.all_gates_passed ? 'pos' : 'neg'}">Private TejHQ CAS</span>` : '<span class="bc-pill">Loading</span>'}</td><td class="muted">${ah ? `${ah.coverage?.total_sessions} sessions · ${ah.coverage?.isin_coverage_post2012_pct}% ISIN · Last ${BC.esc(ah.coverage?.last_verified_session || '—')}` : '—'}</td></tr>
               <tr><td>NSE Feed Diagnostic</td><td>${sh ? `<span class="bc-pill info">${BC.esc(sh.status || 'Checked')}</span>` : '<span class="bc-pill">See logs</span>'}</td><td class="muted">${BC.esc(sh?.checked_at || sh?.updated || 'GitHub Actions job')}</td></tr>
+              <tr><td>Production data audit</td><td>${qaBadge(qa)}</td><td class="muted">${qa ? qa.healthy + ' healthy · ' + qa.partial + ' partial · ' + qa.stale + ' stale · ' + qa.unavailable + ' unavailable · checked ' + BC.esc(qa.checked_at_utc || '—') : 'Manifest unavailable'}</td></tr>
+              <tr><td>Quarterly XBRL &amp; FII/DII ownership</td><td>${qaBadge(qd.fundamentals)}</td><td class="muted">${qd.fundamentals ? qd.fundamentals.results_symbols + ' results symbols (' + BC.esc(qd.fundamentals.results_as_of || '—') + ') · ' + qd.fundamentals.ownership_symbols + ' ownership symbols (' + BC.esc(qd.fundamentals.ownership_as_of || '—') + ') · ' + qd.fundamentals.quarterly_records + ' quarter rows across ' + qd.fundamentals.quarterly_periods + ' periods · ownership history ' + qd.fundamentals.ownership_periods + ' periods · filed ' + BC.esc(qd.fundamentals.latest_filed || '—') : '—'} ${qaNote(qd.fundamentals)}</td></tr>
+              <tr><td>Concalls &amp; AI notes</td><td>${qaBadge(qd.concalls)}</td><td class="muted">${qd.concalls ? qd.concalls.companies + ' companies · ' + qd.concalls.call_items + ' calls · ' + qd.concalls.pending + ' pending · AI ' + BC.esc(qd.concalls.ai_status || '—') : '—'} ${qaNote(qd.concalls)}</td></tr>
+              <tr><td>Bulk / block disclosures</td><td>${qaBadge(qd.deals)}</td><td class="muted">${qd.deals ? qd.deals.count + ' disclosed deals · NSE ' + BC.esc(qd.deals.nse_status || '—') + ' · BSE ' + BC.esc(qd.deals.bse_status || '—') : '—'} ${qaNote(qd.deals)}</td></tr>
+              <tr><td>Daily FII / DII cash activity</td><td>${qaBadge(qd.institutional_flows)}</td><td class="muted">${qd.institutional_flows ? 'Latest ' + BC.esc(qd.institutional_flows.latest_date || '—') + ' · FII net ₹' + (qd.institutional_flows.fii_net_cr ?? '—') + ' cr · DII net ₹' + (qd.institutional_flows.dii_net_cr ?? '—') + ' cr · ' + qd.institutional_flows.sessions + ' sessions' : '—'} ${qaNote(qd.institutional_flows)}</td></tr>
+              <tr><td>Corporate actions</td><td>${qaBadge(qd.corporate_actions)}</td><td class="muted">${qd.corporate_actions ? qd.corporate_actions.received + ' received · ' + qd.corporate_actions.applied + ' applied · ' + qd.corporate_actions.unresolved + ' unresolved' : '—'} ${qaNote(qd.corporate_actions)}</td></tr>
+              <tr><td>Scanner / Breadth / Groups</td><td>${qaBadge(qd.scanner)}</td><td class="muted">${qd.scanner ? qd.scanner.symbols + ' scanner symbols · ' + (qd.breadth?.sessions || 0) + ' breadth sessions · ' + (qd.groups_rrg_matrix?.matrix_symbols || 0) + ' Matrix stocks' : '—'}</td></tr>
+              <tr><td>Point-in-time universe</td><td>${qaBadge(qd.point_in_time_universe)}</td><td class="muted">${qd.point_in_time_universe ? qd.point_in_time_universe.sessions + ' archived sessions · ' + (qd.point_in_time_universe.coverage_pct ?? '—') + '% coverage' : '—'} ${qaNote(qd.point_in_time_universe)}</td></tr>
               <tr><td>Benchmark Indices</td><td><span class="bc-pill warn">Not bundled</span></td><td class="muted">No live Nifty/Sensex index API — never fabricated</td></tr>
             </tbody>
           </table></div>
