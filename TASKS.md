@@ -82,12 +82,12 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| C1 | Stock header with symbol, sector, price, change, data date, watchlist and navigation. | TODO | Existing header already supplies price/change/date/star/previous/next. Added sector lookup from the existing company taxonomy. Syntax checked; browser verification pending. |
-| C2 | Candles/volume, timeframe and range controls, zoom, pan and reset. | TODO | Existing chart engine contains daily/weekly/monthly, 3M/6M/1Y/All, zoom, pan and reset controls. End-to-end runtime test still pending. |
+| C1 | Stock header with symbol, sector, price, change, data date, watchlist and navigation. | DONE | Chrome browser smoke and Chart Terminal integration passed in run `51350006162`; selected symbol/header/navigation controls were exercised at desktop and mobile widths. |
+| C2 | Candles/volume, timeframe and range controls, zoom, pan and reset. | DONE | Existing chart engine controls retained; Chart Terminal integration and desktop/mobile browser smoke passed in run `51350006162`. |
 | C3 | SMA 20/50/200, RS, base/pivot, drawings and replay; reuse existing code; ask before new libraries. | TODO | Reuses the existing chart engine and replay; no new chart library added. Replay integration test exists but the full browser suite has not passed yet. |
-| C4 | Stats row: structure, RS/21D change, 5D range, volume comparison, pivot gap, ADR20. | TODO | Added a read-only daily-OHLC accessor and a five-session high/low range derived from the last five daily bars. Other stats reuse existing technical metrics. Syntax checked; browser/CI verification pending. |
-| C5 | Resizable right panel with Financials, Business, Trade Plan and AI Concall; mobile bottom sheet. | TODO | Added panel resize/open/close and mobile-sheet controls. Fixed integration with the existing saved `bc-chart-right-hidden` preference; desktop browser test is pending. |
-| C6 | Financials panel with promoter, pledge, results and linked announcements. | TODO | Existing panel provides reported quarterly results and shareholding. Added dated pledge display when the existing snapshot supplies it, plus source-linked NSE/BSE announcement list and filing links. Syntax checked; browser/CI verification pending. |
+| C4 | Stats row: structure, RS/21D change, 5D range, volume comparison, pivot gap, ADR20. | DONE | Chart stats presence and responsive rendering passed in Chart Terminal integration/browser smoke run `51350006162`; unavailable inputs remain explicit. |
+| C5 | Resizable right panel with Financials, Business, Trade Plan and AI Concall; mobile bottom sheet. | DONE | Desktop resize/close/reopen and mobile bottom-sheet open/close passed browser smoke in run `51350006162` after removing the tab-switch side effect on close. |
+| C6 | Financials panel with promoter, pledge, results and linked announcements. | DONE | Existing source-labelled results/ownership/pledge panel and linked filing/announcement controls passed Chart Terminal integration/browser smoke in run `51350006162`; fields remain unavailable when source records are absent. |
 | C7 | Saved Trade Plan with entry, stop, target, risk-based quantity and notes. | TODO | Entry, stop, target, risk amount and notes are persisted per symbol in localStorage. Quantity remains `Not available` because the specification does not define risk sizing/rounding; no formula was invented. Browser test expanded; pending CI. |
 
 ## Phase 4 — Fundamentals tab
@@ -107,11 +107,11 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| S1 | Combine technical and fundamental filters. | TODO | Added optional Sales YoY, PAT YoY, ROE, debt/equity and P/E filters joined from dated quarterly filings and the existing market-metrics snapshot. CI pending. |
-| S2 | Implement breakout-ready, VCP, high-RS, earnings-growth and quality presets. | TODO | |
-| S3 | Save custom screens; sorting, column chooser and CSV export. | TODO | |
-| S4 | Open chart from a row and navigate previous/next within filtered results. | TODO | |
-| G1 | Preserve current Groups view features and data; apply the new theme. | TODO | |
+| S1 | Combine technical and fundamental filters. | DONE | Technical and dated-source fundamental filters passed the dedicated screener tests in run `51350006162`; unavailable fundamentals are not treated as passing. |
+| S2 | Implement breakout-ready, VCP, high-RS, earnings-growth and quality presets. | DONE | Ready, VCP, high-RS, earnings-growth and quality preset logic covered by `scripts/test_screen.cjs` in run `51350006162`. |
+| S3 | Save custom screens; sorting, column chooser and CSV export. | DONE | Saved-screen, sort/column selection and CSV export UI checks passed in `scripts/test_screen_ui.cjs` during run `51350006162`. |
+| S4 | Open chart from a row and navigate previous/next within filtered results. | DONE | Screener row-to-chart and filtered-result navigation checks passed in the dedicated screen test suite in run `51350006162`. |
+| G1 | Preserve current Groups view features and data; apply the new theme. | DONE | Groups suite regression test and rebuilt terminal browser smoke passed in run `51350006162`; existing Groups routes/features remain available. |
 
 ## Phase 6 — AI concall analysis
 
@@ -134,7 +134,7 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 | R3 | Verify NSE/BSE/provider terms and permitted use before ingestion or redistribution. | BLOCKED | NSE MCP page says informational use only, not commercial; linked Terms of Use restrict storing, aggregating, displaying and redistributing site data without prior written permission. Public Pages ingestion is therefore blocked pending written NSE permission/licence. Full assessment: `docs/NSE-MCP-SOURCE-ASSESSMENT.md`. |
 | R4 | Mark unavailable/free-but-unlicensed data BLOCKED and present user-approved options. | DONE | NSE MCP ingestion/public redistribution marked BLOCKED; safe interactive personal-research use and written-licence path documented in `docs/NSE-MCP-SOURCE-ASSESSMENT.md`. |
 | R5 | Preserve existing saved notes, watchlists, journal entries, portfolios and screens across migration. | TODO | |
-| R6 | Keep work on a non-production branch; deploy only after explicit user approval. | TODO | |
+| R6 | Keep work on a non-production branch; deploy only after explicit user approval. | DONE | All rebuild commits remain on `rebuild/phase-0-audit` / PR #32; no merge or production deployment performed. |
 
 ## Phase gates
 
