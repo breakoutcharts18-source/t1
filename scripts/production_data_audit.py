@@ -48,8 +48,14 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
 
     fundamentals = read_json(data / "live-fundamentals.json")
     if fundamentals:
-        q_count = len(fundamentals.get("q") or {})
-        h_count = len(fundamentals.get("h") or {})
+        q_data = fundamentals.get("q") or {}
+        h_data = fundamentals.get("h") or {}
+        q_count = len(q_data)
+        h_count = len(h_data)
+        q_rows = [row for rows in q_data.values() if isinstance(rows, list) for row in rows if isinstance(row, list) and row]
+        h_rows = [row for rows in h_data.values() if isinstance(rows, list) for row in rows if isinstance(row, list) and row]
+        q_periods = sorted({str(row[0]) for row in q_rows if isinstance(row[0], str) and len(row[0]) == 10})
+        h_periods = sorted({str(row[0]) for row in h_rows if isinstance(row[0], str) and len(row[0]) == 10})
         result_qe = str(fundamentals.get("results_qe") or "")
         holdings_qe = str(fundamentals.get("holdings_qe") or "")
         expected_qe = quarter_end(today)
@@ -68,7 +74,9 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["fundamentals"] = dataset(
             status, source=fundamentals.get("source", "NSE XBRL"),
             results_symbols=q_count, results_as_of=result_qe or None,
+            quarterly_records=len(q_rows), quarterly_periods=len(q_periods),
             ownership_symbols=h_count, ownership_as_of=holdings_qe or None,
+            ownership_periods=len(h_periods),
             pledge_symbols=len(fundamentals.get("pledge") or {}),
             latest_filed=fundamentals.get("latest_filed") or None,
             errors=errors, notes=notes)
