@@ -10,6 +10,9 @@ const hub = read('research_hub.js');
 for (const token of ['xReplay', 'function replayDialog', 'window.T1ChartDesk', 'exitReplay', 'getDailyBars']) {
   assert(chart.includes(token), 'Chart replay missing ' + token);
 }
+for (const token of ['lens:[20,50,200]', 'function drawings()', 'data-tool="level"', 'data-tool="line"', 'data-tool="box"', 'xRS', 'xPivot']) {
+  assert(chart.includes(token), 'Chart study/drawing control missing ' + token);
+}
 for (const token of ['t1ChartSector','t1ChartStats','t1RightResize','researchConcall','t1SavePlan','t1-trade-plan-v1','Not available']) {
   assert(terminal.includes(token), 'Chart terminal integration missing ' + token);
 }
