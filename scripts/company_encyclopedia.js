@@ -302,7 +302,7 @@
               statements
             };
           }).sort((a,b)=>a.year-b.year);
-          if (rows.some(row => !row.flagged && ([row.revenue,row.profit,row.pbt,row.assets,row.equity,row.cfo,row.eps].some(Number.isFinite) || Object.values(row.statements).some(Number.isFinite)))) {
+          if (rows.some(row => !row.flagged && ([row.revenue,row.profit,row.statements?.profit_before_tax,row.assets,row.equity,row.cfo,row.eps].some(Number.isFinite) || Object.values(row.statements).some(Number.isFinite)))) {
             choices.push({basis,rows,kind:d.kind,quality:Array.isArray(b.cal)?b.cal:[]});
           }
         }
