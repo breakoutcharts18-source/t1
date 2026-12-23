@@ -1,6 +1,5 @@
 """Index links to third-party published concall summaries; T1 does not generate summaries."""
 import datetime as dt
-import html
 import json
 from pathlib import Path
 import re
@@ -55,22 +54,6 @@ def build_index(directory,library,today,upstream_rev):
         if not old or old['date']<row['date'] or (old['date']==row['date'] and path):by_period[period]=row
     return {s:sorted(groups.values(),key=lambda r:r['date'],reverse=True)[:12] for s,groups in mapped.items()}
 
-def issuer_docs(sym):
-    url,fallback=PAGES[sym]
-    found=dict(fallback)
-    try:
-        if not allowed(url):return found
-        doc=html.unescape(get(url,4_000_000).decode('utf-8','replace'))
-        for link,label in re.findall(r'<a\b[^>]*?href=["\x27]([^"\x27]+)["\x27][^>]*>(.{0,600}?)</a>',doc,re.I|re.S):
-            loc=urllib.parse.urljoin(url,link)
-            if not loc.startswith(url.split('/')[0]+'//'+url.split('/')[2]+'/wp-content/uploads/') or not loc.lower().endswith('.pdf'):continue
-            title=re.sub(r'[^a-z0-9]','',(link+' '+label).lower())
-            if 'transcript' not in title or 'agm' in title:continue
-            m=re.search(r'q([1-4])fy(?:20)?(\d\d)',title)
-            if m:found.setdefault('Q'+m[1]+' FY'+m[2],loc)
-    except Exception as e:print('Issuer index',sym,type(e).__name__)
-    return found
-
 def get_catalog(today):
     sha=json.loads(get('https://api.github.com/repos/'+UPSTREAM+'/branches/data',4_000_000))['commit']['sha']
     if not re.fullmatch('[0-9a-f]{40}',sha):raise ValueError('Unexpected revision')
@@ -79,23 +62,6 @@ def get_catalog(today):
     items=build_index(directory,json.loads(get(root+'library.json',18_000_000,20)),today,sha)
     if len(items)<500:raise ValueError('Short source')
     return sha,items
-
-def evidence(sym,item,pdf):
-    raw=get(pdf)
-    text=read_pdf(raw)
-    intro=re.sub('[^a-z0-9]','',text[:12000].lower())
-    # Do not join a PDF to a ticker merely on filename or a text keyword.
-    if (item['code'] not in intro and re.sub('[^a-z0-9]','',sym.lower()) not in intro) or 'transcript' not in intro:
-        raise ValueError('Issuer or transcript mismatch')
-    p=item['period']
-    fy=int(p[-2:])
-    pattern=p[:2].lower()+r'(?:and)?(?:h[12]|9m|fy)?(?:fy)?(?:20)?(?:'+str(fy-1)+r')?'+p[-2:]
-    if not re.search(pattern,intro):
-        raise ValueError('Call period mismatch')
-    result=interpret(text,item['date'])
-    if not result['evidence']:raise ValueError('No attributable evidence')
-    result.update({'file':item['file'],'date':item['date'],'pdf':pdf,'sha':hashlib.sha256(raw).hexdigest(),'version':VER})
-    return result
 
 def previous():
     try:
