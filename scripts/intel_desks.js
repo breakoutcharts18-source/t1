@@ -196,10 +196,10 @@
     const qa = dhCache.productionQuality;
     const qd = qa?.datasets || {};
     const qaBadge = x => x ? '<span class="bc-pill ' + (x.status === 'healthy' ? 'pos' : x.status === 'partial' || x.status === 'stale' ? 'warn' : 'neg') + '">' + BC.esc(x.status) + '</span>' : '<span class="bc-pill">Pending</span>';
-    const qaNote = x => (x?.notes || []).map(BC.esc).join(' · ');
+    const qaNote = x => (x?.notes || []).map(note => BC.esc(note)).join(' · ');
     const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'EkDost mirror' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
     const phProviderShort = ph?.provider ? String(ph.provider).split(' (')[0] : '';
-    const allOk = audit.ok && (!ah || ah.all_gates_passed) && (!qa || qa.overall_status === 'healthy');
+    const allOk = audit.ok && (!ah || ah.all_gates_passed) && !!qa && qa.overall_status === 'healthy';
     const mcBaseCount = Object.keys(mc.m || {}).length.toLocaleString('en-IN');
 
     host.innerHTML = `<div class="bc-page">
