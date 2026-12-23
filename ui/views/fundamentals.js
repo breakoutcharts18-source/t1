@@ -424,7 +424,7 @@
       return;
     }
 
-    // F7 Docs, Concalls & AI Concall Analysis (I3–I6)
+    // F7 Docs, Concalls & Published Summaries (I3–I6)
     if (activeSub === 'docs') {
       const nseUrl = `https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol=${encodeURIComponent(b.symbol)}`;
       const bseUrl = `https://www.bseindia.com/stock-share-price/${encodeURIComponent(b.symbol)}/`;
