@@ -161,7 +161,7 @@ const ChartDesk=(()=>{
       },650);
     };
     $('xReplayExit').onclick=()=>{dialog.close();exitReplay(true);};
-    dialog.addEventListener('close',()=>{stopReplayTimer();},{once:true});
+    dialog.addEventListener('close',()=>{stopReplayTimer();if(replayState)exitReplay(true);},{once:true});
   }
   function reset(){
     exitReplay(false);
