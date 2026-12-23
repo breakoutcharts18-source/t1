@@ -56,8 +56,10 @@ function updateHistory(radar,index){
   return next;
 }
 function chooseHistory(radar,index){
+  if(!radar?.latest||!Array.isArray(radar.metrics))throw new TypeError('Dated radar metrics are required');
+  if(index&&index.schema!=='t1-india-universe-history-v1')throw new Error('Unknown universe history schema');
   const latest=index?.latest||index?.firstDate||'';
-  if(latest&&String(radar?.latest||'')<String(latest))return {index:JSON.parse(JSON.stringify(index)),preserved:true};
+  if(latest&&String(radar.latest)<String(latest))return {index:JSON.parse(JSON.stringify(index)),preserved:true};
   return {index:updateHistory(radar,index),preserved:false};
 }
 function toUniverseMap(index){
