@@ -95,6 +95,11 @@ assert.equal(full.groups[0].name, 'Alpha');
 assert.equal(full.groups[0].rank, 1);
 assert.equal(full.groups[1].name, 'Beta');
 assert(full.rrgGroups.length === 2, 'Both groups should produce RRG series');
+assert(full.sectors.length === 2, 'Both sectors should be ranked');
+for (const sector of full.sectors) {
+  assert.deepEqual(Object.keys(sector.rankChanges).sort(), ['1m', '1w', '3m', '6m']);
+  assert.equal(sector.rank_change_1w, sector.rankChanges['1w']);
+}
 assert(full.breadthAttr.length > 0 && full.breadthAttr[0].totalUp >= 2 && full.breadthAttr[0].totalDown >= 2, 'Breadth ±4% attribution counts');
 
 // 6. Verify circle packing produces finite non-overlapping bounds inside 0..100
