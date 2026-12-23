@@ -42,6 +42,8 @@ function buildAdjustmentGuard(input) {
   return {
     status,
     complete,
+    received,
+    unique,
     applied,
     unresolvedCount: unresolved.length,
     unresolvedSymbols: [...excluded].sort(),
