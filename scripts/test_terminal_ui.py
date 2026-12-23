@@ -323,7 +323,7 @@ smoke = r"""
        resizeHandle.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1,clientX:handleX-36}));
        const afterWidth=rightPanel.getBoundingClientRect().width,afterCols=getComputedStyle(document.querySelector('.workspace')).gridTemplateColumns;
        check(afterWidth>beforeWidth+10&&afterCols!==beforeCols,'Research panel did not resize: '+beforeWidth+'→'+afterWidth+'; '+beforeCols+'→'+afterCols+'; var='+document.querySelector('.workspace').style.getPropertyValue('--t1-right-width')+'; display='+getComputedStyle(rightPanel).display+'; hidden='+rightPanel.hidden+'; wsClass='+document.querySelector('.workspace').className+'; mobile='+document.querySelector('.workspace').dataset.mobile);
-       click('t1RightClose');check(document.querySelector('.workspace').classList.contains('t1-right-collapsed')||document.querySelector('.workspace').classList.contains('bc-hide-right'),'Desktop research panel did not close; class='+document.querySelector('.workspace').className+' width='+innerWidth+' display='+getComputedStyle(rightPanel).display);
+       click('t1RightClose');await until(()=>document.querySelector('.workspace').classList.contains('t1-right-collapsed')||document.querySelector('.workspace').classList.contains('bc-hide-right'),'Desktop research panel did not close; class='+document.querySelector('.workspace').className+' width='+innerWidth+' display='+getComputedStyle(rightPanel).display);
        click('t1RightOpen');check(!document.querySelector('.workspace').classList.contains('t1-right-collapsed'),'Desktop research panel did not reopen');
        await checkRecovery();return;
      }
