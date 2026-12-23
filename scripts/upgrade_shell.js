@@ -445,7 +445,7 @@
       updateActiveButtons();
       renderCtxBar();
       if (clearHash && ROUTES.includes(location.hash.slice(1))) {
-        try { history.pushState({ bcRoute: 'scan' }, '', location.pathname + location.search); } catch {}
+        try { history.pushState({ bcRoute: 'scan' }, '', location.pathname + location.search + '#scan'); } catch {}
       }
       if (typeof draw === 'function') setTimeout(() => draw(), 20);
     }
