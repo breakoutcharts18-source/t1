@@ -608,7 +608,7 @@
       // Reuse the same seven-horizon balanced RS calculation as the current
       // snapshot. Historical points are anchored to an exact exchange session;
       // a missing symbol bar is excluded instead of shifting its calendar.
-      const { rsMap: histRs } = computeBalancedRS(stockRecords, seriesBySym, sh, dt);
+      const { rsMap: histRs } = computeBalancedRS(stockRecords, seriesBySym, 0, dt);
       const grpScores = [];
       for (const g of groups) {
         const vals = g.members.map(m => histRs.get(m.symbol)).filter(finite);
