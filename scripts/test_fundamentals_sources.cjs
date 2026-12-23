@@ -64,11 +64,12 @@ malformed.b.consolidated.k.equity = [500, 600];
 malformed.b.consolidated.k.cfo = [20, 25];
 malformed.b.consolidated.k.eps = [1, 1.2];
 malformed.b.consolidated.x = {};
+malformed.b.standalone = { k: {}, x: {}, o: [] };
 assert.equal(normalize(malformed, 'TESTCO'), null, 'misaligned source arrays must not be joined by index');
 
 const ui = fs.readFileSync(path.join(__dirname, '../ui/views/fundamentals.js'), 'utf8');
 assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
 assert.ok(ui.includes('meta.sourceUrl'), 'annual source URL must be displayed');
-assert.ok(ui.includes('Total borrowings (current + non-current'), 'derived debt chart must be labelled');
+assert.ok(ui.includes('Total Borrowings (current + non-current'), 'derived debt chart must be labelled');
 
 console.log('Fundamentals source adapter: schema, basis, flags, nulls, attribution and malformed arrays passed.');
