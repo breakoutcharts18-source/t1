@@ -338,11 +338,11 @@ smoke = r"""
    document.querySelector('[data-research="trade"]').click();
    await until(()=>$('researchNotes')&&!$('researchNotes').hidden,'Trade Plan tab did not open');
    check($('t1Target')&&$('t1RiskAmount')&&$('t1Quantity')?.textContent==='Not available','Trade Plan fields or explicit quantity state missing');
-   $('t1Target').value='125';$('t1RiskAmount').value='1000';
+   $('entry').value='100';$('stop').value='95';$('notes').value='Test plan note';$('t1Target').value='125';$('t1RiskAmount').value='1000';
    click('t1SavePlan');
    const planKey='t1-trade-plan-v1:'+encodeURIComponent($('symbol').textContent.trim());
    const savedPlan=JSON.parse(localStorage.getItem(planKey)||'null');
-   check(savedPlan?.target==='125'&&savedPlan?.riskAmount==='1000','Trade Plan was not saved per symbol');
+   check(savedPlan?.entry==='100'&&savedPlan?.stop==='95'&&savedPlan?.target==='125'&&savedPlan?.riskAmount==='1000'&&savedPlan?.notes==='Test plan note','Trade Plan fields were not saved per symbol');
    document.querySelector('[data-research="concall"]').click();
    await until(()=>!$('researchConcall').hidden,'AI Concall tab did not open');
    await until(()=>includes('researchConcall','Not available')||includes('researchConcall','Transcript'),'Concall panel did not resolve to an explicit availability state');
