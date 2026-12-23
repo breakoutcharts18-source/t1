@@ -4,6 +4,9 @@
   const BC = window.BC;
   const SCREENS_KEY = 'breakouts-custom-screens-v1';
   const ALERTS_KEY = 'breakouts-alerts-v1';
+  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below', 'near_52w_high', 'near_52w_low', 'adx_above', 'mfi_below', 'ext_atr_above']);
+  const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
+  const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
 
   const BUILTIN_SCREENS = [
     { id: 'builtin-vcp', name: 'High-RS Tight Coils', builtin: true, rule: { minRS: 75, minTurn: 2, maxNear: 15, maxADR: 6, above50: true, above200: true, setup: 'all', fii: '' } },
@@ -34,6 +37,7 @@
 
   function evaluateExtendedAlert(a, snap, sMap) {
     if (a.snoozed) return { triggered: false, note: 'Snoozed' };
+    if (THRESHOLD_TYPES.has(a.type) && !hasNumeric(a.value)) return { triggered: false, note: 'Missing numeric threshold' };
     const baseTypes = new Set(['price_above', 'price_below', 'pivot_cross', 'rs_above', 'vol_above', 'screen']);
     if (baseTypes.has(a.type)) return BC.evaluateAlert(a, snap.metricsMap, sMap);
     const m = snap.metricsMap.get(a.symbol);
@@ -41,7 +45,7 @@
     if (a.watchOnly && !snap.watchlist.has(a.symbol)) return { triggered: false, note: 'Not in watchlist' };
     const I = window.BCIntel;
     const ind = I?.indicatorSnapshot ? I.indicatorSnapshot(snap.series(a.symbol)) : null;
-    const th = Number(a.value);
+    const th = hasNumeric(a.value) ? Number(a.value) : null;
     if (a.type === 'breakdown_20d') {
       const ok = ind && BC.finite(ind.lo20Prev) && m.close < ind.lo20Prev;
       return { triggered: !!ok, note: ind && BC.finite(ind.lo20Prev) ? `Close ₹${BC.fmt(m.close, 2)} vs 20D low ₹${BC.fmt(ind.lo20Prev, 2)}` : 'Need ≥21 bars' };
@@ -53,15 +57,15 @@
     if (a.type === 'macd_bear') return { triggered: ind?.macd?.cross === 'bearish', note: `MACD cross: ${ind?.macd?.cross || 'none'} (hist ${BC.fmtSigned(ind?.macd?.hist, 2)})` };
     if (a.type === 'ma_cross_up') return { triggered: ind?.cross20_50 === 'bullish', note: `SMA 20/50 cross: ${ind?.cross20_50 || 'none'}` };
     if (a.type === 'ma_cross_dn') return { triggered: ind?.cross20_50 === 'bearish', note: `SMA 20/50 cross: ${ind?.cross20_50 || 'none'}` };
-    if (a.type === 'near_52w_high') return { triggered: !!(ind && BC.finite(ind.off52Hi) && ind.off52Hi >= -Math.abs(th || 5)), note: `${BC.fmtSigned(ind?.off52Hi, 1, '%')} from 52W high` };
-    if (a.type === 'near_52w_low') return { triggered: !!(ind && BC.finite(ind.off52Lo) && ind.off52Lo <= Math.abs(th || 5)), note: `${BC.fmtSigned(ind?.off52Lo, 1, '%')} above 52W low` };
+    if (a.type === 'near_52w_high') return { triggered: !!(ind && BC.finite(ind.off52Hi) && ind.off52Hi >= -Math.abs(th)), note: `${BC.fmtSigned(ind?.off52Hi, 1, '%')} from 52W high` };
+    if (a.type === 'near_52w_low') return { triggered: !!(ind && BC.finite(ind.off52Lo) && ind.off52Lo <= Math.abs(th)), note: `${BC.fmtSigned(ind?.off52Lo, 1, '%')} above 52W low` };
     if (a.type === 'squeeze_on') return { triggered: !!ind?.squeeze?.on, note: ind?.squeeze?.on ? `BB/KC Squeeze active (${ind.squeeze.bars}d)` : 'No active squeeze' };
     if (a.type === 'squeeze_release') return { triggered: !!ind?.squeeze?.released, note: ind?.squeeze?.released ? `Squeeze fired (mom ${BC.fmtSigned(ind.squeeze.mom, 2)})` : 'No squeeze release today' };
     if (a.type === 'pocket_pivot') return { triggered: !!ind?.pocketPivot?.fired, note: ind?.pocketPivot?.fired ? `Pocket Pivot (${BC.fmt(ind.pocketPivot.ratioVsMaxDown, 2)}× max down vol)` : 'No pocket pivot today' };
-    if (a.type === 'adx_above') return { triggered: !!(ind?.adx && BC.finite(ind.adx.adx) && ind.adx.adx >= (th || 25)), note: `ADX(14) ${BC.fmt(ind?.adx?.adx, 1)} (${ind?.adx?.trendBias || 'neutral'})` };
-    if (a.type === 'mfi_below') return { triggered: !!(ind && BC.finite(ind.mfi14) && ind.mfi14 <= (th || 25)), note: `MFI(14) ${BC.fmt(ind?.mfi14, 1)} (≤ ${th || 25})` };
+    if (a.type === 'adx_above') return { triggered: !!(ind?.adx && BC.finite(ind.adx.adx) && ind.adx.adx >= th), note: `ADX(14) ${BC.fmt(ind?.adx?.adx, 1)} (${ind?.adx?.trendBias || 'neutral'})` };
+    if (a.type === 'mfi_below') return { triggered: !!(ind && BC.finite(ind.mfi14) && ind.mfi14 <= th), note: `MFI(14) ${BC.fmt(ind?.mfi14, 1)} (≤ ${th || 25})` };
     if (a.type === 'obv_60d_div') return { triggered: !!ind?.obvM?.bullDiv, note: ind?.obvM?.bullDiv ? 'OBV at 60D high ahead of price' : 'No OBV 60D divergence' };
-    if (a.type === 'ext_atr_above') return { triggered: !!(ind && BC.finite(ind.extSma50Atr) && ind.extSma50Atr >= (th || 3.5)), note: `Ext vs SMA50: ${BC.fmtSigned(ind?.extSma50Atr, 2, ' ATR')}` };
+    if (a.type === 'ext_atr_above') return { triggered: !!(ind && BC.finite(ind.extSma50Atr) && ind.extSma50Atr >= th), note: `Ext vs SMA50: ${BC.fmtSigned(ind?.extSma50Atr, 2, ' ATR')}` };
     return { triggered: false, note: 'Unsupported rule' };
   }
 
@@ -127,15 +131,15 @@
     const laggingSectors = [...snap.sectors].reverse().slice(0, 3);
     const candidates = [...snap.active]
       .filter(x => !x.stale && !x.failed && !x.excluded && (x.vcp || x.ready || x.triggered || (x.rs >= 85 && x.near >= -12)))
-      .sort((a, b) => (b.score || 0) - (a.score || 0) || (b.rs || 0) - (a.rs || 0))
+      .sort((a, b) => sortNumber(b.score) - sortNumber(a.score) || sortNumber(b.rs) - sortNumber(a.rs))
       .slice(0, 12);
     const failedList = [...snap.active]
       .filter(x => !x.stale && !x.excluded && x.failed)
-      .sort((a, b) => (b.rs || 0) - (a.rs || 0))
+      .sort((a, b) => sortNumber(b.rs) - sortNumber(a.rs))
       .slice(0, 6);
     const eventsData = BC.getModule('hub')?.loadEvents?.().events || [];
     const notableEvents = eventsData
-      .filter(e => e.tags.includes('order_win') || e.tags.includes('capacity_expansion') || snap.watchlist.has(e.symbol))
+      .filter(e => (Array.isArray(e.tags) && (e.tags.includes('order_win') || e.tags.includes('capacity_expansion'))) || snap.watchlist.has(e.symbol))
       .slice(0, 6);
     const deals = (BC.getModule('flows')?.getAllDeals?.() || []).slice(0, 5);
     const regCls = snap.breadth.regime === 'Broad strength' ? 'pos' : snap.breadth.regime === 'Weak breadth' ? 'neg' : 'warn';
@@ -166,12 +170,12 @@
           <div class="bc-kpi"><small>Above 20 DMA</small><strong>${BC.fmt(snap.breadth.above20, 0)}%</strong><span>Short-term thrust</span></div>
           <div class="bc-kpi"><small>Above 50 DMA</small><strong>${BC.fmt(snap.breadth.above50, 0)}%</strong><span>Swing trend health</span></div>
           <div class="bc-kpi"><small>Above 200 DMA</small><strong>${BC.fmt(snap.breadth.above200, 0)}%</strong><span>Primary regime</span></div>
-          <div class="bc-kpi"><small>52W Highs vs Drawdowns</small><strong>${snap.breadth.highs} / ${snap.breadth.lows}</strong><span>≤2% off hi vs ≥30% down</span></div>
+          <div class="bc-kpi"><small>52W Highs vs Drawdowns</small><strong>${BC.fmt(snap.breadth.highs, 0)} / ${BC.fmt(snap.breadth.lows, 0)}</strong><span>≤2% off hi vs ≥30% down</span></div>
           <div class="bc-kpi"><small>Median 21D Return</small><strong class="${BC.clsSign(snap.universe.med21)}">${BC.fmtSigned(snap.universe.med21, 1, '%')}</strong><span>5D: ${BC.fmtSigned(snap.universe.med5, 1, '%')}</span></div>
         </div>
         <div style="margin-top:12px">
           <div style="display:flex;justify-content:space-between;font-size:11.6px;color:var(--bc-muted)"><span>Highs (${snap.breadth.highs})</span><span>50 DMA Breadth ${BC.fmt(snap.breadth.above50, 0)}%</span><span>≥30% off high (${snap.breadth.lows})</span></div>
-          <div class="bc-breadth-meter"><div class="pos" style="width:${Math.round(snap.breadth.above50 || 0)}%"></div><div class="neg" style="width:${Math.max(0, 100 - Math.round(snap.breadth.above50 || 0))}%"></div></div>
+          ${hasNumeric(snap.breadth.above50) ? `<div class="bc-breadth-meter"><div class="pos" style="width:${Math.max(0,Math.min(100,Number(snap.breadth.above50)))}%"></div><div class="neg" style="width:${100-Math.max(0,Math.min(100,Number(snap.breadth.above50)))}%"></div></div>` : '<div class="bc-note">50 DMA breadth unavailable</div>'}
         </div>
       </section>
 
@@ -464,6 +468,7 @@
         const sym = host.querySelector('#alSym').value.trim().toUpperCase();
         const val = host.querySelector('#alVal').value;
         if (!sym) return;
+        if (THRESHOLD_TYPES.has(type) && !hasNumeric(val)) { BC.toast('Enter a valid numeric threshold'); return; }
         list.push({ id: 'al-' + Date.now(), type, symbol: sym, value: noValTypes.has(type) ? '' : val, watchOnly, snoozed: false });
       }
       saveAlerts(list); window.BCHub?.updateBadge(); BC.toast('Alert created'); renderAlertsDesk(host);
