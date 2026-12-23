@@ -25,8 +25,9 @@ class ProductionDataAuditTests(unittest.TestCase):
             "source":"NSE XBRL", "results_qe":"2026-09-30", "holdings_qe":"2026-09-30",
             "fund_count":2, "q":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]],"BBB":[["2026-09-30"]]}, "h":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]]}, "pledge":{"AAA":[]}, "errors":[]})
         self.put("data/live-events.json", {"count":3,"latest_date":"2026-12-23","errors":[]})
-        self.put("data/concall-index.json", {"checked":"2026-12-23","companies":{"AAA":[{"report":{},"note":"x"},{"retry":"2026-12-25"}]},
-            "ai_status":{"status":"not_configured"}})
+        self.put("data/concall-index.json", {"checked":"2026-12-23","summary_mode":"external_published_only",
+            "companies":{"AAA":[{"note":"x","note_url":"https://github.com/prasoonvj-del/concalls/blob/"+("a"*40)+"/summaries/AAA.md"},{"file":"b"*36+".pdf","code":"123456"}]},
+            "ai_status":{"status":"not_used"}})
         self.put("data/fii-dii-activity.json", {"status":"available","latest_date":"2026-12-22","count":2,"rows":[{"date":"2026-12-22","fii_net_cr":-999.5,"dii_net_cr":2000.0}]})
         self.put("data/live-deals.json", {"count":1,"window_start":"2025-12-23","window_end":"2026-12-23",
             "classification":"not inferred","sources":{"NSE":{"status":"verified","rows":1},"BSE":{"status":"unavailable","rows":0}}})
@@ -43,7 +44,10 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["fundamentals"]["status"],"healthy")
         self.assertEqual(result["datasets"]["fundamentals"]["quarterly_periods"],4)
         self.assertEqual(result["datasets"]["fundamentals"]["ownership_periods"],4)
-        self.assertEqual(result["datasets"]["concalls"]["ai_status"],"not_configured")
+        self.assertEqual(result["datasets"]["concalls"]["ai_status"],"not_used")
+        self.assertEqual(result["datasets"]["concalls"]["published_summary_links"],1)
+        self.assertEqual(result["datasets"]["concalls"]["unlinked_call_items"],1)
+        self.assertEqual(result["datasets"]["concalls"]["summary_mode"],"external_published_only")
         self.assertEqual(result["datasets"]["deals"]["status"],"partial")
         self.assertEqual(result["datasets"]["institutional_flows"]["status"],"healthy")
         self.assertEqual(result["datasets"]["institutional_flows"]["fii_net_cr"],-999.5)
