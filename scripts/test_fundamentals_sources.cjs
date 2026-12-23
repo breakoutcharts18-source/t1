@@ -6,7 +6,19 @@ global.window = {};
 require('../ui/core/data_adapter.js');
 
 const normalize = global.window.T1Data.normalizePhdAnnual;
+const statementPeriodMeta = global.window.T1Data.statementPeriodMeta;
+const selectAnnualStatementSource = global.window.T1Data.selectAnnualStatementSource;
 assert.equal(typeof normalize, 'function', 'annual normalizer must be exported for offline tests');
+assert.equal(typeof statementPeriodMeta, 'function');
+assert.equal(typeof selectAnnualStatementSource, 'function');
+const baseline = { 'Annual profit & loss': { 'Revenue from operations': { 'FY2024-25': 10, 'FY2025-26': 20 } } };
+assert.equal(statementPeriodMeta(baseline).latestYear, 2026);
+const onlineHistory = { statements: { 'Annual profit & loss': { 'Revenue from operations': { 'FY25-26': 30 } } },
+  meta: { source: 'PhdSatyam/Phddata', sourceLabel: 'PhdSatyam/Phddata · CC BY 4.0', basis: 'consolidated', latestFY: 'FY25-26' } };
+assert.equal(selectAnnualStatementSource(onlineHistory, baseline).usingOnline, true, 'licensed online source wins on equal freshness');
+const olderOnline = { ...onlineHistory, meta: { ...onlineHistory.meta, latestFY: 'FY24-25' } };
+assert.equal(selectAnnualStatementSource(olderOnline, baseline).usingOnline, false, 'newer baseline must not be replaced by older online data');
+assert.equal(selectAnnualStatementSource(null, baseline).statements, baseline, 'embedded data remains fallback');
 
 const sample = {
   s: 'TESTCO',
