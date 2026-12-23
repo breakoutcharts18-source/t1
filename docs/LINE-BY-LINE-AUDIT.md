@@ -59,7 +59,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Missing peer RS sorts last. Quarterly revenue/PAT charts scale only from observed finite values and omit missing bars; tables preserve missing values as unavailable. Smart Money analysis is skipped for unresolved corporate-action symbols.
 
 ### `scripts/upgrade_core.js`
-- Shared numeric validity uses `Number.isFinite` directly, so null and numeric strings are not silently coerced to zero. Base alert evaluation rejects blank thresholds and suppresses excluded corporate-action symbols; screener rules treat whitespace-only thresholds as unset.
+- Shared numeric validity uses `Number.isFinite` directly, so null and numeric strings are not silently coerced to zero. Base alert evaluation rejects blank thresholds and suppresses excluded corporate-action symbols; screener rules treat whitespace-only thresholds as unset. Live events and fundamentals overlays retry independently after failed fetches.
 
 ### FII/DII, ownership, EOD, deals and security-master pipelines
 - `scripts/refresh_fii_dii.py`: validates the Hugging Face rows API host and response size; historical backfill is attributed to the CC BY 4.0 dataset, while the latest session remains NSE/nselib.
