@@ -51,7 +51,7 @@ def allowed(url):
         rules[host]=parser
     return rules[host].can_fetch(UA,url)
 
-def build_index(directory,library,today):
+def build_index(directory,library,today,upstream_rev):
     mapped={};ids={}
     for code,company in directory.items():
         if not re.fullmatch(r'\d{6}',code) or not isinstance(company,dict):continue
@@ -75,7 +75,10 @@ def build_index(directory,library,today):
         pdf=x.get('pdf_url') or BSE+'AttachHis/'+fn
         if pdf not in (BSE+'AttachHis/'+fn,BSE+'AttachLive/'+fn):continue
         row={'date':day.isoformat(),'period':period,'file':fn,'bucket':'Live' if 'AttachLive' in pdf else 'His','code':code}
-        if path:row['note']=path
+        if path:
+            row['note']=path
+            row['note_url']='https://github.com/'+UPSTREAM+'/blob/'+upstream_rev+'/'+urllib.parse.quote(path,safe='/')
+            row['summary_provider']=UPSTREAM
         by_period=mapped.setdefault(sym,{})
         old=by_period.get(period)
         if not old or old['date']<row['date'] or (old['date']==row['date'] and path):by_period[period]=row
@@ -102,7 +105,7 @@ def get_catalog(today):
     if not re.fullmatch('[0-9a-f]{40}',sha):raise ValueError('Unexpected revision')
     root=RAW+sha+'/data/'
     directory=json.loads(get(root+'directory.json'))
-    items=build_index(directory,json.loads(get(root+'library.json',18_000_000,20)),today)
+    items=build_index(directory,json.loads(get(root+'library.json',18_000_000,20)),today,sha)
     if len(items)<500:raise ValueError('Short source')
     return sha,items
 
@@ -137,71 +140,46 @@ def write_json_atomic(dest,data):
     temporary.replace(dest)
 
 def build(dest):
+    """Publish metadata and links to summaries already published by the upstream GitHub provider.
+
+    T1 does not generate, rewrite, or republish third-party summary text. Repositories
+    without an explicit content licence are linked at their pinned upstream revision.
+    """
     today=dt.datetime.now(IST).date()
-    previous_data=previous()
-    try:rev,companies=get_catalog(today)
+    try:
+        rev,companies=get_catalog(today)
     except Exception as e:
-        print('Call directory unavailable',type(e).__name__)
-        if not previous_data:return
-        previous_data['retained']=True
-        write_json_atomic(dest,previous_data)
+        print('Published concall catalogue unavailable',type(e).__name__)
+        prior=previous()
+        if not prior:return
+        prior['retained']=True
+        prior['summary_mode']='external_published_only'
+        prior['ai_status']={'status':'not_used','reason':'T1 does not generate summaries'}
+        write_json_atomic(dest,prior)
         return
-    if len(companies)<len(previous_data.get('companies',{}))*.75:
-        previous_data['retained']=True
-        write_json_atomic(dest,previous_data)
+    prior=previous()
+    if len(companies)<len(prior.get('companies',{}))*.75:
+        prior['retained']=True
+        prior['summary_mode']='external_published_only'
+        prior['ai_status']={'status':'not_used','reason':'T1 does not generate summaries'}
+        write_json_atomic(dest,prior)
         return
-    old={(s,x['file']):x for s,calls in previous_data.get('companies',{}).items() for x in calls}
-    queue=[]
-    for sym,calls in companies.items():
-        for i,item in enumerate(calls):
-            last=old.get((sym,item['file']),{})
-            if last.get('period')!=item['period']:last={}
-            if last.get('bucket')=='His':item['bucket']='His'
-            prior=last.get('report',{})
-            if prior.get('version')==VER and prior.get('file')==item['file'] and prior.get('date')==item['date']:
-                item['report']=prior
-            elif last.get('retry','')>today.isoformat() and last.get('version')==VER:
-                item.update({k:last[k] for k in ('retry','version')})
-            else:queue.append((sym,i,item))
-    queue.sort(key=lambda t:(t[0] in PAGES,-t[1],t[2]['date']),reverse=True)
-    print('Call directory',len(companies),'companies',sum('note' in x for a in companies.values() for x in a),'AI note links, pending',len(queue))
-    deadline=time.monotonic()+MAX_PROCESS_SECONDS
-    tried=0;complete=0;blocked=False;issuer={};last=0;failures={}
-    if not shutil.which('pdftotext'):print('Call reader unavailable: pdftotext missing')
-    for sym,i,row in queue:
-        if time.monotonic()>deadline or tried>=MAX_ATTEMPTS_PER_RUN or not shutil.which('pdftotext'):break
-        if sym in PAGES and sym not in issuer:issuer[sym]=issuer_docs(sym)
-        direct=issuer.get(sym,{}).get(row['period'])
-        sources=[direct] if direct else []
-        if not blocked:sources.append(BSE+'Attach'+row['bucket']+'/'+row['file'])
-        if not sources:continue
-        tried+=1
-        for url in sources:
-            if not allowed(url):
-                if url.startswith(BSE):blocked=True
-                failures['robots or unavailable']=failures.get('robots or unavailable',0)+1
-                continue
-            time.sleep(max(0,1.25-(time.monotonic()-last)));last=time.monotonic()
-            try:
-                report=evidence(sym,row,url)
-                row['report']=report
-                if url.startswith(BSE+'AttachHis/'):row['bucket']='His'
-                print('Attributed transcript',sym,row['period'],[a['topic'] for a in report['evidence']],len(report['goals']),'comparable targets')
-                complete+=1;break
-            except Exception as exc:
-                code=getattr(exc,'code',0)
-                if code==404 and url.startswith(BSE+'AttachLive/'):
-                    sources.append(BSE+'AttachHis/'+row['file'])
-                if url.startswith(BSE) and code in (401,403,429):blocked=True
-                reason=type(exc).__name__+' '+str(code or (str(exc)[:44] if isinstance(exc,ValueError) else ''))
-                failures[reason]=failures.get(reason,0)+1
-                if sym in PAGES:print('Call source',sym,row['period'],url.split('/')[2],reason)
-        if 'report' not in row:
-            row['retry']=(today+dt.timedelta(days=2)).isoformat()
-            row['version']=VER
-    print('Concall processing',complete,'new,',tried,'attempts,',failures)
-    data={'schema':1,'rev':rev,'upstream':UPSTREAM,'note_license_status':'unverified','checked':dt.datetime.now(IST).isoformat(timespec='minutes'),'companies':companies}
+    rows=[item for calls in companies.values() for item in calls]
+    linked=sum(bool(x.get('note_url')) for x in rows)
+    data={
+        'schema':1,
+        'rev':rev,
+        'upstream':UPSTREAM,
+        'summary_mode':'external_published_only',
+        'summary_source':'Published GitHub Markdown summaries; opened at pinned upstream commit',
+        'note_license_status':'unverified',
+        'ai_status':{'status':'not_used','reason':'T1 only indexes third-party published summaries; no AI calls are made'},
+        'checked':dt.datetime.now(IST).isoformat(timespec='minutes'),
+        'companies':companies,
+        'coverage':{'companies':len(companies),'call_items':len(rows),'published_summary_links':linked,'unlinked_call_items':len(rows)-linked}
+    }
     write_json_atomic(dest,data)
+    print('Published external concall index:',len(companies),'companies,',len(rows),'calls,',linked,'published summary links; no AI or PDF processing')
 
 if __name__=='__main__':
     import sys
