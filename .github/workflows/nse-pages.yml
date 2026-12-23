@@ -67,6 +67,7 @@ jobs:
       - run: python3 scripts/test_refresh_live_data.py && python3 scripts/test_refresh_deals.py && python3 scripts/test_refresh_ownership_history.py
       - run: python3 scripts/test_eod.py
       - run: python3 scripts/test_nse_security_master.py
+      - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
       - run: python3 scripts/test_prepare_eod.py
       - run: node --check scripts/build_eod.mjs && node --check scripts/eod_adjustment_guard.cjs && node scripts/test_eod_adjustment_guard.cjs
       - run: node --check sw.js && node scripts/test_sw_cache.cjs
@@ -270,6 +271,13 @@ jobs:
         run: |
           mkdir -p _site/data
           timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
+
+      - name: Refresh official NSE listing dates
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p _site/data
+          timeout 90s python3 -u scripts/refresh_nse_listing_dates.py --output _site/data/listing-dates.json || echo "::warning::Official NSE listing-date master unavailable; listing-age screens remain empty."
 
       - name: Install public BSE deal adapter
         run: |
