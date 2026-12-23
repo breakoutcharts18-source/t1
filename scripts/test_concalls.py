@@ -36,9 +36,12 @@ class Tests(unittest.TestCase):
         def test(**changes):
             return build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,**changes}}},dt.date(2026,9,1),'a'*40)
         self.assertIn('TEST',test())
-        valid_note=build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,'summary':'summaries/Industrials/TEST Ltd - Q1 FY27.md'}}},dt.date(2026,9,1),'a'*40)['TEST'][0]
+        valid_note=build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,'summary':'summaries/Industrials/TEST Ltd - Q1 FY27.md','model':'gemini-flash-lite','unverified':['₹123'],'metrics_unchecked':['revenue_cr']}}},dt.date(2026,9,1),'a'*40)['TEST'][0]
         self.assertEqual(valid_note['note_url'],'https://github.com/'+UPSTREAM+'/blob/'+'a'*40+'/summaries/Industrials/TEST%20Ltd%20-%20Q1%20FY27.md')
         self.assertEqual(valid_note['summary_provider'],UPSTREAM)
+        self.assertEqual(valid_note['note_model'],'gemini-flash-lite')
+        self.assertEqual(valid_note['note_unverified'],['₹123'])
+        self.assertEqual(valid_note['note_metrics_unchecked'],['revenue_cr'])
         self.assertEqual(valid_note['pdf'],'https://www.bseindia.com/xml-data/corpfiling/AttachHis/'+'a'*36+'.pdf')
         self.assertFalse(test(date='2027-01-01'))
         self.assertFalse(test(pdf_url='https://example.invalid/not-a-filing'))
