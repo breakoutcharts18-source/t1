@@ -29,7 +29,7 @@ function classifyCommonEquity(active, securityMaster) {
       otherExcluded.push({ symbol, reason: 'not an EQ-series ordinary equity instrument', series, instrumentType, isin });
     } else if (isin.startsWith('INF')) {
       etfs.push({ symbol, isin, reason: 'NSE MII ISIN prefix INF (fund/ETF unit)' });
-    } else if (series === 'BE' && /RIGHTS\\s+ENTITLEMENT/i.test(String(master.name || ''))) {
+    } else if (series === 'BE' && /RIGHTS\s+ENTITLEMENT/i.test(String(master.name || ''))) {
       otherExcluded.push({ symbol, reason: 'rights entitlement, not an ordinary share', series, instrumentType, isin });
     } else {
       common.push(row);
