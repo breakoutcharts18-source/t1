@@ -94,14 +94,14 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| F1 | Overview and ratios; bank/financial-specific metrics where appropriate. | TODO | |
-| F2 | Quarterly results with YoY and QoQ comparisons. | TODO | Prefer dated NSE XBRL quarterly rows when available, show reporting basis and compute YoY/QoQ comparisons; MCapital fallback explicitly labels basis unavailable. CI pending. |
-| F3 | Annual P&L, balance sheet and cash flow, up to ten years where available. | TODO | |
-| F4 | Trend charts for sales, profit, margins, ROE, ROCE and debt. | TODO | Added annual trend sparklines for sales, profit, net margin and ROE. ROCE and debt explicitly remain Not available where the source lacks EBIT/capital-employed/liability schedules. |
-| F5 | Shareholding and pledge history. | TODO | Existing Hub shows filed ownership history and pledge; chart financial panel now shows dated pledge where present. Full history/runtime checks pending. |
-| F6 | Peer comparison. | TODO | Existing Company Deep Dive provides same-industry peers and withholds comparisons when mappings are not verified. Runtime check pending. |
-| F7 | Linked annual reports, presentations, transcripts and announcements. | TODO | |
-| F8 | Explicit consolidated/standalone basis labels; validate company-type-specific ratios. | TODO | |
+| F1 | Overview and ratios; bank/financial-specific metrics where appropriate. | BLOCKED | Available annual ratios are limited to revenue/profit/assets/equity inputs; complete current valuation ratios and bank-specific models are not consistently sourced. See `docs/PHASE-4-FUNDAMENTALS-AUDIT.md`. |
+| F2 | Quarterly results with YoY and QoQ comparisons. | BLOCKED | Dated XBRL and compact quarterly history exist for some issuers, but universal comparable 12–20 quarter coverage and basis consistency are not established. Missing periods are not extrapolated. See `docs/PHASE-4-FUNDAMENTALS-AUDIT.md`. |
+| F3 | Annual P&L, balance sheet and cash flow, up to ten years where available. | BLOCKED | Current annual source has a limited subset (revenue, profit, EPS, CFO, assets, equity); full P&L, liabilities, debt, cash and capex schedules are not universally available. |
+| F4 | Trend charts for sales, profit, margins, ROE, ROCE and debt. | BLOCKED | Annual trends exist for sales, profit, net margin and limited ROE/ROA; ROCE and debt cannot be calculated reliably without EBIT, capital employed and liability schedules. |
+| F5 | Shareholding and pledge history. | TODO | Filed ownership history and dated pledge fields are present in the source adapter, but completeness across issuers and full runtime verification remain outstanding. |
+| F6 | Peer comparison. | BLOCKED | Existing peer view is taxonomy-dependent; no universal source with consistent metrics, periods and reporting basis has been verified. |
+| F7 | Linked annual reports, presentations, transcripts and announcements. | TODO | Exchange/issuer links and indexed announcements/transcripts exist, but complete document coverage for every company is not yet guaranteed. |
+| F8 | Explicit consolidated/standalone basis labels; validate company-type-specific ratios. | BLOCKED | Available annual/XBRL records expose basis labels where supplied, but complete basis-consistent coverage and bank/financial-company ratio validation are not established. |
 
 ## Phase 5 — Screener and Groups
 
