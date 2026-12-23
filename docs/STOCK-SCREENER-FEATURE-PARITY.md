@@ -33,6 +33,8 @@ The ratios are the sum of up-4% movers divided by down-4% movers, including the 
 
 **Historical-universe limitation:** T1 does not yet have a complete dated constituent archive for every past session, and its current NSE EQ-series feed does not yet separately exclude ETFs/non-common instruments. The first static build replays the current NSE EQ-series universe over available historical prices and labels that fact in the output. Those historical rows are useful context, but they are not a survivorship-bias-free breadth backtest. A future point-in-time constituent archive is required before using this history for historical strategy claims.
 
+The snapshot also includes a transparent T1 breadth-only 0–100 regime score: advance/decline (25%), T2108 (25%), 52-week high/low balance (20%), and 5-session/10-session ±4% participation (15% each). It is not presented as the upstream full Market Health & Exposure model because index trend, VIX and distribution-day inputs are not included.
+
 The engine does not claim exact upstream revision parity. It is a T1 India implementation of the documented StockBee-style indicator family; any formula differences, eligibility coverage and session-calendar differences must be validated before replacing existing breadth consumers.
 
 ## Release gates
