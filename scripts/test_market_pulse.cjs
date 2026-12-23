@@ -38,6 +38,8 @@ assert.equal(p.mr20, null);
 assert.equal(p.w20, null);
 assert.deepEqual(p.forward, { next: null, plus2: null, plus3: null, allThree: null, sampleSize: null });
 assert.equal(p.sources.length, 3);
+assert.equal(p.sources[0].provider, 'NSE bhavcopy mirror (EkDost)');
+assert(p.sources[1].provider.includes('same EOD universe'));
 assert(p.sources.every(x => x.asOf === '2026-12-22'));
 
 const mismatchedHealth = build({ dailyPicks, breadth, health: { ...health, latest: '2026-12-19' } });
