@@ -65,6 +65,14 @@
         ${opts('scTrend','Trend',trends,c.trend)}
         ${opts('scSort','Rank by',sorts,c.sort)}
       </div>
+      <h3>Fundamental filters · optional</h3>
+      <div class="sw-fields">
+        ${opts('scSalesGrowth','Minimum sales YoY %',{any:'Any',0:'0',5:'5',10:'10',20:'20'},c.fundamentals?.salesGrowthMin??'any')}
+        ${opts('scProfitGrowth','Minimum PAT YoY %',{any:'Any',0:'0',5:'5',10:'10',20:'20'},c.fundamentals?.profitGrowthMin??'any')}
+        ${opts('scROE','Minimum ROE %',{any:'Any',5:'5',10:'10',15:'15',20:'20'},c.fundamentals?.roeMin??'any')}
+        ${opts('scDE','Maximum debt/equity ×',{any:'Any',0.5:'0.5',1:'1',2:'2'},c.fundamentals?.deMax??'any')}
+        ${opts('scPE','Maximum P/E ×',{any:'Any',15:'15',20:'20',25:'25',30:'30',40:'40'},c.fundamentals?.peMax??'any')}
+      </div>
       <div class="scChecks">
         <label><input type="checkbox" id="scRising" ${c.rising?'checked':''}> RS rose over 21 sessions</label>
         <label><input type="checkbox" id="scVerified" ${c.verified?'checked':''}> Verified equities only</label>
@@ -81,7 +89,7 @@
     $('scApply').onclick=()=>{
       dialog.close();
       change({group:c.group,rs:+$('scRS').value,turn:+$('scTurn').value,trend:$('scTrend').value,sort:$('scSort').value,
-        rising:$('scRising').checked,verified:$('scVerified').checked});
+        rising:$('scRising').checked,verified:$('scVerified').checked,fundamentals:{salesGrowthMin:$('scSalesGrowth').value==='any'?null:+$('scSalesGrowth').value,profitGrowthMin:$('scProfitGrowth').value==='any'?null:+$('scProfitGrowth').value,roeMin:$('scROE').value==='any'?null:+$('scROE').value,deMax:$('scDE').value==='any'?null:+$('scDE').value,peMax:$('scPE').value==='any'?null:+$('scPE').value}});
     };
   }
   const query=()=>$('search').value.trim().toUpperCase();
