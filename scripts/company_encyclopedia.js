@@ -262,35 +262,125 @@
 
   async function annual(sym) {
     if (cache.has(sym)) return cache.get(sym);
-    const urls = [`./data/annual/${encodeURIComponent(sym)}.json`, `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`];
+    const urls = [
+      `./data/annual/${encodeURIComponent(sym)}.json`,
+      `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`
+    ];
     const attempts = await Promise.all(urls.map(async url => {
       try {
         const response = await fetch(url, {cache:'no-cache', credentials:'omit', signal:AbortSignal.timeout(10000)});
         if (!response.ok) return null;
         const d = await response.json();
-        if (d?.s !== sym || !Array.isArray(d.years) || !d.b || !d.years.length) return null;
+        if (d?.s !== sym || !Array.isArray(d.years) || !d.years.length || d.years.length > 30 ||
+            !d.years.every(y => Number.isInteger(y) && y >= 1900 && y <= 2100) ||
+            new Set(d.years).size !== d.years.length || !d.b) return null;
+        const years = d.years.slice();
         const choices = [];
+        const finite = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
+        const aligned = (obj, key) => Array.isArray(obj?.[key]) && obj[key].length === years.length ? obj[key] : null;
         for (const basis of ['consolidated','standalone']) {
           const b = d.b[basis];
-          if (!b?.k || !Array.isArray(b.o)) continue;
-          const rows = d.years.map((year,i) => ({
-            year, flagged:b.o.includes(year),
-            revenue:Array.isArray(b.k.revenue) ? b.k.revenue[i] : null,
-            profit:Array.isArray(b.k.profit) ? b.k.profit[i] : null,
-            eps:Array.isArray(b.k.eps) ? b.k.eps[i] : null,
-            cfo:Array.isArray(b.k.cfo) ? b.k.cfo[i] : null,
-            assets:Array.isArray(b.k.assets) ? b.k.assets[i] : null,
-            equity:Array.isArray(b.k.equity) ? b.k.equity[i] : null
-          })).filter(x=>!x.flagged);
-          if(rows.length) choices.push({basis,rows,kind:d.kind});
+          if (!b?.k || typeof b.k !== 'object') continue;
+          const coreKeys = ['revenue','profit','pbt','assets','equity','cfo','eps'];
+          const detailKeys = b.x && typeof b.x === 'object' ? Object.keys(b.x) : [];
+          const series = Object.fromEntries([...new Set([...coreKeys,...detailKeys])].map(key => [key, aligned(key in (b.x||{}) ? b.x : b.k, key)]));
+          const rows = years.map((year,i) => {
+            const statements = {};
+            for (const key of detailKeys) {
+              const values = series[key];
+              if (values) statements[key] = finite(values[i]);
+            }
+            return {
+              year,
+              flagged: Array.isArray(b.o) && b.o.includes(year),
+              revenue: series.revenue ? finite(series.revenue[i]) : null,
+              profit: series.profit ? finite(series.profit[i]) : null,
+              eps: series.eps ? finite(series.eps[i]) : null,
+              cfo: series.cfo ? finite(series.cfo[i]) : null,
+              assets: series.assets ? finite(series.assets[i]) : null,
+              equity: series.equity ? finite(series.equity[i]) : null,
+              statements
+            };
+          }).sort((a,b)=>a.year-b.year);
+          if (rows.some(row => !row.flagged && Object.values(row.statements).some(Number.isFinite))) {
+            choices.push({basis,rows,kind:d.kind,quality:Array.isArray(b.cal)?b.cal:[]});
+          }
         }
-        choices.sort((a,b)=>Math.max(...b.rows.map(r=>r.year))-Math.max(...a.rows.map(r=>r.year)) || Number(b.basis==='consolidated')-Number(a.basis==='consolidated'));
-        return choices[0] ? {...choices[0], source:url, years:d.years.length} : null;
+        choices.sort((a,b)=>Math.max(...b.rows.map(r=>r.year))-Math.max(...a.rows.map(r=>r.year)) ||
+          Number(b.basis==='consolidated')-Number(a.basis==='consolidated'));
+        if (!choices[0]) return null;
+        const isPhd = url.includes('PhdSatyam/Phddata');
+        return {
+          ...choices[0],
+          source:url,
+          sourceLabel:isPhd?'PhdSatyam/Phddata — extracted annual-report dataset':'T1 checked-in annual history',
+          sourceUrl:isPhd?`https://github.com/PhdSatyam/Phddata/blob/main/data/f/${encodeURIComponent(sym)}.json`:'https://github.com/breakoutcharts18-source/t1/tree/main/data/annual',
+          license:isPhd?'CC BY 4.0':'',
+          years:years.length
+        };
       } catch { return null; }
     }));
-    const found = attempts.filter(Boolean).sort((a,b)=>Math.max(...b.rows.map(r=>r.year))-Math.max(...a.rows.map(r=>r.year)) || Number(b.source.startsWith('./'))-Number(a.source.startsWith('./')))[0] || null;
+    const found = attempts.filter(Boolean).sort((a,b)=>
+      Math.max(...b.rows.map(r=>r.year))-Math.max(...a.rows.map(r=>r.year)) ||
+      Number(b.source.startsWith('./'))-Number(a.source.startsWith('./')))[0] || null;
     cache.set(sym,found);
     return found;
+  }
+
+  const ANNUAL_STATEMENT_GROUPS = [
+    {title:'Profit & loss',fields:[
+      ['revenue_from_operations','Revenue from operations'],['gross_sales','Gross sales'],['excise_duty','Excise duty'],
+      ['other_income','Other income'],['total_income','Total income'],['cost_of_materials','Cost of materials'],
+      ['purchases_stock_in_trade','Purchases of stock-in-trade'],['changes_in_inventories','Change in inventories'],
+      ['employee_benefit_expense','Employee benefit expense'],['other_expenses','Other expenses'],
+      ['total_expenses','Total expenses'],['depreciation_amortisation','Depreciation & amortisation'],
+      ['finance_costs','Finance costs'],['profit_before_exceptional_and_tax','Profit before exceptional items & tax'],
+      ['exceptional_items','Exceptional items'],['profit_before_tax','Profit before tax'],['current_tax','Current tax'],
+      ['deferred_tax','Deferred tax'],['profit_for_year','Profit for the year'],['pat_attributable_owners','PAT attributable to owners'],
+      ['pat_attributable_nci','PAT attributable to non-controlling interest'],['eps_basic','Basic EPS'],['eps_diluted','Diluted EPS']
+    ]},
+    {title:'Balance sheet',fields:[
+      ['property_plant_equipment','Property, plant & equipment'],['capital_wip','Capital work-in-progress'],
+      ['other_intangibles','Other intangibles'],['goodwill','Goodwill'],['non_current_investments','Non-current investments'],
+      ['current_investments','Current investments'],['inventories','Inventories'],['trade_receivables','Trade receivables'],
+      ['cash_and_equivalents','Cash & cash equivalents'],['total_current_assets','Total current assets'],
+      ['total_non_current_assets','Total non-current assets'],['total_assets','Total assets'],
+      ['equity_share_capital','Equity share capital'],['other_equity','Other equity'],['total_equity','Total equity'],
+      ['non_controlling_interest','Non-controlling interest'],['non_current_borrowings','Non-current borrowings'],
+      ['current_borrowings','Current borrowings'],['trade_payables','Trade payables'],
+      ['total_current_liabilities','Total current liabilities'],['total_non_current_liabilities','Total non-current liabilities'],
+      ['deferred_tax_liabilities','Deferred tax liabilities'],['total_equity_and_liabilities','Total equity & liabilities']
+    ]},
+    {title:'Cash flow',fields:[
+      ['cash_generated_from_operations','Cash generated from operations'],['cfo','Cash flow from operations'],
+      ['cfi','Cash flow from investing'],['cff','Cash flow from financing'],['net_change_in_cash','Net change in cash'],
+      ['capex','Capital expenditure'],['dividends_paid','Dividends paid'],['interest_paid','Interest paid'],
+      ['income_tax_paid','Income tax paid'],['proceeds_borrowings','Proceeds from borrowings'],
+      ['repayment_borrowings','Repayment of borrowings']
+    ]}
+  ];
+
+  function annualStatementsMarkup(record) {
+    if (!record?.rows?.length) return '<p class="encStatus unavailable">No validated annual statement history is available.</p>';
+    const rows = record.rows.filter(r=>!r.flagged).slice().sort((a,b)=>b.year-a.year).slice(0,10);
+    const years = rows.map(r=>r.year);
+    const groups = ANNUAL_STATEMENT_GROUPS.map(group => {
+      const fields = group.fields.filter(([key])=>rows.some(r=>Number.isFinite(r.statements?.[key])));
+      if (!fields.length) return '';
+      return '<h5>'+group.title+'</h5><div class="encTableWrap"><table><thead><tr><th>Reported item</th>'+
+        years.map(y=>'<th>'+y+'</th>').join('')+'</tr></thead><tbody>'+
+        fields.map(([key,label])=>'<tr><th>'+label+'</th>'+rows.map(r=>'<td>'+
+          (Number.isFinite(r.statements?.[key])?r.statements[key].toLocaleString('en-IN',{maximumFractionDigits:2}):'—')+
+        '</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+    }).join('');
+    if (!groups) return '<p class="encStatus unavailable">The connected annual dataset contains no aligned detailed statement rows for this issuer.</p>';
+    const attribution = record.license === 'CC BY 4.0'
+      ? 'Data attribution: PhdSatyam/Phddata · CC BY 4.0. Extracted from issuer annual reports; underlying reports remain the issuers’ property.'
+      : 'Source attribution and reuse terms must be checked against the source record.';
+    return '<details class="encSection"><summary><span>Full annual statements · '+safe(record.basis)+' · '+years.length+' years</span></summary>'+
+      '<div class="encBody">'+groups+'<p class="encMeta">₹ crore unless the source item is per-share. Missing cells remain blank; flagged years are excluded. Values are third-party extracted data, not exchange-verified. '+safe(attribution)+' '+link(record.sourceUrl||record.source,'Open source dataset')+
+      (record.license==='CC BY 4.0'?' · '+link('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0 licence'):'')+
+      '</p></div></details>';
   }
 
   function sectionMarkup([letter,title,description], sym, record, dossier, company) {
@@ -340,6 +430,7 @@
       ].filter(x=>x[1] && Object.values(x[1]).some(Number.isFinite));
       const metrics = [['Revenue','rev'],['Operating profit','op'],['Other income','oi'],['Finance cost','fin'],['Depreciation','dep'],['Exceptional items','exc'],['PBT','pbt'],['Tax','tax'],['PAT','pat'],['EPS','eps']];
       extra = `<p>${safe(description)}</p><p class="encMeta">${safe(st.reporting_basis)} · Filed ${safe(st.filed_at||st.filed_date)} · Period ended ${safe(st.period_end)} · Source-reported values</p><div class="encTableWrap"><table><thead><tr><th>Period</th>${metrics.map(m=>`<th>${m[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(([label,obj])=>`<tr><td>${safe(label)}</td>${metrics.map(m=>`<td>${money(obj[m[1]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Blank values were not supplied; they are not treated as zero. This is the reported P&amp;L extract, not a substitute for the complete audited statements.</p><p>${link(st.xbrl_url,'Open original NSE XBRL filing')} · ${safe(st.source||'NSE XBRL')}</p>`;
+      extra += annualStatementsMarkup(record);
       status = 'NSE XBRL data';
     } else if (letter === 'Q' && (dossier?.statement || dossier?.quarterly?.length)) {
       const st = dossier.statement || {}, all = (st.quarterly_history||dossier?.quarterly||[]).filter(x=>x.e).sort((a,b)=>String(b.e).localeCompare(String(a.e)));
@@ -395,7 +486,7 @@
       status = 'Partial data available';
       const rows = record.rows.filter(r=>!r.flagged && [r.revenue,r.profit,r.eps,r.cfo].some(Number.isFinite)).slice().sort((a,b)=>b.year-a.year).slice(0,10);
       const num = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
-      extra = `<p>${safe(description)}</p><p class="encMeta">${safe(record.basis)} · Annual dataset · latest FY ${safe(rows[0]?.year ?? '—')} · ${rows.length} displayed years</p><div class="encTableWrap"><table><thead><tr><th>FY</th><th>Revenue</th><th>Profit</th><th>EPS</th><th>CFO</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.year}</td><td>${num(r.revenue)}</td><td>${num(r.profit)}</td><td>${num(r.eps)}</td><td>${num(r.cfo)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Flagged years excluded. Verify every figure against the original annual report.</p><p>${link(record.source.startsWith('./')?`https://github.com/breakoutcharts18-source/t1/tree/main/data/annual`:`https://github.com/PhdSatyam/Phddata/blob/main/data/f/${encodeURIComponent(sym)}.json`,'Open annual data source')} · ${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}</p>`;
+      extra = `<p>${safe(description)}</p><p class="encMeta">${safe(record.basis)} · Annual dataset · latest FY ${safe(rows[0]?.year ?? '—')} · ${rows.length} displayed years</p><div class="encTableWrap"><table><thead><tr><th>FY</th><th>Revenue</th><th>Profit</th><th>EPS</th><th>CFO</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.year}</td><td>${num(r.revenue)}</td><td>${num(r.profit)}</td><td>${num(r.eps)}</td><td>${num(r.cfo)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Flagged years excluded.  Data source: ${safe(record.sourceLabel||'historical annual dataset')}. Verify figures against the original annual report.</p><p>${link(record.sourceUrl||record.source,'Open annual data source')} · ${record.license==='CC BY 4.0'?link('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0 licence')+' · ':''}${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}</p>${annualStatementsMarkup(record)};
     } else if (letter === 'X') {
       status = 'Exchange links available';
       extra = `<p>${safe(description)}</p><div class="encLinks">${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}${link('https://www.bseindia.com/stock-share-price/'+encodeURIComponent(sym)+'/','BSE filings portal')}</div><p class="encMeta">Open the exchange source and confirm the exact company/security before relying on a document.</p>`;
