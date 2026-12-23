@@ -88,6 +88,7 @@
       searchBtn.addEventListener('click', () => openCmd());
     }
     let themeBtn = document.getElementById('themeToggle');
+    const hasExistingThemeController = !!themeBtn;
     if (!themeBtn) {
       themeBtn = document.createElement('button');
       themeBtn.type = 'button';
@@ -98,7 +99,7 @@
       themeBtn.textContent = '◐';
       header.append(themeBtn);
     }
-    const initialTheme = readPref('t1-theme-v1', 'dark') === 'light' ? 'light' : 'dark';
+    const initialTheme = readPref('breakouts-theme', readPref('t1-theme-v1', 'dark')) === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', initialTheme);
     const syncThemeButton = () => {
       const light = document.documentElement.getAttribute('data-theme') === 'light';
@@ -106,13 +107,15 @@
       themeBtn.setAttribute('aria-pressed', String(!light));
       themeBtn.title = light ? 'Switch to dark theme' : 'Switch to light theme';
     };
-    themeBtn.addEventListener('click', () => {
-      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-      document.documentElement.setAttribute('data-theme', next);
-      savePref('t1-theme-v1', next);
-      syncThemeButton();
-      document.dispatchEvent(new Event('breakouts-theme-change'));
-    });
+    if (!hasExistingThemeController) {
+      themeBtn.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', next);
+        savePref('breakouts-theme', next);
+        syncThemeButton();
+        document.dispatchEvent(new Event('breakouts-theme-change'));
+      });
+    }
     syncThemeButton();
     if (themeBtn && !document.getElementById('bcWatchQuick')) {
       const wBtn = document.createElement('button');
