@@ -337,6 +337,7 @@ jobs:
           node scripts/build_suite_snapshots.mjs index.html _site/eod-input.json _site/eod
           test -s _site/eod/radar.json
           test -s _site/eod/groups.json
+          node -e "const p=JSON.parse(require('fs').readFileSync('_site/eod/groups.json')); if(p.formulaRevision!=='t1-groups-balanced-rs-r2'||p.latest!==JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest||!p.coverage?.exactSessionHistoricalRs) process.exit(1); console.log('Validated Groups snapshot',p.latest,p.coverage)"
           test -s _site/eod/breadth.json
           test -s _site/eod/scan.json
           node -e "const b=require('./scripts/breadth_engine.js'); const p=JSON.parse(require('fs').readFileSync('_site/eod/breadth.json')); if(p.revision!==b.REVISION||p.latest!==JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest) process.exit(1); console.log('Validated breadth snapshot',p.latest,p.coverage)"
