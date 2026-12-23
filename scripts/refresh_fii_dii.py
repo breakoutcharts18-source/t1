@@ -17,6 +17,16 @@ HF_ROWS_API = "https://datasets-server.huggingface.co/rows"
 HF_LICENSE = "CC BY 4.0"
 
 
+def _safe_hf_rows_url(url: str) -> bool:
+    try:
+        p = urllib.parse.urlparse(url)
+        return (p.scheme == "https" and p.hostname == "datasets-server.huggingface.co"
+                and not p.username and not p.password and not p.port
+                and p.path == "/rows")
+    except (TypeError, ValueError):
+        return False
+
+
 def _iso_date(value: Any) -> str:
     if isinstance(value, dt.date):
         return value.isoformat()
@@ -91,8 +101,16 @@ def fetch_hf_history(timeout: int = 25) -> list[dict[str, Any]]:
             HF_ROWS_API + "?" + query,
             headers={"User-Agent": "T1-market-data/1.0", "Accept": "application/json"},
         )
+        if not _safe_hf_rows_url(request.full_url):
+            raise ValueError("Hugging Face rows URL is not allow-listed")
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read(4_000_000).decode("utf-8-sig"))
+            final_url = response.geturl() if hasattr(response, "geturl") else request.full_url
+            if not _safe_hf_rows_url(final_url):
+                raise ValueError("Hugging Face rows API redirected outside its approved host")
+            raw = response.read(4_000_001)
+        if len(raw) > 4_000_000:
+            raise ValueError("Hugging Face rows response exceeds 4 MB")
+        payload = json.loads(raw.decode("utf-8-sig"))
         if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list):
             raise ValueError("Unexpected Hugging Face FII/DII rows response")
         if total is None:
