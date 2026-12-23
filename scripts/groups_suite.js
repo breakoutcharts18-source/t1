@@ -853,6 +853,7 @@
     const fmt = (v, suffix='') => BC.finite(v) ? (Number(v).toFixed(1) + suffix) : '—';
     const ratioTone = v => !BC.finite(v) ? 'muted' : v >= 1.5 ? 'bc-pos' : v < 0.7 ? 'bc-neg' : '';
     const cards = [
+      ['Breadth Regime', cur.breadthRegime===null?'—':cur.breadthRegime + '/100', cur.breadthRegimeStance],
       ['Advance / Decline', cur.advancing + ' / ' + cur.declining, 'Unchanged ' + cur.unchanged],
       ['±4% Movers', '+' + cur.up4 + ' / −' + cur.down4, 'Liquid eligible ' + cur.liquidCount],
       ['5D Up / Down', fmt(cur.ratio5, '×'), 'Trailing five sessions'],
@@ -885,6 +886,10 @@
           <thead><tr><th>Date</th><th class="num">Adv</th><th class="num">Dec</th><th class="num">Up 4%</th><th class="num">Down 4%</th><th class="num">5D</th><th class="num">10D</th><th class="num">T2108</th><th class="num">NH</th><th class="num">NL</th><th class="num">10× ATR</th></tr></thead>
           <tbody>${rows.map(r=>`<tr><td>${BC.esc(r.date)}</td><td class="num bc-pos">${r.advancing}</td><td class="num bc-neg">${r.declining}</td><td class="num bc-pos">${r.up4}</td><td class="num bc-neg">${r.down4}</td><td class="num">${fmt(r.ratio5,'×')}</td><td class="num">${fmt(r.ratio10,'×')}</td><td class="num">${fmt(r.t2108,'%')}</td><td class="num bc-pos">${r.newHigh52}</td><td class="num bc-neg">${r.newLow52}</td><td class="num">${r.atrExtension10x}</td></tr>`).join('')}</tbody>
         </table></div>
+      </section>
+      <section class="bc-panel">
+        <div class="bc-panel-head"><div><h2>Breadth Regime Components</h2><span class="bc-panel-meta">T1 breadth-only composite · not the full Market Health &amp; Exposure model</span></div></div>
+        <div class="bc-grid-even">${(cur.breadthRegimeComponents||[]).map(x=>`<div class="bc-panel" style="padding:12px"><strong>${BC.esc(x.label)}</strong><div style="font-size:18px;font-weight:700;margin:5px 0">${fmt(x.value,'%')}</div><div class="bc-panel-meta">Weight ${(x.weight*100).toFixed(0)}% · contribution ${fmt(x.contribution,'')}</div></div>`).join('')}</div>
       </section>
       <section class="bc-panel">
         <div class="bc-panel-head"><div><h2>Methodology &amp; Data Quality</h2><span class="bc-panel-meta">Local INR eligibility policy; raw prices for liquidity, adjusted prices for returns</span></div></div>
