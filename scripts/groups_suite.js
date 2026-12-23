@@ -43,11 +43,15 @@
     breadthExpanded: new Set(),
     breadthSort: 'total',
     breadthDir: -1,
+    scanType: 'minervini',
+    scanSearch: '',
+    scanMinRs: 0,
   };
 
   let _cache = { key: '', data: null };
   let _srv = { data: null, version: '', loading: false, failed: false };
   let _breadthSrv = { data: null, version: '', loading: false, failed: false };
+  let _scanSrv = { data: null, version: '', loading: false, failed: false };
   const _chartCache = new Map();
   const _chartInFlight = new Set();
 
@@ -133,6 +137,50 @@
       .finally(() => { _breadthSrv.loading = false; });
   }
 
+
+  function ensureServerScan(snap) {
+    if (snap.isDemo || _scanSrv.loading || typeof fetch !== 'function') return;
+    const ver = remoteVer();
+    if (_scanSrv.data && (!ver || _scanSrv.version === ver)) return;
+    if (_scanSrv.failed && _scanSrv.version === ver) return;
+    _scanSrv.loading = true; _scanSrv.version = ver;
+    fetch('./eod/scan.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.schema === 't1-india-scan-v1' && Array.isArray(j.rows) && j.latest) {
+          _scanSrv.data = j; _scanSrv.version = j.version || ver; _scanSrv.failed = false;
+          window.T1ScanServer = j;
+          window.dispatchEvent(new CustomEvent('t1-scan-ready', { detail: { latest: j.latest, revision: j.revision } }));
+          const hv = document.getElementById('hubView');
+          if (hv && window.BCHub?.current?.() === 'groups' && state.view === 'scan') render(hv);
+        } else _scanSrv.failed = true;
+      }).catch(() => { _scanSrv.failed = true; }).finally(() => { _scanSrv.loading = false; });
+  }
+
+  function renderScanView() {
+    const p = _scanSrv.data || window.T1ScanServer;
+    if (!p) return '<div class="bc-empty">India Scan snapshot is loading. If it remains unavailable, check the latest EOD build.</div>';
+    const source = p.screeners || {};
+    const type = state.scanType;
+    const rows = type === 'all' ? p.rows : (source[type] || []);
+    const q = state.scanSearch.trim().toUpperCase();
+    const filtered = rows.filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
+    const pct = v => BC.finite(v) ? (v > 0 ? '+' : '') + v.toFixed(1) + '%' : '—';
+    const n = p.coverage?.symbolsEvaluated || p.rows.length;
+    return `<section class="bc-section">
+      <div class="bc-section-head"><div><div class="bc-eyebrow">NSE EOD · ${BC.esc(p.latest)} · ${n.toLocaleString('en-IN')} aligned symbols</div><h2>India Stock Scanner</h2><p class="bc-panel-meta">Technical scans only where source data supports them. Missing fundamentals and listing dates are not inferred.</p></div></div>
+      <div class="bc-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+        <select id="t1ScanType"><option value="minervini" ${type==='minervini'?'selected':''}>Minervini · ${source.minervini?.length||0}</option><option value="canslim" ${type==='canslim'?'selected':''}>CANSLIM technical proxy · ${source.canslim?.length||0}</option><option value="volume" ${type==='volume'?'selected':''}>Volume breakthrough · ${source.volume?.length||0}</option><option value="setups" ${type==='setups'?'selected':''}>Setup candidates · ${source.setups?.length||0}</option><option value="all" ${type==='all'?'selected':''}>All aligned stocks · ${p.rows.length}</option></select>
+        <input id="t1ScanSearch" placeholder="Search symbol or company" value="${BC.esc(state.scanSearch)}" style="min-width:180px">
+        <label>Minimum RS <input id="t1ScanRs" type="number" min="0" max="99" value="${state.scanMinRs}" style="width:64px"></label>
+        <button id="t1ScanCsv" type="button">Export CSV</button>
+      </div>
+      <div class="bc-panel-meta" style="margin:8px 0">Showing ${filtered.length} results · CANSLIM is L/N/S technical evidence only; IPO scan is disabled until verified listing dates are available.</div>
+      <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Symbol</th><th>RS</th><th>Close</th><th>1W</th><th>1M</th><th>3M</th><th>vs 52W high</th><th>RVOL</th><th>Setup / evidence</th></tr></thead><tbody>${filtered.slice(0,500).map(x=>`<tr><td><strong>${BC.esc(x.symbol)}</strong><div class="bc-panel-meta">${BC.esc(x.name||x.sector||'')}</div></td><td>${BC.fmt(x.rs,0)}</td><td>${BC.fmt(x.close,2)}</td><td>${pct(x.ret5)}</td><td>${pct(x.ret21)}</td><td>${pct(x.ret63)}</td><td>${pct(x.fromHigh)}</td><td>${BC.fmt(x.rvol50,2)}×</td><td>${BC.esc((x.setups?.signals||[]).join(', ') || (x.minervini?.pass?'Minervini pass':x.volumeBreakthrough?'Volume high':'' )||'—')}</td></tr>`).join('')}</tbody></table></div>
+      <details style="margin-top:14px"><summary>Methodology and data coverage</summary><p class="bc-panel-meta">Minervini: RS ≥70, price above stacked 50/150/200-day averages, rising 200-day average, 30% above 252-session low and within 25% of 252-session high. CANSLIM does not include current/annual EPS growth or institutional sponsorship. Volume records use 252 sessions, not five years. Setup labels are transparent proxies, not confirmed chart-pattern detections.</p><p class="bc-panel-meta">Coverage: ${p.coverage.fundamentalCoverage} fundamentals joined; ${p.coverage.listingDateCoverage} verified listing dates joined. Source: ${BC.esc(p.source.price)} and ${BC.esc(p.source.volume)}.</p></details>
+    </section>`;
+  }
+
   function ensureModalCharts(syms, host) {
     const ver = remoteVer() || _srv.version;
     if (!ver || typeof fetch !== 'function') return;
@@ -161,6 +209,7 @@
     G.ensureTaxonomy();
     ensureServerGroups(snap);
     ensureServerBreadth(snap);
+    ensureServerScan(snap);
     const ver = remoteVer();
     if (!snap.isDemo && _srv.data && (!ver || _srv.data.version === ver)) {
       return _srv.data;
@@ -1214,6 +1263,7 @@
       state.view === 'matrix' ? renderMatrixView(data) :
       state.view === 'sectormap' ? renderSectorMapView(data, snap) :
       state.view === 'breadth' ? renderStockBeeBreadth(data) :
+      state.view === 'scan' ? renderScanView() :
       renderTableView(data);
 
     host.innerHTML = `<div class="bc-page">
@@ -1234,6 +1284,7 @@
         <button type="button" class="${state.view === 'matrix' ? 'active' : ''}" data-gview="matrix">Matrix</button>
         <button type="button" class="${state.view === 'sectormap' ? 'active' : ''}" data-gview="sectormap">Sector Map</button>
         <button type="button" class="${state.view === 'breadth' ? 'active' : ''}" data-gview="breadth">Breadth</button>
+        <button type="button" class="${state.view === 'scan' ? 'active' : ''}" data-gview="scan">Scan</button>
       </div>
 
       ${body}
@@ -1246,6 +1297,18 @@
 
   function wire(host, data) {
     host.querySelector('#ssOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
+    host.querySelector('#t1ScanType')?.addEventListener('change', e => { state.scanType = e.target.value; render(host); });
+    host.querySelector('#t1ScanSearch')?.addEventListener('change', e => { state.scanSearch = e.target.value; render(host); });
+    host.querySelector('#t1ScanRs')?.addEventListener('change', e => { state.scanMinRs = Math.max(0, Math.min(99, Number(e.target.value)||0)); render(host); });
+    host.querySelector('#t1ScanCsv')?.addEventListener('click', () => {
+      const p = _scanSrv.data || window.T1ScanServer; if (!p) return;
+      const q = state.scanSearch.trim().toUpperCase();
+      const list = (state.scanType === 'all' ? p.rows : (p.screeners[state.scanType] || [])).filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
+      const keys = ['symbol','name','date','close','rs','ret5','ret21','ret63','fromHigh','fromLow','rvol50','upDownVolumeRatio'];
+      const lines = [keys.join(','), ...list.map(x => keys.map(k => JSON.stringify(x[k] ?? '')).join(','))];
+      BC.downloadFile('t1-india-scan-' + p.latest + '.csv', lines.join(String.fromCharCode(10)), 'text/csv');
+    });
+
     host.querySelectorAll('[data-gview]').forEach(b => b.onclick = () => { state.view = b.dataset.gview; render(host); });
     host.querySelectorAll('[data-gmover]').forEach(b => b.onclick = () => { state.moversPeriod = b.dataset.gmover; render(host); });
     host.querySelectorAll('[data-rmode]').forEach(b => b.onclick = () => { state.rankMode = b.dataset.rmode; render(host); });

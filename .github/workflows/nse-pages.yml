@@ -65,11 +65,12 @@ jobs:
       - run: python3 -m py_compile scripts/concalls.py scripts/call_reader.py scripts/ai_research.py && python3 scripts/test_concalls.py && python3 scripts/test_ai_research.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs
       - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js
-      - run: node --check scripts/build_suite_snapshots.mjs && node --check scripts/breadth_engine.js && node --check scripts/market_lab_data.js && node --check scripts/groups_engine.js && node --check scripts/groups_suite.js && node --check scripts/swing_lab_engine.js && node --check scripts/swing_lab_view.js && node --check scripts/smart_tape_view.js && node --check scripts/research_note.js && node --check scripts/brokers_view.js
+      - run: node --check scripts/build_suite_snapshots.mjs && node --check scripts/scan_engine.js && node --check scripts/breadth_engine.js && node --check scripts/market_lab_data.js && node --check scripts/groups_engine.js && node --check scripts/groups_suite.js && node --check scripts/swing_lab_engine.js && node --check scripts/swing_lab_view.js && node --check scripts/smart_tape_view.js && node --check scripts/research_note.js && node --check scripts/brokers_view.js
       - run: node scripts/test_upgrade.cjs
       - run: node scripts/test_genesis.cjs
       - run: node scripts/test_groups_suite.cjs
       - run: node scripts/test_breadth_engine.cjs
+      - run: node scripts/test_scan_engine.cjs
       - run: node scripts/test_stock_screener_groups_merge.cjs
       - run: node scripts/test_swing_lab.cjs
       - name: Verify aggregate reports contain no raw price or secret leak
@@ -337,6 +338,7 @@ jobs:
           test -s _site/eod/radar.json
           test -s _site/eod/groups.json
           test -s _site/eod/breadth.json
+          test -s _site/eod/scan.json
           node -e "const b=require('./scripts/breadth_engine.js'); const p=JSON.parse(require('fs').readFileSync('_site/eod/breadth.json')); if(p.revision!==b.REVISION||p.latest!==JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest) process.exit(1); console.log('Validated breadth snapshot',p.latest,p.coverage)"
           test -s _site/eod/swinglab.json
           test -s _site/eod/smarttape.json

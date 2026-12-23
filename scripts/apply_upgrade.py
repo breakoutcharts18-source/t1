@@ -11,6 +11,7 @@ ASSETS_JS = [
     'today_desk.js',
     'sector_rotation.js',
     'groups_suite.js',
+    'scan_engine.js',
     'swing_lab_view.js',
     'smart_tape_view.js',
     'brokers_view.js',
