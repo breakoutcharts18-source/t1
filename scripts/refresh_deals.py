@@ -84,8 +84,6 @@ def _bse_records(payload):
   if isinstance(value,dict):
    nested=_bse_records(value)
    if nested is not None:return nested
- for value in payload.values():
-  if isinstance(value,list) and all(isinstance(x,dict) for x in value):return value
  return None
 
 def parse_bse_rows(records, kind, trade_date, floor=None, ceiling=None, require_date=False):
