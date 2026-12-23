@@ -4,6 +4,8 @@
   const BC = window.BC;
   let picksData = null;
   let healthData = null;
+  let breadthData = null;
+  let marketHealthData = null;
   let loadErr = '';
   let loading = false;
   const ui = { shortlistTab: 'tech', queueTab: 'emerging', sectorTab: 'improving' };
@@ -12,9 +14,11 @@
     if (loading) return;
     loading = true;
     try {
-      const [pRes, hRes] = await Promise.allSettled([
+      const [pRes, hRes, bRes, mhRes] = await Promise.allSettled([
         fetch('./data/daily_picks.json', { cache: 'no-store' }),
         fetch('./alpha/reports/data_health.json', { cache: 'no-store' }),
+        fetch('./eod/breadth.json', { cache: 'no-store' }),
+        fetch('./eod/market-health.json', { cache: 'no-store' }),
       ]);
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
         picksData = await pRes.value.json();
@@ -23,7 +27,19 @@
         loadErr = pRes.status === 'fulfilled' ? ('HTTP ' + pRes.value.status) : (pRes.reason?.message || 'Unavailable');
       }
       if (hRes.status === 'fulfilled' && hRes.value.ok) {
-        healthData = await hRes.value.json();
+        try { healthData = await hRes.value.json(); } catch { healthData = null; }
+      }
+      if (bRes.status === 'fulfilled' && bRes.value.ok) {
+        try {
+          const x = await bRes.value.json();
+          breadthData = x?.schema === 't1-india-breadth-v1' && Array.isArray(x.history) ? x : null;
+        } catch { breadthData = null; }
+      }
+      if (mhRes.status === 'fulfilled' && mhRes.value.ok) {
+        try {
+          const x = await mhRes.value.json();
+          marketHealthData = x?.schema === 't1-market-health-v1' ? x : null;
+        } catch { marketHealthData = null; }
       }
     } finally {
       loading = false;
