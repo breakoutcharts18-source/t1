@@ -241,6 +241,62 @@
 
     const secList = ui.sectorTab === 'weakening' ? (sec.weakening || []) : (sec.improving || []);
 
+    const pulse = window.T1MarketPulse?.build({ dailyPicks: d, breadth: breadthData, health: marketHealthData }) || null;
+    const pulseStatus = pulse?.status || 'Not available';
+    const pulseKey = String(pulseStatus).toLowerCase();
+    const pulseTone = ['risk-on','constructive','strong','earlyrecovery'].includes(pulseKey) ? 'good'
+      : ['defensive','weak'].includes(pulseKey) ? 'bad'
+      : ['cautious','mixed','weakening'].includes(pulseKey) ? 'warn' : 'neutral';
+    const u4Delta = Number.isFinite(pulse?.u4Change) ? 'Δ ' + BC.fmtSigned(pulse.u4Change, 0, '') + ' vs prior session' : 'Previous session: Not available';
+    const d4Delta = Number.isFinite(pulse?.d4Change) ? 'Δ ' + BC.fmtSigned(pulse.d4Change, 0, '') + ' vs prior session' : 'Previous session: Not available';
+    const dontText = tech.picks.length
+      ? 'Do not bypass failed-breakout, stale-history or anomaly exclusions.'
+      : 'Do not force a setup: the technical engine returned zero qualifying picks.';
+    const sourceText = (pulse?.sources || []).map(x => x.source + ' · ' + x.asOf).join('  |  ') || 'Not available';
+    const marketPulseHtml = `
+      <section class="t1-market-pulse" aria-label="Market pulse">
+        <div class="t1-market-pulse-head">
+          <div><div class="bc-eyebrow">Market Pulse · Evidence-led</div><h2>Market condition</h2></div>
+          <div class="t1-market-asof">Session <strong>${BC.esc(pulse?.sessionDate || d.session_date || 'Not available')}</strong></div>
+        </div>
+        <div class="t1-market-status">
+          <div class="t1-market-status-main">
+            <span class="t1-market-light ${pulseTone}" role="img" aria-label="Status: ${BC.esc(pulseStatus)}"></span>
+            <div><small>Existing engine posture · ${BC.esc(pulse?.statusSource || 'Source unavailable')}</small><strong>${BC.esc(pulseStatus)}</strong>
+              <span>${BC.esc(pulse?.reason || 'Reason: Not available')}</span></div>
+          </div>
+          <div class="t1-market-status-meta"><small>Exchange close time</small><strong>Not available</strong><small>Health score</small><strong>${pulse?.healthScore == null ? 'Not available' : BC.fmt(pulse.healthScore, 0) + ' / 100'}</strong></div>
+        </div>
+        <div class="t1-market-range">
+          <div class="t1-market-section-title"><strong>MR20 range</strong><span>Marker: Not available · formula not defined</span></div>
+          <div class="t1-range-bands" aria-label="MR20 bands; marker unavailable">
+            <div><span>&lt;20</span></div><div><span>20–35</span></div><div><span>35–50</span></div><div><span>50–80</span></div><div><span>80+</span></div>
+          </div>
+          <p class="t1-market-muted">No MR20 marker is plotted until its exact calculation and eligible universe are defined.</p>
+        </div>
+        <div class="t1-market-metrics">
+          <article class="t1-market-metric"><small>MR20</small><strong>Not available</strong><span>Formula not defined</span></article>
+          <article class="t1-market-metric"><small>U4 · +4% movers</small><strong>${pulse?.u4 == null ? 'Not available' : BC.fmt(pulse.u4, 0)}</strong><span>${BC.esc(u4Delta)}</span></article>
+          <article class="t1-market-metric"><small>D4 · −4% movers</small><strong>${pulse?.d4 == null ? 'Not available' : BC.fmt(pulse.d4, 0)}</strong><span>${BC.esc(d4Delta)}</span></article>
+          <article class="t1-market-metric"><small>W20</small><strong>Not available</strong><span>Formula not defined</span></article>
+        </div>
+        <div class="t1-market-playbook">
+          <div><small>DO · Existing engine guidance</small><p>${BC.esc(reg.guidance || 'Not available')}</p></div>
+          <div><small>DON’T · Model limitations</small><p>${BC.esc(dontText)} ${BC.esc(pulse?.reason || 'Market Health source unavailable.')}</p></div>
+        </div>
+        <div class="t1-market-forward">
+          <div class="t1-market-section-title"><strong>Think three sessions ahead</strong><span>Forecast: Not available</span></div>
+          <div class="t1-forward-cards">
+            <article><small>Next session</small><strong>Not available</strong></article>
+            <article><small>+2 sessions</small><strong>Not available</strong></article>
+            <article><small>+3 sessions</small><strong>Not available</strong></article>
+            <article><small>All three</small><strong>Not available</strong></article>
+          </div>
+          <p class="t1-market-warning">No market-state-conditioned three-session sample is available. Sample size: Not available. Do not substitute stock-level analogue statistics.</p>
+        </div>
+        <div class="t1-market-sources">Sources: ${BC.esc(sourceText)} · As of ${BC.esc(pulse?.sessionDate || d.session_date || 'Not available')} · Daily snapshot generated ${BC.esc(d.generated_at_utc || 'Not available')} UTC.</div>
+      </section>`;
+
     host.innerHTML = `<div class="bc-page td-page">
       <div class="bc-page-head">
         <div>
@@ -252,6 +308,8 @@
       </div>
 
       ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(d.data_status)}:</strong> ${BC.esc(d.stale_warning || 'Latest session is stale or unavailable.')}</div>` : ''}
+
+      ${marketPulseHtml}
 
       <!-- Market Tape Strip (Strict Verified Data — Zero Fabricated Index Quotes) -->
       <section class="td-tape" aria-label="Market regime and breadth tape">
