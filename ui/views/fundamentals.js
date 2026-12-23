@@ -123,7 +123,9 @@
         { label: 'Reporting basis', value: b.basisLabel },
         { label: 'Baseline date', value: b.mcDate || 'Not available' },
         { label: 'Live XBRL source', value: b.liveFundOk ? b.liveFundSource : 'Not published locally' },
-        { label: 'Mirror data licence', value: b.liveFundOk ? (b.liveFundTermsStatus === 'unverified' ? 'Unverified — review required' : b.liveFundTermsStatus) : 'Not available' },
+        { label: 'Quarterly mirror data licence', value: b.liveFundOk ? (b.liveFundTermsStatus === 'unverified' ? 'Unverified — review required' : b.liveFundTermsStatus) : 'Not available' },
+        { label: 'Corporate-event source', value: b.liveEventsOk ? b.liveEventsSource : 'Not available' },
+        { label: 'Event mirror terms', value: b.liveEventsOk ? (b.liveEventsTermsStatus === 'unverified' ? 'Unverified — review required' : b.liveEventsTermsStatus) : 'Not available' },
         { label: 'Annual statements', value: b.statementMeta ? `${b.statementMeta.sourceLabel} · ${b.statementMeta.latestFY || 'period unavailable'}` : (b.statements ? 'Embedded baseline · source basis not verified' : 'Not available') },
       ])}
 
