@@ -21,6 +21,14 @@ import urllib.request
 from call_reader import read_pdf
 
 ALLOWED_HOSTS = {"www.bseindia.com", "www.divislabs.com", "www.rossari.com"}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+PDF_OPENER = urllib.request.build_opener(NoRedirect())
 LEGACY_FIELDS = ("positives", "risks", "execution", "guidance", "qa", "watchlist")
 V2_FIELDS = (
     "guidance",
@@ -177,10 +185,13 @@ def validate_ai(obj, model, digest, generated_at=None, allowed_pages=None, docum
 
 def fetch_pdf(url):
     parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS or parsed.username or parsed.password:
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS or parsed.username or parsed.password or parsed.port:
         raise ValueError("Transcript host is not allow-listed")
     req = urllib.request.Request(url, headers={"User-Agent": "T1-Research/1.0"})
-    with urllib.request.urlopen(req, timeout=22) as response:
+    with PDF_OPENER.open(req, timeout=22) as response:
+        final = urllib.parse.urlparse(response.geturl())
+        if final.scheme != "https" or final.hostname not in ALLOWED_HOSTS or final.username or final.password or final.port:
+            raise ValueError("Transcript response host is not allow-listed")
         raw = response.read(9_000_001)
     if len(raw) > 9_000_000 or not raw.startswith(b"%PDF-"):
         raise ValueError("Invalid or oversized transcript PDF")
