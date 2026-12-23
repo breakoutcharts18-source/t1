@@ -9,6 +9,9 @@ SOURCE="https://www.nseindia.com/report-detail/display-bulk-and-block-deals"
 BSE_SOURCE="https://www.bseindia.com/markets/equity/EQReports/BulknBlockDeals.aspx"
 BSE_API="https://api.bseindia.com/BseIndiaAPI/api/BulkDealData_ng/w"
 def _date(raw):
+ value=str(raw or "").strip()
+ if re.match(r"^20\\d{2}-\\d{2}-\\d{2}T",value):
+  return value[:10]
  for fmt in ("%d-%b-%Y","%d-%B-%Y","%d-%m-%Y","%d/%m/%Y","%Y-%m-%d","%Y%m%d"):
   try:return dt.datetime.strptime(str(raw or "").strip(),fmt).date().isoformat()
   except ValueError:pass
@@ -96,8 +99,8 @@ def parse_bse_rows(records, kind, trade_date, floor=None, ceiling=None, require_
    for n in names:
     if _key(n) in cols:return cols[_key(n)]
    return None
-  raw_symbol=str(pick("Security Id","Scrip ID","NSE Symbol","Symbol","Scrip Code","ScripCode","Security Code","SCRIP_CD","SC_CODE") or "").strip().upper()
-  code=str(pick("Scrip Code","ScripCode","Security Code","SCRIP_CD","SC_CODE") or "").strip()
+  raw_symbol=str(pick("Security Id","Scrip ID","NSE Symbol","Symbol","Scrip Code","ScripCode","Security Code","SCRIP_CODE","SCRIP_CD","SC_CODE") or "").strip().upper()
+  code=str(pick("Scrip Code","ScripCode","Security Code","SCRIP_CODE","SCRIP_CD","SC_CODE") or "").strip()
   symbol=("BSE:"+raw_symbol if raw_symbol.isdigit() else raw_symbol)
   investor=str(pick("Client Name","Client","Client / Member Name","Name of Client","CLIENT_NAME","ClientName") or "").strip()
   side=str(pick("Buy/Sell","Buy Sell","Transaction Type","Buy/Sell Type","BuySell","BUY_SELL","B/S") or "").strip().lower()
