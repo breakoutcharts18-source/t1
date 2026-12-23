@@ -104,6 +104,16 @@
         b.setAttribute('aria-controls',paneId);b.dataset.research=key;b.textContent=label;tabs.append(b);
       }
     };
+    const legacyPlanTab=tabs.querySelector('[data-research="plan"]');
+    if(legacyPlanTab&&!legacyPlanTab.dataset.t1Moved){
+      const slot=document.createElement('div');slot.className='t1-swing-plan-slot';
+      legacyPlanTab.textContent='Open existing Swing Plan';
+      legacyPlanTab.setAttribute('aria-label','Open existing Swing Plan workspace');
+      legacyPlanTab.classList.add('t1-swing-plan-open');
+      legacyPlanTab.dataset.t1Moved='1';
+      slot.append(legacyPlanTab);notes.append(slot);
+      legacyPlanTab.addEventListener('click',()=>{notes.hidden=true;$('researchConcall').hidden=true;});
+    }
     add('trade','Trade Plan','researchNotes');
     add('concall','AI Concall','researchConcall');
     if(!$('researchConcall')){
