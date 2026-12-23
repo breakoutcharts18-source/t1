@@ -164,7 +164,7 @@
     const type = state.scanType;
     const rows = type === 'all' ? p.rows : (source[type] || []);
     const q = state.scanSearch.trim().toUpperCase();
-    const filtered = rows.filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (x.rs == null || x.rs >= state.scanMinRs));
+    const filtered = rows.filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
     const pct = v => BC.finite(v) ? (v > 0 ? '+' : '') + v.toFixed(1) + '%' : '—';
     const n = p.coverage?.symbolsEvaluated || p.rows.length;
     return `<section class="bc-section">
@@ -1298,11 +1298,12 @@
   function wire(host, data) {
     host.querySelector('#ssOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
     host.querySelector('#t1ScanType')?.addEventListener('change', e => { state.scanType = e.target.value; render(host); });
-    host.querySelector('#t1ScanSearch')?.addEventListener('input', e => { state.scanSearch = e.target.value; render(host); });
+    host.querySelector('#t1ScanSearch')?.addEventListener('change', e => { state.scanSearch = e.target.value; render(host); });
     host.querySelector('#t1ScanRs')?.addEventListener('change', e => { state.scanMinRs = Math.max(0, Math.min(99, Number(e.target.value)||0)); render(host); });
     host.querySelector('#t1ScanCsv')?.addEventListener('click', () => {
       const p = _scanSrv.data || window.T1ScanServer; if (!p) return;
-      const list = state.scanType === 'all' ? p.rows : (p.screeners[state.scanType] || []);
+      const q = state.scanSearch.trim().toUpperCase();
+      const list = (state.scanType === 'all' ? p.rows : (p.screeners[state.scanType] || [])).filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
       const keys = ['symbol','name','date','close','rs','ret5','ret21','ret63','fromHigh','fromLow','rvol50','upDownVolumeRatio'];
       const lines = [keys.join(','), ...list.map(x => keys.map(k => JSON.stringify(x[k] ?? '')).join(','))];
       BC.downloadFile('t1-india-scan-' + p.latest + '.csv', lines.join('\\n'), 'text/csv');
