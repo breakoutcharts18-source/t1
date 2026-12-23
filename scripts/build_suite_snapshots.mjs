@@ -300,6 +300,16 @@ assert(Buffer.byteLength(breadthJson) <= 1_500_000, 'breadth.json exceeds size b
 fs.writeFileSync(path.join(outDir, 'breadth.json'), breadthJson);
 console.log(`Built breadth.json: ${breadthPayload.history.length} sessions, ${breadthPayload.coverage.universeCount} current-universe rows; ${Buffer.byteLength(breadthJson)} bytes`);
 
+
+// 1c. India Scan snapshot. Exact raw/adjusted date alignment is mandatory.
+const SCAN = require('./scan_engine.js');
+const scanPayload = SCAN.build({ seriesBySymbol: seriesMap, rawBySymbol: input.raw_data, stocks: full.matrix.stocks, latest });
+assert(scanPayload.coverage.symbolsEvaluated > 0, 'Scan has no aligned stock histories');
+const scanJson = JSON.stringify(scanPayload);
+assert(Buffer.byteLength(scanJson) <= 4_000_000, 'scan.json exceeds size budget');
+fs.writeFileSync(path.join(outDir, 'scan.json'), scanJson);
+console.log(`Built scan.json: ${scanPayload.coverage.symbolsEvaluated} symbols, ${scanPayload.screeners.minervini.length} Minervini leaders, ${scanPayload.screeners.setups.length} setup candidates; ${Buffer.byteLength(scanJson)} bytes`);
+
 // 2. Swing Lab (top 260 liquid NSE symbols ranked by 20D median turnover)
 const liqRanked = active
   .map(x => {
