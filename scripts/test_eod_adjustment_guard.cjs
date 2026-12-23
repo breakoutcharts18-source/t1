@@ -40,7 +40,7 @@ const noActions = buildAdjustmentGuard({
   adjustment_status: 'no_applicable_actions',
   adjustment_provenance: {
     source: 'NSE corporate-actions API',
-    events_received: 1, events_unique: 1, events_applied: 0,
+    events_received: 0, events_unique: 0, events_applied: 0,
     events_unresolved: 0, unresolved_events: [],
   },
 });
