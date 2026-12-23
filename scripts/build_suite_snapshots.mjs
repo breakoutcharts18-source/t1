@@ -425,7 +425,7 @@ console.log(`Built market-health.json: score ${marketHealthPayload.healthScore ?
 const SCAN = require('./scan_engine.js');
 const fundamentalsPath = path.join(outDir, '..', 'data', 'live-fundamentals.json');
 const liveFundamentals = fs.existsSync(fundamentalsPath) ? JSON.parse(fs.readFileSync(fundamentalsPath, 'utf8')) : null;
-const scanPayload = SCAN.build({ seriesBySymbol: seriesMap, rawBySymbol: input.raw_data, stocks: full.matrix.stocks, latest, fundamentalsBySymbol: liveFundamentals?.q || {} });
+const scanPayload = SCAN.build({ seriesBySymbol: seriesMap, rawBySymbol: input.raw_data, stocks: full.matrix.stocks, latest, fundamentalsBySymbol: liveFundamentals?.q || {}, fundamentalsMetaBySymbol: liveFundamentals?.meta || {} });
 scanPayload.fundamentals = { source: liveFundamentals?.source || 'NSE XBRL', resultsAsOf: liveFundamentals?.results_qe || null, matchedSymbols: scanPayload.coverage.fundamentalCoverage, annualGrowthAvailable: false, institutionalSponsorshipAvailable: false };
 scanPayload.version = version;
 scanPayload.assetUniverse = { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 };
