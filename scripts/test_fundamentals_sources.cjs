@@ -106,7 +106,7 @@ assert.ok(!groups.includes('Number(av) || -Infinity'), 'zero-valued Groups metri
 assert.ok(!screener.includes('Number.isFinite(Number(r.rs_pct))'), 'missing Screener RS must not become zero');
 assert.ok(screener.includes("String(v).trim() === '' || !Number.isFinite(Number(v))"), 'blank or invalid Screener filters must remain unset');
 assert.ok(ui.includes('source licence status is shown as unverified'), 'external concall summary must disclose unverified provider licence status');
-assert.ok(ui.includes('Published AI summary') && ui.includes('Provider licence'), 'Fundamentals Docs & Concalls must label externally published AI summaries and provider licence status');
+assert.ok(ui.includes('Externally published summary') && ui.includes('Provider licence'), 'Fundamentals Docs & Concalls must label external provider summaries and licence status');
 assert.ok(adapter.includes('concallMeta:'), 'pinned external note metadata must reach the UI');
 assert.ok(adapter.includes("id: 'companyMaster'"), 'company master provenance must appear in Data Health');
 assert.ok(adapter.includes("id: 'eodAdjustmentStatus'"), 'corporate-action adjustment status feed must be loaded');
