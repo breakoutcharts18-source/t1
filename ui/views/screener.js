@@ -59,6 +59,10 @@
   };
 
   let cachedRows = null;
+  let screenMode = 'fundamentals';
+  let scanSearch = '';
+  let scanFilter = 'all';
+  let scanLimit = 100;
 
   function yoyPct(cur, prev) {
     return Number.isFinite(cur) && Number.isFinite(prev) && prev > 0 ? ((cur / prev) - 1) * 100 : NaN;
@@ -180,10 +184,50 @@
           <p class="page-subtitle">Combine fundamental ratios and technical setups across the NSE universe.</p>
         </div>
       </div>
-      <div id="scrBody">${renderLoading('Loading universe', 'Preparing ~3,300 company ratios, quarterly growth, and daily picker signals.')}</div>
+      <div class="subtabs" role="tablist" aria-label="Screener mode"><button type="button" class="subtab-btn ${screenMode==='fundamentals'?'active':''}" data-screen-mode="fundamentals">Fundamentals Screener</button><button type="button" class="subtab-btn ${screenMode==='scan'?'active':''}" data-screen-mode="scan">India Scan</button></div>
+      <div id="scrBody">${renderLoading('Loading universe', 'Preparing company ratios, quarterly growth, and daily picker signals.')}</div>
     `;
+    host.querySelectorAll('[data-screen-mode]').forEach(b=>b.addEventListener('click',()=>{screenMode=b.dataset.screenMode;host.querySelectorAll('[data-screen-mode]').forEach(x=>x.classList.toggle('active',x.dataset.screenMode===screenMode));if(screenMode==='scan')paintScan(host);else buildUniverseRows().then(uni=>paint(host,uni));}));
     const uni = await buildUniverseRows();
-    paint(host, uni);
+    if(screenMode==='scan')await paintScan(host);else paint(host, uni);
+  }
+
+  async function paintScan(host) {
+    const body=host.querySelector('#scrBody');if(!body)return;
+    body.innerHTML=renderLoading('Loading India Scan','Fetching validated EOD technical and quarterly-fundamental snapshot.');
+    const feed=await Data.fetchFeed('eodScan');
+    if(!feed.ok||!Array.isArray(feed.data?.rows)){body.innerHTML=renderEmpty('India Scan unavailable',feed.error||'No validated EOD scan snapshot is published.');return;}
+    const d=feed.data, rows=d.rows;
+    const screeners=d.screeners||{};
+    const selected=new Set(scanFilter==='minervini'?screeners.minervini||[]:scanFilter==='canslim'?screeners.canslim||[]:scanFilter==='volume'?screeners.volume||[]:scanFilter==='setups'?screeners.setups||[]:rows.map(x=>x.symbol));
+    const q=scanSearch.trim().toUpperCase();
+    const filtered=rows.filter(r=>selected.has(r.symbol)&&(!q||r.symbol.toUpperCase().includes(q)||String(r.name||'').toUpperCase().includes(q)||String(r.sector||'').toUpperCase().includes(q))).sort((a,b)=>(b.rs??-1)-(a.rs??-1));
+    const pct=v=>hasNum(v)?(Number(v)>0?'+':'')+fmtNum(v,1)+'%':'—';
+    body.innerHTML=`
+      ${sourceStrip([{label:'EOD session',value:d.latest||'—'},{label:'Symbols evaluated',value:fmtInt(d.coverage?.symbolsEvaluated||0)},{label:'Quarterly XBRL matched',value:fmtInt(d.coverage?.fundamentalCoverage||0)},{label:'Listing-date coverage',value:fmtInt(d.coverage?.listingDateCoverage||0)}])}
+      <div class="card">
+        <div class="grid grid-2">
+          <div class="field"><label for="isQ">Search symbol, company or sector</label><input id="isQ" class="input" value="${esc(scanSearch)}" placeholder="Search NSE universe"></div>
+          <div class="field"><label for="isFilter">Scan</label><select id="isFilter" class="select">
+            <option value="all" ${scanFilter==='all'?'selected':''}>All aligned stocks</option>
+            <option value="minervini" ${scanFilter==='minervini'?'selected':''}>Minervini trend template</option>
+            <option value="canslim" ${scanFilter==='canslim'?'selected':''}>CANSLIM technical + growth proxy</option>
+            <option value="volume" ${scanFilter==='volume'?'selected':''}>252-session volume breakout</option>
+            <option value="setups" ${scanFilter==='setups'?'selected':''}>Pattern setup proxies</option>
+          </select></div>
+        </div>
+        <p class="card-meta">Fundamentals use validated NSE XBRL quarterly filings where a current quarter and matching year-ago quarter exist. Annual EPS growth, institutional sponsorship and verified listing dates are not yet available; missing inputs are not inferred.</p>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">Scan results · ${fmtInt(filtered.length)}</h2><span class="card-meta">Showing ${fmtInt(Math.min(scanLimit,filtered.length))}</span></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Symbol</th><th>Sector</th><th class="num">RS</th><th class="num">Qtr EPS YoY</th><th class="num">Qtr Sales YoY</th><th class="num">PAT YoY</th><th class="num">Minervini</th><th class="num">CANSLIM proxy</th><th>Setup</th></tr></thead>
+        <tbody>${filtered.slice(0,scanLimit).map(r=>`<tr data-scan-symbol="${esc(r.symbol)}" style="cursor:pointer"><td><strong>${esc(r.symbol)}</strong></td><td>${esc(r.sector||'—')}</td><td class="num">${hasNum(r.rs)?fmtNum(r.rs,1):'—'}</td><td class="num">${pct(r.fundamentals?.epsGrowthYoY)}</td><td class="num">${pct(r.fundamentals?.revenueGrowthYoY)}</td><td class="num">${pct(r.fundamentals?.patGrowthYoY)}</td><td class="num">${fmtNum(r.minervini?.score||0,0)}%</td><td class="num">${fmtNum(r.canslim?.technicalScore||0,0)}%</td><td>${esc((r.setups?.signals||[]).join(', ')||'—')}</td></tr>`).join('')}</tbody></table></div>
+        ${filtered.length>scanLimit?'<div style="display:flex;justify-content:center;padding:14px"><button type="button" class="btn" id="isMore">Show next 100</button></div>':''}
+      </div>`;
+    body.querySelector('#isQ')?.addEventListener('input',e=>{scanSearch=e.target.value;scanLimit=100;paintScan(host);});
+    body.querySelector('#isFilter')?.addEventListener('change',e=>{scanFilter=e.target.value;scanLimit=100;paintScan(host);});
+    body.querySelector('#isMore')?.addEventListener('click',()=>{scanLimit+=100;paintScan(host);});
+    body.querySelectorAll('[data-scan-symbol]').forEach(row=>row.addEventListener('click',()=>Router.navigate('charts',{symbol:row.dataset.scanSymbol,list:filtered.map(x=>x.symbol),listLabel:'India Scan'})));
   }
 
   function paint(host, uni) {
