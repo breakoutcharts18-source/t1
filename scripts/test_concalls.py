@@ -59,5 +59,7 @@ class Tests(unittest.TestCase):
         self.assertIn("'summary_mode':'external_published_only'",source)
         self.assertIn("'status':'not_used'",source)
         self.assertNotIn("ai_research.py",source)
+        self.assertNotIn("read_pdf",source)
+        self.assertNotIn("interpret(",source)
         self.assertIn("note_url",source)
 if __name__=='__main__':unittest.main()
