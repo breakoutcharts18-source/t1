@@ -121,11 +121,11 @@ def _fetch_bse_api(kind, floor, ceiling):
  """Fetch official BSE bulk/block JSON with an exchange-origin session."""
  jar=http.cookiejar.CookieJar()
  opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
- headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
-  "Accept":"application/json, text/plain, */*","Origin":"https://www.bseindia.com",
-  "Referer":BSE_SOURCE}
- warm=urllib.request.Request("https://www.bseindia.com/",headers=headers)
- with opener.open(warm,timeout=25) as response:response.read(1024)
+ headers={"User-Agent":"Mozilla/5.0 (Windows NT 11.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+  "Accept":"application/json, text/plain, */*","Accept-Language":"en-US,en;q=0.9",
+  "Origin":"https://www.bseindia.com","Referer":"https://www.bseindia.com/",
+  "Connection":"keep-alive","Sec-Fetch-Site":"same-site","Sec-CH-UA":'"Google Chrome";v="155", "Chromium";v="155", "Not?A_Brand";v="99"',
+  "Sec-CH-UA-Mobile":"?0","Sec-CH-UA-Platform":'"Windows"',"Cache-Control":"no-cache","DNT":"1"}
  query=urllib.parse.urlencode({"DealType":"1" if kind=="BULK" else "2","sc_code":"",
   "FDate":dt.date.fromisoformat(floor).strftime("%d/%m/%Y"),
   "TDate":dt.date.fromisoformat(ceiling).strftime("%d/%m/%Y")})
