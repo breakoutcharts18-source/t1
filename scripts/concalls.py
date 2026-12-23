@@ -130,6 +130,12 @@ def previous():
     except Exception as e:print('Previous call index',type(e).__name__)
     return {}
 
+def write_json_atomic(dest,data):
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    temporary=dest.with_suffix(dest.suffix+'.tmp')
+    temporary.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
+    temporary.replace(dest)
+
 def build(dest):
     today=dt.datetime.now(IST).date()
     previous_data=previous()
@@ -138,11 +144,11 @@ def build(dest):
         print('Call directory unavailable',type(e).__name__)
         if not previous_data:return
         previous_data['retained']=True
-        dest.write_text(json.dumps(previous_data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
+        write_json_atomic(dest,previous_data)
         return
     if len(companies)<len(previous_data.get('companies',{}))*.75:
         previous_data['retained']=True
-        dest.write_text(json.dumps(previous_data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
+        write_json_atomic(dest,previous_data)
         return
     old={(s,x['file']):x for s,calls in previous_data.get('companies',{}).items() for x in calls}
     queue=[]
@@ -195,7 +201,7 @@ def build(dest):
             row['version']=VER
     print('Concall processing',complete,'new,',tried,'attempts,',failures)
     data={'schema':1,'rev':rev,'upstream':UPSTREAM,'note_license_status':'unverified','checked':dt.datetime.now(IST).isoformat(timespec='minutes'),'companies':companies}
-    dest.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
+    write_json_atomic(dest,data)
 
 if __name__=='__main__':
     import sys
