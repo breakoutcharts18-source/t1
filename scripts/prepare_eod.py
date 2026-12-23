@@ -12,6 +12,7 @@ import pathlib
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -21,6 +22,19 @@ FIELDS = ("SYMBOL", "SERIES", "DATE1", "OPEN_PRICE", "HIGH_PRICE",
           "LOW_PRICE", "CLOSE_PRICE", "TTL_TRD_QNTY")
 MIN_SYMBOLS = 1000
 HISTORY = 300
+ALLOWED_NSE_ARCHIVE_HOSTS = {"nsearchives.nseindia.com", "archives.nseindia.com"}
+
+
+def _safe_official_archive_url(url):
+    try:
+        p = urllib.parse.urlparse(url)
+        return (p.scheme == "https" and p.hostname in ALLOWED_NSE_ARCHIVE_HOSTS
+                and not p.username and not p.password and not p.port
+                and not p.query and not p.fragment
+                and p.path.startswith("/products/content/sec_bhavdata_full_")
+                and p.path.endswith(".csv"))
+    except (TypeError, ValueError):
+        return False
 
 
 def read_csv(raw, expected_date):
@@ -82,7 +96,11 @@ def fetch_official(day):
         url = "https://" + host + "/products/content/" + name
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/csv"})
         try:
+            if not _safe_official_archive_url(url):
+                raise ValueError("NSE archive URL is not allow-listed")
             with urllib.request.urlopen(req, timeout=18) as response:
+                if not _safe_official_archive_url(response.geturl()):
+                    raise ValueError("NSE archive redirected outside the approved hosts")
                 raw = response.read(12_000_001)
             if len(raw) > 12_000_000:
                 raise ValueError("NSE report exceeds size limit")
@@ -169,6 +187,9 @@ def build(repo, destination):
             "official_refresh": bool(official_url),
             "official_url": official_url,
             "history_source": "SandeepMandhan/ekdost-nse-data public mirror of NSE full bhavcopy reports",
+            "history_source_terms_status": "unverified",
+            "history_source_terms_note": "No data licence was found for the mirror repository during the source audit.",
+            "official_archive_terms_status": "not_assessed",
             "history_sessions": len(selected),
             "symbols_with_274_sessions": len(histories),
             "archive_parity": reconciliation
