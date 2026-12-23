@@ -15,7 +15,7 @@
     const el = document.getElementById('appFooter');
     if (!el) return;
     el.innerHTML = `
-      <span>Breakout Charts T1 · v2 UI Rebuild (branch <code>ui-rebuild-v2</code>)</span>
+      <span>Breakout Charts T1 · v2 research terminal</span>
       <span>Data sources &amp; freshness shown per section · Legacy terminal: <a href="./index.html">Open v1</a></span>
     `;
   }
