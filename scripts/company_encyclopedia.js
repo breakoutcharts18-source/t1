@@ -14,8 +14,8 @@
   tab.id = 'researchEncyclopediaTab';
   tab.setAttribute('role', 'tab');
   tab.setAttribute('aria-selected', 'false');
-  tab.textContent = 'A–Z Encyclopedia';
-  tab.title = 'Complete company fundamentals dossier';
+  tab.textContent = 'Company dossier';
+  tab.title = 'Company fundamentals, ownership and filing history';
   tabs.append(tab);
 
   const pane = document.createElement('section');
@@ -79,6 +79,39 @@
     .researchTabs{display:flex!important;gap:8px;flex-wrap:wrap;align-items:stretch}
     #researchEncyclopediaTab{white-space:nowrap;flex:1 1 auto;min-width:max-content}
     .researchTabs [data-research]{flex:1 1 0;min-width:0}
+  `;
+  css.textContent += `
+    #researchEncyclopedia{font-size:12px;line-height:1.55;color:var(--fg,var(--ink))}
+    #researchEncyclopedia .encIntro{padding:12px 14px;border:1px solid var(--edge,var(--line));border-radius:9px;background:var(--pane,#fff);margin-bottom:10px}
+    #researchEncyclopedia .encIntro strong{font-size:14px;font-weight:700;letter-spacing:-.02em}
+    #researchEncyclopedia .encMeta{color:var(--faint,var(--muted));font-size:10px;line-height:1.5}
+    #researchEncyclopedia .encQuickNav{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0 11px}
+    #researchEncyclopedia .encQuickNav button{border:1px solid var(--edge,var(--line));border-radius:6px;background:transparent;color:var(--faint,var(--muted));font-size:10.5px;padding:5px 8px}
+    #researchEncyclopedia .encQuickNav button:hover{background:var(--tint,var(--accent));color:var(--fg,var(--ink))}
+    #researchEncyclopedia .encSearch{height:36px;background:var(--pane,#fff);color:var(--fg,var(--ink));border:1px solid var(--edge,var(--line));border-radius:7px;margin:0 0 8px}
+    #researchEncyclopedia .encSections{border-top:1px solid var(--edge,var(--line))}
+    #researchEncyclopedia .encSection{border:0;border-bottom:1px solid var(--edge,var(--line));border-radius:0;margin:0;background:transparent;overflow:visible}
+    #researchEncyclopedia .encSection summary{padding:10px 3px;gap:9px;font-size:12px;font-weight:620}
+    #researchEncyclopedia .encSection summary:hover{background:var(--tint,var(--accent))}
+    #researchEncyclopedia .encLetter{width:20px;height:20px;border:1px solid var(--edge,var(--line));border-radius:5px;background:transparent;color:var(--faint,var(--muted));font-size:10px;font-weight:700}
+    #researchEncyclopedia .encBody{padding:2px 4px 13px 32px;color:var(--fg,var(--ink))}
+    #researchEncyclopedia .encStatus{font-size:9px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--faint,var(--muted))}
+    #researchEncyclopedia .encStatus.partial{color:#a16b16}
+    #researchEncyclopedia .encStatus.unavailable{color:var(--faint,var(--muted))}
+    #researchEncyclopedia .encLinks{gap:6px 12px}
+    #researchEncyclopedia .encLinks a{font-size:10.5px}
+    #researchEncyclopedia .encTableWrap{border:1px solid var(--edge,var(--line));border-radius:7px}
+    #researchEncyclopedia table{font-size:10.5px}
+    #researchEncyclopedia th{color:var(--faint,var(--muted));font-weight:600}
+    #researchEncyclopedia td{color:var(--fg,var(--ink))}
+    #researchEncyclopedia .encManagement{margin-bottom:9px}
+    @media(max-width:600px){
+      #researchEncyclopedia .encIntro{padding:10px}
+      #researchEncyclopedia .encSection summary{gap:7px;padding:10px 2px}
+      #researchEncyclopedia .encBody{padding-left:8px}
+      #researchEncyclopedia .encSection summary .encStatus{max-width:42%;text-align:right}
+      #researchEncyclopedia .encQuickNav{gap:4px}
+    }
   `;
   document.head.append(css);
 
@@ -383,25 +416,34 @@
   async function render() {
     const sym = currentSymbol();
     if (!sym) {
-      pane.innerHTML = '<div class="encIntro"><strong>Company Fundamentals Encyclopedia</strong>Select a live NSE stock in the left-hand list to open its company dossier beside the chart.</div>';
+      pane.innerHTML = '<div class="encIntro"><strong>Company dossier</strong>Select a stock to view its filings, financial history and ownership.</div>';
       return;
     }
     if (sym === activeSymbol && pane.dataset.rendered === sym) return;
     activeSymbol = sym;
     const id = ++loadId;
     pane.dataset.rendered = '';
-    pane.innerHTML = `<div class="encIntro"><strong>${safe(sym)} · Company Fundamentals Encyclopedia</strong><span class="encMeta">Loading available annual statements and assembling source-linked sections…</span></div>`;
+    pane.innerHTML = `<div class="encIntro"><strong>${safe(sym)} · Company dossier</strong><span class="encMeta">Loading available annual statements and assembling source-linked sections…</span></div>`;
     const [record, dossier, eventData, callData, company] = await Promise.all([annual(sym), loadDossier(sym), loadCompanyEvents(sym), loadConcallIndex(sym), loadCompanyMaster(sym)]);
     if (id !== loadId || currentSymbol() !== sym || pane.hidden) return;
     const name = $('rightSymbol')?.textContent?.trim() || sym;
     const links = `<div class="encLinks">${link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Company financial profile')}${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE ownership filings')}${link('https://www.tradingview.com/symbols/NSE-'+encodeURIComponent(sym)+'/','Chart & market overview')}</div>`;
-    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><div class="encManagement">${concallMarkup(sym,eventData,callData)}</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier,company)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
+    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · Company dossier</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><div class="encManagement">${concallMarkup(sym,eventData,callData)}</div><nav class="encQuickNav" aria-label="Jump to dossier section">
+      <button type="button" data-jump="A">Overview</button><button type="button" data-jump="F">Financials</button><button type="button" data-jump="O">Ownership</button><button type="button" data-jump="Q">Quarterly</button><button type="button" data-jump="X">Filings</button><button type="button" data-jump="Z">Thesis</button>
+    </nav><input class="encSearch" type="search" placeholder="Search financials, ownership, filings…" aria-label="Search company dossier"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier,company)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
     pane.dataset.rendered = sym;
     const search = pane.querySelector('.encSearch');
     search.addEventListener('input', () => {
       const q = search.value.trim().toLowerCase();
       for (const node of pane.querySelectorAll('.encSection')) node.hidden = q && !(node.textContent.toLowerCase().includes(q));
     });
+    pane.querySelectorAll('[data-jump]').forEach(button => button.addEventListener('click', () => {
+      const target = pane.querySelector('.encSection[data-letter="'+button.dataset.jump+'"]');
+      if (!target) return;
+      target.hidden = false;
+      target.open = true;
+      target.scrollIntoView({behavior:'smooth',block:'start'});
+    }));
   }
 
   const observer = new MutationObserver(() => {
