@@ -18,6 +18,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 
@@ -109,6 +110,26 @@ def select_security_report(reports: dict[str, Any], expected_date: str) -> dict[
     return candidates[0]
 
 
+def security_master_download_url(file_path: str, filename: str) -> str:
+    """Build a download URL only for NSE's two official archive hosts."""
+    from urllib.parse import urlunsplit
+
+    base = str(file_path or "").strip().rstrip("/")
+    if not base:
+        raise ValueError("NSE security-master report has no filePath")
+    if base.startswith("/"):
+        base = "https://nsearchives.nseindia.com" + base
+    parsed = urlsplit(base)
+    allowed_hosts = {"nsearchives.nseindia.com", "archives.nseindia.com"}
+    if (parsed.scheme != "https" or parsed.hostname not in allowed_hosts or
+            parsed.username or parsed.password or parsed.port not in (None, 443)):
+        raise ValueError("NSE security-master download URL is not on an approved NSE archive host")
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/" + filename) and path != filename:
+        path = path + "/" + filename
+    return urlunsplit(("https", parsed.netloc, path, "", ""))
+
+
 def download_security_master(expected_date: str, session: requests.Session | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     s = session or requests.Session()
     s.headers.update(HEADERS)
@@ -125,13 +146,10 @@ def download_security_master(expected_date: str, session: requests.Session | Non
             response.raise_for_status()
             reports = response.json()
             report = select_security_report(reports, expected_date)
-            base = str(report.get("filePath") or "").rstrip("/")
             filename = str(report.get("fileActlName") or "")
-            if base.startswith("/"):
-                base = "https://nsearchives.nseindia.com" + base
-            if not base.startswith("https://nsearchives.nseindia.com"):
-                raise ValueError("NSE security-master download URL is outside nsearchives.nseindia.com")
-            url = f"{base}/{filename}"
+            if not filename.startswith("NSE_CM_security_") or "/" in filename or "\\" in filename:
+                raise ValueError("Invalid NSE security-master filename")
+            url = security_master_download_url(str(report.get("filePath") or ""), filename)
             file_response = s.get(url, timeout=40)
             file_response.raise_for_status()
             compressed = file_response.content
