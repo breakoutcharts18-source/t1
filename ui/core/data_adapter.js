@@ -5,6 +5,9 @@
 (() => {
   'use strict';
 
+  const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
+  const ANNUAL_CACHE_TTL_MS = 60 * 60 * 1000;
+
   const FEEDS = [
     { id: 'companyMaster', label: 'Company master', url: './data/company-master.json', source: 'CI · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
     { id: 'taxonomy', label: 'India Taxonomy', url: './data/india-taxonomy.json', source: 'Repo · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
@@ -190,7 +193,10 @@
   async function loadPhdAnnual(symbol) {
     const sym = String(symbol || '').trim().toUpperCase();
     if (!sym) return null;
-    if (annualCache.has(sym)) return annualCache.get(sym);
+    const cached = annualCache.get(sym);
+    const retrievedAt = Date.parse(cached?.meta?.retrievedAt || '');
+    if (cached && Number.isFinite(retrievedAt) && Date.now() - retrievedAt < ANNUAL_CACHE_TTL_MS) return cached;
+    if (cached) annualCache.delete(sym);
     if (annualInflight.has(sym)) return annualInflight.get(sym);
     const pending = (async () => {
       try {
@@ -249,7 +255,9 @@
   async function fetchFeed(id, opts = {}) {
     const spec = FEEDS.find(f => f.id === id);
     if (!spec) throw new Error(`Unknown feed: ${id}`);
-    if (!opts.force && cache.has(id)) return cache.get(id);
+    const cached = cache.get(id);
+    if (!opts.force && cached?.ok && Date.now() - cached.loadedAt < FEED_CACHE_TTL_MS) return cached;
+    if (cached) cache.delete(id);
     if (!opts.force && inflight.has(id)) return inflight.get(id);
 
     const p = (async () => {
@@ -278,6 +286,7 @@
           ms,
           error: '',
           data,
+          loadedAt: Date.now(),
           asOf: extractAsOf(id, data),
           count: extractCount(id, data),
         };
