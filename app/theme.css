@@ -104,10 +104,11 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
   .desk header .bc-hdr-search{min-width:34px;max-width:38px;flex:0 0 38px;padding:0 8px!important}
   .desk header .bc-hdr-search span,.desk header .bc-hdr-search kbd{display:none!important}
   .desk header #mode{display:none!important}
-  #hubBar.t1-primary-nav{flex:1 1 100%;width:100%;order:30;overflow:hidden!important}
-  #hubBar .t1-primary-tabs{width:100%;overflow-x:auto;scrollbar-width:none;gap:2px;padding:2px 0}
+  #hubBar.t1-primary-nav{flex:1 1 100%;width:100%;order:30;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:none}
+  #hubBar.t1-primary-nav::-webkit-scrollbar{display:none}
+  #hubBar .t1-primary-tabs{width:max-content;max-width:none;flex:0 0 auto;overflow:visible;scrollbar-width:none;gap:2px;padding:2px 0}
   #hubBar .t1-primary-tabs::-webkit-scrollbar{display:none}
-  #hubBar .hub-btn{flex:1 0 auto;min-width:64px;height:34px!important;padding:0 7px!important;font-size:10.5px!important}
+  #hubBar .hub-btn{flex:0 0 auto;min-width:64px;height:34px!important;padding:0 7px!important;font-size:10.5px!important}
   #hubBar #hubMoreBtn{flex:0 0 auto;margin-left:auto!important;height:34px!important}
   #bcMoreDialog{max-height:84vh!important;margin:auto 0 0!important;border-radius:14px 14px 0 0!important}
   #bcMoreDialog .t1-settings-controls{grid-template-columns:1fr}
