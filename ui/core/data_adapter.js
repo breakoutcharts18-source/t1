@@ -196,7 +196,14 @@
         const url = `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`;
         const response = await fetch(url, {cache:'no-cache',credentials:'omit',signal:AbortSignal.timeout(12000)});
         if (!response.ok) return null;
-        return normalizePhdAnnual(await response.json(),sym);
+        const normalized = normalizePhdAnnual(await response.json(),sym);
+        if (normalized) {
+          normalized.meta.sourceRevision = 'main';
+          normalized.meta.retrievedAt = new Date().toISOString();
+          normalized.meta.sourceETag = response.headers.get('etag') || null;
+          normalized.meta.sourceLastModified = response.headers.get('last-modified') || null;
+        }
+        return normalized;
       } catch { return null; }
       finally { annualInflight.delete(sym); }
     })();
