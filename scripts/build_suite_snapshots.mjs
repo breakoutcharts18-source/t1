@@ -15,6 +15,7 @@ const SM = require('./smart_money.js');
 const ML = require('./market_lab_data.js');
 const MH = require('./market_health_engine.js');
 const UH = require('./build_universe_history.cjs');
+const SU = require('./security_universe.cjs');
 
 const [htmlPath, inputPath, outDir] = process.argv.slice(2);
 if (!htmlPath || !inputPath || !outDir) {
@@ -223,8 +224,28 @@ console.log('Merged company master into Groups taxonomy:', {
 const seriesMap = input.data || {};
 const version = radar.version;
 const latest = radar.latest;
-const active = (radar.metrics || []).filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
-assert(active.length > 0 && version && latest, 'Radar metrics/version/latest required');
+const radarActive = (radar.metrics || []).filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
+assert(radarActive.length > 0 && version && latest, 'Radar metrics/version/latest required');
+
+// NSE MII ISINs distinguish listed ETF/fund units from ordinary EQ shares.
+// Keep unverified symbols rather than silently deleting possible BSE-only stocks.
+const securityMasterPath = path.join(outDir, 'nse-security-master.json');
+assert(fs.existsSync(securityMasterPath), 'Validated NSE MII security master is required for stock analytics');
+const securityMaster = JSON.parse(fs.readFileSync(securityMasterPath, 'utf8'));
+assert(securityMaster?.schema === 't1-nse-security-master-v1' && securityMaster.asOf === latest,
+  'NSE MII security master must match the exact EOD session');
+const assetUniverse = SU.classifyCommonEquity(radarActive, securityMaster);
+const active = assetUniverse.common;
+assert(active.length > 0, 'NSE common-equity universe is empty');
+console.log('Classified NSE EOD stock universe:', {
+  radarActive: radarActive.length,
+  commonEquity: active.length,
+  etfFundUnitsExcluded: assetUniverse.etfs.length,
+  otherInstrumentsExcluded: assetUniverse.otherExcluded.length,
+  unverifiedRetained: assetUniverse.unverified.length,
+  securityMasterAsOf: assetUniverse.securityMasterAsOf,
+  securityMasterSha256: assetUniverse.securityMasterSha256,
+});
 
 // 1. Groups, RRG (12-week tails), Matrix, Sector Map, Breadth ±4% (10 sessions)
 const universeHistoryPath = path.join(outDir, 'universe-history', 'index.json');
@@ -258,7 +279,20 @@ const groupsPayload = {
   taxonomySources: {
     primary: tax.source || 'T1 india-taxonomy.json',
     enrichment: companyMaster.source || null,
+    securityMaster: securityMaster.source || null,
+    taxonomyOverrides: tax.overrides || null,
     conflictPolicy: 'Existing T1 symbol classifications are never overwritten by company-master enrichment.',
+  },
+  assetUniverse: {
+    radarActiveSymbols: radarActive.length,
+    commonEquitySymbols: active.length,
+    excludedEtfSymbols: assetUniverse.etfs.length,
+    excludedEtfDetails: assetUniverse.etfs,
+    excludedOtherInstruments: assetUniverse.otherExcluded,
+    unverifiedSecurityMasterSymbols: assetUniverse.unverified,
+    securityMasterAsOf: assetUniverse.securityMasterAsOf,
+    securityMasterCount: assetUniverse.securityMasterCount,
+    securityMasterSha256: assetUniverse.securityMasterSha256,
   },
   historicalUniverse: {
     ...(full.historicalUniverse || {}),
@@ -276,6 +310,10 @@ const groupsPayload = {
   },
   coverage: {
     activeUniverse: active.length,
+    radarActiveUniverse: radarActive.length,
+    excludedEtfSymbols: assetUniverse.etfs.length,
+    excludedOtherInstruments: assetUniverse.otherExcluded.length,
+    unverifiedSecurityMasterSymbols: assetUniverse.unverified.length,
     groupsRanked: full.groups.length,
     sectorsRanked: full.sectors.length,
     rrgGroups: full.rrgGroups.length,
@@ -335,15 +373,21 @@ fs.writeFileSync(path.join(outDir, 'groups.json'), groupsJson);
 console.log(`Built groups.json: ${groupsPayload.groups.length} groups, ${groupsPayload.sectors.length} sectors, ${groupsPayload.rrgGroups.length} RRG groups, ${groupsPayload.breadthAttr.length} breadth sessions; ${Buffer.byteLength(groupsJson)} bytes`);
 
  
-// 1b. India StockBee-style breadth from the same validated T1 EOD snapshot.
-// Current listed membership is replayed over history until a dated constituent
-// archive exists; the payload explicitly labels that limitation.
+// 1b. India StockBee-style breadth from the common-equity universe.
+// Use archived membership on exact sessions where available; earlier sessions
+// fall back to the current common-equity universe and remain explicitly labelled.
 assert(input.raw_data && typeof input.raw_data === 'object', 'Raw OHLCV archive required for StockBee liquidity rules');
 const breadthReference = active.filter(x => seriesMap[x.symbol]?.at(-1)?.[0] === latest).sort((a,b) =>
   (seriesMap[b.symbol]?.length || 0) - (seriesMap[a.symbol]?.length || 0))[0]?.symbol;
 assert(breadthReference, 'No active stock history matches the latest radar session');
 const breadthDates = (seriesMap[breadthReference] || []).slice(-252).map(r => r[0]);
-const breadthUniverse = Object.fromEntries(breadthDates.map(d => [d, active.map(x => x.symbol)]));
+const commonSymbols = new Set(active.map(x => x.symbol));
+const breadthArchivedSessions = breadthDates.filter(d => universeByDate.has(d)).length;
+const breadthUniverse = Object.fromEntries(breadthDates.map(d => {
+  const archived = universeByDate.get(d);
+  const members = archived ? [...archived].filter(sym => commonSymbols.has(sym)) : [...commonSymbols];
+  return [d, members];
+}));
 const breadthPayload = BR.calculate({
   adjustedBySymbol: seriesMap,
   rawBySymbol: input.raw_data,
@@ -356,6 +400,8 @@ breadthPayload.source = {
   asOf: latest,
   adjustment: input.adjustment_provenance ? 'NSE-corporate-actions-adjusted' : 'unknown',
   rawBarsUsedForEligibility: true,
+  assetUniverse: { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 },
+  historicalMembership: { archivedSessionsAvailable: breadthArchivedSessions, sampledSessions: breadthDates.length, archiveFirstDate: universeHistory?.firstDate || null, archiveLatestDate: universeHistory?.latest || null },
 };
 const breadthJson = JSON.stringify(breadthPayload);
 assert(breadthPayload.latest === latest, 'Breadth latest session must match radar');
@@ -378,6 +424,7 @@ console.log(`Built market-health.json: score ${marketHealthPayload.healthScore ?
 const SCAN = require('./scan_engine.js');
 const scanPayload = SCAN.build({ seriesBySymbol: seriesMap, rawBySymbol: input.raw_data, stocks: full.matrix.stocks, latest });
 scanPayload.version = version;
+scanPayload.assetUniverse = { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 };
 assert(scanPayload.coverage.symbolsEvaluated > 0, 'Scan has no aligned stock histories');
 const scanJson = JSON.stringify(scanPayload);
 assert(Buffer.byteLength(scanJson) <= 4_000_000, 'scan.json exceeds size budget');
