@@ -29,7 +29,7 @@ T1's NSE-backed adjusted/raw EOD history, dated exchange filings, XBRL, sharehol
 - daily volume ≥ 15,000 shares
 - raw reference close ≥ ₹15
 
-The ratios are the sum of up-4% movers divided by down-4% movers, including the current session. A zero denominator yields `null`, not zero or infinity. The snapshot carries a formula revision, source EOD version, coverage and explicit methodology notes.
+The ratios are the sum of up-4% movers divided by down-4% movers, including the current session. Monthly ±25%/±50% signals additionally require the raw close exactly 20 sessions earlier to meet the ₹15 reference-price floor. A zero denominator yields `null`, not zero or infinity. The snapshot carries a formula revision, source EOD version, coverage and explicit methodology notes.
 
 **Historical-universe limitation:** T1 does not yet have a complete dated constituent archive for every past session, and its current NSE EQ-series feed does not yet separately exclude ETFs/non-common instruments. The first static build replays the current NSE EQ-series universe over available historical prices and labels that fact in the output. Those historical rows are useful context, but they are not a survivorship-bias-free breadth backtest. A future point-in-time constituent archive is required before using this history for historical strategy claims.
 
