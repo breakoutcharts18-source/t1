@@ -1,0 +1,85 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+
+function auditSnapshots({radar,groups,breadth,health,scan}) {
+  const latest=radar?.latest;
+  assert.ok(latest,'Radar latest session is required');
+  assert.equal(groups?.latest,latest,'Groups and radar sessions must match');
+  assert.equal(groups?.formulaRevision,'t1-groups-balanced-rs-r2','Unexpected Groups formula revision');
+  assert.equal(groups?.coverage?.exactSessionHistoricalRs,true,'Historical RS must use exact exchange sessions');
+  assert.equal(groups?.matrix?.asOfDate,latest,'Matrix date must match radar');
+  assert.equal(groups?.matrix?.stockCount,groups?.matrix?.stocks?.length,'Matrix stock count mismatch');
+  assert.equal(groups?.coverage?.matrixSymbols,groups?.matrix?.stockCount,'Groups Matrix coverage mismatch');
+  assert.equal(groups?.coverage?.mappedSymbols,groups?.matrix?.mappedCount,'Groups mapped count mismatch');
+  assert.ok(Number.isInteger(groups?.coverage?.companyMasterSymbols)&&groups.coverage.companyMasterSymbols>=2000,'Groups snapshot must include the validated company master');
+  assert.ok(Number.isInteger(groups?.coverage?.companyMasterAdded)&&groups.coverage.companyMasterAdded>=0,'Company master merge count is missing');
+  assert.ok(groups.coverage.companyMasterAdded<=groups.coverage.companyMasterSymbols,'Company master added count exceeds source universe');
+  assert.ok(groups?.taxonomySources?.enrichment?.sha256,'Company master source hash must be preserved in Groups snapshot');
+  assert.equal(groups?.historicalUniverse?.archiveLatestDate,latest,'Universe archive must include the current EOD session');
+  assert.ok((groups?.historicalUniverse?.archivedSessionCount||0)>=1,'Point-in-time universe archive is empty');
+  assert.equal(groups?.coverage?.archivedUniverseSessionsAvailable,groups?.historicalUniverse?.availableSessions,'Archived universe coverage diagnostics mismatch');
+  assert.equal(breadth?.latest,latest,'Breadth and radar sessions must match');
+  assert.ok(Array.isArray(breadth?.history)&&breadth.history.length>0,'Breadth history is empty');
+  assert.equal(breadth.history.at(-1)?.date,latest,'Breadth history must end on radar session');
+  assert.equal(health?.latest,latest,'Market Health and radar sessions must match');
+  assert.equal(health?.revision,'t1-market-health-r1','Unexpected Market Health revision');
+  assert.equal(scan?.latest,latest,'Scanner and radar sessions must match');
+  assert.equal(scan?.schema,'t1-india-scan-v1','Unexpected Scanner schema');
+  assert.equal(scan?.coverage?.symbolsEvaluated,scan?.rows?.length,'Scanner row coverage mismatch');
+
+  const symbols=new Set(scan.rows.map(x=>x.symbol));
+  assert.equal(symbols.size,scan.rows.length,'Scanner contains duplicate symbols');
+  for(const row of scan.rows) {
+    assert.equal(row.date,latest,'Scanner row has stale date: '+row.symbol);
+    assert.equal(row.dataQuality?.priceDate,latest,'Scanner adjusted-price date mismatch: '+row.symbol);
+    assert.equal(row.dataQuality?.volumeDate,latest,'Scanner raw-volume date mismatch: '+row.symbol);
+  }
+  for(const [name,members] of Object.entries(scan.screeners||{})) {
+    assert.ok(Array.isArray(members),'Scanner membership must be an array: '+name);
+    assert.equal(new Set(members).size,members.length,'Duplicate scanner membership: '+name);
+    for(const sym of members) assert.ok(symbols.has(sym),'Unknown scanner member '+sym+' in '+name);
+  }
+
+  const matrix=groups.matrix.stocks||[];
+  const unclassified=matrix.filter(x=>x.group==='Unclassified Group').map(x=>x.symbol);
+  const unknownSector=matrix.filter(x=>x.sector==='Unknown sector').map(x=>x.symbol);
+  const unknownCap=matrix.filter(x=>x.capTier==='unknown').map(x=>x.symbol);
+  const nullRs=matrix.filter(x=>!Number.isFinite(x.rs)).map(x=>x.symbol);
+  const mapped=groups.matrix.mappedCount||0;
+  const count=groups.matrix.stockCount||0;
+  const mappedPct=count?Math.round(mapped/count*1000)/10:0;
+  assert.ok(mapped<=count,'Mapped symbols exceed Matrix universe');
+  assert.equal(groups.matrix.missing?.group,unclassified.length,'Unclassified group diagnostics mismatch');
+  assert.equal(groups.matrix.missing?.sector,unknownSector.length,'Unknown sector diagnostics mismatch');
+  assert.equal(groups.matrix.missing?.cap,unknownCap.length,'Unknown cap diagnostics mismatch');
+  assert.equal(groups.matrix.missing?.rs,nullRs.length,'Missing RS diagnostics mismatch');
+  assert.equal(groups.matrix.classificationGaps?.unclassifiedGroup?.length,unclassified.length,'Unclassified symbol list mismatch');
+  assert.equal(groups.matrix.classificationGaps?.unknownSector?.length,unknownSector.length,'Unknown-sector symbol list mismatch');
+  assert.equal(groups.matrix.classificationGaps?.unknownCapTier?.length,unknownCap.length,'Unknown-cap symbol list mismatch');
+
+  const available=(health.components||[]).filter(x=>Number.isFinite(x.value));
+  const weight=available.reduce((n,x)=>n+x.weight,0);
+  assert.ok(Math.abs(weight-(health.coverage?.availableWeight||0))<0.011,'Market Health available-weight mismatch');
+  const expected=weight>=0.60?Math.round(available.reduce((n,x)=>n+x.value*x.weight,0)/weight):null;
+  assert.equal(health.healthScore,expected,'Market Health score does not reconcile to components');
+  assert.equal(health.sources?.breadthLatest,latest,'Market Health breadth source date mismatch');
+  assert.equal(health.sources?.groupsLatest,latest,'Market Health Groups source date mismatch');
+
+  return {
+    latest,
+    scanner:{symbols:scan.rows.length,minervini:scan.screeners?.minervini?.length||0,canslimProxy:scan.screeners?.canslim?.length||0,volume:scan.screeners?.volume?.length||0,setups:scan.screeners?.setups?.length||0},
+    groups:{groups:groups.groups?.length||0,sectors:groups.sectors?.length||0,rrgGroups:groups.rrgGroups?.length||0,rrgSectors:groups.rrgSectors?.length||0,matrixSymbols:count,mappedSymbols:mapped,mappedPct,companyMasterSymbols:groups.coverage.companyMasterSymbols,companyMasterAdded:groups.coverage.companyMasterAdded,mergedTaxonomySymbols:groups.coverage.mergedTaxonomySymbols,archivedUniverseSessions:groups.coverage.archivedUniverseSessionsAvailable,historicalSampleSessions:groups.coverage.historicalSampleSessions,archivedUniverseCoveragePct:groups.coverage.archivedUniverseCoveragePct,unclassifiedGroup:unclassified.length,unknownSector:unknownSector.length,unknownCap:unknownCap.length,missingRs:nullRs.length,unclassifiedSample:unclassified.slice(0,25)},
+    breadth:{sessions:breadth.history.length,universe:breadth.coverage?.universeCount,liquid:breadth.coverage?.liquidCount},
+    health:{score:health.healthScore,posture:health.exposurePosture,availableWeight:health.coverage?.availableWeight,components:health.components?.map(x=>({key:x.key,value:x.value,weight:x.weight}))},
+  };
+}
+module.exports={auditSnapshots};
+if(require.main===module){
+  const dir=process.argv[2]||'_site/eod';
+  const read=n=>JSON.parse(fs.readFileSync(path.join(dir,n+'.json'),'utf8'));
+  const report=auditSnapshots({radar:read('radar'),groups:read('groups'),breadth:read('breadth'),health:read('market-health'),scan:read('scan')});
+  console.log('T1 suite snapshot integrity audit passed');
+  console.log(JSON.stringify(report,null,2));
+}

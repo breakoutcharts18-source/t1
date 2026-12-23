@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict');
+const U=require('./build_universe_history.cjs');
+const radar=(latest,symbols)=>({latest,metrics:symbols.map((symbol,i)=>({symbol,close:100+i,excluded:false}))});
+let index=U.updateHistory(radar('2026-12-22',['AAA.NS','BBB.BO']),null);
+index=U.updateHistory(radar('2026-12-23',['AAA','CCC']),index);
+let map=U.toUniverseMap(index);
+assert.deepEqual([...map.get('2026-12-22')].sort(),['AAA','BBB']);
+assert.deepEqual([...map.get('2026-12-23')].sort(),['AAA','CCC']);
+assert.equal(index.sessions[0].added[0],'CCC');
+assert.equal(index.sessions[0].removed[0],'BBB');
+index=U.updateHistory(radar('2026-12-23',['AAA','DDD']),index);
+map=U.toUniverseMap(index);
+assert.deepEqual([...map.get('2026-12-23')].sort(),['AAA','DDD'],'same-day rebuild replaces, not duplicates, the session');
+assert.equal(index.coverage.sessions,2);
+assert.throws(()=>U.updateHistory(radar('2026-12-21',['AAA']),index),/older universe session/);
+assert.throws(()=>U.updateHistory(radar('2026-12-24',[]),index),/empty EOD universe/);
+console.log('T1 point-in-time universe archive tests passed.');
