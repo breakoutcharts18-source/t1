@@ -36,15 +36,16 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Retained the maximum response-size bound.
 - Added machine-readable `source_terms_status=unverified` metadata to events and fundamentals snapshots because the two mirror repositories did not expose a data licence in this audit.
 
-### `scripts/concalls.py` and `scripts/call_reader.py`
-- Reviewed GitHub catalogue revision pinning, filename/path validation, BSE/issuer source selection, robots.txt checks, redirect blocking, issuer/period matching, PDF page extraction and SHA-256 recording.
-- The GitHub concall repository is used as discovery metadata and its Markdown note is linked at a pinned commit with an “external/unverified” label. The original BSE/issuer PDF is fetched and validated; no third-party AI summary or bulk PDF corpus is copied. Both the transcript index and AI enrichment index now write atomically.
-- PDF extraction is bounded by page count, CPU, memory and subprocess timeout.
+### `scripts/concalls.py` (current external-provider-only pipeline)
+- Pins the public GitHub provider's `data` branch to an exact 40-character commit SHA before reading its company directory and call library.
+- Validates exchange code, unique symbol mapping, quarter/date window, PDF filename, and official BSE URL shape.
+- Validates provider Markdown paths against traversal and filename rules, then creates a GitHub blob URL pinned to the same upstream commit.
+- Publishes metadata, external summary links and official filing links only. It does not fetch PDFs, extract transcript text, generate summaries, or call an LLM.
+- The upstream repository has no declared content licence; T1 links to the provider rather than copying its Markdown. The feed records `summary_mode=external_published_only` and `ai_status=not_used`.
 
-### `scripts/ai_research.py`
-- Reviewed secret handling, cost estimate, processed-file skipping, source SHA verification, page citations and numeric cross-checking.
-- Disabled redirects for transcript PDF downloads and revalidated the final URL against the host allowlist.
-- OpenAI credentials remain in GitHub Actions secrets and are not written to published JSON. AI index writes are atomic, including the no-key status path.
+### `scripts/ai_research.py` (legacy, not part of the production pipeline)
+- The module remains in the repository for historical reference but is no longer compiled, tested, invoked, or supplied with an API key by the Pages workflow.
+- No OpenAI credential or AI enrichment step is used in concall publication.
 
 ### UI views: Fundamentals, Screener and Charts
 - Fundamentals quarterly charts pass missing values as `NaN` so SVG chart helpers omit them rather than drawing zero bars; tables keep unavailable values as dashes.
