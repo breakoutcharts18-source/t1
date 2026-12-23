@@ -9,6 +9,7 @@
   const Data = window.T1Data;
   const Router = window.T1Router;
   const BC = window.BC;
+  const hasNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 
   const CUSTOM_KEY = 'breakouts-custom-screens-v1';
 
@@ -83,7 +84,7 @@
           if (!r?.symbol) continue;
           const prev = techMap.get(r.symbol) || {};
           techMap.set(r.symbol, {
-            rs: Number.isFinite(Number(r.rs_pct)) ? Number(r.rs_pct) : prev.rs,
+            rs: hasNum(r.rs_pct) ? Number(r.rs_pct) : prev.rs,
             setup: r.primary_setup || r.lifecycle || prev.setup || '',
           });
         }
