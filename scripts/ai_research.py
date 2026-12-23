@@ -15,7 +15,7 @@ import urllib.parse
 from call_reader import read_pdf
 
 ALLOWED_HOSTS = {"www.bseindia.com", "www.divislabs.com", "www.rossari.com"}
-FIELDS = ("positives", "risks", "execution", "guidance", "qa", "watchlist")
+FIELDS = ("positives", "risks", "execution", "guidance", "qa", "watchlist", "margins", "capex", "tone", "quarter_changes")
 
 
 def valid_item(x, allowed_pages=None):
@@ -100,7 +100,7 @@ Produce a JSON object with:
 - execution: up to 5 capex, capacity, commissioning, order-book or operating execution updates.
 - guidance: up to 5 explicit future targets/outlook statements; do not invent numeric targets.
 - qa: up to 5 material analyst questions AND management answers. The text must make clear which is which.
-- watchlist: up to 5 measurable milestones or unresolved items investors should monitor.
+- watchlist: up to 5 measurable milestones or unresolved items investors should monitor.\n- margins: up to 5 explicit margin, pricing, product-mix, cost, or profitability statements.\n- capex: up to 5 explicit capital-expenditure amounts, timing, funding, commissioning or utilisation updates. Do not duplicate generic execution points.\n- tone: up to 3 short evidence-backed observations about management confidence, caution or uncertainty; cite each page. Do not assign a numeric sentiment score.\n- quarter_changes: up to 5 explicit statements comparing current-quarter performance, outlook or execution with the previous quarter or prior call. If the transcript does not make a comparison, return an empty array.
 
 Each array item must be {{ "text": "...", "page": 1, "speaker": "..." }}. Use an integer page from the transcript labels. For analyst questions use speaker "Analyst question"; for management answers use the actual printed speaker only if identifiable. Use empty arrays where unsupported. Keep each bullet under 420 characters.
 
