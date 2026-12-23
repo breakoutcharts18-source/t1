@@ -14,6 +14,7 @@
     { id: 'alphaHealth', label: 'ALPHA Data Health', url: './alpha/reports/data_health.json', source: 'Local sealed archive audit', group: 'Quant' },
     { id: 'alphaSummary', label: 'ALPHA Summary', url: './alpha/reports/discovery_summary.json', source: 'ALPHA discovery report (2024+ sealed)', group: 'Quant' },
     { id: 'eodRadar', label: 'Server EOD Radar', url: './eod/radar.json', source: 'CI · scripts/build_eod.mjs (derived EOD data; rights not assessed)', group: 'Live CI' },
+    { id: 'eodAdjustmentStatus', label: 'Corporate-action adjustment status', url: './eod/adjustment-status.json', source: 'CI · build_eod; unresolved symbols excluded from derived analytics', group: 'Live CI' },
     { id: 'eodBreadth', label: 'Server Breadth (±4%)', url: './eod/breadth.json', source: 'CI · scripts/breadth_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
     { id: 'eodHealth', label: 'Market Health', url: './eod/market-health.json', source: 'CI · scripts/market_health_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
     { id: 'eodGroups', label: 'Groups Snapshot', url: './eod/groups.json', source: 'CI · scripts/build_suite_snapshots.mjs (derived EOD data; rights not assessed)', group: 'Live CI' },
@@ -524,13 +525,14 @@
 
   async function getCompanyBundle(symbol) {
     const sym = String(symbol || '').trim().toUpperCase();
-    const [taxFeed, base, liveFund, liveEv, concallFeed, annualHistory] = await Promise.all([
+    const [taxFeed, base, liveFund, liveEv, concallFeed, annualHistory, adjustmentFeed] = await Promise.all([
       fetchFeed('taxonomy'),
       loadEmbeddedBaseline(),
       fetchFeed('liveFundamentals'),
       fetchFeed('liveEvents'),
       fetchFeed('concalls'),
       loadPhdAnnual(sym),
+      fetchFeed('eodAdjustmentStatus'),
     ]);
 
     let sector = '', group = '', subIndustry = '';
@@ -612,6 +614,18 @@
       ? concallFeed.data.companies[sym]
       : [];
 
+    const adjustmentData = adjustmentFeed.ok && adjustmentFeed.data && typeof adjustmentFeed.data === 'object'
+      ? adjustmentFeed.data : null;
+    const unresolvedAdjustmentSymbols = Array.isArray(adjustmentData?.excludedSymbols)
+      ? adjustmentData.excludedSymbols.map(x => String(x).toUpperCase()) : [];
+    const eodAdjustmentStatus = adjustmentData ? {
+      latest: adjustmentData.latest || null,
+      status: adjustmentData.status || 'unknown',
+      complete: adjustmentData.complete === true,
+      excluded: unresolvedAdjustmentSymbols.includes(sym),
+      unresolvedEventCount: Number.isInteger(adjustmentData.unresolvedEventCount) ? adjustmentData.unresolvedEventCount : null,
+    } : null;
+
     // Peers in same group (or sector fallback)
     const peers = [];
     if (taxFeed.ok && (group || sector) && mc.m) {
@@ -672,6 +686,7 @@
       concallOk: concallFeed.ok,
       concallStatus: concallFeed.ok ? concallFeed.data?.ai_status || null : null,
       concallMeta: concallFeed.ok ? { upstream: String(concallFeed.data?.upstream || ''), revision: String(concallFeed.data?.rev || ''), noteLicenseStatus: String(concallFeed.data?.note_license_status || 'unverified') } : null,
+      eodAdjustmentStatus,
       basisLabel,
       xMeta,
       ratios: mRow ? {
