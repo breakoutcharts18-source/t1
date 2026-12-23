@@ -129,7 +129,7 @@ const callReview=(()=>{
           brief.append(e('p',ai.summary,'reportSource'));
           const groups=[
             ['Positives','positives'],['Risks','risks'],['Capex & execution','execution'],
-            ['Management guidance','guidance'],['Analyst Q&A','qa'],['What to monitor','watchlist']
+            ['Management guidance','guidance'],['Analyst Q&A','qa'],['What to monitor','watchlist'],['Margins & pricing','margins'],['Capital expenditure','capex'],['Management tone evidence','tone'],['Changes vs previous quarter','quarter_changes']
           ];
           for(const [label,key] of groups){
             const entries=Array.isArray(ai[key])?ai[key]:[];
