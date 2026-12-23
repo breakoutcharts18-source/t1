@@ -136,7 +136,9 @@
         up13_34:sum('up13_34'),down13_34:sum('down13_34'),
         up25Quarter:sum('up25Quarter'),down25Quarter:sum('down25Quarter'),
         aboveSma40:count('aboveSma40'),sma40Eligible:rows.filter(x=>x.sma40!==null).length,
+        aboveSma50:count('aboveSma50'),sma50Eligible:rows.filter(x=>x.sma50!==null).length,
         t2108:rows.filter(x=>x.sma40!==null).length?100*count('aboveSma40')/rows.filter(x=>x.sma40!==null).length:null,
+        pctAboveSma50:rows.filter(x=>x.sma50!==null).length?100*count('aboveSma50')/rows.filter(x=>x.sma50!==null).length:null,
         newHigh52:count('newHigh52'),newLow52:count('newLow52'),
         highLowEligible:rows.filter(x=>x.has252).length,
         atrExtension10x:count('atrExtension10x'),
@@ -154,6 +156,31 @@
         daily[i][key]=down>0?up/down:(up>0?null:null);
       }
     }
+    for(let i=0;i<daily.length;i++){
+      const d=daily[i];
+      const adDen=d.advancing+d.declining;
+      const adScore=adDen>0?100*d.advancing/adDen:null;
+      const hlDen=d.newHigh52+d.newLow52;
+      const highLowScore=hlDen>0?100*d.newHigh52/hlDen:50;
+      const ratioScore=(window)=>{
+        const slice=daily.slice(Math.max(0,i-window+1),i+1);
+        const up=slice.reduce((n,x)=>n+x.up4,0),down=slice.reduce((n,x)=>n+x.down4,0);
+        return up+down>0?100*up/(up+down):null;
+      };
+      const components=[
+        {key:'advanceDecline',label:'Advance / decline',value:adScore,weight:0.25},
+        {key:'t2108',label:'Above SMA 40',value:d.t2108,weight:0.25},
+        {key:'highLow',label:'52-week highs / lows',value:highLowScore,weight:0.20},
+        {key:'movers5d',label:'5-session ±4% participation',value:ratioScore(5),weight:0.15},
+        {key:'movers10d',label:'10-session ±4% participation',value:ratioScore(10),weight:0.15},
+      ];
+      const available=components.filter(x=>finite(x.value));
+      const weight=available.reduce((n,x)=>n+x.weight,0);
+      const score=weight>0?available.reduce((n,x)=>n+x.value*x.weight,0)/weight:null;
+      d.breadthRegime=score===null?null:Math.round(score);
+      d.breadthRegimeStance=score===null?'Insufficient data':score>=80?'Strong breadth':score>=65?'Constructive':score>=50?'Mixed':score>=35?'Weakening':'Defensive';
+      d.breadthRegimeComponents=components.map(x=>({...x,contribution:finite(x.value)&&weight>0?x.value*x.weight/weight:null}));
+    }
     const latest=daily.at(-1)||null;
     const histories=daily.slice(-252);
     return {
@@ -168,6 +195,7 @@
         trend34:'Adjusted close versus 34-session low/high; ±13%, among liquid eligible symbols.',
         quarter:'Adjusted close versus 65-session low; +25%.',
         t2108:'Percentage of available universe with adjusted close above SMA40.',
+        breadthRegime:'T1-only breadth composite: advance/decline 25%, T2108 25%, 52-week high/low balance 20%, 5-session mover participation 15%, 10-session mover participation 15%. Not a full Market Health/Exposure model; it excludes index trend, VIX and distribution-day inputs.',
         atrExtension:'Adjusted close at least 10 ATR14 above SMA50.',
         highLow:'New 252-session adjusted highs/lows; only symbols with 252 sessions enter the denominator.',
       },
