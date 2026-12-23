@@ -76,6 +76,11 @@
     const pf = State.getActivePortfolio();
     const hasList = listCtx.list.length > 1;
     const posText = hasList && listCtx.index >= 0 ? `${listCtx.index + 1} / ${listCtx.list.length}` : '';
+    const adjustmentNotice = bundle.eodAdjustmentStatus?.excluded
+      ? `<div class="card" style="padding:10px;margin:10px 0"><strong>Corporate action unresolved for ${esc(sym)}.</strong> This symbol is excluded from T1 RS, breadth, scan and Groups analytics. Its EOD history may remain unadjusted. As of ${esc(bundle.eodAdjustmentStatus.latest || 'unknown')}.</div>`
+      : bundle.eodAdjustmentStatus && !bundle.eodAdjustmentStatus.complete
+        ? `<div class="card" style="padding:10px;margin:10px 0">Some symbols have unresolved corporate actions and are excluded from derived analytics. This symbol is not on the unresolved list.</div>`
+        : '';
 
     // C1 Header
     const headerHtml = `
@@ -114,6 +119,7 @@
 
     host.innerHTML = `
       ${headerHtml}
+      ${adjustmentNotice}
       <div id="chartWs" class="chart-workspace ${ui.panelOpen ? '' : 'panel-closed'}" style="--right-panel-w:${ui.panelWidth}px">
         <div class="chart-main">
           <div class="card">
