@@ -1,0 +1,206 @@
+/* Breakout Charts T1 v2 — Groups Tab (Phase 5: G1)
+ * Preserves existing Industries (mcFull.i), Taxonomy (india-taxonomy.json), and RS/RRG snapshot
+ * under the new theme until A4 confirms a single default view.
+ */
+(() => {
+  'use strict';
+  const { esc, fmtInt, fmtNum, statusBadge, sourceStrip, renderLoading, renderError, renderEmpty } = window.T1UI;
+  const Data = window.T1Data;
+  const Router = window.T1Router;
+
+  let subTab = 'industries'; // 'industries' | 'taxonomy' | 'rs'
+  let indSearch = '';
+  let indSort = 'marketCapCr';
+  let indDir = -1;
+  let taxSearch = '';
+  let taxSector = '';
+
+  async function render(host) {
+    host.innerHTML = `
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Groups</h1>
+          <p class="page-subtitle">Industry fundamentals, NSE sector/group taxonomy, and relative-strength rotation.</p>
+        </div>
+      </div>
+      <div class="subtabs" role="tablist" aria-label="Group views">
+        <button type="button" class="subtab-btn ${subTab === 'industries' ? 'active' : ''}" data-gsub="industries">Industries (mcFull.i)</button>
+        <button type="button" class="subtab-btn ${subTab === 'taxonomy' ? 'active' : ''}" data-gsub="taxonomy">Taxonomy (2,950)</button>
+        <button type="button" class="subtab-btn ${subTab === 'rs' ? 'active' : ''}" data-gsub="rs">RS &amp; RRG</button>
+      </div>
+      <div id="grpBody">${renderLoading('Loading group view', 'Fetching industry and taxonomy datasets.')}</div>
+    `;
+
+    host.querySelectorAll('[data-gsub]').forEach(btn => btn.addEventListener('click', () => {
+      subTab = btn.dataset.gsub;
+      host.querySelectorAll('[data-gsub]').forEach(x => x.classList.toggle('active', x.dataset.gsub === subTab));
+      paintBody(host);
+    }));
+
+    await paintBody(host);
+  }
+
+  async function paintBody(host) {
+    const body = host.querySelector('#grpBody');
+    if (!body) return;
+    body.innerHTML = renderLoading('Loading', `Loading ${subTab} view…`);
+
+    if (subTab === 'industries') {
+      const base = await Data.loadEmbeddedBaseline();
+      const rows = Array.isArray(base.mcFull?.i) ? base.mcFull.i : [];
+      if (!rows.length) {
+        body.innerHTML = renderError('Industries unavailable', base.error || 'No mcFull.i dataset found in index.html.');
+        return;
+      }
+      const q = indSearch.trim().toLowerCase();
+      const filtered = rows
+        .filter(r => !q || String(r.name || '').toLowerCase().includes(q) || String(r.verdict || '').toLowerCase().includes(q))
+        .sort((a, b) => {
+          const av = a[indSort], bv = b[indSort];
+          if (typeof av === 'string' || typeof bv === 'string') return String(av || '').localeCompare(String(bv || '')) * indDir;
+          return ((Number(av) || -Infinity) - (Number(bv) || -Infinity)) * indDir;
+        });
+
+      const verdictBadge = v => {
+        const s = String(v || 'unknown').toLowerCase();
+        if (/improv|strong|lead/i.test(s)) return statusBadge('up', v, '▲');
+        if (/weak|lag|declin/i.test(s)) return statusBadge('down', v, '▼');
+        return statusBadge('caution', v || 'Neutral', '•');
+      };
+
+      body.innerHTML = `
+        ${sourceStrip([
+          { label: 'Source', value: `mcFull.i (MCapital baseline ${base.mcDate})` },
+          { label: 'Industries', value: fmtInt(rows.length) },
+          { label: 'A4 note', value: 'All 3 legacy group views preserved as sub-tabs' },
+        ])}
+        <div class="card">
+          <div class="field" style="max-width:340px;margin-bottom:16px">
+            <label for="indQ">Filter industry or verdict</label>
+            <input id="indQ" class="input" type="search" value="${esc(indSearch)}" placeholder="e.g. Bank, Pharma, improving…">
+          </div>
+          <div class="table-wrap"><table class="table">
+            <thead><tr>
+              <th data-is="name" style="cursor:pointer">Industry</th>
+              <th data-is="verdict" style="cursor:pointer">Verdict</th>
+              <th class="num" data-is="companies" style="cursor:pointer">Cos</th>
+              <th class="num" data-is="marketCapCr" style="cursor:pointer">Mkt Cap (cr)</th>
+              <th class="num" data-is="salesUpPct" style="cursor:pointer">Sales Up %</th>
+              <th class="num" data-is="medianSalesGrowth" style="cursor:pointer">Med Sales Gr%</th>
+              <th class="num" data-is="medianProfitGrowth" style="cursor:pointer">Med PAT Gr%</th>
+              <th class="num" data-is="medianPe" style="cursor:pointer">Med P/E</th>
+              <th class="num" data-is="median3m" style="cursor:pointer">Med 3M %</th>
+            </tr></thead>
+            <tbody>
+              ${filtered.map(r => `<tr>
+                <td><strong>${esc(r.name)}</strong></td>
+                <td>${verdictBadge(r.verdict)}</td>
+                <td class="num">${fmtInt(r.companies)}</td>
+                <td class="num">${fmtInt(r.marketCapCr)}</td>
+                <td class="num">${Number.isFinite(Number(r.salesUpPct)) ? `${fmtNum(r.salesUpPct, 0)}%` : '—'}</td>
+                <td class="num ${r.medianSalesGrowth > 0 ? 'txt-up' : r.medianSalesGrowth < 0 ? 'txt-down' : ''}">${Number.isFinite(Number(r.medianSalesGrowth)) ? `${fmtNum(r.medianSalesGrowth, 1)}%` : '—'}</td>
+                <td class="num ${r.medianProfitGrowth > 0 ? 'txt-up' : r.medianProfitGrowth < 0 ? 'txt-down' : ''}">${Number.isFinite(Number(r.medianProfitGrowth)) ? `${fmtNum(r.medianProfitGrowth, 1)}%` : '—'}</td>
+                <td class="num">${Number.isFinite(Number(r.medianPe)) ? `${fmtNum(r.medianPe, 1)}×` : '—'}</td>
+                <td class="num ${r.median3m > 0 ? 'txt-up' : r.median3m < 0 ? 'txt-down' : ''}">${Number.isFinite(Number(r.median3m)) ? `${r.median3m > 0 ? '+' : ''}${fmtNum(r.median3m, 1)}%` : '—'}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table></div>
+        </div>
+      `;
+      body.querySelector('#indQ')?.addEventListener('input', e => {
+        indSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        paintBody(host).then(() => { const i = host.querySelector('#indQ'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch {} } });
+      });
+      body.querySelectorAll('[data-is]').forEach(th => th.addEventListener('click', () => {
+        if (indSort === th.dataset.is) indDir *= -1;
+        else { indSort = th.dataset.is; indDir = indSort === 'name' || indSort === 'verdict' ? 1 : -1; }
+        paintBody(host);
+      }));
+      return;
+    }
+
+    if (subTab === 'taxonomy') {
+      const tax = await Data.fetchFeed('taxonomy');
+      if (!tax.ok) {
+        body.innerHTML = renderError('Taxonomy unavailable', tax.error || 'Could not load ./data/india-taxonomy.json.');
+        return;
+      }
+      const sectors = tax.data.sectors || [];
+      const groups = tax.data.groups || [];
+      const subs = tax.data.subIndustries || [];
+      const rows = Object.entries(tax.data.map || {}).map(([symbol, info]) => ({
+        symbol,
+        sector: Array.isArray(info) ? (sectors[info[0]] || '') : (info?.sector || ''),
+        group: Array.isArray(info) ? (groups[info[1]] || '') : (info?.group || ''),
+        sub: Array.isArray(info) ? (subs[info[2]] || '') : (info?.subIndustry || ''),
+      }));
+      const uniqueSectors = [...new Set(rows.map(r => r.sector).filter(Boolean))].sort();
+      const q = taxSearch.trim().toUpperCase();
+      const filtered = rows.filter(r => (!taxSector || r.sector === taxSector) && (!q || r.symbol.includes(q) || r.sector.toUpperCase().includes(q) || r.group.toUpperCase().includes(q))).sort((a, b) => a.symbol.localeCompare(b.symbol));
+      const syms = filtered.slice(0, 200).map(r => r.symbol);
+
+      body.innerHTML = `
+        ${sourceStrip([
+          { label: 'Source', value: 'data/india-taxonomy.json (Apache-2.0)' },
+          { label: 'Sectors', value: fmtInt(uniqueSectors.length) },
+          { label: 'Groups', value: fmtInt(groups.length) },
+          { label: 'Mapped', value: fmtInt(rows.length) },
+        ])}
+        <div class="card">
+          <div class="grid grid-2" style="margin-bottom:16px">
+            <div class="field"><label for="txQ">Filter symbol, sector, or group</label><input id="txQ" class="input" type="search" value="${esc(taxSearch)}" placeholder="e.g. Banks, TCS…"></div>
+            <div class="field"><label for="txSec">Sector</label><select id="txSec" class="select"><option value="">All sectors (${uniqueSectors.length})</option>${uniqueSectors.map(s => `<option value="${esc(s)}" ${taxSector === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+          </div>
+          <div class="table-wrap"><table class="table">
+            <thead><tr><th>Symbol</th><th>Sector</th><th>Group</th><th>Sub-Industry</th><th>Open</th></tr></thead>
+            <tbody>${filtered.slice(0, 100).map(r => `<tr>
+              <td><strong>${esc(r.symbol)}</strong></td><td>${esc(r.sector || '—')}</td><td class="txt-muted">${esc(r.group || '—')}</td><td class="txt-muted">${esc(r.sub || '—')}</td>
+              <td><div class="row"><button type="button" class="btn btn-sm" data-tc="${esc(r.symbol)}">Chart</button><button type="button" class="btn btn-sm" data-tf="${esc(r.symbol)}">Fundamentals</button></div></td>
+            </tr>`).join('')}</tbody>
+          </table></div>
+        </div>
+      `;
+      body.querySelector('#txQ')?.addEventListener('input', e => {
+        taxSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        paintBody(host).then(() => { const i = host.querySelector('#txQ'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch {} } });
+      });
+      body.querySelector('#txSec')?.addEventListener('change', e => { taxSector = e.target.value; paintBody(host); });
+      body.querySelectorAll('[data-tc]').forEach(b => b.addEventListener('click', () => Router.navigate('charts', { symbol: b.dataset.tc, list: syms, listLabel: taxSector || 'Groups' })));
+      body.querySelectorAll('[data-tf]').forEach(b => b.addEventListener('click', () => Router.navigate('fundamentals', { symbol: b.dataset.tf, list: syms, listLabel: taxSector || 'Groups' })));
+      return;
+    }
+
+    // RS & RRG snapshot (CI ./eod/groups.json)
+    const grp = await Data.fetchFeed('eodGroups');
+    if (!grp.ok) {
+      body.innerHTML = renderEmpty(
+        'RS & RRG snapshot not published locally',
+        './eod/groups.json is generated by the GitHub Actions Pages workflow (HTTP 404 locally). Use Industries or Taxonomy sub-tabs here, or open the legacy #groups workspace in v1 once synced.',
+        `<a class="btn btn-sm" href="./index.html#groups">Open v1 #groups</a>`
+      );
+      return;
+    }
+    const sectors = Array.isArray(grp.data?.sectors) ? grp.data.sectors : [];
+    const rrgMap = new Map((grp.data?.rrgSectors || []).map(x => [x.name || x.sector, x.quadrant]));
+    body.innerHTML = `
+      ${sourceStrip([
+        { label: 'Source', value: 'CI · ./eod/groups.json' },
+        { label: 'As of', value: grp.data.latest || '—' },
+        { label: 'Sectors', value: fmtInt(sectors.length) },
+      ])}
+      <div class="card"><div class="table-wrap"><table class="table">
+        <thead><tr><th>Sector</th><th class="num">Avg RS</th><th>RRG Quadrant</th><th class="num">Count</th></tr></thead>
+        <tbody>${sectors.map(s => {
+          const name = s.name || s.sector || '—';
+          const q = rrgMap.get(name) || '—';
+          return `<tr><td><strong>${esc(name)}</strong></td><td class="num">${Number.isFinite(Number(s.avgRs)) ? fmtNum(s.avgRs, 1) : '—'}</td><td>${esc(q)}</td><td class="num">${fmtInt(s.count || s.members)}</td></tr>`;
+        }).join('')}</tbody>
+      </table></div></div>
+    `;
+  }
+
+  window.T1Views = window.T1Views || {};
+  window.T1Views.groups = { render };
+})();

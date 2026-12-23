@@ -10,6 +10,8 @@ on:
     branches: [main]
     paths:
       - index.html
+      - v2.html
+      - 'ui/**'
       - 'scripts/**'
       - 'validation/**'
       - .github/workflows/nse-pages.yml
@@ -17,6 +19,8 @@ on:
     branches: [main]
     paths:
       - index.html
+      - v2.html
+      - 'ui/**'
       - alpha-lab.html
       - 'alpha/**'
       - 'data/**'
@@ -67,6 +71,7 @@ jobs:
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs && node scripts/test_minimal_research_flows_ui.cjs
       - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js && node scripts/test_minimal_ui.cjs && node scripts/test_minimal_markets_alerts_ui.cjs && node --check scripts/intel_desks.js
       - run: node --check scripts/build_universe_history.cjs && node --check scripts/security_universe.cjs && node --check scripts/test_security_universe.cjs && node --check scripts/test_build_universe_history.cjs && node --check scripts/build_suite_snapshots.mjs && node --check scripts/market_health_engine.js && node --check scripts/scan_engine.js && node --check scripts/breadth_engine.js && node --check scripts/market_lab_data.js && node --check scripts/groups_engine.js && node --check scripts/groups_suite.js && node --check scripts/swing_lab_engine.js && node --check scripts/swing_lab_view.js && node --check scripts/smart_tape_view.js && node --check scripts/research_note.js && node --check scripts/brokers_view.js
+      - run: for f in ui/core/*.js ui/components/*.js ui/views/*.js ui/app.js; do node --check "$f"; done
       - run: node scripts/test_upgrade.cjs
       - run: node scripts/test_genesis.cjs
       - run: node scripts/test_groups_suite.cjs
@@ -144,6 +149,12 @@ jobs:
           mkdir -p _site/scripts
           cp scripts/company_encyclopedia.js _site/scripts/company_encyclopedia.js
           sed -i 's#</body>#<script src="./scripts/company_encyclopedia.js" defer></script></body>#' _site/index.html
+          if [ -f v2.html ] && [ -d ui ]; then
+            cp v2.html _site/v2.html
+            cp -a ui _site/ui
+            cp scripts/upgrade_core.js _site/scripts/upgrade_core.js
+            cp scripts/trade_lab.js _site/scripts/trade_lab.js
+          fi
           if [ -d data ]; then cp -a data/. _site/data/; fi
           if [ -f manifest.webmanifest ]; then cp manifest.webmanifest _site/manifest.webmanifest; fi
           if [ -f sw.js ]; then cp sw.js _site/sw.js; fi
