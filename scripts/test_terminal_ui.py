@@ -118,8 +118,8 @@ smoke = r"""
      BC.ctx.set(savedCtx);
      document.querySelector('[data-hub="today"]').click();
      await until(()=>document.querySelector('.t1-market-pulse')?.textContent.includes('MR20'),'Market Pulse did not render from the EOD snapshot');
-     check(includes('bcRouteView','U4 · +4% movers')&&includes('bcRouteView','W20'),'Market Pulse metrics missing');
-     check(includes('bcRouteView','Not available'),'Missing breadth values were not labelled unavailable');
+     check(includes('hubView','U4 · +4% movers')&&includes('hubView','W20'),'Market Pulse metrics missing');
+     check(includes('hubView','Not available'),'Missing breadth values were not labelled unavailable');
      document.querySelector('[data-hub="scan"]').click();
      click('tourOpen');check(!guide.hidden,'Tour replay unavailable');
      $('syncEod').disabled=true;$('syncInfo').textContent='Checking fixture…';
