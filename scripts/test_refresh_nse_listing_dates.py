@@ -1,0 +1,34 @@
+import importlib.util
+import unittest
+from datetime import date
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location("listing_dates", Path(__file__).with_name("refresh_nse_listing_dates.py"))
+M = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(M)
+
+class ListingDateTests(unittest.TestCase):
+    def test_parse_official_nse_equity_master(self):
+        rows = ["SYMBOL,NAME OF COMPANY,SERIES,DATE OF LISTING,PAID UP VALUE,MARKET LOT,ISIN NUMBER,FACE VALUE"]
+        for i in range(1001):
+            symbol = f"TEST{i:04d}"
+            rows.append(f"{symbol},Test Company {i},EQ,06-OCT-2008,5,1,INE144J01027,5")
+        rows.append("TEST0000,Test Company 0,BE,01-JAN-1999,5,1,INE144J01027,5")
+        payload = M.parse_listing_master("\n".join(rows).encode(), as_of=date(2026, 12, 24))
+        self.assertEqual(payload["schema"], "t1-nse-listing-dates-v1")
+        self.assertEqual(payload["count"], 1001)
+        self.assertEqual(payload["records"]["TEST0000"]["listingDate"], "2008-10-06")
+        self.assertEqual(payload["records"]["TEST0000"]["series"], "EQ")
+        self.assertIn("not necessarily original IPO date", payload["source"]["dateMeaning"])
+
+    def test_rejects_missing_schema_and_future_dates(self):
+        with self.assertRaisesRegex(ValueError, "missing columns"):
+            M.parse_listing_master(b"SYMBOL,SERIES\nABC,EQ")
+        rows = ["SYMBOL,NAME OF COMPANY,SERIES,DATE OF LISTING,ISIN NUMBER"]
+        for i in range(1001):
+            rows.append(f"TEST{i:04d},Test,EQ,01-JAN-2027,INE144J01027")
+        with self.assertRaisesRegex(ValueError, "unexpectedly small"):
+            M.parse_listing_master("\n".join(rows).encode(), as_of=date(2026, 12, 24))
+
+if __name__ == "__main__":
+    unittest.main()
