@@ -58,7 +58,12 @@
         .sort((a, b) => {
           const av = a[indSort], bv = b[indSort];
           if (typeof av === 'string' || typeof bv === 'string') return String(av || '').localeCompare(String(bv || '')) * indDir;
-          return ((Number(av) || -Infinity) - (Number(bv) || -Infinity)) * indDir;
+          const aNum = hasNum(av) ? Number(av) : null;
+          const bNum = hasNum(bv) ? Number(bv) : null;
+          if (aNum === null && bNum === null) return 0;
+          if (aNum === null) return 1;
+          if (bNum === null) return -1;
+          return (aNum - bNum) * indDir;
         });
 
       const verdictBadge = v => {
