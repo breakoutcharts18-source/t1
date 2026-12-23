@@ -131,6 +131,15 @@ def adjust(payload, records):
     all_rows = [row for rows in raw_data.values() if isinstance(rows, list) for row in rows]
     if not all_rows:
         raise ValueError("canonical EOD history has no price rows")
+    for row in all_rows:
+        if not isinstance(row, (list, tuple)) or len(row) != 6 or parse_date(row[0]) != row[0]:
+            raise ValueError("canonical EOD row has an invalid date or shape")
+        values = row[1:]
+        if any(not isinstance(value, (int, float)) or not math.isfinite(float(value)) for value in values):
+            raise ValueError("canonical EOD row contains a non-finite numeric value")
+        open_price, high_price, low_price, close_price, volume = map(float, values)
+        if min(open_price, high_price, low_price, close_price) <= 0 or volume < 0 or low_price > min(open_price, close_price) or high_price < max(open_price, close_price):
+            raise ValueError("canonical EOD row violates OHLCV constraints")
     latest_session = max(row[0] for row in all_rows)
     events = [classify(r) for r in records if isinstance(r, dict)]
     # NSE can repeat an action across source pages. Deduplicate exact symbol/date/subject
