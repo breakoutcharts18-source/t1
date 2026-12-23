@@ -244,6 +244,8 @@
       <div class="bc-more-section">
         <div class="bc-more-heading">Market intelligence</div>
         <div class="bc-more-grid">
+          <button type="button" data-mhub="groups">${ICONS.groups}<span>Groups / RRG</span></button>
+          <button type="button" data-mhub="scan">${ICONS.scan}<span>Chart Terminal</span></button>
           <button type="button" data-mhub="smartmoney">${ICONS.smartmoney}<span>Smart Tape</span></button>
           <button type="button" data-mhub="flows">${ICONS.flows}<span>FII / DII</span></button>
           <button type="button" data-mhub="events">${ICONS.events}<span>Events</span></button>
