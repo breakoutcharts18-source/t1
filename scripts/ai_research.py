@@ -215,7 +215,7 @@ def run(path):
         report = item["report"]
         try:
             result = ask_openai(excerpt, sym, item.get("period", ""), date, model, key)
-            allowed_pages = {int(n) for n in re.findall(r"\\[PDF PAGE (\\d+)\\]", excerpt)}
+            allowed_pages = {int(n) for n in re.findall(r"\[PDF PAGE (\d+)\]", excerpt)}
             report["ai"] = validate_ai(result, model, digest, allowed_pages=allowed_pages)
             report.pop("ai_error", None)
             report.pop("ai_retry_after", None)
