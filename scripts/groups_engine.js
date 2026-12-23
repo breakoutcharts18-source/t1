@@ -130,17 +130,75 @@
   }
   function getTaxonomy() { return _taxonomy; }
 
+  function mergeCompanyMaster(tax, payload) {
+    if (!tax || !tax.map || !Array.isArray(payload?.companies)) return tax;
+    const merged = {
+      ...tax,
+      map: { ...tax.map },
+      sectors: Array.isArray(tax.sectors) ? [...tax.sectors] : [],
+      groups: Array.isArray(tax.groups) ? [...tax.groups] : [],
+      subIndustries: Array.isArray(tax.subIndustries) ? [...tax.subIndustries] : [],
+    };
+    const sectorIndex = new Map(merged.sectors.map((value, index) => [value, index]));
+    const groupIndex = new Map(merged.groups.map((value, index) => [value, index]));
+    const subIndustryIndex = new Map(merged.subIndustries.map((value, index) => [value, index]));
+    const rows = payload.companies.slice().sort((a, b) =>
+      Number(b?.exchange === 'XNSE') - Number(a?.exchange === 'XNSE'));
+    let added = 0;
+    for (const row of rows) {
+      const key = String(row?.symbol || '').trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
+      if (!/^[A-Z0-9&_.-]{1,40}$/.test(key) || Object.prototype.hasOwnProperty.call(merged.map, key)) continue;
+      const sector = String(row.sector || '').trim();
+      const group = String(row.group || '').trim();
+      const subIndustry = String(row.sub_industry || '').trim();
+      const indexFor = (value, values, lookup) => {
+        if (!value) return -1;
+        if (!lookup.has(value)) {
+          lookup.set(value, values.length);
+          values.push(value);
+        }
+        return lookup.get(value);
+      };
+      merged.map[key] = [
+        indexFor(sector, merged.sectors, sectorIndex),
+        indexFor(group, merged.groups, groupIndex),
+        indexFor(subIndustry, merged.subIndustries, subIndustryIndex),
+        String(row.company_name || ''),
+        String(row.isin || ''),
+        String(row.exchange || 'XNSE'),
+      ];
+      added++;
+    }
+    merged.count = Object.keys(merged.map).length;
+    merged.companyMaster = {
+      source: payload.source || null,
+      count: payload.count || payload.companies.length,
+      added,
+    };
+    return merged;
+  }
+
   function ensureTaxonomy() {
     if (_taxonomy || _taxLoading || typeof fetch !== 'function') return;
     _taxLoading = true;
     fetch('./data/india-taxonomy.json', { cache: 'no-cache' })
       .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (d && d.map) {
-          _taxonomy = d;
-          if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('bc-taxonomy-ready', { detail: { count: d.count, sectors: d.sectors.length, groups: d.groups.length } }));
+      .then(async d => {
+        if (!d || !d.map) return;
+        let companyMaster = null;
+        try {
+          const response = await fetch('./data/company-master.json', { cache: 'no-cache' });
+          if (response.ok) {
+            const payload = await response.json();
+            if (payload?.schema === 't1-company-master-v1' && Array.isArray(payload.companies)) companyMaster = payload;
           }
+        } catch {}
+        _taxonomy = companyMaster ? mergeCompanyMaster(d, companyMaster) : d;
+        if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bc-taxonomy-ready', { detail: {
+            count: _taxonomy.count, sectors: _taxonomy.sectors.length, groups: _taxonomy.groups.length,
+            companyMasterAdded: _taxonomy.companyMaster?.added || 0
+          } }));
         }
       })
       .catch(() => {})
@@ -1035,7 +1093,7 @@
   return {
     DAILY_COLORS, RS_SOLID_COLORS, QUADRANT_COLORS, CAP_TIERS, HORIZONS,
     capTierFor, rsTone, rsCellStyle, matrixColor, rankColor,
-    setTaxonomy, getTaxonomy, ensureTaxonomy, resolveTaxonomy,
+    setTaxonomy, getTaxonomy, ensureTaxonomy, resolveTaxonomy, mergeCompanyMaster,
     percentileRatings, computeBalancedRS,
     ema, centeredZScore, bucketWeekly, classifyQuadrant, computeGroupRRGSeries,
     deriveStage, computeFullGroups, computeBreadthAttribution,

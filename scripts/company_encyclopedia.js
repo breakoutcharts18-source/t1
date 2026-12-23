@@ -104,6 +104,25 @@
     });
   }
 
+  let companyMasterPromise = null;
+  async function loadCompanyMaster(sym) {
+    if (!companyMasterPromise) {
+      companyMasterPromise = (async () => {
+        try {
+          const response = await fetch('./data/company-master.json', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(12000)});
+          if (!response.ok) return null;
+          const payload = await response.json();
+          if (payload?.schema !== 't1-company-master-v1' || !Array.isArray(payload.companies)) return null;
+          return payload;
+        } catch { return null; }
+      })();
+    }
+    const payload = await companyMasterPromise;
+    if (!payload) return null;
+    const matches = payload.companies.filter(row => row && (row.symbol === sym || row.source_symbol === sym));
+    return matches.find(row => row.exchange === 'XNSE') || matches[0] || null;
+  }
+
   function currentSymbol() {
     const raw = $('rightSymbol')?.textContent?.trim().toUpperCase() || '';
     return /^[A-Z0-9&_.-]{1,40}$/.test(raw) && raw !== '—' ? raw : '';
@@ -241,11 +260,26 @@
     return found;
   }
 
-  function sectionMarkup([letter,title,description], sym, record, dossier) {
+  function sectionMarkup([letter,title,description], sym, record, dossier, company) {
     let status = 'Not yet sourced';
     let extra = `<p>${safe(description)}</p><p class="encStatus unavailable">Coverage: not available in the currently connected company dataset.</p>`;
 
-    if (letter === 'G' && record?.rows?.length) {
+    if (letter === 'A' && company) {
+      const fields = [
+        ['Company name', company.company_name],
+        ['Exchange', company.exchange],
+        ['ISIN', company.isin],
+        ['Sector', company.sector],
+        ['Industry group', company.group],
+        ['Sub-industry', company.sub_industry],
+        ['Upstream symbol', company.symbol],
+        ['Crosswalk match', company.match_type]
+      ];
+      extra = '<p>'+safe(description)+'</p><div class="encTableWrap"><table><tbody>'+
+        fields.map(([label,value])=>'<tr><th>'+safe(label)+'</th><td>'+safe(value||'—')+'</td></tr>').join('')+
+        '</tbody></table></div><p class="encMeta">Reference identity and classification only · '+safe(company.exchange)+' listing crosswalk · Source: xang1234/stock-screener data/india-deep.csv (Apache-2.0). ISIN and classification are cross-reference fields; verify against the latest NSE/BSE issuer master and filing.</p>';
+      status = 'Company reference matched';
+    } else if (letter === 'G' && record?.rows?.length) {
       const rows = record.rows.filter(r => !r.flagged && Number.isFinite(r.revenue) && r.revenue > 0).slice().sort((a,b)=>b.year-a.year).slice(0,8);
       const pct = v => Number.isFinite(v) ? (v>0?'+':'')+v.toFixed(1)+'%' : '—';
       const growth = rows.map((r,i) => { const prev=record.rows.find(x=>!x.flagged && x.year===r.year-1); return {year:r.year,revenue:r.revenue,revGrowth:prev&&Number.isFinite(prev.revenue)&&prev.revenue>0?(r.revenue/prev.revenue-1)*100:null,profit:r.profit,profitGrowth:prev&&Number.isFinite(prev.profit)&&prev.profit>0&&Number.isFinite(r.profit)?(r.profit/prev.profit-1)*100:null}; });
@@ -357,11 +391,11 @@
     const id = ++loadId;
     pane.dataset.rendered = '';
     pane.innerHTML = `<div class="encIntro"><strong>${safe(sym)} · Company Fundamentals Encyclopedia</strong><span class="encMeta">Loading available annual statements and assembling source-linked sections…</span></div>`;
-    const [record, dossier, eventData, callData] = await Promise.all([annual(sym), loadDossier(sym), loadCompanyEvents(sym), loadConcallIndex(sym)]);
+    const [record, dossier, eventData, callData, company] = await Promise.all([annual(sym), loadDossier(sym), loadCompanyEvents(sym), loadConcallIndex(sym), loadCompanyMaster(sym)]);
     if (id !== loadId || currentSymbol() !== sym || pane.hidden) return;
     const name = $('rightSymbol')?.textContent?.trim() || sym;
     const links = `<div class="encLinks">${link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Company financial profile')}${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE ownership filings')}${link('https://www.tradingview.com/symbols/NSE-'+encodeURIComponent(sym)+'/','Chart & market overview')}</div>`;
-    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><div class="encManagement">${concallMarkup(sym,eventData,callData)}</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
+    pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · A–Z Fundamentals</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><div class="encManagement">${concallMarkup(sym,eventData,callData)}</div><input class="encSearch" type="search" placeholder="Find a section (e.g. cash flow, promoter, valuation)…" aria-label="Filter encyclopedia sections"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier,company)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;
     pane.dataset.rendered = sym;
     const search = pane.querySelector('.encSearch');
     search.addEventListener('input', () => {
