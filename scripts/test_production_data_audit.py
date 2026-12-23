@@ -23,7 +23,7 @@ class ProductionDataAuditTests(unittest.TestCase):
     def test_reports_all_major_domains_and_partial_gaps(self):
         self.put("data/live-fundamentals.json", {
             "source":"NSE XBRL", "results_qe":"2026-09-30", "holdings_qe":"2026-09-30",
-            "fund_count":2, "q":{"AAA":[],"BBB":[]}, "h":{"AAA":[]}, "pledge":{"AAA":[]}, "errors":[]})
+            "fund_count":2, "q":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]],"BBB":[["2026-09-30"]]}, "h":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]]}, "pledge":{"AAA":[]}, "errors":[]})
         self.put("data/live-events.json", {"count":3,"latest_date":"2026-12-23","errors":[]})
         self.put("data/concall-index.json", {"checked":"2026-12-23","companies":{"AAA":[{"report":{},"note":"x"},{"retry":"2026-12-25"}]},
             "ai_status":{"status":"not_configured"}})
@@ -41,6 +41,8 @@ class ProductionDataAuditTests(unittest.TestCase):
         result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
         self.assertEqual(result["schema"],"t1-production-data-quality-v1")
         self.assertEqual(result["datasets"]["fundamentals"]["status"],"healthy")
+        self.assertEqual(result["datasets"]["fundamentals"]["quarterly_periods"],4)
+        self.assertEqual(result["datasets"]["fundamentals"]["ownership_periods"],4)
         self.assertEqual(result["datasets"]["concalls"]["ai_status"],"not_configured")
         self.assertEqual(result["datasets"]["deals"]["status"],"partial")
         self.assertEqual(result["datasets"]["institutional_flows"]["status"],"healthy")
