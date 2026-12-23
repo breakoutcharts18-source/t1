@@ -252,7 +252,7 @@
     const dontText = tech.picks.length
       ? 'Do not bypass failed-breakout, stale-history or anomaly exclusions.'
       : 'Do not force a setup: the technical engine returned zero qualifying picks.';
-    const sourceText = (pulse?.sources || []).map(x => x.source + ' · ' + x.asOf).join('  |  ') || 'Not available';
+    const sourceText = (pulse?.sources || []).map(x => (x.provider || x.name) + ' · ' + x.source + ' · ' + x.asOf).join('  |  ') || 'Not available';
     const marketPulseHtml = `
       <section class="t1-market-pulse" aria-label="Market pulse">
         <div class="t1-market-pulse-head">
