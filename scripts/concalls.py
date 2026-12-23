@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import urllib.parse
 import urllib.request
 from call_reader import period_end
 from research import IST,NoRedirect
@@ -25,7 +26,7 @@ def get(url,limit=9_000_000,timeout=8):
     if len(data)>limit:raise ValueError('Oversize response')
     return data
 
-def build_index(directory,library,today):
+def build_index(directory,library,today,upstream_rev=''):
     mapped={};ids={}
     for code,company in directory.items():
         if not re.fullmatch(r'\d{6}',code) or not isinstance(company,dict):continue
@@ -52,6 +53,9 @@ def build_index(directory,library,today):
              'pdf':pdf,'company':x.get('company') or directory.get(code,{}).get('n') or sym}
         if path:
             row['note']=path
+            if re.fullmatch(r'[0-9a-f]{40}',upstream_rev):
+                row['note_url']='https://github.com/'+UPSTREAM+'/blob/'+upstream_rev+'/'+urllib.parse.quote(path,safe='/')
+                row['summary_provider']=UPSTREAM
             model=x.get('model')
             if isinstance(model,str) and re.fullmatch(r'[A-Za-z0-9._:/-]{1,100}',model):
                 row['note_model']=model
@@ -69,7 +73,7 @@ def get_catalog(today):
     if not re.fullmatch('[0-9a-f]{40}',sha):raise ValueError('Unexpected revision')
     root=RAW+sha+'/data/'
     directory=json.loads(get(root+'directory.json'))
-    items=build_index(directory,json.loads(get(root+'library.json',18_000_000,20)),today)
+    items=build_index(directory,json.loads(get(root+'library.json',18_000_000,20)),today,sha)
     if len(items)<500:raise ValueError('Short source')
     return sha,items
 
@@ -86,34 +90,85 @@ def write_json_atomic(dest,data):
     temporary.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
     temporary.replace(dest)
 
+def external_only_snapshot(prior):
+    """Keep published provider links only; remove any legacy T1-generated report payloads."""
+    prior = dict(prior or {})
+    rev = prior.get('rev') or ''
+    companies = prior.get('companies') or {}
+    if not isinstance(companies, dict):
+        companies = {}
+    rows = 0
+    linked = 0
+    for calls in companies.values():
+        if not isinstance(calls, list):
+            continue
+        for item in calls:
+            if not isinstance(item, dict):
+                continue
+            rows += 1
+            item.pop('report', None)
+            item.pop('retry', None)
+            path = item.get('note') or ''
+            period = item.get('period') or ''
+            valid_path = bool(path and re.fullmatch(
+                r'summaries/[^/\\\\\\x00-\\\\\\x1f]{1,120}/[^/\\\\\\x00-\\\\\\x1f]{1,210}\\.md',
+                path) and '..' not in path and path.endswith(' - '+period+'.md'))
+            if valid_path and re.fullmatch(r'[0-9a-f]{40}', rev):
+                item['note_url'] = 'https://github.com/'+UPSTREAM+'/blob/'+rev+'/'+urllib.parse.quote(path, safe='/')
+                item['summary_provider'] = UPSTREAM
+            if item.get('note_url'):
+                linked += 1
+    prior['schema'] = 2
+    prior['summary_mode'] = 'external_published_only'
+    prior['summary_providers'] = [UPSTREAM]
+    prior['note_license_status'] = 'unverified'
+    prior['ai_status'] = {'status': 'not_used', 'reason': 'T1 indexes provider-published summaries only; no AI generation'}
+    prior['coverage'] = {'companies': len(companies), 'call_items': rows,
+                         'published_summary_links': linked, 'unlinked_call_items': rows-linked}
+    prior['companies'] = companies
+    return prior
+
+
 def build(dest):
+    """Index external published summaries; T1 does not generate or republish summary text."""
     today=dt.datetime.now(IST).date()
     previous_data=previous()
-    try:rev,companies=get_catalog(today)
+    try:
+        rev,companies=get_catalog(today)
     except Exception as e:
-        print('Call directory unavailable',type(e).__name__)
-        if not previous_data:return
-        previous_data['retained']=True
-        write_json_atomic(dest,previous_data)
+        print('Published concall catalogue unavailable',type(e).__name__)
+        if not previous_data:
+            return
+        retained=external_only_snapshot(previous_data)
+        retained['retained']=True
+        write_json_atomic(dest,retained)
         return
     if len(companies)<len(previous_data.get('companies',{}))*.75:
-        previous_data['retained']=True
-        write_json_atomic(dest,previous_data)
+        retained=external_only_snapshot(previous_data)
+        retained['retained']=True
+        write_json_atomic(dest,retained)
         return
-    note_count=sum('note' in item for calls in companies.values() for item in calls)
+    rows=[item for calls in companies.values() for item in calls]
+    linked=sum(bool(x.get('note_url')) for x in rows)
     company_count=sum(bool(calls) for calls in companies.values())
-    prior_count=int(previous_data.get('summary_count') or sum('note' in item for calls in previous_data.get('companies',{}).values() for item in calls))
-    if prior_count and note_count<prior_count*.65:
-        print('Published summary coverage collapsed; retaining previous index',note_count,'vs',prior_count)
-        previous_data['retained']=True
-        write_json_atomic(dest,previous_data)
-        return
-    print('Published concall index',company_count,'companies,',sum(map(len,companies.values())),'calls,',note_count,'pre-published GitHub summaries; no local AI generation')
-    data={'schema':2,'rev':rev,'upstream':UPSTREAM,'note_license_status':'unverified',
-          'source_url':'https://github.com/'+UPSTREAM+'/tree/data',
-          'summary_count':note_count,'company_count':company_count,
-          'checked':dt.datetime.now(IST).isoformat(timespec='minutes'),'companies':companies}
+    data={
+        'schema':2,
+        'rev':rev,
+        'upstream':UPSTREAM,
+        'source_url':'https://github.com/'+UPSTREAM+'/tree/data',
+        'summary_mode':'external_published_only',
+        'summary_providers':[UPSTREAM],
+        'note_license_status':'unverified',
+        'ai_status':{'status':'not_used','reason':'T1 indexes third-party published summaries; no AI calls are made'},
+        'checked':dt.datetime.now(IST).isoformat(timespec='minutes'),
+        'companies':companies,
+        'company_count':company_count,
+        'summary_count':linked,
+        'coverage':{'companies':company_count,'call_items':len(rows),
+                    'published_summary_links':linked,'unlinked_call_items':len(rows)-linked}
+    }
     write_json_atomic(dest,data)
+    print('Published external concall index:',company_count,'companies,',len(rows),'calls,',linked,'published summary links; no AI generation')
 
 if __name__=='__main__':
     import sys
