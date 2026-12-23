@@ -57,12 +57,6 @@ Benchmark 50/200-DMA trend, distribution-day history and India VIX are explicitl
 
 
 
-## Market Health & Exposure implementation notes
-
-The India Market Health snapshot is a transparent breadth-and-sector-rotation model. It combines the T1 breadth regime (60%), the share of sectors with balanced RS ≥60 (20%), and sector RRG rotation (20%). Missing components are excluded and the remaining weights are normalized; the snapshot publishes every component value, contribution, source date, coverage and formula revision. The qualitative exposure posture is a regime label only, not a target portfolio allocation.
-
-Benchmark 50/200-DMA trend, distribution-day history and India VIX are explicitly unavailable because validated dated index OHLCV/VIX series are not part of the canonical EOD input. They are not estimated from stock breadth or replaced with zero. Historical rows are breadth-only; sector-rotation components are current-snapshot only. Confidence is therefore labelled limited until the missing official inputs are integrated.
-
 ## Release gates
 
 1. Unit tests cover eligibility thresholds, zero denominators, insufficient history, raw/adjusted session alignment and formula revision.
