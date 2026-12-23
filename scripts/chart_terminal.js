@@ -1,0 +1,263 @@
+/* Chart workspace integration: metadata, compact stats, research tabs and saved trade plans. */
+(function(){
+  'use strict';
+  const $=id=>document.getElementById(id);
+  const workspace=document.querySelector('.workspace');
+  const right=document.querySelector('.panel.right');
+  const header=document.querySelector('.charthead');
+  const researchHeader=right?.querySelector('.researchHeader');
+  const researchBody=$('researchBody');
+  if(!workspace||!right||!header||!researchHeader||!researchBody)return;
+  const symbol=()=>String($('symbol')?.textContent||'').trim();
+  const metricRow=()=>{
+    try{
+      if(typeof metrics!=='undefined'&&Array.isArray(metrics))return metrics.find(x=>x.symbol===symbol())||null;
+    }catch{}
+    return null;
+  };
+  const metricValues=()=>{
+    const out=new Map();
+    $('metrics')?.querySelectorAll('.metric').forEach(node=>{
+      const label=node.querySelector('small')?.textContent?.trim();
+      const value=node.querySelector('b')?.textContent?.trim();
+      if(label)out.set(label,value||'Not available');
+    });
+    return out;
+  };
+  function ensureHeader(){
+    const date=$('date')?.parentElement;
+    if(date&&!$('t1ChartSector')){
+      const sector=document.createElement('div');
+      sector.id='t1ChartSector';sector.className='t1-chart-sector';
+      sector.textContent='Sector / industry not available';
+      date.append(sector);
+    }
+    if(!$('t1RightOpen')){
+      const b=document.createElement('button');
+      b.type='button';b.id='t1RightOpen';b.className='t1-research-open';b.textContent='Research';
+      b.setAttribute('aria-label','Open stock research panel');header.append(b);
+    }
+  }
+  function ensureStats(){
+    const metricsEl=$('metrics');
+    const section=metricsEl?.closest('.section');
+    if(!metricsEl||!section)return;
+    const title=section.querySelector('h3');
+    if(title)title.textContent='Chart stats';
+    if(!$('t1ChartStats')){
+      const stats=document.createElement('div');
+      stats.id='t1ChartStats';stats.className='t1-chart-stats';
+      section.insertBefore(stats,metricsEl);
+    }
+    if(!metricsEl.closest('details')){
+      const details=document.createElement('details');
+      details.className='t1-more-metrics';
+      const summary=document.createElement('summary');
+      summary.textContent='More technical metrics';
+      details.append(summary);
+      metricsEl.parentNode.insertBefore(details,metricsEl);
+      details.append(metricsEl);
+    }
+  }
+  function updateChartMeta(){
+    const row=metricRow();
+    const sector=$('t1ChartSector');
+    if(sector){
+      const source=row?.industry||$('rightSub')?.textContent?.trim()||'Sector / industry not available';
+      sector.textContent=source==='Synthetic research example'?'Demo data · sector not available':source;
+      sector.title='Company sector / industry from the existing instrument reference';
+    }
+    const stats=$('t1ChartStats');
+    if(stats){
+      const values=metricValues();
+      let structure='Not available';
+      try{if(row&&typeof stage==='function')structure=stage(row)}catch{}
+      if(structure==='Not available')structure=$('chips')?.querySelector('.stageChip')?.textContent?.trim()||structure;
+      const items=[
+        ['Structure',structure],
+        ['RS',values.get('RS percentile')||'Not available'],
+        ['RS change (21D)',values.get('RS change (21D)')||'Not available'],
+        ['5D range','Not available'],
+        ['5D / prior 50D volume',values.get('Volume 5D/prior 50D')||'Not available'],
+        ['Pivot gap',values.get('Pivot gap')||'Not available'],
+        ['ADR20',values.get('ADR 20D')||'Not available']
+      ];
+      stats.replaceChildren();
+      for(const [label,value] of items){
+        const card=document.createElement('div');card.className='t1-chart-stat';
+        const small=document.createElement('small');small.textContent=label;
+        const strong=document.createElement('strong');strong.textContent=value||'Not available';
+        card.append(small,strong);stats.append(card);
+      }
+    }
+  }
+  function ensureResearchTabs(){
+    const tabs=right.querySelector('.researchTabs');
+    const notes=$('researchNotes');
+    const setup=$('researchSetup');
+    if(!tabs||!notes)return;
+    const finance=tabs.querySelector('[data-research="finance"]');
+    const story=tabs.querySelector('[data-research="story"]');
+    const add=(key,label,paneId)=>{
+      if(!tabs.querySelector('[data-research="'+key+'"]')){
+        const b=document.createElement('button');
+        b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected','false');
+        b.setAttribute('aria-controls',paneId);b.dataset.research=key;b.textContent=label;tabs.append(b);
+      }
+    };
+    add('plan','Trade Plan','researchNotes');
+    add('concall','AI Concall','researchConcall');
+    if(!$('researchConcall')){
+      const pane=document.createElement('section');
+      pane.id='researchConcall';pane.setAttribute('role','tabpanel');pane.hidden=true;
+      pane.innerHTML='<div id="t1ConcallMount"><p class="muted">Select AI Concall to check source transcript coverage.</p></div>';
+      researchBody.append(pane);
+    }
+    if(setup&&!setup.dataset.t1Moved){
+      const details=document.createElement('details');
+      details.className='researchDetails t1-plan-setup';
+      const summary=document.createElement('summary');summary.textContent='Setup evidence';
+      details.append(summary);
+      setup.hidden=false;setup.removeAttribute('role');setup.dataset.t1Moved='1';
+      details.append(setup);notes.append(details);
+    }
+    if(!$('t1PlanFields')){
+      const fields=document.createElement('div');
+      fields.id='t1PlanFields';fields.className='t1-plan-fields';
+      fields.innerHTML='<div class="notegrid"><label>Target<input id="t1Target" type="number" min="0" step=".01" placeholder="Target price"></label><label>Risk amount<input id="t1RiskAmount" type="number" min="0" step=".01" placeholder="₹ risk budget"></label></div><div class="t1-plan-quantity"><div><small>Position quantity</small><strong id="t1Quantity">Not available</strong></div><p>Sizing formula is not defined in the current specification. Quantity is intentionally not calculated.</p></div><button type="button" id="t1SavePlan" class="primary">Save trade plan</button><span id="t1PlanSaved" class="muted" role="status"></span>';
+      const save=$('saveNote');
+      if(save)notes.insertBefore(fields,save);else notes.append(fields);
+    }
+    if(!$('t1ResearchControls')){
+      const controls=document.createElement('div');controls.id='t1ResearchControls';controls.className='t1-research-controls';
+      const label=document.createElement('span');label.textContent='Stock research';
+      const close=document.createElement('button');close.type='button';close.id='t1RightClose';close.textContent='Close panel';
+      controls.append(label,close);researchHeader.insertBefore(controls,researchHeader.firstChild);
+    }
+    const paneMap={finance:$('researchFinance'),story:$('researchStory'),plan:notes,concall:$('researchConcall')};
+    let activeTab='finance';
+    function setTab(key){
+      activeTab=key;
+      for(const [name,pane] of Object.entries(paneMap))if(pane)pane.hidden=name!==key;
+      tabs.querySelectorAll('[data-research]').forEach(b=>{
+        const active=b.dataset.research===key;
+        b.setAttribute('aria-selected',String(active));
+      });
+      if(key==='plan')loadPlan();
+      if(key==='concall')renderConcall();
+    }
+    function renderConcall(){
+      const mount=$('t1ConcallMount'),sym=symbol();
+      if(!mount)return;
+      mount.replaceChildren();
+      const snap=window.BC?.snapshot?.();
+      if(snap?.mode==='demo'||$('rightSub')?.textContent==='Synthetic research example'){
+        const p=document.createElement('p');p.className='muted';p.textContent='Not available in demo mode. Switch to verified EOD data; transcript coverage is issuer- and quarter-specific.';mount.append(p);return;
+      }
+      if(!sym){const p=document.createElement('p');p.className='muted';p.textContent='Not available: no stock is selected.';mount.append(p);return;}
+      if(typeof window.renderConcallPanel!=='function'){
+        const p=document.createElement('p');p.className='muted';p.textContent='Not available: the source-linked concall panel did not load.';mount.append(p);return;
+      }
+      const storyButton=tabs.querySelector('[data-research="story"]');
+      if(storyButton)storyButton.click(); // callReview requires its existing Business/story context.
+      for(const [name,pane] of Object.entries(paneMap))if(pane)pane.hidden=name!=='concall';
+      tabs.querySelectorAll('[data-research]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.research==='concall')));
+      activeTab='concall';
+      window.renderConcallPanel(mount,sym,false);
+    }
+    tabs.addEventListener('click',event=>{
+      const b=event.target.closest('[data-research]');
+      if(!b)return;
+      const key=b.dataset.research;
+      if(key==='concall'){renderConcall();return;}
+      setTab(key);
+    });
+    $('t1SavePlan')?.addEventListener('click',()=>{
+      const sym=symbol(),msg=$('t1PlanSaved');
+      if(!sym){if(msg)msg.textContent='Select a stock before saving.';return;}
+      const payload={
+        symbol:sym,entry:$('entry')?.value||'',stop:$('stop')?.value||'',
+        target:$('t1Target')?.value||'',riskAmount:$('t1RiskAmount')?.value||'',
+        notes:$('notes')?.value||'',updatedAt:new Date().toISOString()
+      };
+      try{
+        localStorage.setItem('t1-trade-plan-v1:'+encodeURIComponent(sym),JSON.stringify(payload));
+        $('saveNote')?.click();
+        if(msg)msg.textContent='Trade plan saved locally · '+new Date(payload.updatedAt).toLocaleString();
+      }catch{if(msg)msg.textContent='Could not save this plan in browser storage.';}
+    });
+    function loadPlan(){
+      const sym=symbol();if(!sym)return;
+      try{
+        const p=JSON.parse(localStorage.getItem('t1-trade-plan-v1:'+encodeURIComponent(sym))||'null');
+        $('t1Target').value=p?.target||'';
+        $('t1RiskAmount').value=p?.riskAmount||'';
+        $('t1PlanSaved').textContent=p?.updatedAt?'Saved locally · '+new Date(p.updatedAt).toLocaleString():'';
+      }catch{$('t1PlanSaved').textContent='Saved plan could not be read.';}
+    }
+    right.dataset.t1TabsReady='1';
+    right._t1SetTab=setTab;
+    right._t1RenderConcall=renderConcall;
+    right._t1LoadPlan=loadPlan;
+    if(finance&&story){finance.setAttribute('aria-selected','true');}
+  }
+  function ensureRightControls(){
+    let handle=$('t1RightResize');
+    if(!handle){
+      handle=document.createElement('div');handle.id='t1RightResize';handle.setAttribute('role','separator');
+      handle.setAttribute('aria-orientation','vertical');handle.setAttribute('aria-label','Resize research panel');
+      right.insertBefore(handle,right.firstChild);
+    }
+    let width=300;
+    try{const saved=Number(localStorage.getItem('t1-right-width-v1'));if(Number.isFinite(saved)&&saved>=280&&saved<=560)width=saved;}catch{}
+    workspace.style.setProperty('--t1-right-width',width+'px');
+    let dragging=false,startX=0,startWidth=width;
+    handle.addEventListener('pointerdown',e=>{
+      if(innerWidth<=760)return;
+      dragging=true;startX=e.clientX;startWidth=right.getBoundingClientRect().width;
+      handle.setPointerCapture?.(e.pointerId);document.body.style.userSelect='none';e.preventDefault();
+    });
+    handle.addEventListener('pointermove',e=>{
+      if(!dragging)return;
+      const max=Math.max(320,Math.min(560,innerWidth-480));
+      const next=Math.max(280,Math.min(max,startWidth+(startX-e.clientX)));
+      workspace.style.setProperty('--t1-right-width',next+'px');
+    });
+    const end=()=>{
+      if(!dragging)return;dragging=false;document.body.style.userSelect='';
+      const value=Math.round(right.getBoundingClientRect().width);
+      try{localStorage.setItem('t1-right-width-v1',String(value));}catch{}
+    };
+    handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
+    function close(){
+      if(innerWidth<=760){workspace.dataset.mobile='chart';return;}
+      workspace.classList.add('t1-right-collapsed');
+    }
+    function open(){
+      if(innerWidth<=760){workspace.dataset.mobile='research';return;}
+      workspace.classList.remove('t1-right-collapsed');
+    }
+    $('t1RightClose')?.addEventListener('click',close);
+    $('t1RightOpen')?.addEventListener('click',open);
+    window.addEventListener('resize',()=>{if(innerWidth>760&&workspace.dataset.mobile==='research')workspace.dataset.mobile='chart';});
+  }
+  ensureHeader();ensureStats();ensureResearchTabs();ensureRightControls();
+  updateChartMeta();
+  let scheduled=false;
+  const refresh=()=>{
+    if(scheduled)return;scheduled=true;
+    requestAnimationFrame(()=>{
+      scheduled=false;updateChartMeta();
+      if(right._t1LoadPlan)right._t1LoadPlan();
+      if(right._t1RenderConcall&&right.querySelector('[data-research="concall"][aria-selected="true"]'))right._t1RenderConcall();
+    });
+  };
+  for(const id of ['symbol','rightSub','chips','metrics']){
+    const node=$(id);if(node)new MutationObserver(refresh).observe(node,{childList:true,subtree:true,characterData:true});
+  }
+  document.addEventListener('bc-ctx-change',refresh);
+  document.addEventListener('prices-active',refresh);
+  document.addEventListener('prices-ready',refresh);
+  $('t1RightOpen')?.addEventListener('click',()=>{if(innerWidth<=760)workspace.dataset.mobile='research';});
+  if(workspace.dataset.mobile!=='research'&&innerWidth<=760)workspace.dataset.mobile='chart';
+})();
