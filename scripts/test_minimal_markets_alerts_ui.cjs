@@ -23,5 +23,6 @@ assert(alerts.includes("if (m.excluded) return { triggered: false, note: 'Exclud
 assert(hub.includes('parsedDate.toISOString().slice(0, 10) !== date'),'invalid event dates must be rejected');
 assert(hub.includes('sortNumber(b.rs)'),'missing peer RS must not be coerced to zero');
 assert(hub.includes('const chartValues = qRows.flatMap'),'quarterly chart must scale only from observed values');
+assert(hub.includes('tech && !tech.excluded && window.SmartMoney?.analyze'),'Research Hub must skip Smart Money analysis for unresolved symbols');
 assert(!hub.includes('r[1] || 0'),'missing quarterly sales must not be plotted as zero');
 console.log('Minimal Markets, Groups/RRG/Matrix and Alerts UI regression checks passed.');
