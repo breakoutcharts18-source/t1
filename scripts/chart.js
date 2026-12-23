@@ -4,7 +4,7 @@ const ChartDesk=(()=>{
   const canvas=$('chart'),wrap=$('chartwrap'),tools=document.querySelector('.charttools');
   const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,shade:true,bb:false,kc:false,vwap:false,osc:'off',smc:{ob:false,fvg:false,swings:false,bos:false,choch:false,liq:false}};
   let cfg={...defaults,smc:{...defaults.smc}},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,bars=[],lastId='',count=innerWidth<=760?58:126;
-  let dragState,pinch,planning=null;
+  let dragState,pinch,planning=null,replayState=null,replayTimer=null;
   const touches=new Map(),cache=new WeakMap();
   try{
     const v=JSON.parse(localStorage.getItem(prefs)||'{}');
@@ -23,6 +23,7 @@ const ChartDesk=(()=>{
     ${btn('xSMC','SMC ⌄','Optional structure & zone overlays (OB, FVG, Swings, BOS, CHoCH, Liquidity)')}
     ${btn('xPivot','Base','Show the 20-session price range and pivot')}
     ${btn('xRS','RS line','Compare against the reference series')}
+    ${btn('xReplay','Replay','Replay historical bars without future candles')}
     ${btn('xMarks','Fills','Show journal trades')}
     <span class="spacer"></span>
     ${btn('xDraw','Draw ⌄','Drawing tools')}
@@ -50,7 +51,7 @@ const ChartDesk=(()=>{
     const extraStudies=!!(cfg.bb||cfg.kc||cfg.vwap||(cfg.osc&&cfg.osc!=='off'));
     for(const el of tools.querySelectorAll('button')){
       const on=el.dataset.tf?el.dataset.tf===cfg.tf:el.dataset.range?+el.dataset.range===period:
-        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xSMC:anySmc,xStudies:extraStudies,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
+        ({xPivot:showPivot,xRS:cfg.rs,xReplay:!!replayState,xMarks:cfg.marks,xSMC:anySmc,xStudies:extraStudies,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
       if(on!==undefined){el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on))}
     }
     $('xFocus').textContent=document.body.classList.contains('focusChart')?'Exit ⛶':'⛶';
@@ -119,7 +120,51 @@ const ChartDesk=(()=>{
     $('xUndo').disabled=!saved[id()]?.length;
     $('xUndo').onclick=()=>{saved[id()]?.pop();persist();dialog.close();draw()};
   }
+  function stopReplayTimer(){
+    if(replayTimer){clearInterval(replayTimer);replayTimer=null;}
+  }
+  function exitReplay(redraw=true){
+    stopReplayTimer();
+    replayState=null;
+    paintControls();
+    if(redraw){offset=0;draw();}
+  }
+  function replayDialog(){
+    const full=series(data[selected]||[]).b;
+    if(!full?.length){hint('Replay unavailable: no price history for this symbol.');return;}
+    stopReplayTimer();
+    replayState={index:Math.max(0,full.length-offset-1),total:full.length};
+    offset=0;draw();paintControls();
+    const date=()=>full[replayState?replayState.index:0]?.[0]||'Not available';
+    dialogBox('Chart replay',`
+      <p>Replay the selected symbol's existing ${cfg.tf==='D'?'daily':cfg.tf==='W'?'weekly':'monthly'} bars. Future bars are hidden until you advance.</p>
+      <label style="display:block;margin:12px 0">Start / replay date <input id="xReplayRange" type="range" min="0" max="${full.length-1}" value="${replayState.index}" style="width:100%"></label>
+      <p id="xReplayDate" role="status">${date()}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="xReplayBack">← Step back</button>
+        <button id="xReplayPlay" class="sw-primary">Play</button>
+        <button id="xReplayNext">Step forward →</button>
+        <button id="xReplayExit">Exit replay</button>
+      </div>
+    `);
+    const slider=$('xReplayRange'),stamp=$('xReplayDate'),play=$('xReplayPlay');
+    const update=()=>{if(!replayState)return;stamp.textContent=date();slider.value=String(replayState.index);draw();};
+    slider.oninput=()=>{if(!replayState)return;stopReplayTimer();replayState.index=+slider.value;play.textContent='Play';update();};
+    $('xReplayBack').onclick=()=>{if(!replayState)return;stopReplayTimer();replayState.index=Math.max(0,replayState.index-1);play.textContent='Play';update();};
+    $('xReplayNext').onclick=()=>{if(!replayState)return;stopReplayTimer();replayState.index=Math.min(replayState.total-1,replayState.index+1);play.textContent='Play';update();};
+    play.onclick=()=>{
+      if(replayTimer){stopReplayTimer();play.textContent='Play';return;}
+      play.textContent='Pause';
+      replayTimer=setInterval(()=>{
+        if(!replayState||replayState.index>=replayState.total-1){stopReplayTimer();play.textContent='Play';return;}
+        replayState.index++;update();
+      },650);
+    };
+    $('xReplayExit').onclick=()=>{dialog.close();exitReplay(true);};
+    dialog.addEventListener('close',()=>{stopReplayTimer();},{once:true});
+  }
   function reset(){
+    exitReplay(false);
     count=cfg.tf==='D'?(innerWidth<=760?58:126):cfg.tf==='W'?52:36;
     period=cfg.tf==='D'&&count===126?126:cfg.tf==='W'?252:99999;
     offset=0;hover=null;dragState=null;drawing('pan');
@@ -140,6 +185,7 @@ const ChartDesk=(()=>{
     cfg.tf=b.dataset.tf;weekly=cfg.tf==='W';persist();reset();
   });
   $('xPivot').onclick=()=>{showPivot=!showPivot;paintControls();draw()};
+  $('xReplay').onclick=replayDialog;
   $('xRS').onclick=()=>{cfg.rs=!cfg.rs;persist();paintControls();draw()};
   $('xMarks').onclick=()=>{cfg.marks=!cfg.marks;persist();paintControls();draw()};
   $('xSMC').onclick=smcMenu;
@@ -206,7 +252,7 @@ const ChartDesk=(()=>{
   function render(){
     const w=wrap.clientWidth,h=wrap.clientHeight;
     if(!w||!h)return;
-    if(lastId!==id()){lastId=id();offset=0;hover=scratch=dragState=null;tool='pan';paintControls();hint()}
+    if(lastId!==id()){stopReplayTimer();replayState=null;lastId=id();offset=0;hover=scratch=dragState=null;tool='pan';paintControls();hint()}
     const dpr=Math.min(3,devicePixelRatio||1),W=Math.round(w*dpr),H=Math.round(h*dpr);
     if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
     const ctx=canvas.getContext('2d');
@@ -228,7 +274,15 @@ const ChartDesk=(()=>{
       geom=null;bars=[];label(selected?'Waiting for price history':'Choose a symbol from Radar',w/2,h/2,muted,'center',14);
       for(const el of ['xRange','xLegend','xAverages','legend','xBadge'])$(el).textContent='';return;
     }
-    const item=series(a);bars=item.b;
+    let item=series(a);
+    if(replayState){
+      const full=item.b;
+      replayState.total=full.length;
+      replayState.index=clamp(replayState.index,0,Math.max(0,full.length-1));
+      item={...item,b:full.slice(0,replayState.index+1)};
+      item.lines=cfg.ma==='Off'?[]:cfg.lens.map(n=>Lab.average(item.b,n,cfg.ma==='EMA'));
+    }
+    bars=item.b;
     const n=Math.max(1,Math.min(bars.length,count));offset=clamp(offset,0,bars.length-n);
     const end=bars.length-offset,start=end-n,visible=bars.slice(start,end),lastBar=bars[end-1];
     const l=narrow?8:14,r=w-(narrow?65:81),space=offset?0:Math.min(narrow?22:75,(r-l)*.08),step=(r-l-space)/n;
@@ -528,5 +582,7 @@ const ChartDesk=(()=>{
     count=Math.max(65,j-i+31);offset=clamp(a.length-j-16,0,Math.max(0,a.length-count));paintControls();draw();
   }
   monochrome=!!cfg.mono;reset();new ResizeObserver(draw).observe(wrap);
-  return {draw,position,setTrades(v){trades=v;draw()},plan(entry,stop){planning={id:id(),entry,stop};draw()}};
+  const api={draw,position,setTrades(v){trades=v;draw()},plan(entry,stop){planning={id:id(),entry,stop};draw()},replay:replayDialog,exitReplay};
+  if(typeof window!=='undefined')window.T1ChartDesk=api;
+  return api;
 })();
