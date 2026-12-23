@@ -39,6 +39,7 @@ class Tests(unittest.TestCase):
         valid_note=build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,'summary':'summaries/Industrials/TEST Ltd - Q1 FY27.md'}}},dt.date(2026,9,1),'a'*40)['TEST'][0]
         self.assertEqual(valid_note['note_url'],'https://github.com/'+UPSTREAM+'/blob/'+'a'*40+'/summaries/Industrials/TEST%20Ltd%20-%20Q1%20FY27.md')
         self.assertEqual(valid_note['summary_provider'],UPSTREAM)
+        self.assertEqual(valid_note['pdf'],'https://www.bseindia.com/xml-data/corpfiling/AttachHis/'+'a'*36+'.pdf')
         self.assertFalse(test(date='2027-01-01'))
         self.assertFalse(test(pdf_url='https://example.invalid/not-a-filing'))
         self.assertFalse(test(quarter='Q2 FY27'))
