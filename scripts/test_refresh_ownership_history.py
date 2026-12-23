@@ -1,9 +1,15 @@
-import importlib.util, unittest
+import importlib.util, unittest, urllib.request
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("ownership_archive",Path(__file__).with_name("refresh_ownership_history.py"))
 M=importlib.util.module_from_spec(spec);spec.loader.exec_module(M)
 
 class T(unittest.TestCase):
+ def test_archive_source_allowlist_and_redirect_guard(self):
+  self.assertTrue(M._safe_archive_url(M.CSV_URL))
+  self.assertFalse(M._safe_archive_url("https://raw.githubusercontent.com/attacker/repo/main/file.csv"))
+  handler=M.NoRedirect()
+  req=urllib.request.Request(M.CSV_URL)
+  self.assertIsNone(handler.redirect_request(req,None,302,"Found",{},"https://evil.example/archive.csv"))
  def test_archive_parse_and_validation(self):
   csv="ticker,period,filing_date,submission_date,promoter_pct,fii_pct,dii_pct,public_pct,noninst_pct,total_shares,taxonomy,source_filename\nABC,2026-09,13-OCT-2026,14-OCT-2026,50,10,5,50,35,1000,x,SHP_12345_WEB.xml\nBAD,2026-10,13-OCT-2026,,50,10,5,50,35,1000,x,SHP_12346_WEB.xml\n"
   rows=M.parse_archive(csv)
