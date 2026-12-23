@@ -205,7 +205,7 @@
     const filtered=rows.filter(r=>selected.has(r.symbol)&&(!q||r.symbol.toUpperCase().includes(q)||String(r.name||'').toUpperCase().includes(q)||String(r.sector||'').toUpperCase().includes(q))).sort((a,b)=>(b.rs??-1)-(a.rs??-1));
     const pct=v=>hasNum(v)?(Number(v)>0?'+':'')+fmtNum(v,1)+'%':'—';
     body.innerHTML=`
-      ${sourceStrip([{label:'EOD session',value:d.latest||'—'},{label:'Symbols evaluated',value:fmtInt(d.coverage?.symbolsEvaluated||0)},{label:'Quarterly XBRL matched',value:fmtInt(d.coverage?.fundamentalCoverage||0)},{label:'Listing-date coverage',value:fmtInt(d.coverage?.listingDateCoverage||0)}])}
+      ${sourceStrip([{label:'EOD session',value:d.latest||'—'},{label:'Symbols evaluated',value:fmtInt(d.coverage?.symbolsEvaluated||0)},{label:'Quarterly XBRL matched',value:fmtInt(d.coverage?.fundamentalCoverage||0)},{label:'YoY growth matched',value:fmtInt(d.coverage?.fundamentalYoYCoverage||0)},{label:'Listing-date coverage',value:fmtInt(d.coverage?.listingDateCoverage||0)}])}
       <div class="card">
         <div class="grid grid-2">
           <div class="field"><label for="isQ">Search symbol, company or sector</label><input id="isQ" class="input" value="${esc(scanSearch)}" placeholder="Search NSE universe"></div>
