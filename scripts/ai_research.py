@@ -293,6 +293,14 @@ def find_pending(data):
     return pending
 
 
+def write_json_atomic(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temporary.replace(path)
+
+
 def run(path, estimate_only=False):
     path = Path(path)
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -317,7 +325,7 @@ def run(path, estimate_only=False):
             "batch_cost_estimate": cost,
             "updated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         }
-        path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        write_json_atomic(path, data)
         print("AI synthesis skipped: OPENAI_API_KEY is not configured; existing transcript evidence retained.")
         return
 
@@ -364,7 +372,7 @@ def run(path, estimate_only=False):
         "batch_cost_estimate": cost,
         "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
-    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    write_json_atomic(path, data)
     print("AI synthesis status:", data["ai_status"])
 
 
