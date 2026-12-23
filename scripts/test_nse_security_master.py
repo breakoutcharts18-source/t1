@@ -57,6 +57,14 @@ class SecurityMasterTests(unittest.TestCase):
             "https://www.nseindia.com/content/cm/" + filename,
         )
         self.assertEqual(
+            security_master_download_url("https://nsearchives.nseindia.in/content/cm", filename),
+            "https://nsearchives.nseindia.in/content/cm/" + filename,
+        )
+        self.assertEqual(
+            security_master_download_url("https://archives.nseindia.in/content/cm", filename),
+            "https://archives.nseindia.in/content/cm/" + filename,
+        )
+        self.assertEqual(
             security_master_download_url("//archives.nseindia.com/content/cm", filename),
             "https://archives.nseindia.com/content/cm/" + filename,
         )
@@ -65,6 +73,7 @@ class SecurityMasterTests(unittest.TestCase):
         filename = "NSE_CM_security_22122026.csv.gz"
         for url in (
             "https://nsearchives.nseindia.com.attacker.example/content",
+            "https://nsearchives.nseindia.in.attacker.example/content",
             "https://attacker.example/nsearchives.nseindia.com",
             "http://nsearchives.nseindia.com/content",
             "https://user@nsearchives.nseindia.com/content",
