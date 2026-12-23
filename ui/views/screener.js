@@ -132,7 +132,7 @@
 
   function applyFilters(rows) {
     const q = state.search.trim().toUpperCase();
-    const num = v => v === '' ? null : Number(v);
+    const num = v => v === null || v === undefined || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
     const minMcap = num(state.minMcap), maxPe = num(state.maxPe);
     const minRoe = num(state.minRoe), minRoce = num(state.minRoce), maxDe = num(state.maxDe);
     const minSalesYoy = num(state.minSalesYoy), minPatYoy = num(state.minPatYoy);
