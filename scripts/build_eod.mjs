@@ -55,9 +55,10 @@ for(const [s,rows] of Object.entries(input.data).sort(([a],[b])=>a.localeCompare
   histories[s]=rows;
   latest=prev>latest?prev:latest;
   const excluded=unresolvedSymbols.has(s);
-  metrics.push({...sandbox.compute(s,rows),excluded,adjustmentStatus:excluded?'unresolved':'resolved',
-    exclusionReason:excluded?'Unresolved corporate action; excluded from RS, breadth, scan and Groups analytics':null,
-    swing:Swing.enrich(rows),study:Lab.signals(rows)});
+  const computed=excluded?{symbol:s,date:prev,close:rows.at(-1)[4],n:rows.length}:sandbox.compute(s,rows);
+  metrics.push({...computed,excluded,adjustmentStatus:excluded?'unresolved':'resolved',
+    exclusionReason:excluded?'Unresolved corporate action; no derived indicators computed':null,
+    swing:excluded?null:Swing.enrich(rows),study:excluded?null:Lab.signals(rows)});
 }
 const minimum=Number(process.env.EOD_MIN_SYMBOLS||'1000');
 assert(Number.isInteger(minimum)&&minimum>=1,'Invalid EOD_MIN_SYMBOLS');
