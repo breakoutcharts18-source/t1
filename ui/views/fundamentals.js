@@ -238,7 +238,7 @@
         ` : ''}
 
         ${!annPnl ? `<div class="callout" style="margin-top:16px">
-          <p><strong>Annual trend series (ROE / ROCE / Debt):</strong> Not available for ${esc(b.symbol)}. Multi-year balance-sheet and cash-flow statements exist in the embedded baseline for 88 companies only. Verify full history via official exchange filings in the Docs &amp; Concalls tab.</p>
+          <p><strong>Annual trend series (ROE / ROCE / Debt):</strong> Not fully calculable for ${esc(b.symbol)}. Annual statements are sourced from PhdSatyam/Phddata where covered; ROE/ROCE still require validated average equity/capital-employed inputs. Debt is shown only when current and non-current borrowings are both reported. Verify material values against issuer filings in Docs &amp; Concalls.</p>
         </div>` : ''}
       `;
       return;
