@@ -456,8 +456,18 @@
       view.hidden = false;
       view.scrollTop = 0;
       document.body.style.overflow = 'hidden';
-      try { mod.render(view); }
-      catch (err) { showRouteError(route, err); }
+      view.setAttribute('aria-busy', 'true');
+      try {
+        const rendered = mod.render(view);
+        const finishRender = () => {
+          if (activeRoute !== route) return;
+          view.removeAttribute('aria-busy');
+          if (!view.children.length && !view.textContent.trim()) showRouteEmpty(route);
+        };
+        if (rendered && typeof rendered.then === 'function') {
+          Promise.resolve(rendered).then(finishRender).catch(err => showRouteError(route, err));
+        } else finishRender();
+      } catch (err) { showRouteError(route, err); }
       updateActiveButtons();
       if (pushHash && location.hash !== '#' + route) {
         try { history.pushState({ bcRoute: route }, '', '#' + route); } catch { location.hash = route; }
@@ -465,10 +475,29 @@
       updateBadge();
     }
 
+    function routeLabel(route) {
+      const labels = {
+        today: 'Market', sectors: 'Sector Rotation', groups: 'Groups', radar: 'Screener',
+        alerts: 'Alerts', hub: 'Fundamentals', scan: 'Charts', smartmoney: 'Smart Money',
+        flows: 'FII / DII', events: 'Events', briefing: 'Briefing', genesis: 'Discovery',
+        alpha: 'ALPHA Lab', compare: 'Compare', assistant: 'Assistant', swinglab: 'Swing Lab',
+        portfolio: 'Portfolio', brokers: 'Brokers', datahealth: 'Data Health'
+      };
+      return labels[route] || String(route || 'Workspace').replace(/[-_]/g, ' ');
+    }
+
+    function showRouteEmpty(route) {
+      const label = routeLabel(route);
+      view.removeAttribute('aria-busy');
+      view.innerHTML = '<div class="bc-panel bc-route-state" role="status" style="margin:24px;padding:24px"><strong>No data available for ' + BC.esc(label) + '.</strong><p class="bc-muted">The workspace returned no content. Check the source and as-of date, or retry when its data is available.</p></div>';
+    }
+
     function showRouteError(route, err) {
       console.error('[T1 workspace]', route, err);
+      const label = routeLabel(route);
       view.hidden = false;
-      view.innerHTML = '<div class="bc-panel" style="margin:24px;padding:24px"><div style="font-size:11px;letter-spacing:1px;color:var(--bc-muted);text-transform:uppercase">Workspace diagnostic</div><h2 style="margin:8px 0">Companies workspace could not render</h2><p style="color:var(--bc-muted);line-height:1.6">The navigation click reached the application, but the research module failed to initialize. The error has been logged in the browser console.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:#b45353;font-size:12px"></pre><button type="button" class="bc-btn" id="bcRouteRetry">Retry Companies</button></div>';
+      view.removeAttribute('aria-busy');
+      view.innerHTML = '<div class="bc-panel bc-route-state" role="alert" style="margin:24px;padding:24px"><div style="font-size:11px;letter-spacing:1px;color:var(--bc-muted);text-transform:uppercase">Workspace diagnostic</div><h2 style="margin:8px 0">' + BC.esc(label) + ' could not render</h2><p style="color:var(--bc-muted);line-height:1.6">The navigation reached the workspace, but its module failed to initialize. The error has been logged in the browser console.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--bc-neg);font-size:12px"></pre><button type="button" class="bc-btn" id="bcRouteRetry">Retry ' + BC.esc(label) + '</button></div>';
       const pre = view.querySelector('pre');
       if (pre) pre.textContent = String(err?.stack || err?.message || err || 'Unknown error');
       view.querySelector('#bcRouteRetry')?.addEventListener('click', () => open(route, false));
