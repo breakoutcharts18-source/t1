@@ -6,6 +6,7 @@ const chart = read('chart.js');
 const terminal = read('chart_terminal.js');
 const calls = read('call_panels.js');
 const finance = read('research_panels.js');
+const hub = read('research_hub.js');
 for (const token of ['xReplay', 'function replayDialog', 'window.T1ChartDesk', 'exitReplay', 'getDailyBars']) {
   assert(chart.includes(token), 'Chart replay missing ' + token);
 }
@@ -15,7 +16,9 @@ for (const token of ['t1ChartSector','t1ChartStats','t1RightResize','researchCon
 assert(calls.includes('window.renderConcallPanel'), 'Source-linked concall panel is not exposed to the chart terminal');
 assert(finance.includes('Promoter pledge') && finance.includes('Recent announcements & exchange filings'), 'Financial research panel is missing pledge or announcement coverage');
 assert(finance.includes('NSE company announcements') && finance.includes('NSE shareholding-pattern filings'), 'Financial research panel is missing official source links');
+assert(hub.includes('officialQuarter') && hub.includes('quarterlyBasis') && hub.includes('Sales QoQ') && hub.includes('PAT QoQ'), 'Quarterly results must expose source basis and YoY/QoQ comparisons');
+assert(hub.includes('Annual Statements') && hub.includes('annualLoad(annualSymbol)') && hub.includes('ROCE: Not available') && hub.includes('Debt trend: Not available'), 'Annual statement coverage or explicit unavailable ratios missing');
 assert(terminal.includes('Sizing formula is not defined'), 'Quantity must remain unavailable until the sizing rule is specified');
 assert(chart.includes('getDailyBars(){return (data[selected]||[])'), 'Daily OHLC accessor missing');
 assert(terminal.includes("['5D range'"), 'Five-session range statistic missing');
-console.log('Chart replay, daily OHLC stats, terminal integration, saved plan and concall bridge tests passed.');
+console.log('Chart replay, daily OHLC stats, financial statements, annual trends, saved plan and concall bridge tests passed.');
