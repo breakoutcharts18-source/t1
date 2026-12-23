@@ -18,6 +18,13 @@ VER=3
 UA='BreakoutChartsResearch/1.0 (+https://breakoutcharts18-source.github.io/terminal/)'
 opener=urllib.request.build_opener(NoRedirect())
 
+def get(url,limit=9_000_000,timeout=8):
+    request=urllib.request.Request(url,headers={'User-Agent':UA})
+    with opener.open(request,timeout=timeout) as response:
+        data=response.read(limit+1)
+    if len(data)>limit:raise ValueError('Oversize response')
+    return data
+
 def build_index(directory,library,today):
     mapped={};ids={}
     for code,company in directory.items():
@@ -69,7 +76,7 @@ def get_catalog(today):
 def previous():
     try:
         data=json.loads(get(ORIGIN+'concall-index.json',12_000_000,12))
-        if data.get('schema')==1 and isinstance(data.get('companies'),dict):return data
+        if data.get('schema') in (1,2) and isinstance(data.get('companies'),dict):return data
     except Exception as e:print('Previous call index',type(e).__name__)
     return {}
 
