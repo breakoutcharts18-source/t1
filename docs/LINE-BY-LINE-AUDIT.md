@@ -23,10 +23,11 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Removed the stale “88 companies only” annual-data message.
 - Shows the live quarterly mirror source and marks its data licence as unverified.
 
-### `ui/views/market.js`
-- Removed the MR20 range bar and all MR20 proxy labels.
-- Did not substitute SMA20, percentage above 20-DMA or another unrelated metric.
+### `ui/views/market.js`, `ui/views/groups.js` and `ui/views/screener.js`
+- Removed the MR20 range bar and all MR20 proxy labels. Did not substitute SMA20, percentage above 20-DMA or another unrelated metric.
 - U4/D4 values remain only where the existing breadth feed supplies them. Unavailable metrics stay unavailable.
+- Fixed null-to-zero display defects in Market sales/PAT growth, Groups medians and Screener relative strength. Missing values remain unavailable instead of appearing as 0.
+- The v2 Groups view still has Industries, Taxonomy and RS/RRG only; full Groups/RRG/Matrix/Sector Map parity remains outstanding.
 
 ### `scripts/refresh_live_data.py`
 - Audited upstream fetch paths, symbol/date/basis validation, XBRL URL validation, event deduplication, holdings normalization and null handling.
@@ -47,7 +48,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 
 ## Tests added
 
-- `scripts/test_fundamentals_sources.cjs`: symbol/schema checks, basis selection, flagged-year exclusion, null preservation, malformed array rejection, attribution and MR20 absence.
+- `scripts/test_fundamentals_sources.cjs`: symbol/schema checks, basis selection, flagged-year exclusion, null preservation, malformed array rejection, attribution, MR20 absence and null-safe rendering in Market/Groups/Screener.
 - `scripts/test_refresh_live_data.py`: raw GitHub path allowlist, redirect blocking and source-rights metadata.
 - `scripts/test_ai_research.py`: transcript PDF redirect blocking.
 - `.github/workflows/nse-pages.yml` now runs the new Fundamentals source test and already includes Python compilation and source-pipeline tests.
