@@ -104,7 +104,7 @@
         b.setAttribute('aria-controls',paneId);b.dataset.research=key;b.textContent=label;tabs.append(b);
       }
     };
-    add('plan','Trade Plan','researchNotes');
+    add('trade','Trade Plan','researchNotes');
     add('concall','AI Concall','researchConcall');
     if(!$('researchConcall')){
       const pane=document.createElement('section');
@@ -134,10 +134,10 @@
       const close=document.createElement('button');close.type='button';close.id='t1RightClose';close.textContent='Close panel';
       controls.append(label,close);researchHeader.insertBefore(controls,researchHeader.firstChild);
     }
-    const paneMap={finance:$('researchFinance'),story:$('researchStory'),plan:notes,concall:$('researchConcall')};
+    const paneMap={finance:$('researchFinance'),story:$('researchStory'),trade:notes,concall:$('researchConcall')};
     let activeTab='finance';
     function setTab(key){
-      if(key==='plan')tabs.querySelector('[data-research="finance"]')?.click();
+      if(key==='trade')tabs.querySelector('[data-research="finance"]')?.click();
       activeTab=key;
       for(const [name,pane] of Object.entries(paneMap))if(pane)pane.hidden=name!==key;
       tabs.querySelectorAll('[data-research]').forEach(b=>{
@@ -171,6 +171,7 @@
       if(!b)return;
       const key=b.dataset.research;
       if(key==='concall'){renderConcall();return;}
+      if(!['finance','story','trade'].includes(key))return;
       setTab(key);
     });
     $('t1SavePlan')?.addEventListener('click',()=>{
