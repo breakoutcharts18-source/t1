@@ -19,14 +19,18 @@ The linked NSE Terms of Use state that website content is NSE property and prohi
 
 Official references:
 - https://www.nse.in/nse-mcp
-- https://www.nse.in/static/nse-terms-of-use
+- https://betanseapi.nseindia.com/static/nse-terms-of-use
 - https://betanseapi.nseindia.com/static/market-data/nse-data-policy
 
 ## What “5-minute data” means
 
 The free MCP's stated intraday delay is 1–3 minutes. NSE's 1-minute and 5-minute snapshot feeds are separate paid products. The published domestic tariff lists the Capital Market 5-minute snapshot at ₹4.2 lakh per annum per display medium (taxes/other terms may apply); this is not included in the free MCP.
 
-Official product page: https://www.nse.in/static/market-data/real-time-data-subscription
+Official product page: https://betanseapi.nseindia.com/static/market-data/real-time-data-subscription
+
+Current domestic tariff page (effective 1 April 2026; updated 22 July 2026): https://betanseapi.nseindia.com/static/market-data/products-tariff
+
+Tariff PDF, domestic clients, page 6: https://nsearchives.nseindia.com/web/mediaattachment/2026-04/Download_Pricing_file_-_Domestic_clients_20260424122229.pdf#page=6
 
 ## T1 decision
 
