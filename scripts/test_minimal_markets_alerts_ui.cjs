@@ -15,4 +15,8 @@ assert(alerts.includes('50 DMA breadth unavailable'),'missing breadth must not r
 assert(alerts.includes('ind.adx.adx >= (th ?? 25)'),'no-value ADX alerts must retain their documented default');
 assert(alerts.includes('ind.extSma50Atr >= (th ?? 3.5)'),'no-value ATR alerts must retain their documented default');
 assert(hub.includes('bc-event'),'research timeline event markup');
+assert(hub.includes('parsedDate.toISOString().slice(0, 10) !== date'),'invalid event dates must be rejected');
+assert(hub.includes('sortNumber(b.rs)'),'missing peer RS must not be coerced to zero');
+assert(hub.includes('const chartValues = qRows.flatMap'),'quarterly chart must scale only from observed values');
+assert(!hub.includes('r[1] || 0'),'missing quarterly sales must not be plotted as zero');
 console.log('Minimal Markets, Groups/RRG/Matrix and Alerts UI regression checks passed.');
