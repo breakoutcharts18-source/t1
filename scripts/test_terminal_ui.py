@@ -102,6 +102,11 @@ smoke = r"""
      check(guide.getBoundingClientRect().right<=innerWidth+1&&guide.scrollWidth<=guide.clientWidth+1,'Tour overflow');
      click('tourBack');click('tourSkip');
      check(guide.hidden&&selected===before&&mode==='demo'&&!document.querySelector('.tourHighlight'),'Tour changed stock');
+     click('hubMoreBtn');
+     await until(()=>$('bcMoreDialog')?.open,'Settings dialog unavailable');
+     check(includes('bcMoreDialog','Edge Lab')&&includes('bcMoreDialog','Journal')&&includes('bcMoreDialog','Data Health'),'Settings lost a workspace');
+     check($('bcMoreDialog').contains($('utilityMenu')),'Data tools were not moved into Settings');
+     click('bcMoreClose');
      click('tourOpen');check(!guide.hidden,'Tour replay unavailable');
      $('syncEod').disabled=true;$('syncInfo').textContent='Checking fixture…';
      await until(()=>$('tourSync').disabled&&includes('tourStatus','Checking fixture'),'Missing progress');
