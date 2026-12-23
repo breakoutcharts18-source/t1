@@ -150,7 +150,7 @@ def build(dest):
     if len(companies)<len(previous_data.get('companies',{}))*.75:
         write_json_atomic(dest,external_only_snapshot(previous_data))
         return
-    note_count=sum(bool(item.get('note_url')) for calls in companies.values() for item in calls)
+    note_count=sum(bool(item.get('note')) for calls in companies.values() for item in calls)
     company_count=sum(bool(calls) for calls in companies.values())
     call_count=sum(map(len,companies.values()))
     prior_count=int(previous_data.get('summary_count') or sum(bool(item.get('note') or item.get('note_url')) for calls in previous_data.get('companies',{}).values() for item in calls))
@@ -159,13 +159,8 @@ def build(dest):
         write_json_atomic(dest,external_only_snapshot(previous_data))
         return
     print('Published concall index',company_count,'companies,',call_count,'calls,',note_count,'pre-published GitHub summaries; no local AI generation')
-    data={'schema':2,'rev':rev,'upstream':UPSTREAM,'note_license_status':'unverified',
-          'summary_mode':'external_published_only','summary_providers':[UPSTREAM],
-          'ai_status':{'status':'not_used','reason':'T1 only indexes third-party published summaries; no AI calls are made'},
-          'source_url':'https://github.com/'+UPSTREAM+'/tree/data',
-          'summary_count':note_count,'company_count':company_count,
-          'coverage':{'companies':company_count,'call_items':call_count,'published_summary_links':note_count,'unlinked_call_items':call_count-note_count},
-          'checked':dt.datetime.now(IST).isoformat(timespec='minutes'),'companies':companies}
+    data=external_only_snapshot({'schema':2,'rev':rev,'companies':companies})
+    data['checked']=dt.datetime.now(IST).isoformat(timespec='minutes')
     write_json_atomic(dest,data)
 
 if __name__=='__main__':
