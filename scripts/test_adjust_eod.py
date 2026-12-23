@@ -37,6 +37,16 @@ class AdjustEodTests(unittest.TestCase):
         self.assertEqual(out["data"]["ABC"],raw["data"]["ABC"])
     def test_unknown_or_invalid_date_is_ignored(self):
         self.assertIsNone(mod.classify({"symbol":"ABC","subject":"Bonus 1:1","exDate":"bad"})["ex_date"])
+    def test_unresolved_diagnostics_groups_reason_and_preserves_sample_evidence(self):
+        rows = [
+            {"kind":"complex_unadjusted","reason":"Terms require non-standard valuation; not guessed","symbol":"ABC","ex_date":"2026-01-02","subject":"Rights issue"},
+            {"kind":"complex_unadjusted","reason":"Terms require non-standard valuation; not guessed","symbol":"XYZ","ex_date":"2026-01-03","subject":"Demerger"},
+            {"kind":"dividend","reason":"Dividend amount cannot be converted to a valid theoretical ex-date factor","symbol":"PQR","ex_date":"2026-01-04","subject":"Dividend"},
+        ]
+        out = mod.unresolved_diagnostics(rows)
+        self.assertEqual([x["count"] for x in out["summary"]], [1, 2])
+        self.assertEqual(out["samples"][0]["symbol"], "ABC")
+        self.assertEqual(out["samples"][0]["subject"], "Rights issue")
     def test_nse_dd_mon_yyyy_ex_date(self):
         self.assertEqual(mod.parse_date("18-Dec-2026"), "2026-12-18")
         c = mod.classify({"symbol":"CHOICEIN","subject":"Bonus 1:1","exDate":"18-Dec-2026","faceVal":"10"})
