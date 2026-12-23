@@ -107,7 +107,7 @@ def fetch_hf_history(timeout: int = 25) -> list[dict[str, Any]]:
             if isinstance(row, dict):
                 records.append(row)
         offset += len(page)
-        if len(page) < page_size:
+        if offset >= total:
             break
     if not records:
         raise ValueError("Hugging Face FII/DII archive returned no rows")
