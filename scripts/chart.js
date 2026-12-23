@@ -583,7 +583,7 @@ const ChartDesk=(()=>{
     count=Math.max(65,j-i+31);offset=clamp(a.length-j-16,0,Math.max(0,a.length-count));paintControls();draw();
   }
   monochrome=!!cfg.mono;reset();new ResizeObserver(draw).observe(wrap);
-  const api={draw,position,setTrades(v){trades=v;draw()},plan(entry,stop){planning={id:id(),entry,stop};draw()},replay:replayDialog,exitReplay};
+  const api={draw,position,getDailyBars(){return (data[selected]||[]).map(b=>Array.isArray(b)?b.slice():b)},setTrades(v){trades=v;draw()},plan(entry,stop){planning={id:id(),entry,stop};draw()},replay:replayDialog,exitReplay};
   if(typeof window!=='undefined')window.T1ChartDesk=api;
   return api;
 })();
