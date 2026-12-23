@@ -109,7 +109,8 @@
     {key:'profitGrowth',label:'PAT YoY %',get:x=>x.profitGrowth},
     {key:'roe',label:'ROE %',get:x=>x.roe},
     {key:'de',label:'Debt/equity',get:x=>x.de},
-    {key:'pe',label:'P/E',get:x=>x.pe}
+    {key:'pe',label:'P/E',get:x=>x.pe},
+    {key:'fundamentalDate',label:'Fundamentals as of',get:x=>x.fundamentalDate}
   ];
   const defaultColumns=['symbol','close','rs','rsDelta','pivot','gap','salesGrowth','profitGrowth'];
   function selectedColumns(){
@@ -299,10 +300,10 @@
       if(mode==='actual'&&rec?.automatic&&!rec.saved&&rec.checked&&rec.filed<=latest&&rec.checked>=latest){
         try{
           const v=engine.stats(rec);
-          if(v&&!v.stale&&finite(v.sales)&&finite(v.pat)&&!v.row?.derived&&!v.prev?.derived&&!v.old?.derived)growth=v;
+          if(v&&!v.stale&&finite(v.sales)&&finite(v.previousSales)&&finite(v.pat)&&!v.row?.derived&&!v.prev?.derived&&!v.old?.derived)growth=v;
         }catch{}
       }
-      return {...x,pe:finite(m?.[2])?m[2]:null,roe:finite(m?.[5])?m[5]:null,de:finite(m?.[7])?m[7]:null,
+      return {...x,pe:finite(m?.[2])?m[2]:null,roe:finite(m?.[5])?m[5]:null,de:finite(m?.[7])?m[7]:null,fundamentalDate:mc.date||null,
         salesGrowth:growth?.sales??null,profitGrowth:growth?.pat??null,
         earningsGrowth:!!(growth&&growth.sales>0&&growth.pat>0)};
     });
