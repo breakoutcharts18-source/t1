@@ -5,6 +5,7 @@ const css=fs.readFileSync('scripts/upgrade.css','utf8');
 const groups=fs.readFileSync('scripts/groups_suite.js','utf8');
 const alerts=fs.readFileSync('scripts/alerts_briefing.js','utf8');
 const hub=fs.readFileSync('scripts/research_hub.js','utf8');
+const core=fs.readFileSync('scripts/upgrade_core.js','utf8');
 for(const selector of ['.ss-table-layout','.ss-movers-pair','.ss-rank-tbl','.bc-heatmap','.bc-tile','.bc-kpis','.bc-event','.bc-note','@media(max-width:760px)']) assert(css.includes(selector),selector);
 for(const marker of ['Market Health &amp; Exposure','India Stock Scanner','ss-rank-tbl']) assert(groups.includes(marker),marker);
 for(const marker of ['Daily Digest','renderAlertsDesk','bc-kpis']) assert(alerts.includes(marker),marker);
@@ -15,6 +16,7 @@ assert(alerts.includes('50 DMA breadth unavailable'),'missing breadth must not r
 assert(alerts.includes('ind.adx.adx >= (th ?? 25)'),'no-value ADX alerts must retain their documented default');
 assert(alerts.includes('ind.extSma50Atr >= (th ?? 3.5)'),'no-value ATR alerts must retain their documented default');
 assert(hub.includes('bc-event'),'research timeline event markup');
+assert(core.includes("String(alert.value).trim() !== '' ? Number(alert.value) : NaN"),'base alert evaluator must reject blank thresholds');
 assert(hub.includes('parsedDate.toISOString().slice(0, 10) !== date'),'invalid event dates must be rejected');
 assert(hub.includes('sortNumber(b.rs)'),'missing peer RS must not be coerced to zero');
 assert(hub.includes('const chartValues = qRows.flatMap'),'quarterly chart must scale only from observed values');
