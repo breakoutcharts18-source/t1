@@ -27,6 +27,7 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.put("data/live-events.json", {"count":3,"latest_date":"2026-12-23","errors":[]})
         self.put("data/concall-index.json", {"checked":"2026-12-23","companies":{"AAA":[{"report":{},"note":"x"},{"retry":"2026-12-25"}]},
             "ai_status":{"status":"not_configured"}})
+        self.put("data/fii-dii-activity.json", {"status":"available","latest_date":"2026-12-22","count":2,"rows":[{"date":"2026-12-22","fii_net_cr":-999.5,"dii_net_cr":2000.0}]})
         self.put("data/live-deals.json", {"count":1,"window_start":"2025-12-23","window_end":"2026-12-23",
             "classification":"not inferred","sources":{"NSE":{"status":"verified","rows":1},"BSE":{"status":"unavailable","rows":0}}})
         self.put("eod/radar.json", {"latest":"2026-12-22","count":1000,"adjusted":True,
@@ -42,6 +43,8 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["fundamentals"]["status"],"healthy")
         self.assertEqual(result["datasets"]["concalls"]["ai_status"],"not_configured")
         self.assertEqual(result["datasets"]["deals"]["status"],"partial")
+        self.assertEqual(result["datasets"]["institutional_flows"]["status"],"healthy")
+        self.assertEqual(result["datasets"]["institutional_flows"]["fii_net_cr"],-999.5)
         self.assertEqual(result["datasets"]["corporate_actions"]["unresolved"],2)
         self.assertEqual(result["datasets"]["point_in_time_universe"]["status"],"partial")
         self.assertEqual(result["datasets"]["breadth"]["sessions"],2)
