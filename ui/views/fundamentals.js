@@ -126,6 +126,8 @@
         { label: 'Quarterly mirror data licence', value: b.liveFundOk ? (b.liveFundTermsStatus === 'unverified' ? 'Unverified — review required' : b.liveFundTermsStatus) : 'Not available' },
         { label: 'Corporate-event source', value: b.liveEventsOk ? b.liveEventsSource : 'Not available' },
         { label: 'Event mirror terms', value: b.liveEventsOk ? (b.liveEventsTermsStatus === 'unverified' ? 'Unverified — review required' : b.liveEventsTermsStatus) : 'Not available' },
+        { label: 'Published concall source', value: b.concallMeta?.upstream || (b.concallOk ? 'GitHub source unavailable' : 'Not available') },
+        { label: 'Concall summary redistribution terms', value: b.concallMeta?.noteLicenseStatus === 'unverified' ? 'Unverified — link to source only' : (b.concallMeta?.noteLicenseStatus || 'Not available') },
         { label: 'Adjusted EOD eligibility', value: b.eodAdjustmentStatus ? (b.eodAdjustmentStatus.excluded ? 'Excluded — unresolved corporate action' : `${b.eodAdjustmentStatus.status} · eligible`) : 'Not available' },
         { label: 'Annual statements', value: b.statementMeta ? `${b.statementMeta.sourceLabel} · ${b.statementMeta.latestFY || 'period unavailable'}` : (b.statements ? 'Embedded baseline · source basis not verified' : 'Not available') },
       ])}
@@ -424,7 +426,7 @@
       return;
     }
 
-    // F7 Docs, Concalls & Published Summaries (I3–I6)
+    // F7 Docs, Concalls & AI Concall Analysis (I3–I6)
     if (activeSub === 'docs') {
       const nseUrl = `https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol=${encodeURIComponent(b.symbol)}`;
       const bseUrl = `https://www.bseindia.com/stock-share-price/${encodeURIComponent(b.symbol)}/`;
@@ -439,24 +441,40 @@
         </div>
 
         <div class="card">
-          <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; Published Summaries</h2></div>
-          <p class="card-meta" style="margin:0 0 10px">T1 does not generate concall summaries. It indexes summaries already published by external GitHub providers and opens them at the pinned source revision. Provider content is not copied into T1; source licence status is shown as unverified where no licence is declared.</p>
-          ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 12).map(c => {
-            const pdf = Data.safeExternalUrl(c.report?.pdf || c.pdf);
-            const summaryUrl = Data.safeExternalUrl(c.note_url);
-            const provider = c.summary_provider || b.concallMeta?.upstream || 'External GitHub provider';
+          <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; AI Analysis</h2></div>
+          ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 6).map(c => {
+            const ai = null; // This app consumes published provider notes; it does not generate them.
+            const pdf = Data.safeExternalUrl(c.pdf);
+            const notePath = typeof c.note === 'string' && /^summaries\/[^/\\\x00-\x1f]{1,120}\/[^/\\\x00-\x1f]{1,210}\.md$/.test(c.note) && !c.note.includes('..') ? c.note : '';
+            const noteRevision = b.concallMeta?.revision || '';
+            const externalNote = notePath && b.concallMeta?.upstream === 'prasoonvj-del/concalls' && /^[a-f0-9]{40}$/.test(noteRevision)
+              ? `https://github.com/prasoonvj-del/concalls/blob/${noteRevision}/${notePath.split('/').map(encodeURIComponent).join('/')}`
+              : '';
+            const listSec = (title, items) => Array.isArray(items) && items.length
+              ? `<div style="margin-top:8px"><strong style="font-size:12px">${esc(title)}</strong><ul class="playbook-list">${items.map(it => `<li>${esc(it.text)} <span class="card-meta">(p.${esc(it.page)}${it.speaker ? `, ${esc(it.speaker)}` : ''}${it.unverified_numbers?.length ? ` · ⚠ unverified: ${esc(it.unverified_numbers.join(', '))}` : ''})</span></li>`).join('')}</ul></div>`
+              : '';
             return `<div class="stat-mini">
               <div class="row-between"><strong>${esc(c.period)}</strong><span class="card-meta tnum">${esc(c.date)}</span></div>
-              <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">
-                ${pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
-                ${summaryUrl ? `<a href="${esc(summaryUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">External GitHub summary (unverified) · ${esc(provider)} ↗</a>` : ''}
-              </div>
-              ${summaryUrl && c.note_model ? `<p class="card-meta" style="margin:6px 0 0">Published model: ${esc(c.note_model)}</p>` : ''}
-              ${Array.isArray(c.note_unverified) && c.note_unverified.length ? `<p class="card-meta" style="margin:4px 0 0;color:var(--warning)">Provider flagged ${c.note_unverified.length} unverified figure(s): ${esc(c.note_unverified.slice(0,5).join(', '))}</p>` : ''}
+              ${pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
+              ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">Open published GitHub AI summary ↗</a>` : ''}
+              ${externalNote ? `<div class="row" style="margin-top:8px">${statusBadge('accent', 'Externally published summary', '●')}<span class="card-meta">${esc(c.note_model || 'Model not disclosed')} · source: ${esc(b.concallMeta?.upstream || 'GitHub')}</span></div>` : ''}
+              ${Array.isArray(c.note_unverified) && c.note_unverified.length ? `<p class="card-meta" style="margin:6px 0 0;color:var(--warning)">Provider flagged ${c.note_unverified.length} unverified figure(s): ${esc(c.note_unverified.slice(0,5).join(', '))}</p>` : ''}
               ${Array.isArray(c.note_metrics_unchecked) && c.note_metrics_unchecked.length ? `<p class="card-meta" style="margin:4px 0 0;color:var(--warning)">Unchecked metrics: ${esc(c.note_metrics_unchecked.join(', '))}</p>` : ''}
-              <p class="card-meta" style="margin:6px 0 0">${summaryUrl ? 'Externally published summary; opened at a pinned upstream commit.' : 'No third-party summary is indexed for this call yet.'} ${esc(b.concallMeta?.noteLicenseStatus || 'Provider licence unverified')}.</p>
+              ${ai ? `
+                <div class="row" style="margin-top:8px">${statusBadge('accent', 'AI-generated', '●')}<span class="card-meta">${esc(String(ai.generated_at || '').slice(0, 10))} · ${esc(ai.model || '')}</span></div>
+                <p style="font-size:13px;margin:8px 0 0">${esc(ai.summary)}</p>
+                ${ai.tone?.label ? `<div class="card-meta" style="margin-top:6px">Tone: <strong>${esc(ai.tone.label)}</strong>${ai.tone.rationale ? ` — ${esc(ai.tone.rationale)}` : ''}${ai.tone.page ? ` (p.${esc(ai.tone.page)})` : ''}</div>` : ''}
+                ${listSec('Guidance', ai.guidance)}
+                ${listSec('Growth Drivers', ai.growth_drivers)}
+                ${listSec('Margins', ai.margins)}
+                ${listSec('Capex', ai.capex)}
+                ${listSec('Risks', ai.risks)}
+                ${listSec('Analyst Questions & Management Answers', ai.qa)}
+                ${listSec('Changes from Last Quarter', ai.changes_from_last_quarter)}
+                ${listSec('Promises vs Delivery', ai.promises_vs_delivery)}
+              ` : (!externalNote ? `<p class="card-meta" style="margin:6px 0 0">No pre-published summary was found in the configured public GitHub source for this call.</p>` : '')}
             </div>`;
-          }).join('')}</div>` : renderEmpty('No published concall summaries indexed', b.concallOk ? `No external summary link is available for ${b.symbol} yet. Check the official filings below.` : 'Concall index (./data/concall-index.json) is generated by GitHub Actions and not published locally.')}
+          }).join('')}</div>` : renderEmpty('Not available', b.concallOk ? `No transcript indexed for ${b.symbol}. Never summarized from memory.` : 'Concall index (./data/concall-index.json) is generated by GitHub Actions and not published locally.')}
         </div>
 
         <div class="card">
