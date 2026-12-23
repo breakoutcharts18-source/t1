@@ -56,13 +56,13 @@ Implementation notes: the production build embeds `app/theme.css` via `scripts/a
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
 | T1 | Define dark-default and light-option CSS theme tokens; Inter/system font; tabular numerals. | DONE | `app/theme.css` embedded by `scripts/apply_upgrade.py`; integration test and full GitHub Actions suite passed in run `51315199918`. |
-| T2 | Apply 8px spacing grid, 10px card corners, thin borders, restrained shadows. | TODO | |
+| T2 | Apply 8px spacing grid, 10px card corners, thin borders, restrained shadows. | DONE | `app/theme.css` defines 8/16/24/32px spacing tokens, 10px card geometry, thin borders and restrained shadows; integration checks and browser tests passed in run `51315912855`. |
 | T3 | Restrict semantic green/red/orange to market meaning and pair with text/icons. | TODO | |
 | T4 | Build top bar with logo, five tabs, global search, theme switch and settings. | DONE | Chrome browser smoke passed at 1440px and 390px in run `51315199918`; five-tab navigation, logo, command search, theme toggle and Settings controls were checked. |
 | T5 | Add Market, Charts, Fundamentals, Screener and Groups tabs with distinct URLs. | DONE | Five primary routes use `#today`, `#scan`, `#hub`, `#radar`, `#groups`; route registry and browser shell tests passed in run `51315199918`. |
 | T6 | Preserve selected stock across Charts and Fundamentals. | TODO | |
 | T7 | Move Journal, Edge Lab, Tools, Data Health and Backup into working Settings. | DONE | Settings now contains Journal, Edge Lab, Data Health, existing utility/data controls, import and the legacy Industry view. Integration and browser smoke passed in run `51315199918`; explicit backup interaction is part of the existing data dialog. |
-| T8 | Verify responsive layouts at 1440px, 1024px and 390px without horizontal page scroll. | TODO | Browser harness now covers all three widths and asserts `document.documentElement.scrollWidth <= innerWidth + 2`; run after the 1024px addition is pending. |
+| T8 | Verify responsive layouts at 1440px, 1024px and 390px without horizontal page scroll. | DONE | Chrome smoke passed at 1440px, 1024px and 390px; harness asserts document scroll width <= viewport width + 2. Run `51315912855`. |
 | T9 | Implement and test loading, empty and error states in every section. | TODO | |
 
 ## Phase 2 — Market tab
