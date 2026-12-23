@@ -30,7 +30,7 @@ ASSETS_JS = [
 ]
 
 def install(html):
-    if 'id="bcUpgradeCss"' in html and 'id="t1TerminalCss"' in html and 'id="t1TerminalShell"' in html:
+    if 'id="bcUpgradeCss"' in html and 'id="t1TerminalCss"' in html:
         return html
     folder = Path(__file__).parent
     css = (folder / 'upgrade.css').read_text(encoding='utf-8')
