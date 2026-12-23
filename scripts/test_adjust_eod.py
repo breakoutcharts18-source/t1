@@ -21,7 +21,7 @@ class AdjustEodTests(unittest.TestCase):
         self.assertIn("No validated adjustment pattern",out["adjustment_provenance"]["unresolved_events"][0]["reason"])
 
     def test_conflicting_duplicate_action_factors_are_unresolved(self):
-        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-03",100,100,100,100,10]]}}
         events=[
             {"symbol":"ABC","subject":"Dividend 5%","exDate":"2026-01-02","faceVal":"10"},
             {"symbol":"ABC","subject":"Dividend 5%","exDate":"2026-01-02","faceVal":"20"},
@@ -49,6 +49,17 @@ class AdjustEodTests(unittest.TestCase):
         raw={"adjusted":True,"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
         with self.assertRaisesRegex(ValueError,"already adjusted"):
             mod.adjust(raw,[])
+
+    def test_future_conflicting_duplicates_are_not_unresolved(self):
+        raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
+        events=[
+            {"symbol":"ABC","subject":"Dividend 5%","exDate":"2026-01-02","faceVal":"10"},
+            {"symbol":"ABC","subject":"Dividend 5%","exDate":"2026-01-02","faceVal":"20"},
+        ]
+        out=mod.adjust(raw,events)
+        self.assertFalse(out["adjusted"])
+        self.assertEqual(out["adjustment_status"],"no_applicable_actions")
+        self.assertEqual(out["adjustment_provenance"]["unresolved_events"],[])
 
     def test_unmatched_symbol_is_reported(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-03",100,100,100,100,10]]}}
