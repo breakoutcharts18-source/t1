@@ -103,6 +103,8 @@ assert.ok(!screener.includes('Number.isFinite(Number(r.rs_pct))'), 'missing Scre
 assert.ok(screener.includes("String(v).trim() === '' || !Number.isFinite(Number(v))"), 'blank or invalid Screener filters must remain unset');
 assert.ok(ui.includes('Open published GitHub AI summary'), 'pre-published external concall summary must be linked');
 assert.ok(ui.includes('Externally published summary'), 'external concall source must be labelled');
+assert.ok(ui.includes('Published concall source'), 'concall upstream provenance must be visible');
+assert.ok(ui.includes('Concall summary redistribution terms'), 'concall redistribution status must be visible');
 assert.ok(!ui.includes('OPENAI_API_KEY secret'), 'Fundamentals must not claim to generate concall AI notes locally');
 assert.ok(charts.includes('External GitHub AI note (unverified)'), 'chart panel must expose the same external note label');
 assert.ok(adapter.includes('concallMeta:'), 'pinned external note metadata must reach the UI');
