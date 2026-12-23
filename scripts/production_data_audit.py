@@ -160,16 +160,17 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
                                      latest=radar.get("latest"), age_days=age,
                                      symbols=radar.get("count", 0), adjusted=radar.get("adjusted"),
                                      corporate_actions_received=adj.get("events_received"),
+                                     corporate_actions_unique=adj.get("events_unique"),
                                      corporate_actions_applied=adj.get("events_applied"),
                                      corporate_actions_unresolved=unresolved,
                                      notes=[] if age is not None and age <= 4 else ["EOD session is older than four calendar days."])
         if unresolved:
             items["corporate_actions"] = dataset("partial", received=adj.get("events_received"),
-                applied=adj.get("events_applied"), unresolved=unresolved,
+                unique=adj.get("events_unique"), applied=adj.get("events_applied"), unresolved=unresolved,
                 notes=["Unresolved corporate actions are excluded from adjusted-history certainty."])
         else:
             items["corporate_actions"] = dataset("healthy", received=adj.get("events_received"),
-                applied=adj.get("events_applied"), unresolved=0, notes=[])
+                unique=adj.get("events_unique"), applied=adj.get("events_applied"), unresolved=0, notes=[])
     else:
         items["eod_radar"] = dataset("unavailable", notes=["eod/radar.json missing or invalid."])
         items["corporate_actions"] = dataset("unavailable", notes=["Corporate-action adjustment metadata missing."])

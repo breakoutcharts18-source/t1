@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { buildAdjustmentGuard } = require('./eod_adjustment_guard.cjs');
 const base = {
   format: 'breakouts-eod-v1',
@@ -20,6 +21,8 @@ const partial = buildAdjustmentGuard(base);
 assert.equal(partial.status, 'partial');
 assert.deepEqual(partial.unresolvedSymbols, ['ABC']);
 assert.equal(partial.complete, false);
+assert.equal(partial.received, 2);
+assert.equal(partial.unique, 2);
 
 const complete = buildAdjustmentGuard({
   adjusted: true,
@@ -72,4 +75,25 @@ const suiteBuilder = fs.readFileSync(path.join(__dirname, 'build_suite_snapshots
 assert.ok(builder.includes('excluded,adjustmentStatus'), 'EOD metrics must carry per-symbol exclusion state');
 assert.ok(builder.includes("'adjustment-status.json'"), 'EOD builder must publish adjustment diagnostics');
 assert.ok(suiteBuilder.includes('!x.excluded'), 'suite snapshots must exclude unresolved corporate-action symbols');
+const browserAdapter = fs.readFileSync(path.join(__dirname, 'apply_eod.py'), 'utf8');
+const remoteStart = browserAdapter.indexOf('function remoteMetrics(){');
+const remoteEnd = browserAdapter.indexOf('async function remoteChart', remoteStart);
+assert.ok(remoteStart >= 0 && remoteEnd > remoteStart, 'Browser EOD adapter must expose remoteMetrics');
+const remoteContext = {
+  remoteSnapshot: { metrics: [
+    { symbol: 'ABC', date: '2026-12-23', close: 100, n: 300, turn: 10, excluded: true, adjustmentStatus: 'unresolved' },
+    { symbol: 'XYZ', date: '2026-12-23', close: 100, n: 300, turn: 10, excluded: false, adjustmentStatus: 'resolved' },
+  ] },
+  referenceMaster: { ABC: { sector: 'Industrials' }, XYZ: { sector: 'Industrials' } },
+  instrumentMaster: { ABC: { type: 'equity' }, XYZ: { type: 'equity' } },
+  finite: Number.isFinite,
+};
+vm.runInNewContext(browserAdapter.slice(remoteStart, remoteEnd) + ';globalThis.remoteMetrics = remoteMetrics;', remoteContext);
+const remoteRows = remoteContext.remoteMetrics();
+assert.equal(remoteRows[0].excluded, true, 'Verified instrument metadata must never override unresolved corporate-action exclusion');
+assert.equal(remoteRows[0].adjustmentStatus, 'unresolved');
+assert.equal(remoteRows[1].excluded, false, 'Resolved verified equity must remain eligible');
+const eodBuilder = fs.readFileSync(path.join(__dirname, 'build_eod.mjs'), 'utf8');
+assert.ok(eodBuilder.includes('events_received:adjustmentGuard.received'), 'Radar must publish received corporate-action count');
+assert.ok(eodBuilder.includes('events_unique:adjustmentGuard.unique'), 'Radar must publish unique corporate-action count');
 console.log('EOD corporate-action guard tests passed.');

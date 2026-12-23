@@ -22,7 +22,7 @@ function remoteMetrics(){
   const x={...base};for(const k of nums)if(x[k]===null||!finite(x[k]))x[k]=NaN;
   const sym=x.symbol,ref=Object.hasOwn(referenceMaster,sym)?referenceMaster[sym]:{},manual=Object.hasOwn(instrumentMaster,sym)?instrumentMaster[sym]:{};
   const suspect=/(ETF|BEES|REIT|INVIT|GILT|LIQUID|LOWVOL|^NIFTY|^BANKNIFTY|^FINNIFTY|^MIDCPNIFTY|^SENSEX)/i.test(sym)||ref.excluded===true;
-  x.name=manual.name||ref.name||'';x.industry=manual.industry||ref.sector||'';x.verified=manual.type==='equity';x.excluded=manual.type==='exclude'||(!x.verified&&suspect);x.mapped=x.verified||!!ref.sector&&!x.excluded;x.quality=!x.excluded&&finite(x.turn)&&x.turn>=2&&x.close>=30;
+  x.name=manual.name||ref.name||'';x.industry=manual.industry||ref.sector||'';x.verified=manual.type==='equity';const unresolved=base.excluded===true||base.adjustmentStatus==='unresolved';x.excluded=unresolved||manual.type==='exclude'||(!x.verified&&suspect);x.mapped=x.verified||!!ref.sector&&!x.excluded;x.quality=!x.excluded&&finite(x.turn)&&x.turn>=2&&x.close>=30;
   return x;
  });
 }
