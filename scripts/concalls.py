@@ -76,6 +76,44 @@ def write_json_atomic(dest,data):
     temporary.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
     temporary.replace(dest)
 
+def external_only_snapshot(prior):
+    """Retain previously indexed external links without keeping T1-generated reports."""
+    prior = dict(prior or {})
+    rev = prior.get('rev') or ''
+    companies = prior.get('companies') or {}
+    if not isinstance(companies, dict):
+        companies = {}
+    linked = 0
+    rows = 0
+    for calls in companies.values():
+        if not isinstance(calls, list):
+            continue
+        for item in calls:
+            if not isinstance(item, dict):
+                continue
+            rows += 1
+            item.pop('report', None)
+            item.pop('retry', None)
+            path = item.get('note') or ''
+            period = item.get('period') or ''
+            if (re.fullmatch(r'summaries/[^/\\\\\\x00-\\\\\\x1f]{1,120}/[^/\\\\\\x00-\\\\\\x1f]{1,210}\\.md', path)
+                    and '..' not in path and path.endswith(' - '+period+'.md')
+                    and re.fullmatch(r'[0-9a-f]{40}', rev)):
+                item['note_url'] = 'https://github.com/'+UPSTREAM+'/blob/'+rev+'/'+urllib.parse.quote(path, safe='/')
+                item['summary_provider'] = UPSTREAM
+            if item.get('note_url'):
+                linked += 1
+    prior['summary_mode'] = 'external_published_only'
+    prior['summary_source'] = 'Previously indexed third-party Markdown summaries; opened at pinned upstream commit'
+    prior['summary_providers'] = [UPSTREAM]
+    prior['note_license_status'] = 'unverified'
+    prior['ai_status'] = {'status': 'not_used', 'reason': 'T1 does not generate summaries'}
+    prior['coverage'] = {'companies': len(companies), 'call_items': rows,
+                         'published_summary_links': linked, 'unlinked_call_items': rows-linked}
+    prior['companies'] = companies
+    return prior
+
+
 def build(dest):
     """Publish metadata and links to summaries already published by the upstream GitHub provider.
 
@@ -89,14 +127,8 @@ def build(dest):
         print('Published concall catalogue unavailable',type(e).__name__)
         prior=previous()
         if not prior:return
+        prior=external_only_snapshot(prior)
         prior['retained']=True
-        prior['summary_mode']='external_published_only'
-        prior['ai_status']={'status':'not_used','reason':'T1 does not generate summaries'}
-        for items in (prior.get('companies') or {}).values():
-            if isinstance(items,list):
-                for item in items:
-                    item.pop('report',None)
-                    item.pop('retry',None)
         write_json_atomic(dest,prior)
         return
     prior=previous()
