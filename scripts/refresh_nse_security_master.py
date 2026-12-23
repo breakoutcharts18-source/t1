@@ -41,41 +41,107 @@ def parse_date(value: str) -> str:
     raise ValueError(f"Unsupported NSE trading date: {value}")
 
 
+def _security_row(symbol: Any, series: Any, instrument_type: Any, isin: Any, name: Any) -> dict[str, Any] | None:
+    symbol = str(symbol or "").strip().upper()
+    series = str(series or "").strip().upper()
+    isin = str(isin or "").strip().upper()
+    try:
+        instrument_type = int(str(instrument_type).strip())
+    except (TypeError, ValueError):
+        return None
+    if (not re.fullmatch(r"[A-Z0-9&_.-]{1,40}", symbol) or
+            not re.fullmatch(r"[A-Z]{1,3}", series) or
+            not ISIN_RE.fullmatch(isin)):
+        return None
+    return {
+        "symbol": symbol,
+        "series": series,
+        "instrumentType": instrument_type,
+        "name": str(name or "").strip(),
+        "isin": isin,
+    }
+
+
+def _prefer_security(by_symbol: dict[str, dict[str, Any]], row: dict[str, Any]) -> None:
+    previous = by_symbol.get(row["symbol"])
+    # Prefer the regular EQ equity record where multiple series exist.
+    if previous is None or (row["series"] == "EQ" and row["instrumentType"] == 0 and
+                            not (previous["series"] == "EQ" and previous["instrumentType"] == 0)):
+        by_symbol[row["symbol"]] = row
+
+
 def parse_security_master_text(text: str) -> list[dict[str, Any]]:
+    """Parse current ISO-tagged MII CSV and legacy pipe-delimited masters.
+
+    NSE's downloadable MII file uses ISO tag headers (e.g. FinInstrmId,
+    TckrSymb, SctySrs, FinInstrmNm, ISIN, SctyTpFlg) and has a much wider
+    schema than the older positional pipe-delimited security file.
+    """
     by_symbol: dict[str, dict[str, Any]] = {}
-    for raw_line in text.splitlines():
-        line = raw_line.strip().lstrip("\ufeff")
-        if not line:
-            continue
-        fields = line.split("|") if "|" in line else next(csv.reader([line]))
-        if len(fields) < 5 or not str(fields[0]).strip().isdigit():
-            continue
-        symbol = str(fields[1]).strip().upper()
-        series = str(fields[2]).strip().upper()
-        try:
-            instrument_type = int(str(fields[3]).strip())
-        except (TypeError, ValueError):
-            continue
-        isin = next((str(x).strip().upper() for x in reversed(fields) if str(x).strip()), "")
-        if not re.fullmatch(r"[A-Z0-9&_.-]{1,40}", symbol) or not ISIN_RE.fullmatch(isin):
-            continue
-        # NSE MII CM master field 15 is the security name (zero-based index).
-        name = str(fields[15]).strip() if len(fields) > 15 else ""
-        row = {
-            "symbol": symbol,
-            "series": series,
-            "instrumentType": instrument_type,
-            "name": name,
-            "isin": isin,
-        }
-        previous = by_symbol.get(symbol)
-        # The regular EQ record is the relevant listing for the stock universe.
-        if previous is None or (series == "EQ" and instrument_type == 0 and
-                                not (previous["series"] == "EQ" and previous["instrumentType"] == 0)):
-            by_symbol[symbol] = row
+    lines = [line.lstrip("\ufeff") for line in text.splitlines() if line.strip()]
+    if not lines:
+        raise ValueError("NSE security master is empty")
+
+    # First try the documented ISO-tagged CSV layout. Do not rely on column
+    # positions: NSE can add fields while retaining the stable ISO tag names.
+    try:
+        header = next(csv.reader([lines[0]]))
+    except (csv.Error, StopIteration):
+        header = []
+    normalized = {str(name).strip().lstrip("\ufeff").lower(): i for i, name in enumerate(header)}
+    aliases = {
+        "symbol": ("tckrsymb", "symbol"),
+        "series": ("sctysrs", "series"),
+        "isin": ("isin", "isinno"),
+        "name": ("fininstrmnm", "securityname", "name"),
+        "instrument": ("sctytpflg", "instrumenttype", "instrument_type"),
+        "token": ("fininstrmid", "token"),
+    }
+    def find_column(keys: tuple[str, ...]) -> int | None:
+        return next((normalized[k] for k in keys if k in normalized), None)
+
+    symbol_i, series_i, isin_i = (find_column(aliases[k]) for k in ("symbol", "series", "isin"))
+    instrument_i = find_column(aliases["instrument"])
+    name_i = find_column(aliases["name"])
+    token_i = find_column(aliases["token"])
+    if symbol_i is not None and series_i is not None and isin_i is not None and instrument_i is not None:
+        delimiter = "|" if lines[0].count("|") > lines[0].count(",") else ","
+        reader = csv.reader(lines, delimiter=delimiter)
+        next(reader, None)
+        for fields in reader:
+            required = max(symbol_i, series_i, isin_i, instrument_i)
+            if len(fields) <= required:
+                continue
+            if token_i is not None and (len(fields) <= token_i or not str(fields[token_i]).strip().isdigit()):
+                continue
+            row = _security_row(
+                fields[symbol_i], fields[series_i], fields[instrument_i], fields[isin_i],
+                fields[name_i] if name_i is not None and len(fields) > name_i else "",
+            )
+            if row:
+                _prefer_security(by_symbol, row)
+    else:
+        # Backward-compatible parser for legacy pipe-delimited records:
+        # token|symbol|series|instrumentType|...|name|...|ISIN
+        for line in lines:
+            fields = line.split("|") if "|" in line else next(csv.reader([line]))
+            if len(fields) < 5 or not str(fields[0]).strip().isdigit():
+                continue
+            isin = next((str(x).strip().upper() for x in reversed(fields) if str(x).strip()), "")
+            row = _security_row(
+                fields[1], fields[2], fields[3], isin,
+                fields[15] if len(fields) > 15 else "",
+            )
+            if row:
+                _prefer_security(by_symbol, row)
+
     rows = sorted(by_symbol.values(), key=lambda x: x["symbol"])
     if not rows:
-        raise ValueError("NSE security master contained no valid security records")
+        raise ValueError(
+            "NSE security master contained no valid security records "
+            "(expected ISO-tagged CSV columns TckrSymb/SctySrs/SctyTpFlg/ISIN "
+            "or legacy pipe-delimited records)"
+        )
     return rows
 
 
