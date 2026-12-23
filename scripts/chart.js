@@ -130,6 +130,7 @@ const ChartDesk=(()=>{
     if(redraw){offset=0;draw();}
   }
   function replayDialog(){
+    if(dialog?.open)return;
     const full=series(data[selected]||[]).b;
     if(!full?.length){hint('Replay unavailable: no price history for this symbol.');return;}
     stopReplayTimer();
