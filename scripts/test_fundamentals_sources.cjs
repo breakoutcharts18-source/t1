@@ -90,6 +90,8 @@ const charts = fs.readFileSync(path.join(__dirname, '../ui/views/charts.js'), 'u
 const adapter = fs.readFileSync(path.join(__dirname, '../ui/core/data_adapter.js'), 'utf8');
 const concalls = fs.readFileSync(path.join(__dirname, 'concalls.py'), 'utf8');
 assert.ok(adapter.includes('sourceLastModified'), 'online annual source freshness metadata must be retained');
+const failedFeedBranch = adapter.slice(adapter.indexOf('if (!res.ok)'), adapter.indexOf('const data = await res.json()'));
+assert.ok(!failedFeedBranch.includes('cache.set(id, entry)'), 'failed feeds must remain retryable');
 assert.ok(ui.includes('Corporate-event source'), 'corporate event source must be visible');
 assert.ok(ui.includes('Event mirror terms'), 'corporate event data rights status must be visible');
 assert.ok(!market.includes('Number.isFinite(Number(row.sales_yoy_pct))'), 'missing Market sales growth must not become zero');
