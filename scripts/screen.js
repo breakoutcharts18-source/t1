@@ -36,6 +36,21 @@ const SwingScreen=(()=>{
     if(!finite(x.gap)||!finite(x.pivot)||x.pivot<=0)why.push('No 20-day pivot');
     else if(x.extended||x.gap>5+1e-8)why.push('Over 5% past pivot');
     if(c.rising&&!(finite(x.rsDelta)&&x.rsDelta>0))why.push('RS has no confirmed 21-day gain');
+    const f=c.fundamentals||{};
+    for(const [key,label,value] of [['salesGrowthMin','Sales YoY growth',x.salesGrowth],['profitGrowthMin','Profit YoY growth',x.profitGrowth],['roeMin','ROE',x.roe]]){
+      if(f[key]!==null&&f[key]!==undefined){
+        if(!finite(value))why.push(label+' unavailable');
+        else if(value<f[key])why.push(label+' below '+f[key]+'%');
+      }
+    }
+    if(f.deMax!==null&&f.deMax!==undefined){
+      if(!finite(x.de))why.push('Debt/equity unavailable');
+      else if(x.de>f.deMax)why.push('Debt/equity above '+f.deMax+'×');
+    }
+    if(f.peMax!==null&&f.peMax!==undefined){
+      if(!finite(x.pe))why.push('P/E unavailable');
+      else if(x.pe>f.peMax)why.push('P/E above '+f.peMax+'×');
+    }
     if(c.trend!=='any'){
       if(!finite(x.s50)||x.close<=x.s50)why.push('Close is not above SMA 50');
       if(c.trend==='both'&&(!finite(x.s20)||x.close<=x.s20))why.push('Close is not above SMA 20');
@@ -43,6 +58,9 @@ const SwingScreen=(()=>{
     }
     const tag=(group,text)=>{if(!groups.includes(group))groups.push(group);tags.push({group,text})};
     if(!why.length){
+      if(x.ready)tag('ready','Breakout ready');
+      if(x.vcp)tag('vcp','VCP candidate');
+      if(x.earningsGrowth)tag('earnings','Earnings growth');
       if(x.triggered&&finite(x.rvol)&&x.rvol>=1.5)tag('cross','Volume breakout');
       if(x.pull)tag('pull','First pullback');
       if(x.seed)tag('pull','20D reclaim');
@@ -60,7 +78,7 @@ const SwingScreen=(()=>{
   }
   function rank(rows,rules){
     const c=config(rules);
-    const leaders=[],details=new Map(),counts={all:0,base:0,pull:0,cross:0,leaders:0};
+    const leaders=[],details=new Map(),counts={all:0,ready:0,vcp:0,base:0,pull:0,cross:0,earnings:0,leaders:0};
     for(const x of rows){
       const item=check(x,c);
       details.set(x.symbol,item);
