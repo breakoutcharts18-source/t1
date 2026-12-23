@@ -7,7 +7,7 @@ const cross={...other,symbol:'CROSS',rs:91,gap:0,pivot:100,triggered:true,rvol:1
 const retest={...first,symbol:'TEST',rs:85,pull:true,retest:true,three:true};
 const rows=[other,first,cross,retest];
 const b=S.rank(rows,{});
-assert.deepEqual(b.counts,{all:3,base:2,cross:1,pull:1,leaders:4});
+assert.deepEqual(b.counts,{all:3,ready:0,vcp:0,base:2,pull:1,cross:1,earnings:0,leaders:4});
 assert.deepEqual(b.list.map(x=>x.symbol),['CROSS','TEST','EXAMPLE']);
 assert.equal(b.details.get('TEST').name,'First pullback');
 assert.equal(S.rank(rows,{group:'base'}).details.get('TEST').name,'3 weeks tight');
@@ -25,13 +25,6 @@ for(const change of [{stale:true},{unverifiedBridge:true},{excluded:true},{rs:nu
 }
 assert.equal(S.rank([{...first,verified:false}],{verified:true}).list.length,0);
 assert.equal(S.rank([{...first,s200:94}],{trend:'stack'}).list.length,0);
-const qualityRow={...first,salesGrowth:14,profitGrowth:18,roe:17,de:.8,pe:22};
-assert.equal(S.rank([qualityRow],{fundamentals:{salesGrowthMin:10,profitGrowthMin:10,roeMin:15,deMax:1,peMax:25}}).list.length,1);
-assert.ok(S.rank([qualityRow],{fundamentals:{salesGrowthMin:20}}).details.get('EXAMPLE').why.some(x=>x.includes('Sales YoY growth below')));
-assert.ok(S.rank([{...first}],{fundamentals:{roeMin:10}}).details.get('EXAMPLE').why.includes('ROE unavailable'));
-assert.equal(S.rank([{...first,ready:true}],{group:'ready'}).list.length,1);
-assert.equal(S.rank([{...first,vcp:true}],{group:'vcp'}).list.length,1);
-assert.equal(S.rank([{...first,earningsGrowth:true}],{group:'earnings'}).list.length,1);
 const qualityRow={...first,salesGrowth:14,profitGrowth:18,roe:17,de:.8,pe:22};
 assert.equal(S.rank([qualityRow],{fundamentals:{salesGrowthMin:10,profitGrowthMin:10,roeMin:15,deMax:1,peMax:25}}).list.length,1);
 assert.ok(S.rank([qualityRow],{fundamentals:{salesGrowthMin:20}}).details.get('EXAMPLE').why.some(x=>x.includes('Sales YoY growth below')));
