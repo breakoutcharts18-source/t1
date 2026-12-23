@@ -27,6 +27,9 @@ PAGES={
    {'Q2 FY27':'https://www.rossari.com/wp-content/uploads/2026/10/Q2-FY27-Earnings-Conference-call-Transcript-19th-October-2026.pdf'})
 }
 VER=2
+# The Pages workflow gives this stage 185 seconds; keep a safety margin.
+MAX_PROCESS_SECONDS=140
+MAX_ATTEMPTS_PER_RUN=64
 UA='BreakoutChartsResearch/1.0 (+https://breakoutcharts18-source.github.io/terminal/)'
 opener=urllib.request.build_opener(NoRedirect())
 rules={}
@@ -156,11 +159,11 @@ def build(dest):
             else:queue.append((sym,i,item))
     queue.sort(key=lambda t:(t[0] in PAGES,-t[1],t[2]['date']),reverse=True)
     print('Call directory',len(companies),'companies',sum('note' in x for a in companies.values() for x in a),'AI note links, pending',len(queue))
-    deadline=time.monotonic()+78
+    deadline=time.monotonic()+MAX_PROCESS_SECONDS
     tried=0;complete=0;blocked=False;issuer={};last=0;failures={}
     if not shutil.which('pdftotext'):print('Call reader unavailable: pdftotext missing')
     for sym,i,row in queue:
-        if time.monotonic()>deadline or tried>=32 or not shutil.which('pdftotext'):break
+        if time.monotonic()>deadline or tried>=MAX_ATTEMPTS_PER_RUN or not shutil.which('pdftotext'):break
         if sym in PAGES and sym not in issuer:issuer[sym]=issuer_docs(sym)
         direct=issuer.get(sym,{}).get(row['period'])
         sources=[direct] if direct else []
