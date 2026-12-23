@@ -68,6 +68,6 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 2. Confirm redistribution/data rights for the existing NSE Fundamentals Desk and EkDost mirrors and the concall discovery catalogue. Their repositories did not expose a data licence in this review; the feeds are explicitly labelled unverified.
 3. Continue the same line-by-line review for group/RRG, market health, screener, alert engines, service workers and the legacy `index.html` pipeline. Source-by-source resolution of the remaining corporate-action events against official disclosures is still outstanding.
 4. NSE MCP remains blocked for public caching/display pending written permission; see `docs/NSE-MCP-SOURCE-ASSESSMENT.md`.
-5. Latest CI must rerun after the final corporate-action and pipeline hardening commits; no result is claimed for commits newer than run #507.
+5. CI run #536 passed Python compilation but failed two `test_adjust_eod.py` assertions because their fixtures placed the event ex-date after the latest EOD session; the engine correctly treated those as future events. The fixtures were corrected on commit `cf3bf23`; no subsequent run has verified that correction or later commits. Run #536 skipped the remaining test steps after the failure.
 
 No production merge or deployment has been performed.
