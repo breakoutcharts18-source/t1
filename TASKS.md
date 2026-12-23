@@ -88,7 +88,7 @@ t1/
 │   │   ├── router.js            # Hash/URL router: #/market, #/charts, #/fundamentals, #/screener, #/groups, #/settings/*
 │   │   ├── state.js             # Selected symbol, theme, settings, watchlist, persistence adapter (reads old keys!)
 │   │   ├── data_adapter.js      # Wraps existing EOD/IndexedDB, live-*.json, mcFull, mcapitalData, concall-index.json
-│   │   └── formulas.js          # Pure formulas (reuses existing engines + user-confirmed MR20/U4/D4/W20/3-day)
+│   │   └── formulas.js          # Pure formulas (reuses existing engines + validated U4/D4/W20/3-day)
 │   ├── views/
 │   │   ├── market.js            # Phase 2: M1–M6
 │   │   ├── charts.js            # Phase 3: C1–C7 (reuses ChartDesk canvas/math with new right panel)
@@ -112,7 +112,7 @@ t1/
 ## Phased Delivery Plan
 1. **Phase 0 (current)**: Audit, `TASKS.md`, branch `ui-rebuild-v2`. Wait for user answers & screenshots.
 2. **Phase 1**: New theme tokens (`dark` default + `light`), top bar, 5 URL-routed tabs, global search, shared selected symbol, Settings drawer/views (Journal, Edge Lab, Tools, Data Health, Backup), responsive 1440/1024/390, loading/empty/error states.
-3. **Phase 2**: Market tab (M1–M6) once exact formulas + Screenshot 1 are confirmed.
+3. **Phase 2**: Market tab (M1–M6); MR20 is explicitly skipped, and undefined metrics remain unavailable until their formulas are verified.
 4. **Phase 3**: Charts tab (C1–C7) reusing `ChartDesk` canvas/indicators + resizable right panel (bottom sheet on mobile) + saved Trade Plan.
 5. **Phase 4**: Fundamentals tab (F1–F8) with honest source/date/basis labels and bank/NBFC ratio handling.
 6. **Phase 5**: Screener (S1–S4) with presets, custom screens, column picker, CSV export, chart traversal + themed Groups view (G1).
