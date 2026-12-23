@@ -229,7 +229,7 @@ assert(radarActive.length > 0 && version && latest, 'Radar metrics/version/lates
 
 // NSE MII ISINs distinguish listed ETF/fund units from ordinary EQ shares.
 // Keep unverified symbols rather than silently deleting possible BSE-only stocks.
-const securityMasterPath = path.resolve(outDir, '..', 'data', 'nse-security-master.json');
+const securityMasterPath = path.join(outDir, 'nse-security-master.json');
 assert(fs.existsSync(securityMasterPath), 'Validated NSE MII security master is required for stock analytics');
 const securityMaster = JSON.parse(fs.readFileSync(securityMasterPath, 'utf8'));
 assert(securityMaster?.schema === 't1-nse-security-master-v1' && securityMaster.asOf === latest,
