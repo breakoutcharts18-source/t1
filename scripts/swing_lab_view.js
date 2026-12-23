@@ -18,8 +18,61 @@
     modalExit: 'rr3_40',
   };
   let _cache = { key: '', res: null };
+  let _srv = { data: null, version: '', loading: false, failed: false };
+  const _chartCache = new Map();
+  const _chartInFlight = new Set();
+
+  function remoteVer() {
+    try { return typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version ? remoteSnapshot.version : ''; } catch { return ''; }
+  }
+
+  function ensureServerLab(snap) {
+    if (snap.isDemo) return;
+    const ver = remoteVer();
+    if (_srv.data && (!ver || _srv.version === ver)) return;
+    if (_srv.loading || (_srv.failed && _srv.version === ver)) return;
+    if (typeof fetch !== 'function') return;
+    _srv.loading = true;
+    _srv.version = ver;
+    fetch('./eod/swinglab.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.schema === 1 && Array.isArray(j.leaderboard)) {
+          _srv.data = j;
+          _srv.version = j.version || ver;
+          _srv.failed = false;
+          if (!state.selectedCombo) state.selectedCombo = j.simCombo;
+          const hv = document.getElementById('hubView');
+          if (hv && window.BCHub?.current?.() === 'swinglab') render(hv);
+        } else {
+          _srv.failed = true;
+        }
+      })
+      .catch(() => { _srv.failed = true; })
+      .finally(() => { _srv.loading = false; });
+  }
+
+  function ensureModalChart(sym, host) {
+    const ver = remoteVer() || _srv.version;
+    if (!ver || !sym || _chartCache.has(sym) || _chartInFlight.has(sym) || typeof fetch !== 'function') return;
+    _chartInFlight.add(sym);
+    fetch(`./eod/${ver}/charts/${encodeURIComponent(sym)}.json`, { cache: 'force-cache' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(rows => { _chartCache.set(sym, Array.isArray(rows) ? rows : []); })
+      .catch(() => { _chartCache.set(sym, []); })
+      .finally(() => {
+        _chartInFlight.delete(sym);
+        if (state.modalSym === sym && window.BCHub?.current?.() === 'swinglab') render(host);
+      });
+  }
 
   function runLab(snap) {
+    ensureServerLab(snap);
+    const ver = remoteVer();
+    if (!snap.isDemo && _srv.data && (!ver || _srv.data.version === ver)) {
+      if (!state.selectedCombo) state.selectedCombo = _srv.data.simCombo;
+      return { ..._srv.data, _isServer: true };
+    }
     const key = `${snap.mode}|${snap.latest}|${snap.active.length}`;
     if (_cache.key === key && _cache.res) return _cache.res;
     const mc = BC.getMcSnapshot();
@@ -133,9 +186,16 @@
     const res = runLab(snap);
 
     const activeCombo = state.selectedCombo || res.simCombo;
-    const simTrades = res.tradesByCombo.get(activeCombo) || [];
-    const pfF = activeCombo === res.simCombo ? res.portFiltered : SW.simulatePortfolio(simTrades, res.featMap, res.mktProxy, { k: 10, useRegime: true });
-    const pfU = activeCombo === res.simCombo ? res.portUnfiltered : SW.simulatePortfolio(simTrades, res.featMap, res.mktProxy, { k: 10, useRegime: false });
+    let pfF, pfU;
+    if (res._isServer) {
+      const pair = res.comboCurves?.[activeCombo];
+      pfF = pair?.f || res.portFiltered;
+      pfU = pair?.u || res.portUnfiltered;
+    } else {
+      const simTrades = res.tradesByCombo.get(activeCombo) || [];
+      pfF = activeCombo === res.simCombo ? res.portFiltered : SW.simulatePortfolio(simTrades, res.featMap, res.mktProxy, { k: 10, useRegime: true });
+      pfU = activeCombo === res.simCombo ? res.portUnfiltered : SW.simulatePortfolio(simTrades, res.featMap, res.mktProxy, { k: 10, useRegime: false });
+    }
 
     const filteredBoard = res.leaderboard.filter(r => state.kindFilter === 'all' || r.kind === state.kindFilter)
       .sort((a, b) => {
@@ -148,8 +208,14 @@
 
     let modalHTML = '';
     if (state.modalSym) {
-      const bars = snap.series(state.modalSym);
-      const { svg, trades } = tradeOverlayChartSVG(state.modalSym, bars, state.modalStrat, state.modalExit, res.mktProxy);
+      let bars = snap.series(state.modalSym);
+      if ((!bars || bars.length < 20) && _chartCache.has(state.modalSym)) bars = _chartCache.get(state.modalSym);
+      if ((!bars || bars.length < 20) && !_chartCache.has(state.modalSym)) {
+        ensureModalChart(state.modalSym, host);
+      }
+      const loadingChart = (!bars || bars.length < 20) && _chartInFlight.has(state.modalSym);
+      const built = loadingChart ? { svg: '<div class="bc-empty">Loading EOD bar history…</div>', trades: [] } : tradeOverlayChartSVG(state.modalSym, bars, state.modalStrat, state.modalExit, res.mktProxy || null);
+      const { svg, trades } = built;
       modalHTML = `<div class="ss-modal-backdrop" id="slModalBg"><div class="ss-modal" role="dialog" aria-label="${BC.esc(state.modalSym)} swing trades">
         <div class="ss-modal-head">
           <div><strong style="font-size:17px">${BC.esc(state.modalSym)}</strong> <span class="muted">· Swing Trades, R:R Boxes &amp; SMC Layers</span></div>

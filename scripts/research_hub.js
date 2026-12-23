@@ -253,8 +253,11 @@
     // 360 ONE WAM is classified as a wealth/asset-management business.
     // Keep this verified business classification separate from the provider's
     // market-cap bucket (mRow[9]), which is not an industry field.
-    const ind = tech?.industry || (sym === '360ONE' ? 'Wealth & Asset Management' : '');
-    const peers = ind ? snap.active.filter(x => x.symbol !== sym && x.industry === ind && !x.excluded).sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 10) : [];
+    const taxInfoPre = window.BCGroups?.resolveTaxonomy?.(sym, tech, mRow) || null;
+    const taxInd = taxInfoPre && taxInfoPre.sector && taxInfoPre.sector !== 'Unknown sector' ? (taxInfoPre.group && taxInfoPre.group !== 'Unclassified Group' ? taxInfoPre.group : taxInfoPre.sector) : '';
+    const ind = tech?.industry || (sym === '360ONE' ? 'Wealth & Asset Management' : taxInd);
+    const indOf = x => x.industry || (() => { const t = window.BCGroups?.resolveTaxonomy?.(x.symbol, x, mc?.m?.[x.symbol]); return t && t.group && t.group !== 'Unclassified Group' ? t.group : ''; })();
+    const peers = ind ? snap.active.filter(x => x.symbol !== sym && !x.excluded && (x.industry === ind || (taxInd && indOf(x) === taxInd))).sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 10) : [];
     const classification = ind || (mRow?.[9] ? String(mRow[9]).toUpperCase() + '-CAP' : 'Industry unavailable');
 
     let qSvg = '';
@@ -338,7 +341,10 @@
 
     const notePeers = peers.map(p => ({ symbol: p.symbol, pe: mc?.m?.[p.symbol]?.[2], mcapCr: mc?.m?.[p.symbol]?.[1] }));
     const taxInfo = window.BCGroups?.resolveTaxonomy?.(sym, tech, mRow) || null;
-    const secRow = ind ? snap.sectors.find(s => s.name === ind) : null;
+    const srvSec = window.BCGroupsServer?.sectors?.find(s => s.name === (taxInfo?.sector || ind));
+    const u63 = window.BCGroupsServer?.benchByH?.['3m'];
+    const srvExcess63 = srvSec && BC.finite(srvSec.r63) && BC.finite(u63) ? srvSec.r63 - u63 : undefined;
+    const secRow = (ind ? snap.sectors.find(s => s.name === ind) : null) || (taxInfo?.sector ? snap.sectors.find(s => s.name === taxInfo.sector) : null);
     const plainNoteHtml = (ddSubTab === 'note' && window.BCResearchNote?.buildNote)
       ? window.BCResearchNote.renderNoteHTML(window.BCResearchNote.buildNote({
           symbol: sym,
@@ -350,7 +356,7 @@
           qRows,
           tech,
           peers: notePeers,
-          sectorRel3m: secRow?.excess63,
+          sectorRel3m: BC.finite(secRow?.excess63) ? secRow.excess63 : srvExcess63,
         }))
       : '';
 

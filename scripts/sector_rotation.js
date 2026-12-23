@@ -136,9 +136,76 @@
     </svg>`;
   }
 
+  let _srvFetching = false;
+  function ensureGroupsForSectors(snap) {
+    if (snap.isDemo || window.BCGroupsServer || _srvFetching || typeof fetch !== 'function') return;
+    _srvFetching = true;
+    fetch('./eod/groups.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.schema === 1 && Array.isArray(j.sectors)) {
+          const stockBySym = new Map((j.matrix?.stocks || []).map(s => [s.symbol, { ...s, p30: j.sparks?.[s.symbol] || null }]));
+          const hyd = arr => (arr || []).map(b => ({ ...b, members: Array.isArray(b.members) ? b.members : (b.memberSyms || []).map(sym => stockBySym.get(sym)).filter(Boolean) }));
+          window.BCGroupsServer = { ...j, groups: hyd(j.groups), sectors: hyd(j.sectors), matrix: { ...j.matrix, stocks: [...stockBySym.values()] } };
+          window.dispatchEvent(new CustomEvent('bc-groups-ready', { detail: { latest: j.latest, version: j.version } }));
+          const hv = document.getElementById('hubView');
+          if (hv && window.BCHub?.current?.() === 'sectors') render(hv);
+        }
+      })
+      .catch(() => {})
+      .finally(() => { _srvFetching = false; });
+  }
+
   function render(host) {
     const snap = BC.snapshot();
-    const allSectors = snap.sectors;
+    ensureGroupsForSectors(snap);
+    let allSectors = snap.sectors;
+    const srv = !snap.isDemo ? window.BCGroupsServer : null;
+    if (srv && Array.isArray(srv.sectors) && srv.sectors.length) {
+      const rrgByName = new Map((srv.rrgSectors || []).map(r => [r.name, r]));
+      const u21 = srv.benchByH?.['1m'] ?? snap.universe.med21;
+      allSectors = srv.sectors.map(s => {
+        const rrg = rrgByName.get(s.name);
+        const members = (s.members || []).map(m => {
+          const live = snap.metricsMap?.get(m.symbol) || {};
+          return { ...live, ...m, ret21: m.r21 };
+        });
+        const sortedMs = [...members].sort((a, b) => (b.rs ?? -1) - (a.rs ?? -1));
+        const trail = rrg?.tail?.length ? rrg.tail.map(p => ({ ratio: p.x, mom: p.y })) : [];
+        return {
+          name: s.name,
+          rank: s.rank,
+          n: s.numStocks,
+          r1: s.r1,
+          r5: s.r5,
+          r21: s.r21,
+          r63: s.r63,
+          r126: s.r126,
+          excess21: BC.finite(s.r21) && BC.finite(u21) ? s.r21 - u21 : NaN,
+          rs: s.medRs ?? s.avgRs,
+          above20: members.length ? members.filter(m => BC.finite(snap.metricsMap?.get(m.symbol)?.s20) && m.close > snap.metricsMap.get(m.symbol).s20).length / members.length * 100 : NaN,
+          above50: s.above50,
+          above200: members.length ? members.filter(m => BC.finite(snap.metricsMap?.get(m.symbol)?.s200) && m.close > snap.metricsMap.get(m.symbol).s200).length / members.length * 100 : NaN,
+          adv: s.adv,
+          dec: s.dec,
+          pctAdv: s.numStocks ? (s.adv / s.numStocks) * 100 : 0,
+          move1w: s.rank_change_1w,
+          move1m: s.rank_change_1m,
+          move3m: s.rank_change_3m,
+          move6m: s.rank_change_6m,
+          rsRatio: rrg?.current?.x ?? NaN,
+          rsMom: rrg?.current?.y ?? NaN,
+          quadrant: rrg?.quadrant || 'Insufficient history',
+          trail,
+          breakoutCount: members.filter(m => m.triggered || m.ready || m.vcp).length,
+          near52Count: members.filter(m => BC.finite(m.near) && m.near >= -5).length,
+          volExpCount: members.filter(m => BC.finite(m.rvol) && m.rvol >= 1.5).length,
+          leaders: sortedMs.slice(0, 3),
+          laggards: sortedMs.slice(-3).reverse(),
+          members: sortedMs,
+        };
+      });
+    }
     const filtered = state.quadrantFilter === 'all' ? allSectors : allSectors.filter(g => g.quadrant === state.quadrantFilter);
     const sorted = [...filtered].sort((a, b) => {
       if (state.sortKey === 'name') return state.sortDir * a.name.localeCompare(b.name);

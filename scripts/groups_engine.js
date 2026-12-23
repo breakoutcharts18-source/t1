@@ -985,7 +985,7 @@
   /* ---------- Sparklines (Price 30d Area + RS 30d Bar Chart) ---------- */
   function priceSparklineSVG(bars, width = 80, height = 22) {
     if (!Array.isArray(bars) || bars.length < 3) return '';
-    const slice = bars.slice(-30).map(b => b[4]).filter(finite);
+    const slice = bars.slice(-30).map(b => (typeof b === 'number' ? b : b?.[4])).filter(finite);
     if (slice.length < 3) return '';
     const lo = Math.min(...slice), hi = Math.max(...slice);
     const pad = (hi - lo) * 0.05 || 1;
@@ -1003,12 +1003,14 @@
   }
 
   function rsBarSparklineSVG(bars, width = 60, height = 20) {
-    if (!Array.isArray(bars) || bars.length < 25) return '';
-    const step = Math.max(1, Math.floor(Math.min(30, bars.length - 10) / 12));
+    if (!Array.isArray(bars) || bars.length < 15) return '';
+    const closes = bars.map(b => (typeof b === 'number' ? b : b?.[4]));
+    const lookback = closes.length >= 25 ? 10 : Math.max(3, Math.floor(closes.length / 3));
+    const step = Math.max(1, Math.floor(Math.min(30, closes.length - lookback) / 12));
     const vals = [];
-    for (let i = Math.max(10, bars.length - 30); i < bars.length; i += step) {
-      const base = bars[Math.max(0, i - 10)][4];
-      const cur = bars[i][4];
+    for (let i = Math.max(lookback, closes.length - 30); i < closes.length; i += step) {
+      const base = closes[Math.max(0, i - lookback)];
+      const cur = closes[i];
       if (finite(base) && finite(cur) && base > 0) vals.push((cur / base - 1) * 100);
     }
     if (vals.length < 3) return '';

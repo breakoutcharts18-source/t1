@@ -215,7 +215,13 @@
       periodStats.set(period,median(values));
     }
     for (const x of active) {
-      const a=barsFor(x), name=x.industry||(fallbackSectorFn?fallbackSectorFn(x.symbol):'')||'';
+      const a=barsFor(x);
+      let name=x.industry||'';
+      if(!name && typeof window!=='undefined' && window.BCGroups?.resolveTaxonomy){
+        const t=window.BCGroups.resolveTaxonomy(x.symbol,x,null);
+        if(t && t.sector && t.sector!=='Unknown sector') name=t.sector;
+      }
+      if(!name && fallbackSectorFn) name=fallbackSectorFn(x.symbol)||'';
       if(!name)continue;
       if(!groups.has(name))groups.set(name,[]);
       groups.get(name).push({x,a,r1:finite(x.change)?x.change:retAt(a,1),r5:retAt(a,5),
@@ -491,9 +497,10 @@
         if (!Array.isArray(lh) || !lh[0]) continue;
         const prev = Array.isArray(baseH[sym]) ? baseH[sym] : [];
         const byQe = new Map();
-        for (const r of prev) if (Array.isArray(r) && r[0]) byQe.set(r[0], r);
-        byQe.set(lh[0], lh); // Live official SHP XBRL wins on same/newer QE
-        mergedH[sym] = [...byQe.values()].sort((a, b) => b[0].localeCompare(a[0]));
+        for (const r of prev) if (Array.isArray(r) && typeof r[0] === 'string' && r[0]) byQe.set(r[0], r);
+        const incoming = Array.isArray(lh[0]) ? lh : [lh];
+        for (const r of incoming) if (Array.isArray(r) && typeof r[0] === 'string' && r[0]) byQe.set(r[0], r); // Live official SHP XBRL wins on same/newer QE
+        mergedH[sym] = [...byQe.values()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
       }
       _mergedBaseRef = baseM;
       _mergedMcCache = {

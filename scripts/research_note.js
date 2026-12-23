@@ -163,13 +163,14 @@
     if (!isFS && finite(de) && de > 1.5) weaknesses.push(`Elevated debt/equity (${de.toFixed(2)}×).`);
     if (finite(pe) && finite(sectorPe) && pe > 1.5 * sectorPe) weaknesses.push(`Trades at ${pe.toFixed(1)}× P/E, over 1.5× peer median (${sectorPe.toFixed(1)}×).`);
 
+    const lcDriver = s => String(s || '').replace(/\b([A-Za-z]+)\b/g, w => (/^(US|USD|INR|RBI|GST|IT|EV|PSU|FX|CPI|WPI|GDP|OPEC|FY|NSE|BSE|UK|EU|API)$/.test(w) ? w : w.toLowerCase()));
     if (finite(sectorRel3m) && sectorRel3m > 3) opportunities.push(`Industry is outperforming the universe median (+${sectorRel3m.toFixed(1)} pp over 3M).`);
     if (finite(pe) && finite(sectorPe) && pe < 0.85 * sectorPe && finite(gPat) && gPat > 0) opportunities.push('Growing earnings at a discount to peer median P/E.');
     if (uptrend && finite(fromHigh) && fromHigh > -8) opportunities.push(`In confirmed uptrend within ${Math.abs(fromHigh).toFixed(1)}% of its 52-week high.`);
-    for (const d of drivers.filter(x => x.eff === 1).slice(0, 2)) opportunities.push(`Tailwind if ${d.label.toLowerCase()} strengthens (${d.why}).`);
+    for (const d of drivers.filter(x => x.eff === 1).slice(0, 2)) opportunities.push(`Tailwind if ${lcDriver(d.label)} strengthens (${d.why}).`);
 
     for (const d of drivers.filter(x => x.code === 'reg' || x.code === 'china')) threats.push(`${d.label}: ${d.why}.`);
-    for (const d of drivers.filter(x => x.eff === -1 && x.code !== 'reg' && x.code !== 'china').slice(0, 2)) threats.push(`Risk if ${d.label.toLowerCase()} rises (${d.why}).`);
+    for (const d of drivers.filter(x => x.eff === -1 && x.code !== 'reg' && x.code !== 'china').slice(0, 2)) threats.push(`Risk if ${lcDriver(d.label)} rises (${d.why}).`);
     if (finite(sectorRel3m) && sectorRel3m < -3) threats.push(`Industry lagging universe median (${sectorRel3m.toFixed(1)} pp over 3M).`);
     if (tech && finite(tech.adr) && tech.adr > 3.5) threats.push(`High daily volatility (ADR ${tech.adr.toFixed(1)}%).`);
     if (finite(fromHigh) && fromHigh < -30) threats.push(`Deep drawdown (${fromHigh.toFixed(1)}% below 52-week high).`);

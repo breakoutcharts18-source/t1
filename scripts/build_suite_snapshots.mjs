@@ -1,0 +1,507 @@
+// Build precomputed multi-symbol static snapshots for Groups/RRG/Matrix/Breadth,
+// Swing Lab (23 strategies), and Smart Money Tape (40-session replay).
+// Reuses the exact client engines so GitHub Pages loads full-universe NSE EOD analytics
+// instantaneously without downloading 1,853 individual chart files on first paint.
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const G = require('./groups_engine.js');
+const SW = require('./swing_lab_engine.js');
+const SM = require('./smart_money.js');
+const ML = require('./market_lab_data.js');
+
+const [htmlPath, inputPath, outDir] = process.argv.slice(2);
+if (!htmlPath || !inputPath || !outDir) {
+  throw Error('Usage: node scripts/build_suite_snapshots.mjs index.html input.json output/eod');
+}
+
+const finite = Number.isFinite;
+const round = (v, d = 2) => (finite(v) ? Math.round(v * 10 ** d) / 10 ** d : null);
+const sanitizeNum = (v, d = 2) => (finite(v) ? round(v, d) : null);
+
+function extractMcMap(html) {
+  const anchor = 'const mcFull=';
+  const idx = html.indexOf(anchor);
+  if (idx < 0) return {};
+  const start = html.indexOf('{', idx + anchor.length);
+  if (start < 0) return {};
+  let depth = 0, inStr = false, esc = false;
+  let end = -1;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) { end = i + 1; break; }
+    }
+  }
+  if (end < 0) return {};
+  try {
+    const parsed = JSON.parse(html.slice(start, end));
+    return parsed && typeof parsed.m === 'object' && parsed.m ? parsed.m : {};
+  } catch {
+    return {};
+  }
+}
+
+function chipSectorOf(sym, fallbackInd) {
+  const c = ML?.smChips || {};
+  if (c.INSURANCE?.includes(sym)) return 'INSURANCE';
+  if (c.CAP_MKTS?.includes(sym)) return 'CAP MKTS';
+  if (c.PSU_BANK?.includes(sym)) return 'PSU BANK';
+  if (c.DEFENCE?.includes(sym)) return 'DEFENCE';
+  if (c.NEW_AGE?.includes(sym)) return 'NEW-AGE';
+  if (c.LOGISTICS?.includes(sym)) return 'LOGISTICS';
+  if (c.TELECOM?.includes(sym)) return 'TELECOM';
+  const raw = String(fallbackInd || '').toUpperCase();
+  if (raw.includes('PHARMA')) return 'PHARMA';
+  if (raw.includes('HEALTH') || raw.includes('HOSP')) return 'HEALTHCARE';
+  if (raw.includes('BANK')) return 'BANK';
+  if (raw.includes('NBFC') || raw.includes('FINAN')) return 'NBFC';
+  if (raw.includes('IT') || raw.includes('SOFT')) return 'IT';
+  if (raw.includes('AUTO')) return 'AUTO';
+  if (raw.includes('OIL') || raw.includes('GAS') || raw.includes('ENERG')) return 'OIL & GAS';
+  if (raw.includes('METAL') || raw.includes('STEEL') || raw.includes('MIN')) return 'METAL';
+  if (raw.includes('CHEM')) return 'CHEM';
+  if (raw.includes('POWER') || raw.includes('ELEC')) return 'POWER';
+  if (raw.includes('CEMENT') || raw.includes('CONST')) return 'CEMENT';
+  if (raw.includes('REAL')) return 'REALTY';
+  if (raw.includes('FMCG') || raw.includes('FOOD')) return 'FMCG';
+  if (raw.includes('CAP') || raw.includes('ENG') || raw.includes('DEF')) return 'CAP GOODS';
+  if (raw.includes('CONS') || raw.includes('RETAIL') || raw.includes('HOTEL')) return 'CONSUMER';
+  return 'OTHERS';
+}
+
+function medianSorted(arr) {
+  if (!arr.length) return 0;
+  const s = arr.slice().sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function compactMember(m) {
+  return {
+    symbol: m.symbol,
+    name: m.name || '',
+    sector: m.sector,
+    group: m.group,
+    close: sanitizeNum(m.close, 2),
+    rs: sanitizeNum(m.rs, 1),
+    r1: sanitizeNum(m.r1, 2),
+    r5: sanitizeNum(m.r5, 2),
+    r21: sanitizeNum(m.r21, 2),
+    r63: sanitizeNum(m.r63, 2),
+    r126: sanitizeNum(m.r126, 2),
+    adr: sanitizeNum(m.adr, 2),
+    s50: sanitizeNum(m.s50, 2),
+    near: sanitizeNum(m.near, 2),
+    rvol: sanitizeNum(m.rvol, 2),
+    stage: m.stage ?? null,
+    mcapCr: sanitizeNum(m.mcapCr, 1),
+  };
+}
+
+function compactStock(s) {
+  return {
+    symbol: s.symbol,
+    name: s.name || '',
+    sector: s.sector,
+    group: s.group,
+    subIndustry: s.subIndustry || '',
+    source: s.source || 'Unclassified',
+    confidence: sanitizeNum(s.confidence, 2),
+    mcapCr: sanitizeNum(s.mcapCr, 1),
+    capTier: s.capTier,
+    close: sanitizeNum(s.close, 2),
+    s50: sanitizeNum(s.s50, 2),
+    near: sanitizeNum(s.near, 2),
+    rvol: sanitizeNum(s.rvol, 2),
+    adr: sanitizeNum(s.adr, 2),
+    r1: sanitizeNum(s.r1, 2),
+    r5: sanitizeNum(s.r5, 2),
+    r21: sanitizeNum(s.r21, 2),
+    r63: sanitizeNum(s.r63, 2),
+    r126: sanitizeNum(s.r126, 2),
+    rs: sanitizeNum(s.rs, 1),
+    stage: s.stage ?? null,
+  };
+}
+
+function compactBucket(b) {
+  return {
+    name: b.name,
+    sector: b.sector || b.name,
+    rank: b.rank,
+    numStocks: b.numStocks,
+    avgRs: sanitizeNum(b.avgRs, 1),
+    rs1d: sanitizeNum(b.rs1d, 1),
+    rs1w: sanitizeNum(b.rs1w, 1),
+    rs1m: sanitizeNum(b.rs1m, 1),
+    rs3m: sanitizeNum(b.rs3m, 1),
+    rs6m: sanitizeNum(b.rs6m, 1),
+    medRs: sanitizeNum(b.medRs, 1),
+    wtdRs: sanitizeNum(b.wtdRs, 1),
+    disp: sanitizeNum(b.disp, 1),
+    pctAbove80: sanitizeNum(b.pctAbove80, 1),
+    r1: sanitizeNum(b.r1, 2),
+    r5: sanitizeNum(b.r5, 2),
+    r21: sanitizeNum(b.r21, 2),
+    r63: sanitizeNum(b.r63, 2),
+    r126: sanitizeNum(b.r126, 2),
+    adv: b.adv || 0,
+    dec: b.dec || 0,
+    above50: sanitizeNum(b.above50, 1),
+    topSymbol: b.topSymbol || '',
+    topName: b.topName || '',
+    topRs: sanitizeNum(b.topRs, 1),
+    rank_change_1w: b.rank_change_1w ?? null,
+    rank_change_1m: b.rank_change_1m ?? null,
+    rank_change_3m: b.rank_change_3m ?? null,
+    rank_change_6m: b.rank_change_6m ?? null,
+    history: (b.history || []).slice(0, 40).map(h => ({
+      date: h.date,
+      val: sanitizeNum(h.val, 1),
+      rank: h.rank,
+      numStocks: h.numStocks,
+    })),
+    memberSyms: (b.members || []).map(m => m.symbol),
+  };
+}
+
+function compactRrg(r) {
+  return {
+    name: r.name,
+    sector: r.sector,
+    rank: r.rank,
+    numStocks: r.numStocks,
+    avgRs: sanitizeNum(r.avgRs, 1),
+    quadrant: r.quadrant,
+    current: { x: sanitizeNum(r.current?.x, 2), y: sanitizeNum(r.current?.y, 2), date: r.current?.date || '' },
+    tail: (r.tail || []).map(p => ({ x: sanitizeNum(p.x, 2), y: sanitizeNum(p.y, 2), date: p.date || '' })),
+  };
+}
+
+const t0 = Date.now();
+const html = fs.readFileSync(htmlPath, 'utf8');
+const mcM = extractMcMap(html);
+const input = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
+const radar = JSON.parse(fs.readFileSync(path.join(outDir, 'radar.json'), 'utf8'));
+const taxPath = path.resolve(path.dirname(htmlPath), 'data', 'india-taxonomy.json');
+const tax = fs.existsSync(taxPath) ? JSON.parse(fs.readFileSync(taxPath, 'utf8')) : { sectors: [], groups: [], subIndustries: [], map: {} };
+G.setTaxonomy(tax);
+
+const seriesMap = input.data || {};
+const version = radar.version;
+const latest = radar.latest;
+const active = (radar.metrics || []).filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
+assert(active.length > 0 && version && latest, 'Radar metrics/version/latest required');
+
+// 1. Groups, RRG (12-week tails), Matrix, Sector Map, Breadth ±4% (10 sessions)
+const full = G.computeFullGroups(active, seriesMap, { m: mcM }, tax, { minMembers: 3, tailWeeks: 8 });
+const sparks = {};
+for (const s of full.matrix.stocks) {
+  const b = s.bars;
+  if (Array.isArray(b) && b.length >= 3) {
+    sparks[s.symbol] = b.slice(-30).map(r => round(r[4], 2));
+  }
+}
+const movers = {};
+for (const k of ['1w', '1m', '3m', '6m']) {
+  const mv = full.movers[k] || { gainers: [], losers: [] };
+  const slim = g => ({
+    name: g.name,
+    rank: g.rank,
+    avgRs: sanitizeNum(g.avgRs, 1),
+    numStocks: g.numStocks,
+    ['rank_change_' + k]: g['rank_change_' + k] ?? null,
+  });
+  movers[k] = { gainers: mv.gainers.map(slim), losers: mv.losers.map(slim) };
+}
+const groupsPayload = {
+  schema: 1,
+  version,
+  latest,
+  generatedAt: new Date().toISOString(),
+  groups: full.groups.map(compactBucket),
+  sectors: full.sectors.map(compactBucket),
+  movers,
+  rrgGroups: full.rrgGroups.map(compactRrg),
+  rrgSectors: full.rrgSectors.map(compactRrg),
+  benchByH: Object.fromEntries(Object.entries(full.benchByH || {}).map(([k, v]) => [k, sanitizeNum(v, 2)])),
+  matrix: {
+    asOfDate: full.matrix.asOfDate,
+    stockCount: full.matrix.stockCount,
+    mappedCount: full.matrix.mappedCount,
+    coveragePct: full.matrix.coveragePct,
+    missing: full.matrix.missing,
+    tiers: full.matrix.tiers,
+    stocks: full.matrix.stocks.map(compactStock),
+  },
+  breadthAttr: (full.breadthAttr || []).map(sess => ({
+    date: sess.date,
+    totalUp: sess.totalUp,
+    totalDown: sess.totalDown,
+    groupCount: sess.groupCount,
+    rows: (sess.rows || []).map(r => ({
+      group: r.group,
+      upCount: r.upCount,
+      downCount: r.downCount,
+      net: r.net,
+      total: r.total,
+      up: (r.up || []).slice(0, 30).map(x => ({ symbol: x.symbol, pct: round(x.pct, 2), close: round(x.close, 2) })),
+      down: (r.down || []).slice(0, 30).map(x => ({ symbol: x.symbol, pct: round(x.pct, 2), close: round(x.close, 2) })),
+    })),
+  })),
+  sparks,
+};
+const groupsJson = JSON.stringify(groupsPayload);
+assert(Buffer.byteLength(groupsJson) <= 6_000_000, `groups.json exceeds budget (${Buffer.byteLength(groupsJson)} bytes)`);
+fs.writeFileSync(path.join(outDir, 'groups.json'), groupsJson);
+console.log(`Built groups.json: ${groupsPayload.groups.length} groups, ${groupsPayload.sectors.length} sectors, ${groupsPayload.rrgGroups.length} RRG groups, ${groupsPayload.breadthAttr.length} breadth sessions; ${Buffer.byteLength(groupsJson)} bytes`);
+
+// 2. Swing Lab (top 260 liquid NSE symbols ranked by 20D median turnover)
+const liqRanked = active
+  .map(x => {
+    const b = seriesMap[x.symbol];
+    if (!Array.isArray(b) || b.length < 220) return null;
+    const recent = b.slice(-20);
+    const medTurn = medianSorted(recent.map(r => (finite(r[4]) && finite(r[5]) ? r[4] * r[5] : 0)));
+    return { sym: x.symbol, turn: medTurn };
+  })
+  .filter(Boolean)
+  .sort((a, b) => b.turn - a.turn)
+  .slice(0, 260);
+const liqSeries = {};
+for (const item of liqRanked) liqSeries[item.sym] = seriesMap[item.sym];
+const secBySym = new Map();
+for (const s of full.matrix.stocks) secBySym.set(s.symbol, s.sector);
+const lab = SW.runFullLab(liqSeries, { m: mcM }, sym => secBySym.get(sym) || '', { maxSyms: 260, minStart: 180 });
+
+const slimPort = pf => ({
+  metrics: {
+    cagr: sanitizeNum(pf?.metrics?.cagr, 2),
+    maxDD: sanitizeNum(pf?.metrics?.maxDD, 2),
+    sharpe: sanitizeNum(pf?.metrics?.sharpe, 2),
+    trades: pf?.metrics?.trades ?? 0,
+    skippedRegime: pf?.metrics?.skippedRegime ?? 0,
+    winPct: sanitizeNum(pf?.metrics?.winPct, 1),
+    finalEq: sanitizeNum(pf?.metrics?.finalEq, 0),
+  },
+  curve: (pf?.curve || []).map(p => ({
+    d: p.d,
+    eqIdx: sanitizeNum(p.eqIdx, 2),
+    ewIdx: sanitizeNum(p.ewIdx, 2),
+    mktUp: !!p.mktUp,
+  })),
+});
+
+// Precompute portfolio curves for every leaderboard row so switching rows in UI is instant!
+const comboCurves = {};
+for (const row of lab.leaderboard) {
+  const ts = lab.tradesByCombo.get(row.key) || [];
+  if (row.key === lab.simCombo) {
+    comboCurves[row.key] = { f: slimPort(lab.portFiltered), u: slimPort(lab.portUnfiltered) };
+  } else {
+    comboCurves[row.key] = {
+      f: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: true })),
+      u: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: false })),
+    };
+  }
+}
+
+const swingPayload = {
+  schema: 1,
+  version,
+  latest,
+  generatedAt: new Date().toISOString(),
+  symbolsScanned: lab.symbolsScanned,
+  totalStrategies: lab.totalStrategies,
+  totalTrades: lab.totalTrades,
+  workingCount: lab.workingCount,
+  costPct: sanitizeNum(lab.costPct, 3),
+  cutDate: lab.cutDate,
+  lastDate: lab.lastDate,
+  mktUpNow: !!lab.mktUpNow,
+  simCombo: lab.simCombo,
+  leaderboard: lab.leaderboard.map(r => ({
+    ...r,
+    winPct: sanitizeNum(r.winPct, 1),
+    net: sanitizeNum(r.net, 2),
+    avgR: sanitizeNum(r.avgR, 2),
+    days: sanitizeNum(r.days, 1),
+    excess: sanitizeNum(r.excess, 2),
+    isNet: sanitizeNum(r.isNet, 2),
+    oosNet: sanitizeNum(r.oosNet, 2),
+    years: (r.years || []).map(y => ({ y: y.y, avg: sanitizeNum(y.avg, 2), n: y.n })),
+  })),
+  forming: (lab.forming || []).slice(0, 40).map(x => ({
+    sym: x.sym,
+    sector: x.sector || '',
+    dist_pct: sanitizeNum(x.dist_pct, 2),
+    trigger: sanitizeNum(x.trigger, 2),
+    stop: sanitizeNum(x.stop, 2),
+    target: sanitizeNum(x.target, 2),
+    rs63: sanitizeNum(x.rs63, 1),
+  })),
+  signals: (lab.signals || []).slice(0, 30).map(x => ({
+    sym: x.sym,
+    sector: x.sector || '',
+    trigger: sanitizeNum(x.trigger, 2),
+    stop: sanitizeNum(x.stop, 2),
+    target: sanitizeNum(x.target, 2),
+    rs63: sanitizeNum(x.rs63, 1),
+  })),
+  openTrades: (lab.openTrades || []).slice(0, 40).map(t => ({
+    sym: t.sym,
+    d_in: t.d_in,
+    d_out: t.d_out,
+    days: t.days,
+    net: sanitizeNum(t.net, 2),
+    R: sanitizeNum(t.R, 2),
+  })),
+  bestStocks: (lab.bestStocks || []).slice(0, 30).map(x => ({
+    sym: x.sym,
+    n: x.n,
+    avg: sanitizeNum(x.avg, 2),
+    win: sanitizeNum(x.win, 1),
+  })),
+  profiles: (lab.profiles || []).map(dim => ({
+    name: dim.name,
+    rows: (dim.rows || []).map(r => ({ label: r.label, n: r.n, avgNet: sanitizeNum(r.avgNet, 2) })),
+  })),
+  portFiltered: comboCurves[lab.simCombo]?.f || slimPort(lab.portFiltered),
+  portUnfiltered: comboCurves[lab.simCombo]?.u || slimPort(lab.portUnfiltered),
+  comboCurves,
+};
+const swingJson = JSON.stringify(swingPayload);
+assert(Buffer.byteLength(swingJson) <= 6_000_000, `swinglab.json exceeds budget (${Buffer.byteLength(swingJson)} bytes)`);
+fs.writeFileSync(path.join(outDir, 'swinglab.json'), swingJson);
+console.log(`Built swinglab.json: ${swingPayload.symbolsScanned} liquid syms, ${swingPayload.totalTrades} trades, ${swingPayload.leaderboard.length} combos, ${swingPayload.forming.length} VCP forming; ${Buffer.byteLength(swingJson)} bytes`);
+
+// 3. Smart Money Tape (all active symbols × latest 40 EOD sessions)
+const refBars = active.map(x => seriesMap[x.symbol] || []).sort((a, b) => b.length - a.length)[0] || [];
+const maxReplay = Math.min(39, Math.max(0, refBars.length - 30));
+const frames = [];
+const chipBySym = new Map();
+const nameBySym = new Map();
+for (const x of active) {
+  const taxRec = G.resolveTaxonomy(x.symbol, x, mcM[x.symbol], tax);
+  chipBySym.set(x.symbol, chipSectorOf(x.symbol, x.industry || taxRec?.sector || ''));
+  nameBySym.set(x.symbol, x.name || taxRec?.name || '');
+}
+
+for (let sh = 0; sh <= maxReplay; sh++) {
+  const rows = [];
+  const secMap = new Map();
+  const events = [];
+  const bins = new Array(81).fill(0); // -4.0% to +4.0% in 0.1% increments
+  const pcts = [];
+  let latestDate = '';
+  let bullCount = 0, bearCount = 0;
+
+  for (const x of active) {
+    const bars = seriesMap[x.symbol];
+    if (!Array.isArray(bars) || bars.length < 25 + sh) continue;
+    const end = bars.length - 1 - sh;
+    const cur = bars[end], prev = bars[end - 1];
+    if (!cur || !prev || !finite(prev[4]) || prev[4] <= 0) continue;
+    if (cur[0] > latestDate) latestDate = cur[0];
+    const pct = (cur[4] / prev[4] - 1) * 100;
+    pcts.push(pct);
+    if (pct > 0) bullCount++; else bearCount++;
+    const binIdx = Math.max(0, Math.min(80, Math.round((Math.max(-4, Math.min(4, pct)) + 4) * 10)));
+    bins[binIdx]++;
+
+    let rngSum = 0, cnt = 0;
+    for (let i = Math.max(1, end - 20); i < end; i++) {
+      if (bars[i][4] > 0) { rngSum += ((bars[i][2] - bars[i][3]) / bars[i][4]) * 100; cnt++; }
+    }
+    const avgRng = cnt ? Math.max(0.6, rngSum / cnt) : 2.0;
+    const disp = pct / avgRng;
+    const chip = chipBySym.get(x.symbol) || 'OTHERS';
+    const rec = { sym: x.symbol, name: nameBySym.get(x.symbol) || '', sector: chip, close: cur[4], pct, avgRng, disp, end, bars };
+    rows.push(rec);
+    if (!secMap.has(chip)) secMap.set(chip, { name: chip, sum: 0, up: 0, down: 0, stocks: [] });
+    const sb = secMap.get(chip);
+    sb.sum += pct;
+    if (pct > 0) sb.up++; else if (pct < 0) sb.down++;
+    sb.stocks.push(rec);
+  }
+
+  const bullTop = rows.filter(r => r.pct > 0).sort((a, b) => b.disp - a.disp).slice(0, 20);
+  const bearTop = rows.filter(r => r.pct <= 0).sort((a, b) => a.disp - b.disp).slice(0, 20);
+
+  const packTile = (list, isBull) => list.map(r => {
+    const sub = r.bars.slice(Math.max(0, r.end - 35), r.end + 1);
+    let smc = null;
+    if (SM?.analyze && sub.length >= 35) {
+      const a = SM.analyze(sub);
+      if (!a.error) {
+        smc = {
+          bias: a.bias || '',
+          event: a.event || '',
+          obN: a.openBlocks?.length || 0,
+          fvgN: a.activeFvg?.length || 0,
+          liqN: a.sweeps?.length || 0,
+        };
+        if (a.event && a.event !== 'No confirmed structure break') {
+          events.push({ sym: r.sym, kind: a.event.includes('CHoCH') ? 'CHoCH' : 'BOS', text: a.event, bull: isBull });
+        }
+        for (const sw of (a.sweeps || []).slice(0, 1)) {
+          events.push({ sym: r.sym, kind: 'SWEEP', text: sw.side, bull: sw.side.includes('Sell-side') });
+        }
+      }
+    }
+    return {
+      sym: r.sym,
+      name: r.name,
+      sector: r.sector,
+      close: round(r.close, 2),
+      pct: round(r.pct, 2),
+      avgRng: round(r.avgRng, 2),
+      disp: round(r.disp, 2),
+      c35: sub.map(b => round(b[4], 2)),
+      smc,
+    };
+  });
+
+  const bull = packTile(bullTop, true);
+  const bear = packTile(bearTop, false);
+  const chips = [...secMap.values()].map(s => ({
+    name: s.name,
+    pct: round(s.stocks.length ? s.sum / s.stocks.length : 0, 2),
+    up: s.up,
+    down: s.down,
+    n: s.stocks.length,
+    stocks: s.stocks.sort((a, b) => b.pct - a.pct).slice(0, 18).map(st => [st.sym, round(st.close, 2), round(st.pct, 2)]),
+  })).sort((a, b) => b.pct - a.pct);
+
+  frames.push({
+    date: latestDate,
+    total: rows.length,
+    bullCount,
+    bearCount,
+    medianPct: round(medianSorted(pcts), 2),
+    beadsBins: bins,
+    chips,
+    bull,
+    bear,
+    events: events.slice(0, 40),
+  });
+}
+
+const tapePayload = { schema: 1, version, latest, generatedAt: new Date().toISOString(), frames };
+const tapeJson = JSON.stringify(tapePayload);
+assert(Buffer.byteLength(tapeJson) <= 6_000_000, `smarttape.json exceeds budget (${Buffer.byteLength(tapeJson)} bytes)`);
+fs.writeFileSync(path.join(outDir, 'smarttape.json'), tapeJson);
+console.log(`Built smarttape.json: ${frames.length} replay frames; ${Buffer.byteLength(tapeJson)} bytes (total ${((Date.now() - t0) / 1000).toFixed(1)}s)`);

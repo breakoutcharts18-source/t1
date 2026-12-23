@@ -46,6 +46,81 @@
   };
 
   let _cache = { key: '', data: null };
+  let _srv = { data: null, version: '', loading: false, failed: false };
+  const _chartCache = new Map();
+  const _chartInFlight = new Set();
+
+  function remoteVer() {
+    try { return typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version ? remoteSnapshot.version : ''; } catch { return ''; }
+  }
+
+  function hydrateServerGroups(raw) {
+    if (!raw || !Array.isArray(raw.groups) || !raw.matrix?.stocks) return null;
+    const stockBySym = new Map();
+    const sparks = raw.sparks || {};
+    for (const s of raw.matrix.stocks) {
+      const p30 = sparks[s.symbol] || null;
+      const obj = { ...s, p30 };
+      stockBySym.set(s.symbol, obj);
+    }
+    const hydrateList = arr => (arr || []).map(b => ({
+      ...b,
+      members: Array.isArray(b.members) ? b.members.map(m => ({ ...m, p30: m.p30 || sparks[m.symbol] || null }))
+        : (b.memberSyms || []).map(sym => stockBySym.get(sym)).filter(Boolean),
+    }));
+    const groups = hydrateList(raw.groups);
+    const sectors = hydrateList(raw.sectors);
+    return {
+      ...raw,
+      groups,
+      sectors,
+      matrix: { ...raw.matrix, stocks: [...stockBySym.values()] },
+    };
+  }
+
+  function ensureServerGroups(snap) {
+    if (snap.isDemo) return;
+    const ver = remoteVer();
+    if (_srv.data && (!ver || _srv.version === ver)) return;
+    if (_srv.loading || (_srv.failed && _srv.version === ver)) return;
+    if (typeof fetch !== 'function') return;
+    _srv.loading = true;
+    _srv.version = ver;
+    fetch('./eod/groups.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.schema === 1 && Array.isArray(j.groups)) {
+          _srv.data = hydrateServerGroups(j);
+          _srv.version = j.version || ver;
+          _srv.failed = false;
+          window.BCGroupsServer = _srv.data;
+          window.dispatchEvent(new CustomEvent('bc-groups-ready', { detail: { latest: j.latest, version: j.version } }));
+          const hv = document.getElementById('hubView');
+          if (hv && window.BCHub?.current?.() === 'groups') render(hv);
+        } else {
+          _srv.failed = true;
+        }
+      })
+      .catch(() => { _srv.failed = true; })
+      .finally(() => { _srv.loading = false; });
+  }
+
+  function ensureModalCharts(syms, host) {
+    const ver = remoteVer() || _srv.version;
+    if (!ver || typeof fetch !== 'function') return;
+    const todo = syms.filter(s => !_chartCache.has(s) && !_chartInFlight.has(s)).slice(0, 6);
+    if (!todo.length) return;
+    todo.forEach(s => _chartInFlight.add(s));
+    Promise.all(todo.map(sym =>
+      fetch(`./eod/${ver}/charts/${encodeURIComponent(sym)}.json`, { cache: 'force-cache' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(rows => { if (Array.isArray(rows) && rows.length) _chartCache.set(sym, rows); else _chartCache.set(sym, []); })
+        .catch(() => { _chartCache.set(sym, []); })
+        .finally(() => { _chartInFlight.delete(sym); })
+    )).then(() => {
+      if (state.modalGroup && state.modalTab === 'charts' && window.BCHub?.current?.() === 'groups') render(host);
+    });
+  }
 
   const DEMO_SECS = ['Capital Goods', 'Pharma & Healthcare', 'IT Services', 'Financial Services'];
   function demoSec(sym) {
@@ -56,6 +131,11 @@
 
   function getData(snap) {
     G.ensureTaxonomy();
+    ensureServerGroups(snap);
+    const ver = remoteVer();
+    if (!snap.isDemo && _srv.data && (!ver || _srv.data.version === ver)) {
+      return _srv.data;
+    }
     const tax = G.getTaxonomy();
     const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${tax ? tax.count : 0}`;
     if (_cache.key === key && _cache.data) return _cache.data;
@@ -126,22 +206,27 @@
     const rsTd = v => `<td class="num ss-rs-cell" style="${G.rsCellStyle(v, dark)}">${BC.finite(v) ? v.toFixed(1) : '—'}</td>`;
 
     return `<div class="ss-table-layout">
-      <aside class="ss-movers-col">
-        <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Rank Movers</h2><span class="bc-panel-meta">Top 5 each</span></div>
-          <div class="bc-tabs" style="margin-bottom:10px">
-            ${[['1w', '1W'], ['1m', '1M'], ['3m', '3M'], ['6m', '6M']].map(([k, lbl]) => `<button type="button" class="${state.moversPeriod === k ? 'active' : ''}" data-gmover="${k}">${lbl}</button>`).join('')}
+      <section class="bc-panel ss-movers-col">
+        <div class="bc-panel-head">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+            <h2>Rank Movers</h2>
+            <div class="bc-tabs" style="margin:0">
+              ${[['1w', '1W'], ['1m', '1M'], ['3m', '3M'], ['6m', '6M']].map(([k, lbl]) => `<button type="button" class="${state.moversPeriod === k ? 'active' : ''}" data-gmover="${k}">${lbl}</button>`).join('')}
+            </div>
           </div>
+          <span class="bc-panel-meta">Top 5 gainers &amp; losers (${state.moversPeriod.toUpperCase()})</span>
+        </div>
+        <div class="ss-movers-pair">
           <div class="ss-mover-block">
             <div class="ss-mover-title up">Top Rank Gainers (${state.moversPeriod.toUpperCase()})</div>
             ${moverTable(mv.gainers, 'No positive rank gainers for this window.')}
           </div>
-          <div class="ss-mover-block" style="margin-top:14px">
+          <div class="ss-mover-block">
             <div class="ss-mover-title down">Top Rank Losers (${state.moversPeriod.toUpperCase()})</div>
             ${moverTable(mv.losers, 'No negative rank losers for this window.')}
           </div>
-        </section>
-      </aside>
+        </div>
+      </section>
       <section class="bc-panel" style="min-width:0">
         <div class="bc-panel-head">
           <div>
@@ -386,7 +471,7 @@
     });
 
     const gridHTML = activeTiers.length ? `<div class="ss-mx-scroll">
-      <div class="ss-mx-grid" style="grid-template-columns:210px repeat(${activeTiers.length}, minmax(236px, 1fr))">
+      <div class="ss-mx-grid" style="grid-template-columns:168px repeat(${activeTiers.length}, minmax(132px, 1fr))">
         <div class="ss-mx-corner">Sector / Industry Group</div>
         ${activeTiers.map(t => `<div class="ss-mx-colhead">${BC.esc(t.label)} <span class="muted">${BC.esc(t.hint)}</span></div>`).join('')}
         ${model.gridRows.slice(0, 120).map(r => {
@@ -630,32 +715,67 @@
       }
     }
 
-    // Main 6-Group Horizon Bubble Map
-    const W = 860, H = 430, pad = { l: 52, r: 24, t: 30, b: 44 };
+    // Main 6-Group Horizon Bubble Map (with iterative collision relaxation)
+    const W = 900, H = 450, pad = { l: 52, r: 24, t: 36, b: 48 };
     const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
     const moves = items.map(x => x.move);
-    const maxAbs = Math.max(2, ...moves.map(v => Math.abs(v - baseMove))) * 1.25;
+    const maxAbs = Math.max(2, ...moves.map(v => Math.abs(v - baseMove))) * 1.28;
     const yMin = baseMove - maxAbs, yMax = baseMove + maxAbs;
     const yOf = v => pad.t + ih - ((v - yMin) / (yMax - yMin)) * ih;
     const baseY = yOf(baseMove);
     const runY = yOf(baseMove + 1);
     const colW = iw / groupsDef.length;
     const maxN = Math.max(1, ...items.map(x => x.numStocks));
+    const halo = dark ? '#090b10' : '#ffffff';
 
-    const bubblesSVG = items.map((s, idx) => {
+    const nodes = items.map((s, idx) => {
       const gi = Math.max(0, groupsDef.indexOf(s.macroGroup));
       const sameIdx = items.slice(0, idx).filter(x => x.macroGroup === s.macroGroup).length;
-      const cx = pad.l + gi * colW + colW * 0.5 + (((sameIdx % 3) - 1) * Math.min(28, colW * 0.22));
-      const cy = yOf(s.move);
-      const r = 14 + 20 * Math.sqrt(s.numStocks / maxN);
+      const colL = pad.l + gi * colW + 4;
+      const colR = pad.l + (gi + 1) * colW - 4;
+      const r = Math.max(12, Math.min(26, 11 + 15 * Math.sqrt(s.numStocks / maxN)));
+      const x0 = pad.l + gi * colW + colW * 0.5 + (((sameIdx % 3) - 1) * Math.min(26, colW * 0.24));
+      const y0 = Math.max(pad.t + r + 2, Math.min(pad.t + ih - r - 2, yOf(s.move)));
+      return { s, r, x: Math.max(colL + r, Math.min(colR - r, x0)), y: y0, ty: y0, colL, colR, gi };
+    });
+    // Relax overlapping bubbles softly inside their macro-group column while respecting vertical move rank
+    for (let iter = 0; iter < 36; iter++) {
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          const minD = a.r + b.r + 3;
+          let dx = b.x - a.x, dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 0.01;
+          if (dist < minD) {
+            const push = (minD - dist) * 0.52;
+            const nx = dx / dist, ny = dy / dist;
+            if (Math.abs(nx) < 0.15 && Math.abs(ny) < 0.15) { dx = (i % 2 ? 1 : -1); }
+            a.x -= nx * push * (a.gi === b.gi ? 1.1 : 0.4);
+            b.x += nx * push * (a.gi === b.gi ? 1.1 : 0.4);
+            a.y -= ny * push * 0.55;
+            b.y += ny * push * 0.55;
+          }
+        }
+        // Gentle pull back to true y-value (move vs baseline) and clamp strictly inside bounds
+        a.y += (a.ty - a.y) * 0.12;
+        a.x = Math.max(a.colL + a.r, Math.min(a.colR - a.r, a.x));
+        a.y = Math.max(pad.t + a.r + 2, Math.min(pad.t + ih - a.r - 2, a.y));
+      }
+    }
+
+    const bubblesSVG = nodes.map(n => {
+      const { s, x, y, r } = n;
       const beat = s.vsBase >= 0;
       const col = beat ? (dark ? '#2ebd85' : '#0c7d56') : (dark ? '#f6465d' : '#c92a37');
+      const maxChars = Math.max(4, Math.floor((r * 1.75) / 5.4));
+      const lbl = s.name.length > maxChars ? s.name.slice(0, maxChars - 1) + '…' : s.name;
       return `<g data-mapsec="${BC.esc(s.name)}" style="cursor:pointer">
-        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.24" stroke="${col}" stroke-width="1.8">
+        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.22" stroke="${col}" stroke-width="1.6">
           <title>${BC.esc(s.name)} · ${BC.fmtSigned(s.move, 1, '%')} (${BC.fmtSigned(s.vsBase, 1, ' pp')} vs baseline) · ${s.numStocks} stocks</title>
         </circle>
-        <text x="${cx.toFixed(1)}" y="${(cy - 1).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--bc-ink)">${BC.esc(s.name.length > 12 ? s.name.slice(0, 11) + '…' : s.name)}</text>
-        <text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="${col}">${BC.fmtSigned(s.move, 1, '%')}</text>
+        <text x="${x.toFixed(1)}" y="${(y - 1).toFixed(1)}" text-anchor="middle" font-size="${r >= 20 ? 9 : 8}" font-weight="700" fill="var(--bc-ink)" style="paint-order:stroke;stroke:${halo};stroke-width:2.5px;stroke-linejoin:round">${BC.esc(lbl)}</text>
+        <text x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="middle" font-size="${r >= 18 ? 8.5 : 7.5}" font-weight="600" fill="${col}" style="paint-order:stroke;stroke:${halo};stroke-width:2.2px;stroke-linejoin:round">${BC.fmtSigned(s.move, 1, '%')}</text>
       </g>`;
     }).join('');
 
@@ -674,11 +794,13 @@
         <div class="bc-svg-box"><svg viewBox="0 0 ${W} ${H}">
           <rect x="${pad.l}" y="${pad.t}" width="${iw}" height="${Math.max(0, runY - pad.t)}" fill="var(--bc-pos)" fill-opacity="0.06"/>
           <line x1="${pad.l}" y1="${runY.toFixed(1)}" x2="${pad.l + iw}" y2="${runY.toFixed(1)}" stroke="var(--bc-pos)" stroke-dasharray="5,4"/>
-          <text x="${pad.l + iw - 6}" y="${Math.max(pad.t + 12, runY - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="700" fill="var(--bc-pos)">RUNNING ZONE (≥ +1 pp vs baseline)</text>
           <line x1="${pad.l}" y1="${baseY.toFixed(1)}" x2="${pad.l + iw}" y2="${baseY.toFixed(1)}" stroke="#3b82f6" stroke-width="1.6"/>
-          <text x="${pad.l + 6}" y="${(baseY - 4).toFixed(1)}" font-size="9.5" font-weight="700" fill="#3b82f6">▲ BEATING / ▼ TRAILING BASELINE (${BC.fmtSigned(baseMove, 1, '%')})</text>
-          ${groupsDef.map((g, i) => `<line x1="${(pad.l + i * colW).toFixed(1)}" y1="${pad.t}" x2="${(pad.l + i * colW).toFixed(1)}" y2="${pad.t + ih}" stroke="var(--bc-line)" stroke-dasharray="2,4"/><text x="${(pad.l + (i + 0.5) * colW).toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--bc-muted)">${BC.esc(g)}</text>`).join('')}
+          ${groupsDef.map((g, i) => `<line x1="${(pad.l + i * colW).toFixed(1)}" y1="${pad.t}" x2="${(pad.l + i * colW).toFixed(1)}" y2="${pad.t + ih}" stroke="var(--bc-line)" stroke-dasharray="2,4"/><text x="${(pad.l + (i + 0.5) * colW).toFixed(1)}" y="${H - 16}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--bc-muted)">${BC.esc(g)}</text>`).join('')}
           ${bubblesSVG}
+          <rect x="${pad.l + iw - 210}" y="${Math.max(pad.t + 2, runY - 17).toFixed(1)}" width="208" height="14" rx="3" fill="${halo}" fill-opacity="0.88"/>
+          <text x="${pad.l + iw - 6}" y="${Math.max(pad.t + 12, runY - 7).toFixed(1)}" text-anchor="end" font-size="9" font-weight="700" fill="var(--bc-pos)">RUNNING ZONE (≥ +1 pp vs baseline)</text>
+          <rect x="${pad.l + 4}" y="14" width="232" height="16" rx="4" fill="${halo}" fill-opacity="0.92" stroke="#3b82f6" stroke-opacity="0.5"/>
+          <text x="${pad.l + 10}" y="25" font-size="9" font-weight="700" fill="#3b82f6">▲ BEATING / ▼ TRAILING BASELINE (${BC.fmtSigned(baseMove, 1, '%')})</text>
         </svg></div>
       </section>
       <aside class="bc-panel">
@@ -847,7 +969,7 @@
     </svg>`;
   }
 
-  function renderModal(data) {
+  function renderModal(data, host) {
     if (!state.modalGroup) return '';
     const g = data.groups.find(x => x.name === state.modalGroup);
     if (!g) return '';
@@ -879,8 +1001,8 @@
               const stgCol = m.stage === 2 ? 'pos' : m.stage === 4 ? 'neg' : '';
               return `<tr>
                 <td><button type="button" class="bc-link-sym" data-openchart="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button>${m.name ? `<div class="muted" style="font-size:10px">${BC.esc(m.name.slice(0, 26))}</div>` : ''}</td>
-                <td>${G.priceSparklineSVG(m.bars)}</td>
-                <td>${G.rsBarSparklineSVG(m.bars)}</td>
+                <td>${G.priceSparklineSVG(m.bars || m.p30)}</td>
+                <td>${G.rsBarSparklineSVG(m.bars || m.p30)}</td>
                 <td class="num">${BC.fmt(m.close, 2)}</td>
                 <td class="num"><strong style="color:${m.rs >= 80 ? 'var(--bc-pos)' : m.rs <= 30 ? 'var(--bc-neg)' : 'var(--bc-ink)'}">${BC.fmt(m.rs, 0)}</strong></td>
                 <td class="num ${BC.clsSign(m.r21)}">${BC.fmtSigned(m.r21, 1, '%')}</td>
@@ -901,10 +1023,18 @@
         </table></div>
       </section>`;
 
+    const visMembers = g.members.slice(0, 50);
+    if (state.modalTab === 'charts' && chartsAllowed && host) {
+      const missingSyms = visMembers.filter(m => (!m.bars || m.bars.length < 5) && !_chartCache.has(m.symbol)).map(m => m.symbol);
+      if (missingSyms.length) ensureModalCharts(missingSyms, host);
+    }
+
     const charts = `<div class="ss-charts-grid">
-      ${g.members.slice(0, 50).map(m => {
+      ${visMembers.map(m => {
         const unlocked = state.modalUnlockedChart === m.symbol;
         const adrCol = BC.finite(m.adr) ? (m.adr >= 4 ? 'pos' : m.adr >= 2 ? 'warn' : 'neg') : '';
+        const bars = (m.bars && m.bars.length >= 5) ? m.bars : (_chartCache.get(m.symbol) || null);
+        const loading = !bars && _chartInFlight.has(m.symbol);
         return `<div class="ss-chart-card ${unlocked ? 'unlocked' : ''}" data-unlockchart="${BC.esc(m.symbol)}">
           <div class="ss-chart-head">
             <div><button type="button" class="bc-link-sym" data-openchart="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button> <span class="muted" style="font-size:10.5px">${BC.esc((m.name || '').slice(0, 22))}</span></div>
@@ -914,7 +1044,7 @@
               <span class="bc-pill">RS ${BC.fmt(m.rs, 0)}</span>
             </div>
           </div>
-          ${candleCardSVG(m.bars)}
+          ${bars && bars.length >= 5 ? candleCardSVG(bars) : loading ? '<div class="bc-empty" style="padding:26px 8px">Loading 6M chart…</div>' : '<div class="bc-empty" style="padding:26px 8px">Queued for chart fetch…</div>'}
         </div>`;
       }).join('')}
     </div>`;
@@ -1019,7 +1149,7 @@
       </div>
 
       ${body}
-      ${renderModal(data)}
+      ${renderModal(data, host)}
       ${renderDrawer(data)}
     </div>`;
 

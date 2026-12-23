@@ -661,8 +661,10 @@
       applyRailState();
       syncHubTop();
     });
+    const ROUTE_ALIASES = { sector: 'sectors', research: 'hub' };
+    const resolveHash = raw => ROUTE_ALIASES[raw] || raw;
     const syncRouteFromLocation = () => {
-      const h = location.hash.slice(1);
+      const h = resolveHash(location.hash.slice(1));
       if (ROUTES.includes(h)) open(h, false);
       else if (h === 'scan' || h === '') close(false);
     };
@@ -679,6 +681,9 @@
     window.addEventListener('prices-ready', rerenderActive);
     window.addEventListener('prices-active', rerenderActive);
     window.addEventListener('bc-live-data', rerenderActive);
+    window.addEventListener('bc-taxonomy-ready', rerenderActive);
+    window.addEventListener('bc-groups-ready', rerenderActive);
+    window.BCGroups?.ensureTaxonomy?.();
 
     window.BCHub = { open, close, openCmd, updateBadge, current: () => activeRoute };
     updateBadge();
@@ -686,7 +691,7 @@
     updateActiveButtons();
 
     // Respect deep link or land on Overview (#today) when daily_picks.json is available.
-    const initHash = location.hash.slice(1);
+    const initHash = resolveHash(location.hash.slice(1));
     if (ROUTES.includes(initHash)) {
       setTimeout(() => open(initHash, false), 60);
     } else if (!initHash) {

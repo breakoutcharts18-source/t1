@@ -131,7 +131,8 @@
   function sparkSVG(bars, isBull, big = false) {
     if (!bars || bars.length < 4) return '';
     const W = big ? 210 : 90, H = big ? 44 : 20;
-    const vals = bars.map(b => b[4]);
+    const vals = bars.map(b => (typeof b === 'number' ? b : b[4])).filter(BC.finite);
+    if (vals.length < 4) return '';
     const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
     const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * (W - 2) + 1).toFixed(1)},${(H - 2 - ((v - lo) / span) * (H - 4)).toFixed(1)}`).join(' ');
     const col = isBull ? 'var(--bc-pos)' : 'var(--bc-neg)';
@@ -142,17 +143,34 @@
     const W = 740, H = 82, pl = 24, pr = 24;
     const iw = W - pl - pr;
     const xOf = v => pl + ((Math.max(-4, Math.min(4, v)) + 4) / 8) * iw;
-    const cols = new Map();
-    const circles = frame.rows.map(r => {
-      const bx = Math.round(xOf(r.pct) / 6) * 6;
-      const cnt = cols.get(bx) || 0;
-      cols.set(bx, cnt + 1);
-      const y = H - 18 - Math.min(cnt, 9) * 5.2;
-      const col = r.pct > 0 ? 'var(--bc-pos)' : r.pct < 0 ? 'var(--bc-neg)' : 'var(--bc-muted)';
-      return `<circle cx="${bx}" cy="${y.toFixed(1)}" r="2.2" fill="${col}" fill-opacity="0.78"><title>${BC.esc(r.sym)} ${BC.fmtSigned(r.pct, 2, '%')}</title></circle>`;
-    }).join('');
-    const vals = frame.rows.map(r => r.pct).sort((a, b) => a - b);
-    const med = vals.length ? vals[vals.length >> 1] : 0;
+    let circles = '';
+    if (Array.isArray(frame.beadsBins) && frame.beadsBins.length === 81) {
+      circles = frame.beadsBins.map((cnt, bi) => {
+        if (!cnt) return '';
+        const pct = -4 + bi * 0.1;
+        const bx = xOf(pct);
+        const col = pct > 0.05 ? 'var(--bc-pos)' : pct < -0.05 ? 'var(--bc-neg)' : 'var(--bc-muted)';
+        const dots = Math.min(9, Math.max(1, Math.ceil(cnt / Math.max(1, Math.ceil((frame.total || 200) / 140)))));
+        let s = '';
+        for (let d = 0; d < dots; d++) {
+          s += `<circle cx="${bx.toFixed(1)}" cy="${(H - 18 - d * 5.2).toFixed(1)}" r="2.2" fill="${col}" fill-opacity="0.78"><title>${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%: ${cnt} stocks</title></circle>`;
+        }
+        return s;
+      }).join('');
+    } else {
+      const cols = new Map();
+      circles = (frame.rows || []).map(r => {
+        const bx = Math.round(xOf(r.pct) / 6) * 6;
+        const cnt = cols.get(bx) || 0;
+        cols.set(bx, cnt + 1);
+        const y = H - 18 - Math.min(cnt, 9) * 5.2;
+        const col = r.pct > 0 ? 'var(--bc-pos)' : r.pct < 0 ? 'var(--bc-neg)' : 'var(--bc-muted)';
+        return `<circle cx="${bx}" cy="${y.toFixed(1)}" r="2.2" fill="${col}" fill-opacity="0.78"><title>${BC.esc(r.sym)} ${BC.fmtSigned(r.pct, 2, '%')}</title></circle>`;
+      }).join('');
+    }
+    const med = BC.finite(frame.medianPct)
+      ? frame.medianPct
+      : (() => { const vals = (frame.rows || []).map(r => r.pct).sort((a, b) => a - b); return vals.length ? vals[vals.length >> 1] : 0; })();
     const leadSec = frame.chips[0], lagSec = frame.chips.at(-1);
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
       <line x1="${pl}" y1="${H - 14}" x2="${W - pr}" y2="${H - 14}" stroke="var(--bc-line-strong)"/>
@@ -166,10 +184,11 @@
 
   function renderTile(r, rank, isBull, isBig, dimmed) {
     const dots = Math.min(5, Math.max(1, Math.ceil(Math.abs(r.disp) / 0.8)));
-    const stTag = r.smc?.event && r.smc.event !== 'No confirmed structure break' ? (r.smc.event.includes('CHoCH') ? 'CHoCH' : 'BOS') : (r.smc?.bias?.startsWith('Bull') ? 'HH/HL' : r.smc?.bias?.startsWith('Bear') ? 'LH/LL' : '—');
-    const obN = r.smc?.openBlocks?.length || 0;
-    const fvgN = r.smc?.activeFvg?.length || 0;
-    const liqN = r.smc?.sweeps?.length || 0;
+    const smc = r.smc;
+    const stTag = smc?.event && smc.event !== 'No confirmed structure break' ? (smc.event.includes('CHoCH') ? 'CHoCH' : 'BOS') : (smc?.bias?.startsWith('Bull') ? 'HH/HL' : smc?.bias?.startsWith('Bear') ? 'LH/LL' : '—');
+    const obN = smc?.obN ?? smc?.openBlocks?.length ?? 0;
+    const fvgN = smc?.fvgN ?? smc?.activeFvg?.length ?? 0;
+    const liqN = smc?.liqN ?? smc?.sweeps?.length ?? 0;
     return `<button type="button" class="mt-tile ${isBull ? 'bull' : 'bear'} ${isBig ? 'big' : ''} ${dimmed ? 'dim' : ''}" data-openchart="${BC.esc(r.sym)}">
       <div class="mt-tile-top">
         <span class="mt-rank">#${rank}</span>
@@ -180,7 +199,7 @@
         <span class="muted">${BC.esc(r.sector)}</span>
         <span class="mt-dots" title="Displacement ${r.disp.toFixed(2)}× avg range">${'●'.repeat(dots)}<span class="muted">${'○'.repeat(5 - dots)}</span></span>
       </div>
-      ${sparkSVG(r.bars, isBull, isBig)}
+      ${sparkSVG(r.c35 || r.bars, isBull, isBig)}
       <div class="mt-tile-foot">
         <span>ST:<b>${stTag}</b></span>
         <span>OB:<b>${obN}</b></span>
@@ -190,6 +209,35 @@
     </button>`;
   }
 
+  let _srv = { data: null, version: '', loading: false, failed: false };
+  function remoteVer() {
+    try { return typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version ? remoteSnapshot.version : ''; } catch { return ''; }
+  }
+  function ensureServerTape(snap) {
+    if (snap.isDemo) return;
+    const ver = remoteVer();
+    if (_srv.data && (!ver || _srv.version === ver)) return;
+    if (_srv.loading || (_srv.failed && _srv.version === ver)) return;
+    if (typeof fetch !== 'function') return;
+    _srv.loading = true;
+    _srv.version = ver;
+    fetch('./eod/smarttape.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.schema === 1 && Array.isArray(j.frames) && j.frames.length) {
+          _srv.data = j;
+          _srv.version = j.version || ver;
+          _srv.failed = false;
+          const hv = document.getElementById('hubView');
+          if (hv && window.BCHub?.current?.() === 'smartmoney') render(hv);
+        } else {
+          _srv.failed = true;
+        }
+      })
+      .catch(() => { _srv.failed = true; })
+      .finally(() => { _srv.loading = false; });
+  }
+
   function stopReplay() {
     state.playing = false;
     if (state.timer) { clearInterval(state.timer); state.timer = null; }
@@ -197,16 +245,36 @@
 
   function render(host) {
     const snap = BC.snapshot();
-    const refBars = snap.active.map(x => snap.series(x.symbol) || []).sort((a, b) => b.length - a.length)[0] || [];
-    const maxReplay = Math.min(39, Math.max(0, refBars.length - 30));
-    const shift = state.replayIdx < 0 ? 0 : Math.min(maxReplay, Math.max(0, state.replayIdx));
-    const datesAvail = [];
-    for (let s = maxReplay; s >= 0; s--) {
-      const dt = refBars[refBars.length - 1 - s]?.[0];
-      if (dt) datesAvail.push({ shift: s, date: dt });
-    }
+    ensureServerTape(snap);
+    const ver = remoteVer();
+    const useSrv = !snap.isDemo && _srv.data && (!ver || _srv.data.version === ver);
+    let maxReplay = 0, shift = 0, datesAvail = [], frame = null;
 
-    const frame = buildSessionFrame(snap, shift);
+    if (useSrv) {
+      const frames = _srv.data.frames;
+      maxReplay = Math.max(0, frames.length - 1);
+      shift = state.replayIdx < 0 ? 0 : Math.min(maxReplay, Math.max(0, state.replayIdx));
+      for (let s = maxReplay; s >= 0; s--) {
+        datesAvail.push({ shift: s, date: frames[s].date });
+      }
+      const rawF = frames[shift];
+      frame = {
+        ...rawF,
+        chips: (rawF.chips || []).map(c => ({
+          ...c,
+          stocks: (c.stocks || []).map(st => Array.isArray(st) ? { sym: st[0], close: st[1], pct: st[2] } : st),
+        })),
+      };
+    } else {
+      const refBars = snap.active.map(x => snap.series(x.symbol) || []).sort((a, b) => b.length - a.length)[0] || [];
+      maxReplay = Math.min(39, Math.max(0, refBars.length - 30));
+      shift = state.replayIdx < 0 ? 0 : Math.min(maxReplay, Math.max(0, state.replayIdx));
+      for (let s = maxReplay; s >= 0; s--) {
+        const dt = refBars[refBars.length - 1 - s]?.[0];
+        if (dt) datesAvail.push({ shift: s, date: dt });
+      }
+      frame = buildSessionFrame(snap, shift);
+    }
     const activeSec = state.selectedSector || state.hoveredSector || '';
     const pinnedObj = state.selectedSector ? frame.chips.find(c => c.name === state.selectedSector) : null;
 
@@ -221,8 +289,8 @@
           <p class="bc-sub">Normalized displacement (<code>1D % ÷ 20D avg range</code>), sector chips, beads distribution, waterfall, 4-column ranked SMC tiles, and historical EOD replay. Live 1-minute broker tape runs in <code>local-companion/market-lab/</code>.</p>
         </div>
         <div class="bc-head-actions">
-          <span class="bc-pill pos">Bullish: ${frame.bull.length}</span>
-          <span class="bc-pill neg">Bearish: ${frame.bear.length}</span>
+          <span class="bc-pill pos">Bullish: ${(frame.bullCount ?? frame.bull.length).toLocaleString('en-IN')}</span>
+          <span class="bc-pill neg">Bearish: ${(frame.bearCount ?? frame.bear.length).toLocaleString('en-IN')}</span>
         </div>
       </div>
 
