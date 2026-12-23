@@ -129,8 +129,8 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| R1 | Display source and as-of date for every data item. | TODO | |
-| R2 | Label missing values “Not available”; never present sample data as real. | TODO | |
+| R1 | Display source and as-of date for every data item. | BLOCKED | New dossier/filing panels expose source and date where available, but the legacy app-wide modules do not yet provide a common provenance contract for every metric and derived value. A full cross-module provenance audit is still required; do not claim universal coverage. |
+| R2 | Label missing values “Not available”; never present sample data as real. | BLOCKED | Rebuilt dossier and concall paths explicitly withhold missing values, and the audit distinguishes demo mode, but legacy views still use mixed empty markers and need a full module-by-module sample/missing-state review. |
 | R3 | Verify NSE/BSE/provider terms and permitted use before ingestion or redistribution. | BLOCKED | NSE MCP page says informational use only, not commercial; linked Terms of Use restrict storing, aggregating, displaying and redistributing site data without prior written permission. Public Pages ingestion is therefore blocked pending written NSE permission/licence. Full assessment: `docs/NSE-MCP-SOURCE-ASSESSMENT.md`. |
 | R4 | Mark unavailable/free-but-unlicensed data BLOCKED and present user-approved options. | DONE | NSE MCP ingestion/public redistribution marked BLOCKED; safe interactive personal-research use and written-licence path documented in `docs/NSE-MCP-SOURCE-ASSESSMENT.md`. |
 | R5 | Preserve existing saved notes, watchlists, journal entries, portfolios and screens across migration. | TODO | |
