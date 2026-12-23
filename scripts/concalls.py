@@ -49,6 +49,13 @@ def build_index(directory,library,today,upstream_rev):
             row['note']=path
             row['note_url']='https://github.com/'+UPSTREAM+'/blob/'+upstream_rev+'/'+urllib.parse.quote(path,safe='/')
             row['summary_provider']=UPSTREAM
+            model=x.get('model')
+            if isinstance(model,str) and re.fullmatch(r'[A-Za-z0-9._:/-]{1,100}',model):
+                row['note_model']=model
+            for source_key,target_key in (('unverified','note_unverified'),('metrics_unchecked','note_metrics_unchecked')):
+                values=x.get(source_key)
+                if isinstance(values,list):
+                    row[target_key]=[str(v)[:80] for v in values[:30] if isinstance(v,(str,int,float))]
         by_period=mapped.setdefault(sym,{})
         old=by_period.get(period)
         if not old or old['date']<row['date'] or (old['date']==row['date'] and path):by_period[period]=row
