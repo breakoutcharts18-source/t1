@@ -172,7 +172,7 @@
       basis:'Not explicitly tagged',
       latestFY:baselinePeriodMeta.latestFY,
       yearCount:baselinePeriodMeta.periods.length,
-      flaggedYears:0,
+      flaggedYears:null,
       license:'Provider terms not independently verified',
       qualityNote:'Embedded baseline source terms and reporting basis are not independently verified.',
     } : null;
