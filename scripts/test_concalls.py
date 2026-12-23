@@ -5,7 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 from call_reader import objective,interpret,period_end
-from concalls import build_index,write_json_atomic,UPSTREAM
+from concalls import build_index,write_json_atomic,UPSTREAM,external_only_snapshot
 DAY='2026-08-09'
 TARGET="We expect consolidated revenue to grow 15% to 18% YoY in Q2 FY27."
 class Tests(unittest.TestCase):
@@ -55,6 +55,19 @@ class Tests(unittest.TestCase):
                 many[k]={'code':'555555','id':k,'date':date,'quarter':quarter,'pdf':fn}
         history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1),'a'*40)
         self.assertEqual(len(history['TEST']),12)
+    def test_retained_external_index_keeps_pinned_summary_links_without_ai_reports(self):
+        rev='a'*40
+        prior={'rev':rev,'companies':{'TEST':[{
+            'period':'Q1 FY27','note':'summaries/Banks/Test Ltd - Q1 FY27.md',
+            'report':{'ai':{'summary':'must be removed'}},'retry':'2026-12-25'
+        }]}}
+        retained=external_only_snapshot(prior)
+        item=retained['companies']['TEST'][0]
+        self.assertEqual(item['note_url'],'https://github.com/'+UPSTREAM+'/blob/'+rev+'/summaries/Banks/Test%20Ltd%20-%20Q1%20FY27.md')
+        self.assertNotIn('report',item)
+        self.assertNotIn('retry',item)
+        self.assertEqual(retained['ai_status']['status'],'not_used')
+        self.assertEqual(retained['coverage']['published_summary_links'],1)
     def test_external_provider_mode_is_explicit(self):
         source=Path(__file__).with_name('concalls.py').read_text()
         self.assertIn("'summary_mode':'external_published_only'",source)
