@@ -1,6 +1,6 @@
 'use strict';
 function norm(value) {
-  return String(value || '').trim().toUpperCase().replace(/\\.(NS|BO)$/i, '');
+  return String(value || '').trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
 }
 function classifyCommonEquity(active, securityMaster) {
   if (securityMaster?.schema !== 't1-nse-security-master-v1' || !Array.isArray(securityMaster.securities)) {
