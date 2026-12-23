@@ -188,8 +188,9 @@
       <div id="scrBody">${renderLoading('Loading universe', 'Preparing company ratios, quarterly growth, and daily picker signals.')}</div>
     `;
     host.querySelectorAll('[data-screen-mode]').forEach(b=>b.addEventListener('click',()=>{screenMode=b.dataset.screenMode;host.querySelectorAll('[data-screen-mode]').forEach(x=>x.classList.toggle('active',x.dataset.screenMode===screenMode));if(screenMode==='scan')paintScan(host);else buildUniverseRows().then(uni=>paint(host,uni));}));
+    if(screenMode==='scan'){await paintScan(host);return;}
     const uni = await buildUniverseRows();
-    if(screenMode==='scan')await paintScan(host);else paint(host, uni);
+    paint(host, uni);
   }
 
   async function paintScan(host) {
