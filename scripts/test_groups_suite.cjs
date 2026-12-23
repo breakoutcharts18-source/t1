@@ -94,6 +94,18 @@ assert.equal(full.groups.length, 2);
 assert.equal(full.groups[0].name, 'Alpha');
 assert.equal(full.groups[0].rank, 1);
 assert.equal(full.groups[1].name, 'Beta');
+
+// Archived point-in-time membership must constrain historical RS participants.
+const latestSession = seriesMap.A1.at(-1)[0];
+const pitr = G.computeFullGroups(active, seriesMap, mc, { sectors: [], groups: [], subIndustries: [], map: {} }, {
+  minMembers: 1,
+  universeByDate: new Map([[latestSession, new Set(['A1'])]]),
+});
+assert.equal(pitr.historicalUniverse.availableSessions, 1);
+assert.equal(pitr.historicalUniverse.sampledSessions > 1, true);
+const alphaAtLatest = pitr.groups.find(g => g.name === 'Alpha').history.find(h => h.date === latestSession);
+assert.equal(alphaAtLatest.numStocks, 1, 'Historical group RS must use archived constituents for that date');
+
 assert(full.rrgGroups.length === 2, 'Both groups should produce RRG series');
 assert(full.sectors.length === 2, 'Both sectors should be ranked');
 for (const sector of full.sectors) {
