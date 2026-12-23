@@ -22,7 +22,7 @@
     const pushEv = ev => {
       const symbol = typeof ev?.symbol === 'string' ? ev.symbol.trim().toUpperCase() : '';
       const date = typeof ev?.date === 'string' ? ev.date.trim().slice(0, 10) : '';
-      if (!symbol || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00Z'))) return;
+      if (!symbol || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00Z'))) return;
       const normalized = { ...ev, symbol, date, tags: Array.isArray(ev.tags) ? ev.tags : [],
         summary: String(ev.summary || ''), title: String(ev.title || ''), url: String(ev.url || '') };
       const urlKey = normalized.url ? normalized.url.replace('nsearchives.nseindia.in/', 'nsearchives.nseindia.com/') : '';
