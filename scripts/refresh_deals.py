@@ -96,8 +96,9 @@ def parse_bse_rows(records, kind, trade_date):
 
 def fetch_bse_today():
  """Use the open-source bseindia wrapper for BSE's published daily tables."""
- import bseindia
- from bseindia import equity
+ import importlib
+ importlib.import_module("bseindia")
+ equity=importlib.import_module("bseindia.equity")
  today=dt.date.today().isoformat()
  rows=[]
  errors=[]
@@ -109,7 +110,7 @@ def fetch_bse_today():
    if records and not parsed: errors.append(kind+": unexpected BSE columns or invalid rows")
    rows.extend(parsed)
   except Exception as exc:
-   errors.append(kind+": "+type(exc).__name__)
+   errors.append(kind+": "+type(exc).__name__+": "+str(exc)[:240])
  return today,rows,errors
 
 def main(argv):

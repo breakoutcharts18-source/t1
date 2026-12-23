@@ -255,7 +255,14 @@ jobs:
 
       - name: Install public BSE deal adapter
         run: |
-          python3 -m pip install --disable-pip-version-check bseindia==1.1 || echo '::warning::BSE adapter install unavailable.'
+          python3 -m pip install --disable-pip-version-check bseindia==1.1 html5lib || echo '::warning::BSE adapter install unavailable.'
+          python3 - <<'PY' || echo '::warning::BSE adapter import smoke test failed; feed health will show unavailable.'
+          import importlib, bseindia
+          equity = importlib.import_module("bseindia.equity")
+          required = ("bulk_deal_as_on_today", "block_deal_as_on_today")
+          assert all(callable(getattr(equity, name, None)) for name in required)
+          print("BSE adapter import verified:", getattr(bseindia, "__version__", "unknown"))
+          PY
           python3 -m pip install --disable-pip-version-check nselib || echo '::warning::nselib fallback unavailable; direct NSE endpoint remains active.'
       - name: Restore prior daily FII DII history
         shell: bash
