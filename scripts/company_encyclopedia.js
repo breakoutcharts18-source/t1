@@ -379,7 +379,7 @@
       ? 'Data attribution: PhdSatyam/Phddata · CC BY 4.0. Extracted from issuer annual reports; underlying reports remain the issuers’ property.'
       : 'Source attribution and reuse terms must be checked against the source record.';
     return '<details class="encSection"><summary><span>Full annual statements · '+safe(record.basis)+' · '+years.length+' years</span></summary>'+
-      '<div class="encBody">'+groups+'<p class="encMeta">₹ crore unless the source item is per-share. Missing cells remain blank; ${flaggedCount} flagged company-years are excluded. The provider reports ~7% of company-years flagged; earlier bank years and unit scaling need extra care. Values are third-party extracted data, not exchange-verified. '+safe(attribution)+' '+link(record.sourceUrl||record.source,'Open source dataset')+
+      '<div class="encBody">'+groups+'<p class="encMeta">₹ crore unless the source item is per-share. Missing cells remain blank; '+flaggedCount+' flagged company-years are excluded. The provider reports ~7% of company-years flagged; earlier bank years and unit scaling need extra care. Values are third-party extracted data, not exchange-verified. '+safe(attribution)+' '+link(record.sourceUrl||record.source,'Open source dataset')+
       (record.license==='CC BY 4.0'?' · '+link('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0 licence'):'')+
       '</p></div></details>';
   }
