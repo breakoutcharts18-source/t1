@@ -68,6 +68,7 @@ jobs:
       - run: node scripts/test_upgrade.cjs
       - run: node scripts/test_genesis.cjs
       - run: node scripts/test_groups_suite.cjs
+      - run: node scripts/test_stock_screener_groups_merge.cjs
       - run: node scripts/test_swing_lab.cjs
       - name: Verify aggregate reports contain no raw price or secret leak
         run: |
