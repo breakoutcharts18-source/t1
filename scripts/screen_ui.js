@@ -286,7 +286,7 @@
     if(!clock.canSave||!metrics.some(x=>finite(x.rs)&&!x.stale))return;
     automatic=archive('auto');
     if(automatic.some(x=>x.date===latest)||storageWarning)return;
-    const frozen=S.freeze(S.rank(withFundamentals(metrics),latest,read('rules')),latest,view.state,source,clock.stamp);
+    const frozen=S.freeze(S.rank(withFundamentals(metrics),read('rules')),latest,view.state,source,clock.stamp);
     const next=[frozen,...automatic];
     if(!storageWarning&&write('auto',next))automatic=next;
   }
