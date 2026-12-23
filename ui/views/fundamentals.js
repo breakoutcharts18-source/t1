@@ -42,7 +42,7 @@
     for (const [, cols] of rows) {
       if (cols && typeof cols === 'object') Object.keys(cols).forEach(k => periodSet.add(k));
     }
-    const periods = [...periodSet];
+    const periods = [...periodSet].sort((a,b)=>String(b).localeCompare(String(a)));
     if (!periods.length) return '';
     return `<div class="table-wrap"><table class="table">
       <thead><tr><th>Line Item</th>${periods.map(p => `<th class="num">${esc(p)}</th>`).join('')}</tr></thead>
@@ -51,7 +51,8 @@
           <td><strong>${esc(label)}</strong></td>
           ${periods.map(p => {
             const v = cols?.[p];
-            return `<td class="num">${Number.isFinite(Number(v)) ? fmtNum(v, Number(v) % 1 === 0 ? 0 : 2) : '—'}</td>`;
+            const n = v === null || v === undefined || v === '' ? NaN : Number(v);
+            return `<td class="num">${Number.isFinite(n) ? fmtNum(n, n % 1 === 0 ? 0 : 2) : '—'}</td>`;
           }).join('')}
         </tr>`).join('')}
       </tbody>
@@ -64,7 +65,7 @@
     const entries = Object.entries(map);
     return {
       labels: entries.map(([k]) => k),
-      values: entries.map(([, v]) => Number.isFinite(Number(v)) ? Number(v) : NaN),
+      values: entries.map(([, v]) => v === null || v === undefined || v === '' ? NaN : (Number.isFinite(Number(v)) ? Number(v) : NaN)),
     };
   }
 
@@ -122,7 +123,7 @@
         { label: 'Reporting basis', value: b.basisLabel },
         { label: 'Baseline date', value: b.mcDate || 'Not available' },
         { label: 'Live XBRL', value: b.liveFundOk ? 'Loaded' : 'Not published locally' },
-        { label: 'Annual statements', value: b.statements ? 'Available (mcFull.s)' : 'Not available' },
+        { label: 'Annual statements', value: b.statementMeta ? `${b.statementMeta.sourceLabel} · ${b.statementMeta.latestFY || 'period unavailable'}` : (b.statements ? 'Embedded baseline · source basis not verified' : 'Not available') },
       ])}
 
       <div class="subtabs" role="tablist" aria-label="Fundamentals sections">
@@ -289,7 +290,7 @@
       if (!b.statements) {
         body.innerHTML = renderEmpty(
           'Annual statements not available',
-          `Full multi-year Annual P&L, Balance Sheet, and Cash Flow are embedded for 88 companies in the current baseline export (${b.mcDate}). ${b.symbol} is not in that subset — check official filings under Docs & Concalls.`
+          `No annual statement record was validated for ${b.symbol} in PhdSatyam/Phddata or the embedded baseline. Coverage is provider-dependent; check official issuer filings under Docs & Concalls.`
         );
         return;
       }
@@ -299,9 +300,11 @@
         ['Cash flow', 'Cash Flow Statement'],
         ['Ratios', 'Historical Ratios'],
       ];
-      body.innerHTML = `<div class="stack">${sections.map(([k, title]) => {
+      const meta = b.statementMeta;
+      const sourceNote = meta ? `<p class="card-meta">Source: ${esc(meta.sourceLabel || meta.source)} · ${esc(meta.basis)} · ${esc(meta.yearCount)} unflagged years · ${esc(meta.flaggedYears)} flagged years excluded. ${esc(meta.qualityNote || '')} <a href="${esc(meta.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open dataset ↗</a> · <a href="${esc(meta.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licence ↗</a></p>` : '';
+      body.innerHTML = `${sourceNote}<div class="stack">${sections.map(([k, title]) => {
         const html = statementTable(b.statements[k]);
-        return html ? `<div class="card"><div class="card-head"><h2 class="card-title">${esc(title)}</h2><span class="card-meta">Up to available years in mcFull.s</span></div>${html}</div>` : '';
+        return html ? `<div class="card"><div class="card-head"><h2 class="card-title">${esc(title)}</h2><span class="card-meta">${esc(meta?.latestFY || 'Available periods')} · ${esc(meta?.basis || 'Basis not tagged')}</span></div>${html}</div>` : '';
       }).join('')}</div>`;
       return;
     }
