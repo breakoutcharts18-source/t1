@@ -96,9 +96,15 @@ const snapshot={schema:1,version,source:input.source,provenance:{
 const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
 writeFileAtomic(path.join(outPath,'radar.json'),bytes);
+const unresolvedEvents=(input.adjustment_provenance?.unresolved_events||[]).map(e=>({
+ symbol:typeof e.symbol==='string'?e.symbol:null,exDate:e.ex_date||null,subject:e.subject||null,
+ kind:e.kind||null,factor:Number.isFinite(e.factor)?e.factor:null,reason:e.reason||null,
+ conflictWith:e.conflict_with?{kind:e.conflict_with.kind||null,factor:Number.isFinite(e.conflict_with.factor)?e.conflict_with.factor:null,
+  subject:e.conflict_with.subject||null,source:e.conflict_with.source||null}:null
+}));
 const adjustmentStatus={schema:1,version,latest,adjusted:input.adjusted,status:adjustmentGuard?.status||'not_checked',
  complete:adjustmentGuard?.complete??false,eventsApplied:adjustmentGuard?.applied??null,
  unresolvedEventCount:adjustmentGuard?.unresolvedCount??null,unresolvedSymbols:adjustmentGuard?.unresolvedSymbols||[],
- excludedSymbols,generatedAt:new Date().toISOString()};
+ excludedSymbols,unresolvedEvents,generatedAt:new Date().toISOString()};
 writeFileAtomic(path.join(outPath,'adjustment-status.json'),JSON.stringify(adjustmentStatus));
 console.log('Built validated radar: '+eligibleMetrics.length+' eligible / '+metrics.length+' total symbols, '+latest+'; '+Buffer.byteLength(bytes)+' bytes');
