@@ -464,6 +464,7 @@
         'nseindia.com', 'www.nseindia.com', 'nsearchives.nseindia.com',
         'bseindia.com', 'www.bseindia.com',
         'www.screener.in', 'screener.in',
+        'github.com', 'www.github.com',
         'www.divislabs.com', 'www.rossari.com',
       ];
       if (allowed.includes(host) || host.endsWith('.nseindia.com') || host.endsWith('.bseindia.com')) {
