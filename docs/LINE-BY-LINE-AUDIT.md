@@ -9,7 +9,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 ### `ui/core/data_adapter.js`
 - Added direct per-symbol fetch from `PhdSatyam/Phddata` (CC BY 4.0).
 - Validates symbol identity, year type/range/uniqueness, basis, and array length before mapping fields.
-- Chooses the basis with the latest valid year; consolidated wins a tie. Standalone and consolidated are never mixed.
+- Chooses the source with the latest fiscal year; the licensed Phd dataset wins a tie against the embedded baseline. Within Phd data, the latest basis wins and consolidated wins a tie. Standalone and consolidated are never mixed.
 - Excludes provider-flagged years, preserves nulls, and returns source URL, licence, basis, latest FY, flagged-year count and provider quality note.
 - Uses a 12-second timeout, `credentials: omit`, `cache: no-cache`, per-symbol in-flight deduplication and successful-result session cache. Failed fetches are not cached permanently.
 - Keeps the embedded MCapital statement data only as fallback and labels its basis/terms as unverified.
@@ -56,7 +56,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 
 ## Tests added
 
-- `scripts/test_fundamentals_sources.cjs`: symbol/schema checks, basis selection, flagged-year exclusion, null preservation, malformed array rejection, attribution, MR20 absence and null-safe rendering in Market/Groups/Screener.
+- `scripts/test_fundamentals_sources.cjs`: symbol/schema checks, basis and source precedence, flagged-year exclusion, null preservation, malformed array rejection, attribution, MR20 absence and null-safe rendering in Market/Groups/Screener.
 - `scripts/test_refresh_live_data.py`: raw GitHub path allowlist, redirect blocking and source-rights metadata.
 - `scripts/test_ai_research.py`: transcript PDF redirect blocking.
 - `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py` and `scripts/test_adjust_eod.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
