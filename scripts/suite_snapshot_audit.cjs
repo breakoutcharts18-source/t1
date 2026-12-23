@@ -28,6 +28,8 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   assert.ok(!scan.rows.some(x=>etfSymbols.has(x.symbol)),'ETF leaked into Scanner');
   assert.equal(breadth?.source?.assetUniverse?.securityMasterAsOf,latest,'Breadth did not use the dated security master');
   assert.equal(scan?.assetUniverse?.securityMasterAsOf,latest,'Scanner did not use the dated security master');
+  assert.equal(scan?.assetUniverse?.commonEquitySymbols,groups.assetUniverse.commonEquitySymbols,'Scanner common-equity universe mismatch');
+  assert.equal(breadth?.source?.assetUniverse?.excludedEtfSymbols,groups.assetUniverse.excludedEtfSymbols,'Breadth ETF exclusion count mismatch');
   assert.equal(groups?.historicalUniverse?.archiveLatestDate,latest,'Universe archive must include the current EOD session');
   assert.ok((groups?.historicalUniverse?.archivedSessionCount||0)>=1,'Point-in-time universe archive is empty');
   assert.equal(groups?.coverage?.archivedUniverseSessionsAvailable,groups?.historicalUniverse?.availableSessions,'Archived universe coverage diagnostics mismatch');
