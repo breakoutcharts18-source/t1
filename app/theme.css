@@ -176,7 +176,7 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
 .t1-research-open{display:none;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--bc-line);border-radius:8px;background:var(--bc-surface);color:var(--bc-ink);font-size:11px}
 .workspace.t1-right-collapsed{grid-template-columns:260px minmax(0,1fr) 0!important}
 .workspace.t1-right-collapsed .panel.right{display:none!important}
-.workspace.t1-right-collapsed #t1RightOpen{display:inline-flex}
+.workspace.t1-right-collapsed #t1RightOpen,.workspace.bc-hide-right #t1RightOpen{display:inline-flex}
 .panel.right{position:relative;min-width:0;width:100%!important;max-width:none!important}
 #t1RightResize{position:absolute;left:-4px;top:0;bottom:0;width:8px;z-index:12;cursor:col-resize;touch-action:none}
 #t1RightResize:hover,#t1RightResize:active{background:var(--bc-accent);opacity:.65}
