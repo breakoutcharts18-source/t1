@@ -12,5 +12,7 @@ assert(alerts.includes('Missing numeric threshold'),'saved alerts with blank num
 assert(alerts.includes('Enter a valid numeric threshold'),'new threshold alerts must validate numeric input');
 assert(alerts.includes('sortNumber(b.score)'),'missing alert scores must not be coerced to zero');
 assert(alerts.includes('50 DMA breadth unavailable'),'missing breadth must not render as zero percent');
+assert(alerts.includes('ind.adx.adx >= (th ?? 25)'),'no-value ADX alerts must retain their documented default');
+assert(alerts.includes('ind.extSma50Atr >= (th ?? 3.5)'),'no-value ATR alerts must retain their documented default');
 assert(hub.includes('bc-event'),'research timeline event markup');
 console.log('Minimal Markets, Groups/RRG/Matrix and Alerts UI regression checks passed.');
