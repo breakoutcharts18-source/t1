@@ -5,6 +5,7 @@ const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const chart = read('chart.js');
 const terminal = read('chart_terminal.js');
 const calls = read('call_panels.js');
+const finance = read('research_panels.js');
 for (const token of ['xReplay', 'function replayDialog', 'window.T1ChartDesk', 'exitReplay', 'getDailyBars']) {
   assert(chart.includes(token), 'Chart replay missing ' + token);
 }
@@ -12,6 +13,8 @@ for (const token of ['t1ChartSector','t1ChartStats','t1RightResize','researchCon
   assert(terminal.includes(token), 'Chart terminal integration missing ' + token);
 }
 assert(calls.includes('window.renderConcallPanel'), 'Source-linked concall panel is not exposed to the chart terminal');
+assert(finance.includes('Promoter pledge') && finance.includes('Recent announcements & exchange filings'), 'Financial research panel is missing pledge or announcement coverage');
+assert(finance.includes('NSE company announcements') && finance.includes('NSE shareholding-pattern filings'), 'Financial research panel is missing official source links');
 assert(terminal.includes('Sizing formula is not defined'), 'Quantity must remain unavailable until the sizing rule is specified');
 assert(chart.includes('getDailyBars(){return (data[selected]||[])'), 'Daily OHLC accessor missing');
 assert(terminal.includes("['5D range'"), 'Five-session range statistic missing');
