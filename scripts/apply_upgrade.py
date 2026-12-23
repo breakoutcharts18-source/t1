@@ -54,6 +54,6 @@ def install(html):
         for name in ASSETS_JS
     )
     terminal_js = (app / 'shell.js').read_text(encoding='utf-8')
-    terminal = '' if 'id="t1TerminalShell"' in html else f'<script id="t1TerminalShell">\\n{terminal_js}\\n</script>'
+    terminal = '' if 'id="t1TerminalShell"' in html else f'<script id="t1TerminalShell">\n{terminal_js}\n</script>'
     html = html.replace('</body></html>', scripts + terminal + '</body></html>', 1)
     return html
