@@ -42,6 +42,7 @@
     if (baseTypes.has(a.type)) return BC.evaluateAlert(a, snap.metricsMap, sMap);
     const m = snap.metricsMap.get(a.symbol);
     if (!m) return { triggered: false, note: 'Symbol not in loaded tape' };
+    if (m.excluded) return { triggered: false, note: 'Excluded: unresolved corporate action' };
     if (a.watchOnly && !snap.watchlist.has(a.symbol)) return { triggered: false, note: 'Not in watchlist' };
     const I = window.BCIntel;
     const ind = I?.indicatorSnapshot ? I.indicatorSnapshot(snap.series(a.symbol)) : null;
