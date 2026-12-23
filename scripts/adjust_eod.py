@@ -159,6 +159,24 @@ def adjust(payload, records):
     }
     return result
 
+def unresolved_diagnostics(events):
+    """Return deterministic reason/kind counts and a small auditable sample."""
+    counts = {}
+    for event in events:
+        key = (event.get("kind") or "unknown", event.get("reason") or "unspecified")
+        counts[key] = counts.get(key, 0) + 1
+    summary = [
+        {"kind": kind, "reason": reason, "count": count}
+        for (kind, reason), count in sorted(counts.items())
+    ]
+    samples = [
+        {"symbol": e.get("symbol"), "ex_date": e.get("ex_date"),
+         "kind": e.get("kind"), "subject": e.get("subject"),
+         "reason": e.get("reason")}
+        for e in events[:12]
+    ]
+    return {"summary": summary, "samples": samples}
+
 def main():
     if len(sys.argv) != 3: raise SystemExit("Usage: adjust_eod.py <canonical-eod.json> <output.json>")
     source, target = sys.argv[1:]
@@ -181,5 +199,8 @@ def main():
           result["adjustment_provenance"]["events_applied"], "applied;",
           len(result["adjustment_provenance"]["unresolved_events"]), "unresolved;",
           "transport=" + transport)
+    diagnostics = unresolved_diagnostics(result["adjustment_provenance"]["unresolved_events"])
+    print("Corporate-action unresolved breakdown:", json.dumps(diagnostics["summary"], ensure_ascii=False, sort_keys=True))
+    print("Corporate-action unresolved samples:", json.dumps(diagnostics["samples"], ensure_ascii=False, sort_keys=True))
 
 if __name__ == "__main__": main()
