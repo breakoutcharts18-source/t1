@@ -33,10 +33,10 @@ const open=el('button','FII & DII ownership');open.id='fiiOpen';open.type='butto
 const d=el('dialog');d.id='fiiDialog';d.setAttribute('aria-label','Quarterly institutional ownership');document.body.append(d);
 const top=el('div',undefined,'fiiHead'),close=el('button','Close');
 top.append(el('h2','Quarterly ownership'),close);close.onclick=()=>d.close();
-const controls=el('div',undefined,'fiiControls'),note=el('p',undefined,'fiiNote'),status=el('p',undefined,'fiiNote');
+const dailyBox=el('section',undefined,'fiiDaily'),controls=el('div',undefined,'fiiControls'),note=el('p',undefined,'fiiNote'),status=el('p',undefined,'fiiNote');
 const scroll=el('div',undefined,'fiiScroll'),detail=el('div',undefined,'fiiDetail'),more=el('button','Show more');
 status.setAttribute('role','status');detail.hidden=true;
-d.append(top,note,controls,status,scroll,detail);
+d.append(top,dailyBox,note,controls,status,scroll,detail);
 const search=el('input');search.placeholder='Search stock';search.setAttribute('aria-label','Search stock');
 const side=el('select');side.setAttribute('aria-label','Ownership change');
 for(const [key,text] of [['up','FII increased'],['both','FII and DII increased'],['down','FII decreased'],['all','All stocks']])side.add(new Option(text,key));
@@ -93,6 +93,20 @@ function render(){
 }
 side.onchange=search.oninput=()=>{limit=100;render()};
 more.onclick=()=>{limit+=100;render()};
+async function loadDailyFlows(){
+  dailyBox.replaceChildren(el('h3','Daily cash-market activity'));
+  try{
+    const response=await fetch('./data/fii-dii-activity.json',{cache:'no-store'});
+    if(!response.ok)throw new Error('HTTP '+response.status);
+    const payload=await response.json();
+    const history=Array.isArray(payload.rows)?payload.rows:[];
+    if(!history.length){dailyBox.append(el('p','Daily NSE FII/DII cash activity is not available yet.','fiiNote'));return;}
+    const latest=history[0];
+    dailyBox.append(el('p','NSE · '+latest.date+' · ₹ crore · '+history.length+' sessions retained','fiiNote'));
+    dailyBox.append(table(['Date','FII net','DII net','FII buy','FII sell','DII buy','DII sell'],
+      history.slice(0,10).map(x=>[x.date,colored(x.fii_net_cr),colored(x.dii_net_cr),number(x.fii_buy_cr,1),number(x.fii_sell_cr,1),number(x.dii_buy_cr,1),number(x.dii_sell_cr,1)])));
+  }catch(error){dailyBox.append(el('p','Daily FII/DII cash activity unavailable. '+(error.message||''),'fiiNote'));}
+}
 async function refresh(){
   const id=++request;
   const live=await window.filingDesk?.comparison().catch(()=>null);
@@ -126,7 +140,7 @@ open.onclick=()=>{
   if(d.open)return;
   side.value='up';search.value='';limit=100;
   controls.hidden=detail.hidden=true;more.remove();scroll.replaceChildren();note.replaceChildren();
-  status.textContent='Checking quarterly filings…';d.showModal();refresh();
+  status.textContent='Checking quarterly filings…';d.showModal();loadDailyFlows();refresh();
 };
 // Do not discard prior local imports. Keep the archive separate from filing data.
 try{
