@@ -50,6 +50,17 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Bumped the shell cache to v15 and precaches `v2.html`.
 - HTML, JSON and app JS/MJS/CSS are network-first with cache fallback; only icons, manifest and other static assets remain stale-while-revalidate. This prevents unversioned UI modules from staying stale after deployment.
 
+### `scripts/alerts_briefing.js`
+- Numeric alert types reject blank/non-finite thresholds both when saved and when evaluated; no-value alert types retain their documented defaults.
+- Missing score/RS values sort last instead of being coerced to zero. Missing 50-DMA breadth renders as unavailable rather than 0%; event tags and high/low counts are null-safe.
+
+### `scripts/research_hub.js`
+- Timeline event dates are normalized to strict valid ISO calendar dates before sorting/filtering.
+- Missing peer RS sorts last. Quarterly revenue/PAT charts scale only from observed finite values and omit missing bars; tables preserve missing values as unavailable.
+
+### `scripts/upgrade_core.js`
+- Shared numeric validity uses `Number.isFinite` directly, so null and numeric strings are not silently coerced to zero. Base alert evaluation inherits that strict behavior.
+
 ### FII/DII, ownership, EOD, deals and security-master pipelines
 - `scripts/refresh_fii_dii.py`: validates the Hugging Face rows API host and response size; historical backfill is attributed to the CC BY 4.0 dataset, while the latest session remains NSE/nselib.
 - `scripts/refresh_ownership_history.py`: allowlists the exact raw GitHub archive URL, blocks redirects, and emits CC0-1.0 data / MIT code attribution. Official NSE XBRL rows retain precedence.
@@ -73,7 +84,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 
 1. Wait for and inspect the latest GitHub Actions run; the new tests have been added but their result is not yet verified.
 2. Confirm redistribution/data rights for the existing NSE Fundamentals Desk and EkDost mirrors and the concall discovery catalogue. Their repositories did not expose a data licence in this review; the feeds are explicitly labelled unverified.
-3. Continue the same line-by-line review for group/RRG, market health, screener, alert engines and the legacy `index.html` pipeline; `sw.js` has been reviewed. Source-by-source resolution of the remaining corporate-action events against official disclosures is still outstanding.
+3. Continue the same line-by-line review for group/RRG, market health, screener and the legacy `index.html` pipeline; `sw.js`, Alerts and Research Hub have been reviewed. Source-by-source resolution of the remaining corporate-action events against official disclosures is still outstanding.
 4. NSE MCP remains blocked for public caching/display pending written permission; see `docs/NSE-MCP-SOURCE-ASSESSMENT.md`.
 5. CI #536 passed Python compilation but failed two `test_adjust_eod.py` assertions because the fixtures placed event ex-dates after the latest EOD session; the engine correctly treated those as future events. The fixtures were corrected. CI #571 then passed Python compilation, ingestion tests, EOD/ownership/deal/security-master tests, concall/AI tests and UI syntax checks, but failed `test_fundamentals_sources.cjs` because three assertions referenced `adapter`/`ui` before declaration. Those assertions were moved below initialization on the latest head. The new EOD adjustment guard, per-symbol exclusions and null-volume tests were added after #571; no run has verified the current latest head. Remaining steps in #571 were skipped after the static test failure.
 
