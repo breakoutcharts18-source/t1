@@ -16,7 +16,7 @@ T1's NSE-backed adjusted/raw EOD history, dated exchange filings, XBRL, sharehol
 | 1 | StockBee-style India Breadth | Fixed INR eligibility, ±4% movers, 5D/10D ratios, 20-session ±25/±50%, 34-session ±13%, 65-session +25%, T2108, 52-week H/L, ATR extension, dated history and CSV | Merged; production build pending |
 | 2 | India Scan | Minervini technical template, CANSLIM technical proxy, 252-session volume breakthrough, setup proxies and custom technical filters | Implemented in PR #4; CI pending |
 | 3 | Groups, RRG and Matrix | Canonical seven-horizon RS reused for historical ranks; exact-session alignment; rank checkpoints; RRG methodology and Matrix coverage exposed | Implemented in `feat/groups-rrg-matrix-parity`; CI pending |
-| 4 | Market Health & Exposure | Explainable 0–100 regime score with component values, data dates and unavailable-input handling | Planned |
+| 4 | Market Health & Exposure | Explainable 0–100 breadth/sector-rotation score, qualitative exposure posture, component contributions, data dates and unavailable-input handling | Implemented in `feat/market-health-exposure`; CI pending |
 | 5 | Watchlists and Themes | Browser-local watchlists first; curated theme hierarchy, dated source links and transparent theme confidence | Planned |
 | 6 | Alerts and AI research | Deterministic rule alerts from dated snapshots; AI output grounded in retrieved filings/news and linked evidence | Planned |
 | 7 | Backtesting and operations | Point-in-time universes, no-lookahead replay, costs/slippage, benchmark comparison, job health and freshness dashboard | Planned |
@@ -46,6 +46,16 @@ The Groups snapshot now uses the same seven-horizon balanced relative-strength c
 The RRG transform retains the upstream documented temporal method: UTC Sunday-origin weekly buckets using the last observation in each week, 5-week EMA, 26-week trailing RS-Ratio z-score, 4-week ROC, 3-week EMA, 13-week trailing momentum z-score, and 80–120 display clamp. The snapshot publishes its formula revision, methodology, universe coverage and the historical-universe limitation.
 
 **Important limitation:** exact-session alignment fixes date drift, but historical group membership still replays today's available universe and taxonomy. It is not a point-in-time constituent backtest until T1 has dated constituent and taxonomy archives.
+
+
+
+## Market Health & Exposure implementation notes
+
+The India Market Health snapshot is deliberately a breadth-and-sector-rotation model. It combines the T1 breadth regime (60%), the share of sectors with balanced RS ≥60 (20%), and sector RRG rotation (20%). Missing components are excluded and the remaining weights are normalized; the snapshot publishes every component value, contribution, source date, coverage and formula revision. The qualitative exposure posture is a regime label only, not a target portfolio allocation.
+
+Benchmark 50/200-DMA trend, distribution-day history and India VIX are explicitly unavailable because validated dated index OHLCV/VIX series are not part of the canonical EOD input. They are not estimated from stock breadth or replaced with zero. Historical rows are breadth-only; the sector-rotation components are current-snapshot only. Confidence is therefore labelled limited until the missing official inputs are integrated.
+
+
 
 ## Release gates
 

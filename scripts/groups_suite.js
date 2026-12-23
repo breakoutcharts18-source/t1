@@ -10,7 +10,7 @@
   const ML = window.MLData;
 
   const state = {
-    view: 'table',            // 'table' | 'rrg' | 'matrix' | 'sectormap' | 'breadth'
+    view: 'table',            // 'table' | 'rrg' | 'matrix' | 'sectormap' | 'breadth' | 'scan' | 'health'
     moversPeriod: '1w',       // '1w' | '1m' | '3m' | '6m'
     rankMode: 'change',       // 'change' | 'prior'
     orderBy: 'rank',
@@ -52,6 +52,7 @@
   let _srv = { data: null, version: '', loading: false, failed: false };
   let _breadthSrv = { data: null, version: '', loading: false, failed: false };
   let _scanSrv = { data: null, version: '', loading: false, failed: false };
+  let _healthSrv = { data: null, version: '', loading: false, failed: false };
   const _chartCache = new Map();
   const _chartInFlight = new Set();
 
@@ -138,6 +139,25 @@
   }
 
 
+  function ensureServerHealth(snap) {
+    if (snap.isDemo || _healthSrv.loading || typeof fetch !== 'function') return;
+    const ver = remoteVer();
+    if (_healthSrv.data && (!ver || _healthSrv.version === ver)) return;
+    if (_healthSrv.failed && _healthSrv.version === ver) return;
+    _healthSrv.loading = true; _healthSrv.version = ver;
+    fetch('./eod/market-health.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.schema === 't1-market-health-v1' && j.latest && Array.isArray(j.components)) {
+          _healthSrv.data = j; _healthSrv.version = j.version || ver; _healthSrv.failed = false;
+          window.T1MarketHealthSnapshot = j;
+          window.dispatchEvent(new CustomEvent('t1-market-health-ready', { detail: { latest: j.latest, revision: j.revision } }));
+          const hv = document.getElementById('hubView');
+          if (hv && window.BCHub?.current?.() === 'groups' && state.view === 'health') render(hv);
+        } else _healthSrv.failed = true;
+      }).catch(() => { _healthSrv.failed = true; }).finally(() => { _healthSrv.loading = false; });
+  }
+
   function ensureServerScan(snap) {
     if (snap.isDemo || _scanSrv.loading || typeof fetch !== 'function') return;
     const ver = remoteVer();
@@ -155,6 +175,26 @@
           if (hv && window.BCHub?.current?.() === 'groups' && state.view === 'scan') render(hv);
         } else _scanSrv.failed = true;
       }).catch(() => { _scanSrv.failed = true; }).finally(() => { _scanSrv.loading = false; });
+  }
+
+  function renderMarketHealthView() {
+    const p = _healthSrv.data || window.T1MarketHealthSnapshot;
+    if (!p) return '<div class="bc-empty">Market Health snapshot is loading. If it remains unavailable, check the latest EOD build.</div>';
+    const score = BC.finite(p.healthScore) ? p.healthScore.toFixed(0) : '—';
+    const components = (p.components || []).map(x => '<tr><td><strong>' + BC.esc(x.label) + '</strong><div class="bc-panel-meta">' + BC.esc(x.source || '') + '</div></td><td class="num">' + (BC.finite(x.value) ? x.value.toFixed(1) + ' / 100' : 'Unavailable') + '</td><td class="num">' + (BC.finite(x.contribution) ? x.contribution.toFixed(1) : '—') + '</td><td>' + BC.esc(x.sourceDate || '—') + '</td></tr>').join('');
+    const missing = (p.unavailableInputs || []).map(x => '<li><strong>' + BC.esc(x.label) + '</strong> — ' + BC.esc(x.reason) + '</li>').join('');
+    const history = (p.history || []).slice(-15).reverse().map(x => '<tr><td>' + BC.esc(x.date) + '</td><td class="num">' + (BC.finite(x.score) ? x.score.toFixed(0) : '—') + '</td><td>' + BC.esc(x.stance || '—') + '</td><td>' + BC.esc(x.method || '') + '</td></tr>').join('');
+    return '<section class="bc-section">' +
+      '<div class="bc-section-head"><div><div class="bc-eyebrow">INDIA MARKET REGIME · ' + BC.esc(p.latest) + ' · ' + BC.esc(p.revision) + '</div><h2>Market Health &amp; Exposure</h2><p class="bc-panel-meta">A transparent breadth-and-sector-rotation regime indicator. It does not generate a target portfolio allocation.</p></div></div>' +
+      '<div class="bc-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:14px 0">' +
+        '<div class="bc-panel"><div class="bc-eyebrow">MARKET HEALTH</div><div style="font-size:42px;font-weight:750;line-height:1.15">' + score + '<span style="font-size:14px;font-weight:500"> / 100</span></div><div class="bc-panel-meta">Weighted available inputs</div></div>' +
+        '<div class="bc-panel"><div class="bc-eyebrow">REGIME</div><h2 style="margin:8px 0">' + BC.esc(p.exposurePosture || 'Unavailable') + '</h2><div class="bc-panel-meta">Qualitative exposure bias: ' + BC.esc(p.exposureBias || 'Unavailable') + '</div></div>' +
+        '<div class="bc-panel"><div class="bc-eyebrow">CONFIDENCE</div><h2 style="margin:8px 0">' + BC.esc(p.confidence || '—') + '</h2><div class="bc-panel-meta">' + Math.round((p.coverage?.availableWeight || 0) * 100) + '% component-weight coverage · ' + (p.coverage?.sectorCount || 0) + ' sectors</div></div>' +
+      '</div>' +
+      '<div class="bc-panel" style="margin:12px 0"><div class="bc-panel-head"><h3>Score decomposition</h3><span class="bc-panel-meta">Contribution points after available-weight normalization</span></div><div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Component</th><th class="num">Score</th><th class="num">Contribution</th><th>As of</th></tr></thead><tbody>' + components + '</tbody></table></div></div>' +
+      '<div class="bc-panel" style="margin:12px 0"><div class="bc-panel-head"><h3>Unavailable inputs</h3><span class="bc-panel-meta">Not inferred or replaced with zero</span></div><ul>' + missing + '</ul><p class="bc-panel-meta">' + BC.esc(p.confidenceReason || '') + '</p></div>' +
+      '<div class="bc-panel" style="margin:12px 0"><div class="bc-panel-head"><h3>Historical breadth regime</h3><span class="bc-panel-meta">Breadth-only history; sector rotation is current-snapshot only</span></div><div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Date</th><th class="num">Score</th><th>Stance</th><th>Method</th></tr></thead><tbody>' + (history || '<tr><td colspan="4">No history available</td></tr>') + '</tbody></table></div></div>' +
+      '</section>';
   }
 
   function renderScanView() {
@@ -210,6 +250,7 @@
     ensureServerGroups(snap);
     ensureServerBreadth(snap);
     ensureServerScan(snap);
+    ensureServerHealth(snap);
     const ver = remoteVer();
     if (!snap.isDemo && _srv.data && (!ver || _srv.data.version === ver)) {
       return _srv.data;
@@ -1264,13 +1305,14 @@
       state.view === 'sectormap' ? renderSectorMapView(data, snap) :
       state.view === 'breadth' ? renderStockBeeBreadth(data) :
       state.view === 'scan' ? renderScanView() :
+      state.view === 'health' ? renderMarketHealthView() :
       renderTableView(data);
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">India Group Rankings · ${snap.isDemo ? 'Sample Universe' : BC.esc(data.latest || 'Loaded EOD')}</div>
-          <h1>Groups, RRG, Stock Matrix &amp; Sector Map</h1>
+          <h1>Groups, RRG, Stock Matrix &amp; Market Health</h1>
           <p class="bc-sub">${data.groups.length} industry groups · ${data.sectors.length} sectors · ${data.matrix?.stockCount || 0} active symbols · Taxonomy: ${G.getTaxonomy() ? 'india-deep.csv (27 sectors / 175 groups)' : 'loading / T1 fallback'}.</p>
         </div>
         <div class="bc-head-actions">
@@ -1285,6 +1327,7 @@
         <button type="button" class="${state.view === 'sectormap' ? 'active' : ''}" data-gview="sectormap">Sector Map</button>
         <button type="button" class="${state.view === 'breadth' ? 'active' : ''}" data-gview="breadth">Breadth</button>
         <button type="button" class="${state.view === 'scan' ? 'active' : ''}" data-gview="scan">Scan</button>
+        <button type="button" class="${state.view === 'health' ? 'active' : ''}" data-gview="health">Market Health</button>
       </div>
 
       ${body}
