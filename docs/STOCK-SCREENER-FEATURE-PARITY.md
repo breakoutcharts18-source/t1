@@ -1,0 +1,46 @@
+# T1 × Stock Screener feature parity
+
+This is a staged adaptation of the public Stock Screener workflows to T1's India-first, NSE-backed static research platform. It is not a wholesale copy of the upstream live application or its infrastructure.
+
+## Architecture boundary
+
+T1 remains a static GitHub Pages application with scheduled GitHub Actions builds. The upstream live app uses a server-backed React/FastAPI/PostgreSQL/Redis/Celery stack. Porting that runtime wholesale would introduce persistent user data, authentication, queues, hosting and operational dependencies that T1 does not currently have. Features that need persistence or background user jobs will first be delivered as read-only daily snapshots and browser-local controls; a server backend is a separate architecture decision.
+
+T1's NSE-backed adjusted/raw EOD history, dated exchange filings, XBRL, shareholding, bulk/block deals, concall evidence and source provenance remain canonical. Upstream software licensing does not establish rights to redistribute underlying third-party market data. The upstream daily-price release is therefore monitored for provenance/freshness only, not mirrored into public T1 data.
+
+## Delivery phases
+
+| Phase | Scope | Acceptance criteria | Status |
+|---|---|---|---|
+| 0 | Company reference and upstream release monitor | Source revision, SHA-256, freshness metadata; no unauthorized OHLCV mirroring | Merged in PR #2 |
+| 1 | StockBee-style India Breadth | Fixed INR eligibility, ±4% movers, 5D/10D ratios, 20-session ±25/±50%, 34-session ±13%, 65-session +25%, T2108, 52-week H/L, ATR extension, dated history and CSV | Implemented on feature branch; CI pending |
+| 2 | Scan | Minervini, CANSLIM, IPO, Volume Breakthrough, Setup Engine and custom filters; each field source/coverage visible; missing fundamentals never treated as zero | Planned |
+| 3 | Groups, RRG and Matrix | Existing T1 engines retained; parity checks for canonical RS, group history, RRG tails, sector rollups and matrix filters | Existing baseline; parity audit pending |
+| 4 | Market Health & Exposure | Explainable 0–100 regime score with component values, data dates and unavailable-input handling | Planned |
+| 5 | Watchlists and Themes | Browser-local watchlists first; curated theme hierarchy, dated source links and transparent theme confidence | Planned |
+| 6 | Alerts and AI research | Deterministic rule alerts from dated snapshots; AI output grounded in retrieved filings/news and linked evidence | Planned |
+| 7 | Backtesting and operations | Point-in-time universes, no-lookahead replay, costs/slippage, benchmark comparison, job health and freshness dashboard | Planned |
+
+## Breadth implementation notes
+
+`breadth_engine.js` is a pure deterministic calculation module. It uses adjusted OHLC for return/trend signals and raw close × volume for the local-currency liquidity gate:
+
+- 20-session average traded value ≥ ₹1,00,000
+- daily volume ≥ 15,000 shares
+- raw reference close ≥ ₹15
+
+The ratios are the sum of up-4% movers divided by down-4% movers, including the current session. Monthly ±25%/±50% signals additionally require the raw close exactly 20 sessions earlier to meet the ₹15 reference-price floor. A zero denominator yields `null`, not zero or infinity. The snapshot carries a formula revision, source EOD version, coverage and explicit methodology notes.
+
+**Historical-universe limitation:** T1 does not yet have a complete dated constituent archive for every past session, and its current NSE EQ-series feed does not yet separately exclude ETFs/non-common instruments. The first static build replays the current NSE EQ-series universe over available historical prices and labels that fact in the output. Those historical rows are useful context, but they are not a survivorship-bias-free breadth backtest. A future point-in-time constituent archive is required before using this history for historical strategy claims.
+
+The snapshot also includes a transparent T1 breadth-only 0–100 regime score: advance/decline (25%), T2108 (25%), 52-week high/low balance (20%), and 5-session/10-session ±4% participation (15% each). It is not presented as the upstream full Market Health & Exposure model because index trend, VIX and distribution-day inputs are not included.
+
+The engine does not claim exact upstream revision parity. It is a T1 India implementation of the documented StockBee-style indicator family; any formula differences, eligibility coverage and session-calendar differences must be validated before replacing existing breadth consumers.
+
+## Release gates
+
+1. Unit tests cover eligibility thresholds, zero denominators, insufficient history, raw/adjusted session alignment and formula revision.
+2. Snapshot date must equal the canonical radar EOD date.
+3. Build must fail rather than publish an empty or mismatched breadth snapshot.
+4. Existing Groups/RRG/Matrix, EOD, company research and filings tests remain green.
+5. No feature is described as live if it is only a daily static snapshot.

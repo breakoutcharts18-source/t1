@@ -47,6 +47,7 @@
 
   let _cache = { key: '', data: null };
   let _srv = { data: null, version: '', loading: false, failed: false };
+  let _breadthSrv = { data: null, version: '', loading: false, failed: false };
   const _chartCache = new Map();
   const _chartInFlight = new Set();
 
@@ -105,6 +106,33 @@
       .finally(() => { _srv.loading = false; });
   }
 
+
+  function ensureServerBreadth(snap) {
+    if (snap.isDemo || _breadthSrv.loading || typeof fetch !== 'function') return;
+    const ver = remoteVer();
+    if (_breadthSrv.data && (!ver || _breadthSrv.version === ver)) return;
+    if (_breadthSrv.failed && _breadthSrv.version === ver) return;
+    _breadthSrv.loading = true;
+    _breadthSrv.version = ver;
+    fetch('./eod/breadth.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.schema === 't1-india-breadth-v1' && Array.isArray(j.history)) {
+          _breadthSrv.data = j;
+          _breadthSrv.version = j.source?.eodVersion || ver;
+          _breadthSrv.failed = false;
+          window.T1BreadthServer = j;
+          window.dispatchEvent(new CustomEvent('t1-breadth-ready', { detail: { latest: j.latest, revision: j.revision } }));
+          const hv = document.getElementById('hubView');
+          if (hv && window.BCHub?.current?.() === 'groups' && state.view === 'breadth') render(hv);
+        } else {
+          _breadthSrv.failed = true;
+        }
+      })
+      .catch(() => { _breadthSrv.failed = true; })
+      .finally(() => { _breadthSrv.loading = false; });
+  }
+
   function ensureModalCharts(syms, host) {
     const ver = remoteVer() || _srv.version;
     if (!ver || typeof fetch !== 'function') return;
@@ -132,6 +160,7 @@
   function getData(snap) {
     G.ensureTaxonomy();
     ensureServerGroups(snap);
+    ensureServerBreadth(snap);
     const ver = remoteVer();
     if (!snap.isDemo && _srv.data && (!ver || _srv.data.version === ver)) {
       return _srv.data;
@@ -813,6 +842,65 @@
     </div>`;
   }
 
+
+  function renderStockBeeBreadth(data) {
+    const payload = _breadthSrv.data || window.T1BreadthServer;
+    if (!payload || !Array.isArray(payload.history) || !payload.history.length) {
+      return renderBreadthView(data);
+    }
+    const history = payload.history.slice().reverse();
+    const cur = history[0];
+    const fmt = (v, suffix='') => BC.finite(v) ? (Number(v).toFixed(1) + suffix) : '—';
+    const ratioTone = v => !BC.finite(v) ? 'muted' : v >= 1.5 ? 'bc-pos' : v < 0.7 ? 'bc-neg' : '';
+    const cards = [
+      ['Breadth Regime', cur.breadthRegime===null?'—':cur.breadthRegime + '/100', cur.breadthRegimeStance],
+      ['Advance / Decline', cur.advancing + ' / ' + cur.declining, 'Unchanged ' + cur.unchanged],
+      ['±4% Movers', '+' + cur.up4 + ' / −' + cur.down4, 'Liquid eligible ' + cur.liquidCount],
+      ['5D Up / Down', fmt(cur.ratio5, '×'), 'Trailing five sessions'],
+      ['10D Up / Down', fmt(cur.ratio10, '×'), 'Trailing ten sessions'],
+      ['T2108', fmt(cur.t2108, '%'), cur.aboveSma40 + ' above SMA 40'],
+      ['52W High / Low', cur.newHigh52 + ' / ' + cur.newLow52, 'Eligible ' + cur.highLowEligible],
+      ['10× ATR Extension', String(cur.atrExtension10x), 'Eligible ' + cur.atrEligible],
+      ['25% Month Movers', '+' + cur.up25Month + ' / −' + cur.down25Month, '20-session return · eligible ' + cur.monthlyEligibleCount],
+      ['50% Month Movers', '+' + cur.up50Month + ' / −' + cur.down50Month, '20-session return · eligible ' + cur.monthlyEligibleCount],
+      ['13% in 34 Sessions', '+' + cur.up13_34 + ' / −' + cur.down13_34, 'From 34-session low / high'],
+      ['25% Quarter Movers', '+' + cur.up25Quarter + ' / −' + cur.down25Quarter, '65-session return'],
+    ];
+    const rows = history.slice(0, 30);
+    return `
+      <section class="bc-panel">
+        <div class="bc-panel-head"><div><h2>India Market Breadth</h2>
+          <span class="bc-panel-meta">StockBee-style internal strength · ${BC.esc(cur.date)} · ${cur.universeCount} listed symbols / ${cur.liquidCount} liquid eligible</span>
+        </div><span class="bc-pill">${BC.esc(payload.revision)}</span></div>
+        <div class="bc-grid-even" style="grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:9px">
+          ${cards.map(([label,value,note])=>`<div class="bc-panel" style="padding:12px;min-width:0">
+            <div class="bc-panel-meta">${label}</div><div style="font-size:21px;font-weight:750;margin:5px 0" class="${label==='5D Up / Down'||label==='10D Up / Down'?ratioTone(label==='5D Up / Down'?cur.ratio5:cur.ratio10):''}">${value}</div>
+            <div class="bc-panel-meta">${note}</div></div>`).join('')}
+        </div>
+      </section>
+      <section class="bc-panel">
+        <div class="bc-panel-head"><div><h2>Breadth Recent History</h2>
+          <span class="bc-panel-meta">Latest 30 sessions · ratios include the current session</span></div>
+          <button type="button" class="bc-btn sm" id="t1BreadthCsv">Export CSV</button></div>
+        <div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Date</th><th class="num">Adv</th><th class="num">Dec</th><th class="num">Up 4%</th><th class="num">Down 4%</th><th class="num">5D</th><th class="num">10D</th><th class="num">T2108</th><th class="num">NH</th><th class="num">NL</th><th class="num">10× ATR</th></tr></thead>
+          <tbody>${rows.map(r=>`<tr><td>${BC.esc(r.date)}</td><td class="num bc-pos">${r.advancing}</td><td class="num bc-neg">${r.declining}</td><td class="num bc-pos">${r.up4}</td><td class="num bc-neg">${r.down4}</td><td class="num">${fmt(r.ratio5,'×')}</td><td class="num">${fmt(r.ratio10,'×')}</td><td class="num">${fmt(r.t2108,'%')}</td><td class="num bc-pos">${r.newHigh52}</td><td class="num bc-neg">${r.newLow52}</td><td class="num">${r.atrExtension10x}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </section>
+      <section class="bc-panel">
+        <div class="bc-panel-head"><div><h2>Breadth Regime Components</h2><span class="bc-panel-meta">T1 breadth-only composite · not the full Market Health &amp; Exposure model</span></div></div>
+        <div class="bc-grid-even">${(cur.breadthRegimeComponents||[]).map(x=>`<div class="bc-panel" style="padding:12px"><strong>${BC.esc(x.label)}</strong><div style="font-size:18px;font-weight:700;margin:5px 0">${fmt(x.value,'%')}</div><div class="bc-panel-meta">Weight ${(x.weight*100).toFixed(0)}% · contribution ${fmt(x.contribution,'')}</div></div>`).join('')}</div>
+      </section>
+      <section class="bc-panel">
+        <div class="bc-panel-head"><div><h2>Methodology &amp; Data Quality</h2><span class="bc-panel-meta">Local INR eligibility policy; raw prices for liquidity, adjusted prices for returns</span></div></div>
+        <div class="bc-grid-even">
+          <div class="bc-panel" style="padding:12px"><strong>StockBee eligibility</strong><p class="bc-panel-meta">20-session average daily traded value ≥ ₹1 lakh; daily volume ≥ 15,000 shares; raw close ≥ ₹15.</p></div>
+          <div class="bc-panel" style="padding:12px"><strong>Historical-universe caveat</strong><p class="bc-panel-meta">${BC.esc(payload.universe?.warning || 'Historical membership is not point-in-time verified.')}</p></div>
+          <div class="bc-panel" style="padding:12px"><strong>Source</strong><p class="bc-panel-meta">${BC.esc(payload.source?.provider || 'T1 NSE-backed EOD')} · ${BC.esc(payload.source?.adjustment || 'Adjustment status unavailable')}</p></div>
+        </div>
+      </section>`;
+  }
+
   /* ---------- 5. BREADTH ±4% GROUP ATTRIBUTION ---------- */
   function renderBreadthView(data) {
     const sessions = data.breadthAttr || [];
@@ -1125,7 +1213,7 @@
       state.view === 'rrg' ? renderRRGView(data) :
       state.view === 'matrix' ? renderMatrixView(data) :
       state.view === 'sectormap' ? renderSectorMapView(data, snap) :
-      state.view === 'breadth' ? renderBreadthView(data) :
+      state.view === 'breadth' ? renderStockBeeBreadth(data) :
       renderTableView(data);
 
     host.innerHTML = `<div class="bc-page">
@@ -1145,7 +1233,7 @@
         <button type="button" class="${state.view === 'rrg' ? 'active' : ''}" data-gview="rrg">RRG</button>
         <button type="button" class="${state.view === 'matrix' ? 'active' : ''}" data-gview="matrix">Matrix</button>
         <button type="button" class="${state.view === 'sectormap' ? 'active' : ''}" data-gview="sectormap">Sector Map</button>
-        <button type="button" class="${state.view === 'breadth' ? 'active' : ''}" data-gview="breadth">Breadth ±4%</button>
+        <button type="button" class="${state.view === 'breadth' ? 'active' : ''}" data-gview="breadth">Breadth</button>
       </div>
 
       ${body}
@@ -1174,6 +1262,15 @@
       );
       BC.downloadFile(`india-groups-${data.latest || 'sample'}.csv`, csv, 'text/csv');
       BC.toast('Group rankings CSV exported');
+    });
+
+    host.querySelector('#t1BreadthCsv')?.addEventListener('click', () => {
+      const p = _breadthSrv.data || window.T1BreadthServer;
+      if (!p?.history) return;
+      const keys = ['date','advancing','declining','unchanged','up4','down4','ratio5','ratio10','t2108','newHigh52','newLow52','atrExtension10x','up25Month','down25Month','up50Month','down50Month','up13_34','down13_34','up25Quarter','down25Quarter'];
+      const lines = [keys.join(','), ...p.history.slice().reverse().map(r => keys.map(k => r[k] ?? '').join(','))];
+      BC.downloadFile('t1-india-breadth-' + p.latest + '.csv', lines.join('\\n'), 'text/csv');
+      BC.toast('Breadth history CSV exported');
     });
 
     // RRG wiring
