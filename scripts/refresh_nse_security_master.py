@@ -124,7 +124,10 @@ def security_master_download_url(file_path: str, filename: str) -> str:
     parsed = urlsplit(base)
     # NSE may return a same-site report URL instead of an archive URL.
     # Restrict to exact NSE-controlled hosts; never suffix-match.
-    allowed_hosts = {"nsearchives.nseindia.com", "archives.nseindia.com", "www.nseindia.com"}
+    allowed_hosts = {
+        "nsearchives.nseindia.com", "archives.nseindia.com", "www.nseindia.com",
+        "nsearchives.nseindia.in", "archives.nseindia.in", "www.nseindia.in",
+    }
     if (parsed.scheme != "https" or parsed.hostname not in allowed_hosts or
             parsed.username or parsed.password or parsed.port not in (None, 443)):
         raise ValueError(f"NSE security-master download URL rejected (scheme={parsed.scheme!r}, host={parsed.hostname!r}, port={parsed.port!r})")
