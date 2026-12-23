@@ -663,6 +663,7 @@
       liveEventsTermsStatus: liveEv.ok ? String(liveEv.data?.source_terms_status || 'unverified') : 'Not available',
       concallOk: concallFeed.ok,
       concallStatus: concallFeed.ok ? concallFeed.data?.ai_status || null : null,
+      concallMeta: concallFeed.ok ? { upstream: String(concallFeed.data?.upstream || ''), revision: String(concallFeed.data?.rev || ''), noteLicenseStatus: String(concallFeed.data?.note_license_status || 'unverified') } : null,
       basisLabel,
       xMeta,
       ratios: mRow ? {
