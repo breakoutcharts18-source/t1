@@ -83,7 +83,7 @@
         ${sourceStrip([
           { label: 'Source', value: `mcFull.i (MCapital baseline ${base.mcDate})` },
           { label: 'Industries', value: fmtInt(rows.length) },
-          { label: 'A4 note', value: 'All 3 legacy group views preserved as sub-tabs' },
+          { label: 'A4 note', value: 'Industries, taxonomy, RS/RRG and Matrix' },
         ])}
         <div class="card">
           <div class="field" style="max-width:340px;margin-bottom:16px">
@@ -234,7 +234,7 @@
       const rowsHtml = shown.map(x => {
         const key = `${x.sector}||${x.group}`;
         const heading = key !== lastGroup
-          ? (lastGroup = key, `<tr class="matrix-group-row"><td colspan="10"><strong>${esc(x.sector || 'Unknown sector')}</strong><span class="txt-muted"> / ${esc(x.group || 'Unclassified Group')}</span></td></tr>`)
+          ? (lastGroup = key, `<tr class="matrix-group-row"><td colspan="11"><strong>${esc(x.sector || 'Unknown sector')}</strong><span class="txt-muted"> / ${esc(x.group || 'Unclassified Group')}</span></td></tr>`)
           : '';
         return heading + `<tr>
           <td><strong>${esc(x.symbol)}</strong><div class="txt-muted">${esc(x.name || '')}</div></td>
