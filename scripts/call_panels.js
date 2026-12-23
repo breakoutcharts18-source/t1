@@ -171,3 +171,4 @@ const callReview=(()=>{
 })();
 window.concallStatus=callReview.health;
 window.refreshCallIndex=callReview.refresh;
+window.renderConcallPanel=(host,symbol,refresh=false)=>callReview.view(host,symbol,refresh);
