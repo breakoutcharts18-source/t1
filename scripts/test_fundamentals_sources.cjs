@@ -90,6 +90,8 @@ const charts = fs.readFileSync(path.join(__dirname, '../ui/views/charts.js'), 'u
 const adapter = fs.readFileSync(path.join(__dirname, '../ui/core/data_adapter.js'), 'utf8');
 const concalls = fs.readFileSync(path.join(__dirname, 'concalls.py'), 'utf8');
 assert.ok(adapter.includes('sourceLastModified'), 'online annual source freshness metadata must be retained');
+assert.ok(adapter.includes('FEED_CACHE_TTL_MS = 5 * 60 * 1000'), 'data feeds must refresh within five minutes');
+assert.ok(adapter.includes('ANNUAL_CACHE_TTL_MS = 60 * 60 * 1000'), 'annual GitHub fundamentals must refresh within an hour');
 const failedFeedBranch = adapter.slice(adapter.indexOf('if (!res.ok)'), adapter.indexOf('const data = await res.json()'));
 assert.ok(!failedFeedBranch.includes('cache.set(id, entry)'), 'failed feeds must remain retryable');
 assert.ok(ui.includes('Corporate-event source'), 'corporate event source must be visible');
