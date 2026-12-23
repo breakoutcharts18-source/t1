@@ -107,6 +107,15 @@ smoke = r"""
      check(includes('bcMoreDialog','Edge Lab')&&includes('bcMoreDialog','Journal')&&includes('bcMoreDialog','Data Health'),'Settings lost a workspace');
      check($('bcMoreDialog').contains($('utilityMenu')),'Data tools were not moved into Settings');
      click('bcMoreClose');
+     const savedCtx=BC.ctx.get();
+     BC.ctx.set({symbol:selected,list:[selected],originRoute:'radar',originTitle:'Smoke test'});
+     document.querySelector('[data-hub="hub"]').click();
+     await until(()=>$('bcCtxBar')?.textContent.includes(selected),'Selected stock context missing on Fundamentals');
+     check(location.hash==='#hub','Fundamentals URL not retained');
+     document.querySelector('[data-hub="scan"]').click();
+     await until(()=>$('bcCtxBar')?.textContent.includes(selected),'Selected stock context missing on Charts');
+     check(location.hash==='#scan','Charts URL not retained');
+     BC.ctx.set(savedCtx);
      click('tourOpen');check(!guide.hidden,'Tour replay unavailable');
      $('syncEod').disabled=true;$('syncInfo').textContent='Checking fixture…';
      await until(()=>$('tourSync').disabled&&includes('tourStatus','Checking fixture'),'Missing progress');
