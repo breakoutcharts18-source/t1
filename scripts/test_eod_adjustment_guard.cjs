@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { buildAdjustmentGuard } = require('./eod_adjustment_guard.cjs');
 const base = {
   format: 'breakouts-eod-v1',
@@ -65,4 +67,9 @@ assert.throws(() => buildAdjustmentGuard({
   adjustment_provenance: { ...base.adjustment_provenance, events_unresolved: 0 },
 }), /counters are inconsistent/);
 assert.throws(() => buildAdjustmentGuard({ ...base, adjustment_status: 'complete' }), /status does not match/);
+const builder = fs.readFileSync(path.join(__dirname, 'build_eod.mjs'), 'utf8');
+const suiteBuilder = fs.readFileSync(path.join(__dirname, 'build_suite_snapshots.mjs'), 'utf8');
+assert.ok(builder.includes('excluded,adjustmentStatus'), 'EOD metrics must carry per-symbol exclusion state');
+assert.ok(builder.includes("'adjustment-status.json'"), 'EOD builder must publish adjustment diagnostics');
+assert.ok(suiteBuilder.includes('!x.excluded'), 'suite snapshots must exclude unresolved corporate-action symbols');
 console.log('EOD corporate-action guard tests passed.');
