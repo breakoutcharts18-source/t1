@@ -77,7 +77,7 @@ def select_security_report(reports: dict[str, Any], expected_date: str) -> dict[
             display = str(item.get("displayName") or "")
             if not filename.startswith("NSE_CM_security_") or not filename.endswith(".csv.gz"):
                 continue
-            date_match = re.search(r"_(\\d{8})\\.csv\\.gz$", filename)
+            date_match = re.search(r"_(\d{8})\.csv\.gz$", filename)
             try:
                 as_of = datetime.strptime(date_match.group(1), "%d%m%Y").date().isoformat() if date_match else parse_date(str(item.get("tradingDate") or ""))
             except ValueError:
