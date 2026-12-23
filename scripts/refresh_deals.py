@@ -10,7 +10,7 @@ BSE_SOURCE="https://www.bseindia.com/markets/equity/EQReports/BulknBlockDeals.as
 BSE_API="https://api.bseindia.com/BseIndiaAPI/api/BulkDealData_ng/w"
 def _date(raw):
  value=str(raw or "").strip()
- if re.match(r"^20\\d{2}-\\d{2}-\\d{2}T",value):
+ if re.match(r"^20\d{2}-\d{2}-\d{2}T",value):
   return value[:10]
  for fmt in ("%d-%b-%Y","%d-%B-%Y","%d-%m-%Y","%d/%m/%Y","%Y-%m-%d","%Y%m%d"):
   try:return dt.datetime.strptime(str(raw or "").strip(),fmt).date().isoformat()
