@@ -164,9 +164,8 @@
       formulaNotes:{
         movers:'Liquid NSE EQ-series symbols closing at least +4% / -4% versus prior session.',
         ratios:'Sum of up-4% movers divided by down-4% movers; trailing windows include today.',
-        monthly:'Adjusted close versus adjusted close 20 sessions earlier; ±25% and ±50%.',
+        monthly:'Adjusted close versus adjusted close 20 sessions earlier; ±25% and ±50%. Requires raw close ≥ ₹15 exactly 20 sessions earlier.',
         trend34:'Adjusted close versus 34-session low/high; ±13%, among liquid eligible symbols.',
-        monthly:'Monthly signals additionally require raw close ≥ ₹15 exactly 20 sessions earlier.',
         quarter:'Adjusted close versus 65-session low; +25%.',
         t2108:'Percentage of available universe with adjusted close above SMA40.',
         atrExtension:'Adjusted close at least 10 ATR14 above SMA50.',
