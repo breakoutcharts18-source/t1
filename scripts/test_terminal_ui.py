@@ -312,7 +312,18 @@ smoke = r"""
      check($('tapeContent').scrollWidth<=$('tapeContent').clientWidth+2,'Forward record overflow');
      click('tapeClose');
      window.fetch=originalFetch;
-     if(innerWidth>1000){await checkRecovery();return}
+     if(innerWidth>1000){
+       check($('t1RightResize')&&$('t1RightClose')&&$('t1RightOpen'),'Desktop research controls missing');
+       const rightPanel=document.querySelector('.panel.right'),resizeHandle=$('t1RightResize');
+       const beforeWidth=rightPanel.getBoundingClientRect().width,handleX=resizeHandle.getBoundingClientRect().left+4;
+       resizeHandle.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1,clientX:handleX}));
+       resizeHandle.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:1,clientX:handleX-36}));
+       resizeHandle.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1,clientX:handleX-36}));
+       check(rightPanel.getBoundingClientRect().width>beforeWidth+10,'Research panel did not resize');
+       click('t1RightClose');check(document.querySelector('.workspace').classList.contains('t1-right-collapsed'),'Desktop research panel did not close');
+       click('t1RightOpen');check(!document.querySelector('.workspace').classList.contains('t1-right-collapsed'),'Desktop research panel did not reopen');
+       await checkRecovery();return;
+     }
      // Chart workspace metadata, replay and research sidecar.
    check($('t1ChartSector')&&$('t1ChartStats'),'Chart header or stats row missing');
    check(includes('t1ChartStats','Structure')&&includes('t1ChartStats','RS change (21D)')&&
