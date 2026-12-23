@@ -47,7 +47,7 @@ Audit artifacts: `docs/PHASE-0-REPO-INVENTORY.md`, `docs/PHASE-0-DATA-AUDIT.md`,
 | A2 | Classify every data item as REAL, SAMPLE, or MISSING. | DONE | `docs/PHASE-0-DATA-AUDIT.md` classifies tracked, generated, sample, derived and missing datasets; unverified Pages outputs are explicitly marked unverified/missing rather than assumed healthy. |
 | A3 | Inventory MR20, U4, D4, W20, RS, VCP, base-status and streak formulas; list missing formulas. | DONE | `docs/PHASE-0-FORMULA-AUDIT.md` records the existing U4/D4 equivalents, breadth composites, both RS/VCP variants, lifecycle and squeeze streak; MR20, W20 and base-age streak are explicitly missing. |
 | A4 | Identify current group view (possibly “Industries”) and confirm with user. | DONE | Default selected: dedicated Groups workspace (Table, RRG, Matrix, Sector Map, Breadth, Scan, Health). Legacy Industries view is retained separately in Settings; no existing group features are removed. |
-| A5 | Propose folder structure and plan; create this TASKS.md. | DONE | Proposed structure and phase/task register committed on this isolated branch; file will be fetched back to verify. |
+| A5 | Propose folder structure and plan; create this TASKS.md. | DONE | Proposed structure and phase/task register committed and fetched back to verify on this isolated branch. |
 
 ## Phase 1 — New theme and layout
 
