@@ -71,7 +71,7 @@ const excludedSymbols=[...unresolvedSymbols].filter(s=>Object.hasOwn(histories,s
 const version=crypto.createHash('sha256').update(JSON.stringify([input.source,input.adjusted,input.adjustment_status,adjustmentGuard?.applied,adjustmentGuard?.unresolvedCount,adjustmentGuard?.unresolvedSymbols,excludedSymbols,histories])).digest('hex').slice(0,24);
 const target=path.join(outPath,version);
 fs.mkdirSync(path.join(target,'charts'),{recursive:true});
-for(const [s,rows] of Object.entries(histories))fs.writeFileSync(path.join(target,'charts',s+'.json'),JSON.stringify(rows));
+for(const [s,rows] of Object.entries(histories))writeFileAtomic(path.join(target,'charts',s+'.json'),JSON.stringify(rows));
 // Browser applies user-specific classification and cross-sectional ranks to these precomputed indicators.
 const provenance=input.provenance&&typeof input.provenance==='object'?input.provenance:{};
 assert(provenance.latest_session===latest&&typeof provenance.official_refresh==='boolean','Missing or inconsistent latest-session provenance');
