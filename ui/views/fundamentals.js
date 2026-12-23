@@ -306,7 +306,10 @@
         ['Ratios', 'Historical Ratios'],
       ];
       const meta = b.statementMeta;
-      const sourceNote = meta ? `<p class="card-meta">Source: ${esc(meta.sourceLabel || meta.source)} · ${esc(meta.basis)} · ${esc(meta.yearCount)} unflagged years · ${esc(meta.flaggedYears)} flagged years excluded. ${esc(meta.qualityNote || '')} ${meta.sourceUrl ? `<a href="${esc(meta.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open dataset ↗</a>` : ''} ${meta.licenseUrl ? `· <a href="${esc(meta.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licence ↗</a>` : ''}</p>` : '';
+      const fetchedLabel = meta?.retrievedAt ? `Fetched ${new Date(meta.retrievedAt).toLocaleString()}` : '';
+      const modifiedLabel = meta?.sourceLastModified ? `Source file modified ${meta.sourceLastModified}` : '';
+      const revisionLabel = meta?.sourceRevision ? `Branch ${meta.sourceRevision}` : '';
+      const sourceNote = meta ? `<p class="card-meta">Source: ${esc(meta.sourceLabel || meta.source)} · ${esc(meta.basis)} · ${esc(meta.yearCount)} unflagged years · ${esc(meta.flaggedYears)} flagged years excluded. ${esc([revisionLabel, fetchedLabel, modifiedLabel].filter(Boolean).join(' · '))}. ${esc(meta.qualityNote || '')} ${meta.sourceUrl ? `<a href="${esc(meta.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open dataset ↗</a>` : ''} ${meta.licenseUrl ? `· <a href="${esc(meta.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licence ↗</a>` : ''}</p>` : '';
       body.innerHTML = `${sourceNote}<div class="stack">${sections.map(([k, title]) => {
         const html = statementTable(b.statements[k]);
         return html ? `<div class="card"><div class="card-head"><h2 class="card-title">${esc(title)}</h2><span class="card-meta">${esc(meta?.latestFY || 'Available periods')} · ${esc(meta?.basis || 'Basis not tagged')}</span></div>${html}</div>` : '';
