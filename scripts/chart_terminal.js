@@ -254,6 +254,7 @@
     $('t1RightOpen')?.addEventListener('click',open);
     window.addEventListener('resize',()=>{if(innerWidth>760)workspace.removeAttribute('data-mobile');else if(!workspace.dataset.mobile)workspace.dataset.mobile='chart';});
     if(innerWidth>760)workspace.removeAttribute('data-mobile');
+    new MutationObserver(()=>{if(innerWidth>760&&workspace.dataset.mobile==='chart')workspace.removeAttribute('data-mobile');}).observe(workspace,{attributes:true,attributeFilter:['data-mobile']});
   }
   ensureHeader();ensureStats();ensureResearchTabs();ensureRightControls();
   updateChartMeta();
