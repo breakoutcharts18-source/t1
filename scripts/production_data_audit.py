@@ -100,18 +100,23 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         companies = calls.get("companies") or {}
         rows = [call for company_calls in companies.values() if isinstance(company_calls, list)
                 for call in company_calls if isinstance(call, dict)]
-        notes_count = sum(bool(x.get("note")) for x in rows)
-        pending = sum(not bool(x.get("report")) for x in rows)
-        ai_status = (calls.get("ai_status") or {}).get("status", "unknown")
-        status = "healthy" if companies and pending == 0 and ai_status == "ready" else "partial"
+        summary_links = sum(bool(x.get("note_url")) for x in rows)
+        official_filing_links = sum(bool(x.get("file") and x.get("code")) for x in rows)
+        unlinked = max(0, len(rows) - summary_links)
+        ai_status = (calls.get("ai_status") or {}).get("status", "not_used")
+        mode = calls.get("summary_mode", "unknown")
+        status = "healthy" if companies and summary_links > 0 and mode == "external_published_only" else "partial"
         notes = []
-        if pending:
-            notes.append(f"{pending} transcript item(s) still pending attribution/processing.")
-        if ai_status != "ready":
-            notes.append(f"Grounded AI status: {ai_status}.")
+        if unlinked:
+            notes.append(f"{unlinked} call item(s) have no published provider-summary link yet; official filing links remain available.")
+        if mode != "external_published_only":
+            notes.append("Concall feed is not confirmed as external-provider-only.")
         items["concalls"] = dataset(status, companies=len(companies), call_items=len(rows),
-                                    ai_note_links=notes_count, pending=pending,
-                                    ai_status=ai_status, checked_at=calls.get("checked"), notes=notes)
+                                    published_summary_links=summary_links,
+                                    official_filing_links=official_filing_links,
+                                    unlinked_call_items=unlinked,
+                                    summary_mode=mode, ai_status=ai_status,
+                                    checked_at=calls.get("checked"), notes=notes)
     else:
         items["concalls"] = dataset("unavailable", notes=["concall-index.json missing or invalid."])
 
