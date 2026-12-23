@@ -19,6 +19,8 @@ assert.equal(selectAnnualStatementSource(onlineHistory, baseline).usingOnline, t
 const olderOnline = { ...onlineHistory, meta: { ...onlineHistory.meta, latestFY: 'FY24-25' } };
 assert.equal(selectAnnualStatementSource(olderOnline, baseline).usingOnline, false, 'newer baseline must not be replaced by older online data');
 assert.equal(selectAnnualStatementSource(null, baseline).statements, baseline, 'embedded data remains fallback');
+assert.equal(selectAnnualStatementSource(null, baseline).meta.flaggedYears, null, 'baseline must not claim provider flag checks');
+assert.ok(adapter.includes('sourceLastModified'), 'online annual source freshness metadata must be retained');
 
 const sample = {
   s: 'TESTCO',
