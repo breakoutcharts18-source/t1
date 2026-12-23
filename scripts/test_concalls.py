@@ -81,4 +81,7 @@ class Tests(unittest.TestCase):
         self.assertNotIn('retry',item)
         self.assertEqual(item['note_url'],'https://github.com/prasoonvj-del/concalls/blob/'+'a'*40+'/summaries/Industrials/Test%20Ltd%20-%20Q1%20FY27.md')
         self.assertEqual(clean['coverage']['published_summary_links'],1)
+        pipeline=Path(__file__).with_name('concalls.py').read_text(encoding='utf8')
+        self.assertIn("note_count=sum(bool(item.get('note'))",pipeline)
+        self.assertIn("data=external_only_snapshot({'schema':2,'rev':rev,'companies':companies})",pipeline)
 if __name__=='__main__':unittest.main()
