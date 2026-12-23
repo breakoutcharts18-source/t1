@@ -860,8 +860,8 @@
       ['T2108', fmt(cur.t2108, '%'), cur.aboveSma40 + ' above SMA 40'],
       ['52W High / Low', cur.newHigh52 + ' / ' + cur.newLow52, 'Eligible ' + cur.highLowEligible],
       ['10× ATR Extension', String(cur.atrExtension10x), 'Eligible ' + cur.atrEligible],
-      ['25% Month Movers', '+' + cur.up25Month + ' / −' + cur.down25Month, '20-session return'],
-      ['50% Month Movers', '+' + cur.up50Month + ' / −' + cur.down50Month, '20-session return'],
+      ['25% Month Movers', '+' + cur.up25Month + ' / −' + cur.down25Month, '20-session return · eligible ' + cur.monthlyEligibleCount],
+      ['50% Month Movers', '+' + cur.up50Month + ' / −' + cur.down50Month, '20-session return · eligible ' + cur.monthlyEligibleCount],
       ['13% in 34 Sessions', '+' + cur.up13_34 + ' / −' + cur.down13_34, 'From 34-session low / high'],
       ['25% Quarter Movers', '+' + cur.up25Quarter + ' / −' + cur.down25Quarter, '65-session return'],
     ];
