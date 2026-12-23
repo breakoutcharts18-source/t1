@@ -49,6 +49,7 @@
     if (document.getElementById('hubBar')) return;
     const header = document.querySelector('header');
     if (!header) return;
+    document.body.classList.add('desk');
 
     // Load the chart-side A–Z company dossier after the terminal DOM is ready.
     if (!document.getElementById('companyEncyclopediaLoader')) {
@@ -157,7 +158,7 @@
     ctxBar.id = 'bcCtxBar';
     ctxBar.hidden = true;
     ctxBar.setAttribute('aria-label', 'Active stock research context');
-    bar.after(ctxBar);
+    header.after(ctxBar);
 
     // 3. Apply persisted / responsive sidebar rail state
     function applyRailState() {
