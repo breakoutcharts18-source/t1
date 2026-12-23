@@ -118,8 +118,11 @@ def external_only_snapshot(prior):
             if valid_path and re.fullmatch(r'[0-9a-f]{40}', rev):
                 item['note_url'] = 'https://github.com/'+UPSTREAM+'/blob/'+rev+'/'+urllib.parse.quote(path, safe='/')
                 item['summary_provider'] = UPSTREAM
-            if item.get('note_url'):
+            if valid_path and re.fullmatch(r'[0-9a-f]{40}', rev) and item.get('note_url'):
                 linked += 1
+            elif not (valid_path and re.fullmatch(r'[0-9a-f]{40}', rev)):
+                for source_key in ('note_model', 'note_unverified', 'note_metrics_unchecked'):
+                    item.pop(source_key, None)
     prior['schema'] = 2
     prior['summary_mode'] = 'external_published_only'
     prior['summary_providers'] = [UPSTREAM]
