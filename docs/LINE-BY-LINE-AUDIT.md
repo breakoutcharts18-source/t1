@@ -52,7 +52,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - `scripts/prepare_eod.py`: validates official NSE archive hosts, labels the EkDost historical mirror's data licence as unverified, retains OHLCV schema/date/duplicate/parity checks and now writes the canonical snapshot atomically.
 - `scripts/refresh_deals.py`: validates final NSE/BSE response hosts, retains exchange and deal-type attribution, and does not classify disclosed clients as FII/DII. Redistribution terms are marked not assessed.
 - `scripts/refresh_nse_security_master.py`: redirects are followed manually only to allowlisted NSE hosts; the compressed source file is hashed, source terms are marked not assessed and output is atomic.
-- `scripts/sync_stock_screener_company_master.py`: validates symbol/ISIN/exchange, minimum universe size, source revision and SHA-256; the Apache-2.0 code licence is separated from unverified underlying data redistribution rights and surfaced in Data Health.
+- `scripts/sync_stock_screener_company_master.py`: validates symbol/ISIN/exchange, minimum universe size, source revision and SHA-256; the Apache-2.0 code licence is separated from unverified underlying data redistribution rights and surfaced in Data Health. Data Health source labels also distinguish unverified external and derived EOD feeds.
 - `scripts/adjust_eod.py`: fixed a silent-drop defect where unrecognized corporate actions were not included in unresolved diagnostics. It now records unknown/missing-symbol events, detects conflicting duplicate factors, deduplicates identical events, rejects already-adjusted input, leaves ambiguous generic split ratios unresolved, preserves raw bars and writes atomically. Every unresolved factor remains unguessed.
 
 ## Tests added
