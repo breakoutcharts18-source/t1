@@ -75,6 +75,8 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
 .desk .stock.selected{border-left-color:var(--bc-accent)!important}
 .desk .chip,.desk .pill{background:var(--bc-surface-2)!important;color:var(--bc-ink-2)!important;border-color:var(--bc-line)!important}
 #hubView{background:var(--bc-bg)!important;color:var(--bc-ink)!important}
+#bcRouteView[aria-busy="true"]::before{content:'Loading workspace…';display:block;margin:24px;padding:16px 18px;border:1px solid var(--bc-line);border-radius:10px;background:var(--bc-surface);color:var(--bc-muted);font-size:12px}
+#bcRouteView .bc-route-state{max-width:760px;margin:24px auto!important;border:1px solid var(--bc-line);border-radius:10px;background:var(--bc-surface);color:var(--bc-ink)}
 #bcMoreDialog{background:var(--bc-surface)!important;color:var(--bc-ink)!important;border:1px solid var(--bc-line)!important;border-radius:10px!important;box-shadow:var(--bc-shadow-lg)!important}
 #bcMoreDialog .bc-more-head{border-color:var(--bc-line)!important}
 #bcMoreDialog .bc-more-head strong{font-size:15px}
