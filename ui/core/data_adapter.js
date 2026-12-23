@@ -24,7 +24,7 @@
     { id: 'eodScan', label: 'Scan Snapshot', url: './eod/scan.json', source: 'CI · scripts/scan_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
     { id: 'liveEvents', label: 'Live Events & Filings', url: './data/live-events.json', source: 'CI · EkDost + NSE Fundamentals Desk (data licence unverified)', group: 'Live CI' },
     { id: 'liveFundamentals', label: 'Live NSE XBRL Fundamentals', url: './data/live-fundamentals.json', source: 'CI · NSE XBRL via NSE Fundamentals Desk + EkDost pledge (data licence unverified)', group: 'Live CI' },
-    { id: 'concalls', label: 'Externally Published Concall Summaries', url: './data/concall-index.json', source: 'CI · pinned third-party GitHub summaries + official filing links; no T1 AI generation; content licence unverified', group: 'Live CI' },
+    { id: 'concalls', label: 'Published GitHub Concall Summaries', url: './data/concall-index.json', source: 'CI · prasoonvj-del/concalls published summaries; no local AI generation; redistribution terms unverified', group: 'Live CI' },
     { id: 'nseHealth', label: 'NSE Feed Diagnostic', url: './nse-health.json', source: 'CI · scripts/nse_health.py', group: 'Live CI' },
   ];
 
@@ -464,7 +464,6 @@
         'nseindia.com', 'www.nseindia.com', 'nsearchives.nseindia.com',
         'bseindia.com', 'www.bseindia.com',
         'www.screener.in', 'screener.in',
-        'github.com', 'www.github.com',
         'www.divislabs.com', 'www.rossari.com',
       ];
       if (allowed.includes(host) || host.endsWith('.nseindia.com') || host.endsWith('.bseindia.com')) {
