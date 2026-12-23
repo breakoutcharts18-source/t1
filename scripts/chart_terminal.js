@@ -25,12 +25,11 @@
     return out;
   };
   function ensureHeader(){
-    const date=$('date')?.parentElement;
-    if(date&&!$('t1ChartSector')){
-      const sector=document.createElement('div');
-      sector.id='t1ChartSector';sector.className='t1-chart-sector';
-      sector.textContent='Sector / industry not available';
-      date.append(sector);
+    if(!$('t1ChartMeta')){
+      const meta=document.createElement('div');meta.id='t1ChartMeta';meta.className='t1-chart-meta';
+      const sector=document.createElement('span');sector.id='t1ChartSector';sector.className='t1-chart-sector';
+      sector.textContent='Sector / industry not available';meta.append(sector);
+      header.insertAdjacentElement('afterend',meta);
     }
     if(!$('t1RightOpen')){
       const b=document.createElement('button');
