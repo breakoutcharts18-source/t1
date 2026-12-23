@@ -271,7 +271,7 @@
                 <td class="num ss-mono">${BC.fmt(g.disp, 1)}</td>
                 <td class="num ss-mono">${g.numStocks}</td>
                 <td class="num ss-mono">${BC.finite(g.pctAbove80) ? g.pctAbove80.toFixed(1) + '%' : '—'}</td>
-                <td class="smr-nowrap"><strong>${BC.esc(g.topSymbol || '—')}</strong>${g.topName ? `<div class="muted" style="font-size:9.8px;max-width:110px;overflow:hidden;text-overflow:ellipsis">${BC.esc(g.topName)}</div>` : ''}</td>
+                <td class="smr-nowrap"><strong>${BC.esc(g.topSymbol || '—')}</strong>${g.topName ? `<div class="muted" style="font-size:9.6px;max-width:86px;overflow:hidden;text-overflow:ellipsis">${BC.esc(g.topName)}</div>` : ''}</td>
                 <td class="num">${deltaCell(g.rank_change_1w, g.rank, state.rankMode === 'prior')}</td>
                 <td class="num">${deltaCell(g.rank_change_1m, g.rank, state.rankMode === 'prior')}</td>
                 <td class="num">${deltaCell(g.rank_change_3m, g.rank, state.rankMode === 'prior')}</td>

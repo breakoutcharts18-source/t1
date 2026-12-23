@@ -2284,11 +2284,12 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
 .ss-delta.up { color: var(--bc-pos); }
 .ss-delta.down { color: var(--bc-neg); }
 .ss-delta.flat { color: var(--bc-muted); font-weight: 400; }
-.ss-rs-cell { font-family: var(--bc-mono); font-weight: 600; padding: 6px 8px !important; }
-.ss-rank-tbl thead th, .ss-rank-tbl tbody td { padding: 6px 8px; font-size: 11.4px; }
+.ss-rs-cell { font-family: var(--bc-mono); font-weight: 600; padding: 5px 5px !important; }
+.bc-table.ss-rank-tbl thead th, .bc-table.ss-rank-tbl tbody td { padding: 5px 5px; font-size: 10.9px; }
+.bc-table.ss-rank-tbl thead th { font-size: 9.6px; letter-spacing: 0.04em; }
 .ss-click-row { cursor: pointer; }
 .ss-click-row:hover { background: var(--bc-hover); }
-.ss-grp-name { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-grp-name { max-width: 165px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss-scroll-table { max-height: 70vh; overflow: auto; }
 .ss-rank-tbl thead th { position: sticky; top: 0; z-index: 2; background: var(--bc-surface); white-space: nowrap; }
 .ss-switch { display: inline-flex; align-items: center; gap: 5px; font-size: 11.8px; color: var(--bc-ink-2); cursor: pointer; }
@@ -2353,7 +2354,8 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
 .ss-split-bar i.up { background: var(--bc-pos); height: 100%; display: block; }
 .ss-split-bar i.dn { background: var(--bc-neg); height: 100%; display: block; }
 .bc-g-spark { display: block; }
-.ss-modal-backdrop, .ss-drawer-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,0.62); display: flex; align-items: center; justify-content: center; padding: 14px; }
+.ss-modal-backdrop, .ss-drawer-backdrop { position: fixed; inset: 0; z-index: 10050; background: rgba(0,0,0,0.62); display: flex; align-items: center; justify-content: center; padding: 14px; }
+#hubView:has(.ss-modal-backdrop), #hubView:has(.ss-drawer-backdrop) { z-index: 10050; }
 .ss-drawer-backdrop { justify-content: flex-end; padding: 0; }
 .ss-modal { width: min(1160px, 96vw); max-height: 92vh; overflow: auto; background: var(--bc-surface); border: 1px solid var(--bc-line-strong); border-radius: var(--bc-radius-lg); padding: 16px; box-shadow: var(--bc-shadow-lg); }
 .ss-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
