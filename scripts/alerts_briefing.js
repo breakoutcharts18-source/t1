@@ -112,6 +112,13 @@
     return lines.join('\n');
   }
 
+  function dealSymbolControl(symbol) {
+    const match = /^BSE:(\d{1,12})$/.exec(String(symbol || '').toUpperCase());
+    return match
+      ? '<span class="bc-code-pill" title="BSE scrip code; chart ticker crosswalk unavailable">BSE ' + match[1] + '</span>'
+      : '<button class="bc-link-sym" data-open="' + BC.esc(symbol) + '">' + BC.esc(symbol) + '</button>';
+  }
+
   function renderBriefing(host) {
     const snap = BC.snapshot();
     const { evaluated } = evaluateAllAlerts();
@@ -206,7 +213,7 @@
         <section class="bc-panel">
           <div class="bc-panel-head"><h2>Recent Institutional Bulk Deals</h2><button class="bc-btn sm bc-no-print" data-nav="flows">FII / DII Desk</button></div>
           ${deals.map(d => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--bc-line);font-size:12.4px">
-            <div><button class="bc-link-sym" data-open="${BC.esc(d.symbol)}">${BC.esc(d.symbol)}</button><div class="muted" style="font-size:11.2px">${BC.esc(d.investor)}</div></div>
+            <div>${dealSymbolControl(d.symbol)}<div class="muted" style="font-size:11.2px">${BC.esc(d.investor)}</div></div>
             <div style="text-align:right"><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side.toUpperCase()} ₹${BC.fmt(d.valueCr, 1)} cr</span><div class="muted" style="font-size:11px">${d.date}</div></div>
           </div>`).join('') || '<div class="bc-empty">No deals recorded.</div>'}
         </section>
