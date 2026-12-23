@@ -133,3 +133,14 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The v2 Screener now consumes the EOD scan snapshot for RS/setup signals and prefers the dated live XBRL quarterly feed over the embedded MCapital quarterly fallback. It displays scan and XBRL coverage metadata.
 - Listing-date coverage remains zero: neither the current company-master identity feed nor the validated EOD security master supplies a verified listing/relisting date. IPO-age screens remain disabled rather than inferred from the first available price bar.
 - Follow-up code is on branch `feat/groups-matrix-and-scan-coverage` pending PR CI. It must pass all test jobs and the main-branch Pages deploy before production completion is claimed.
+ 
+## Third-party concall summary procurement — 2026-12-24
+
+- Corrected the product requirement: T1 does not generate concall summaries with AI and does not require an OpenAI API key for concall ingestion.
+- Verified `prasoonvj-del/concalls` publishes company/quarter Markdown summaries in its public GitHub repository. Its repository metadata reports no licence; T1 therefore links to each summary at the exact pinned upstream commit and does not copy the Markdown into the T1 Pages artifact.
+- `pritam-patil/concall-intelligence` provides a curated NSE transcript source list and ingestion implementation, but its repository has no declared licence and does not expose a clearly licensed ready-to-republish summary corpus. It is not treated as a content redistribution source.
+- `harshul1404/marketdocs-india` is MIT-licensed software for a source/provenance metadata index, not a published summary corpus; its own README says it does not store or republish source documents and warns that exchange collection is disabled. It is not represented as a summary provider.
+- Concall pipeline now indexes external provider summary URLs and official filing references only. It does not download PDFs, extract transcripts, call an LLM, or generate summary text.
+- The GitHub Actions workflow no longer calls `scripts/ai_research.py` and explicitly publishes `ai_status=not_used` / `summary_mode=external_published_only`.
+- The Research Hub exposes a “Summary” link to the pinned upstream GitHub Markdown file. Where no provider summary is published, the official filing link remains available.
+- Coverage reports published-summary links and unlinked call items separately; absence of an external summary is not described as AI work pending.
