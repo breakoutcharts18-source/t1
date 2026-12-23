@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  let tab = 'timeline';
+  let tab = 'company';
   let state = { tag: 'all', search: '', watchOnly: false, days: 0, limit: 60 };
   let concalls = null;
   let concallFetched = false;
@@ -515,10 +515,19 @@
             roa:avgAssets&&Number.isFinite(row.profit)?row.profit/avgAssets*100:null};
         });
         const tableRows=metrics.map(row=>'<tr><td>'+row.year+'</td><td class="num">'+fmtValue(row.revenue)+'</td><td class="num">'+fmtValue(row.profit)+'</td><td class="num">'+fmtValue(row.eps,2)+'</td><td class="num">'+fmtValue(row.assets)+'</td><td class="num">'+fmtValue(row.equity)+'</td><td class="num">'+fmtValue(row.cfo)+'</td><td class="num">'+fmtValue(row.margin)+'%</td><td class="num">'+fmtValue(row.roe)+'%</td><td class="num">'+fmtValue(row.roa)+'%</td><td>Not available</td><td>Not available</td></tr>').join('');
+        const spark=(label,key)=>{
+          const values=metrics.slice().reverse().map(row=>row[key]).filter(Number.isFinite);
+          if(values.length<2)return '<div class="bc-note">'+label+': Not available (insufficient consecutive annual observations).</div>';
+          const min=Math.min(...values),max=Math.max(...values),span=max-min||1,w=320,h=72,pad=8;
+          const points=values.map((v,i)=>(pad+i*(w-2*pad)/(values.length-1))+','+(h-pad-(v-min)*(h-2*pad)/span)).join(' ');
+          return '<div class="bc-kpi"><small>'+label+'</small><svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+label+' annual trend" style="width:100%;height:auto"><polyline points="'+points+'" fill="none" stroke="var(--bc-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>'+fmtValue(values[values.length-1])+' · latest available</span></div>';
+        };
+        const trends='<div class="bc-grid-2">'+spark('Sales (₹ cr)','revenue')+spark('Profit (₹ cr)','profit')+spark('Net margin (%)','margin')+spark('ROE (%)','roe')+'<div class="bc-note">ROCE: Not available — EBIT and capital employed are not present in this dataset.</div><div class="bc-note">Debt trend: Not available — liability schedules are not present in this dataset.</div></div>';
         annualMount.innerHTML='<p class="bc-panel-meta">Annual-report dataset · '+BC.esc(String(record.basis||'Not available'))+' · Latest FY '+BC.esc(String(record.latest))+' · '+rows.length+' years shown · ₹ crore except EPS (₹/share).</p>'+
           '<div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>FY</th><th>Revenue</th><th>Profit</th><th>EPS</th><th>Total assets</th><th>Equity</th><th>CFO</th><th>Net margin</th><th>ROE*</th><th>ROA*</th><th>ROCE</th><th>Debt</th></tr></thead><tbody>'+tableRows+'</tbody></table></div>'+
           '<p class="bc-panel-meta">*ROE/ROA use average opening and closing balance-sheet values where consecutive years exist. ROCE and debt are Not available because EBIT, capital employed and liability schedules are not supplied. CFO is shown separately; investing/financing cash flows and capex are Not available in this dataset.</p>'+
           '<p class="bc-panel-meta"><a href="https://github.com/PhdSatyam/Phddata/blob/main/data/f/'+encodeURIComponent(annualSymbol)+'.json" target="_blank" rel="noopener noreferrer">Open annual source dataset ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 licence ↗</a> · Verify figures against the issuer annual report.</p>';
+        annualMount.insertAdjacentHTML('afterbegin',trends);
       }).catch(showMissing);
     }
     const goC = host.querySelector('#bcCompGo'), inpC = host.querySelector('#bcCompInput');
