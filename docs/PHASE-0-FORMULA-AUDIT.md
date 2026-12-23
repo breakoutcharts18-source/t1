@@ -7,7 +7,7 @@ Scope: requested metrics plus the existing breadth, Groups, scanner and Daily Pi
 
 | Metric | Status | Existing implementation / gap |
 |---|---|---|
-| MR20 | MISSING | No formula or named metric found in the inspected production engines. There is an SMA20, 20-session return, and a separate 20-session market breadth component, but none is defined as MR20. Do not substitute one for another. |
+| MR20 | SKIPPED | Explicitly excluded by user instruction. Do not implement, infer, approximate, or add an MR20 card/range marker. |
 | U4 | REAL equivalent exists | Breadth engine flags a liquid NSE EQ symbol when its daily percentage change versus prior close is at least +4%; aggregates the count as `up4`. No separately named U4 card exists. |
 | D4 | REAL equivalent exists | Breadth engine flags a liquid NSE EQ symbol when its daily percentage change versus prior close is at most -4%; aggregates the count as `down4`. No separately named D4 card exists. |
 | W20 | MISSING | No named W20 metric or formula found. A 20-session return, SMA20 and ±25%/±50% monthly-mover metrics exist but are not interchangeable with W20. |
@@ -112,7 +112,7 @@ Trade analytics also calculate win/loss streaks. Neither implementation establis
 
 ## Do not implement until specified
 
-- MR20 definition and its denominator/universe.
+- MR20 is explicitly out of scope; no definition or denominator is needed.
 - W20 definition and whether it is a weekly count, breadth ratio, or another measure.
 - Any mapping from Strong / Constructive / Mixed / Weakening / Defensive to Bullish / Neutral / Weak.
 - The requested three-session forward statistic's event definition, conditioning state, horizon, sample window and confidence treatment.
