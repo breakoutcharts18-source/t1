@@ -55,6 +55,11 @@ function updateHistory(radar,index){
   next.coverage={sessions:1+next.sessions.length,latestSymbols:current.size};
   return next;
 }
+function chooseHistory(radar,index){
+  const latest=index?.latest||index?.firstDate||'';
+  if(latest&&String(radar?.latest||'')<String(latest))return {index:JSON.parse(JSON.stringify(index)),preserved:true};
+  return {index:updateHistory(radar,index),preserved:false};
+}
 function toUniverseMap(index){
   if(!index||index.schema!=='t1-india-universe-history-v1')return new Map();
   const current=new Set(index.baseSymbols||[]);
@@ -75,12 +80,13 @@ function main(){
   const previousLatest=previous?.latest||previous?.firstDate||'';
   // An exchange/archive refresh can legitimately lag the last published session.
   // Preserve the newer immutable archive rather than rolling it back or failing the whole Pages build.
-  const staleRadar=!!previousLatest&&String(radar.latest)<String(previousLatest);
-  const index=staleRadar?previous:updateHistory(radar,previous);
+  const selected=chooseHistory(radar,previous);
+  const staleRadar=selected.preserved;
+  const index=selected.index;
   fs.mkdirSync(outDir,{recursive:true});
   fs.writeFileSync(path.join(outDir,'index.json'),JSON.stringify(index));
   if(path.resolve(indexPath)!==path.resolve(path.join(outDir,'index.json')))fs.rmSync(indexPath,{force:true});
   console.log(staleRadar?'Preserved newer T1 point-in-time EOD universe; stale radar was not appended:':'Archived T1 point-in-time EOD universe:',JSON.stringify({radarDate:radar.latest,firstDate:index.firstDate,latest:index.latest,sessions:index.coverage.sessions,latestSymbols:index.coverage.latestSymbols,added:staleRadar?0:(index.sessions.at(-1)?.added.length||0),removed:staleRadar?0:(index.sessions.at(-1)?.removed.length||0)}));
 }
-module.exports={sortedSymbols,reconstruct,delta,updateHistory,toUniverseMap};
+module.exports={sortedSymbols,reconstruct,delta,updateHistory,chooseHistory,toUniverseMap};
 if(require.main===module)main();
