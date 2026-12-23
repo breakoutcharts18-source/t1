@@ -219,3 +219,5 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
 }
 
 .t1-swing-plan-slot{margin:12px 0;padding-top:10px;border-top:1px solid var(--bc-line)}.t1-swing-plan-open{width:100%;text-align:left;border:1px solid var(--bc-line);border-radius:8px;padding:9px 10px;background:var(--bc-surface-2);color:var(--bc-ink);font-size:11px}
+
+@media(min-width:761px){.desk .workspace:not(.bc-hide-right):not(.t1-right-collapsed) .panel.right{display:block!important}}
