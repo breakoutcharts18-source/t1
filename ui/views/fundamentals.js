@@ -442,6 +442,7 @@
 
         <div class="card">
           <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; Published Summaries</h2></div>
+          <p class="card-meta" style="margin:0 0 10px">T1 does not generate concall summaries or call an AI model. It links to summaries already published by external GitHub providers at a pinned source revision, alongside official BSE transcripts. Summary text is not copied into T1; redistribution rights remain unverified where no provider licence is declared.</p>
           ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 6).map(c => {
             const pdf = Data.safeExternalUrl(c.pdf);
             const notePath = typeof c.note === 'string' && /^summaries\/[^/\\\x00-\x1f]{1,120}\/[^/\\\x00-\x1f]{1,210}\.md$/.test(c.note) && !c.note.includes('..') ? c.note : '';
