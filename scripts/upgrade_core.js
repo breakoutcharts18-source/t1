@@ -7,6 +7,7 @@
   'use strict';
 
   const finite = Number.isFinite;
+  const hasValue = v => v !== null && v !== undefined && String(v).trim() !== '';
   const mean = arr => {
     const vals = arr.filter(finite);
     return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : NaN;
@@ -306,16 +307,16 @@
   /* Evaluate a custom screener rule against a metric row + optional ownership lookup */
   function evaluateRule(x, rule, own) {
     if (!x || x.excluded) return false;
-    if (rule.minRS !== '' && rule.minRS != null && (!(finite(x.rs) && x.rs >= +rule.minRS))) return false;
-    if (rule.maxRS !== '' && rule.maxRS != null && (!(finite(x.rs) && x.rs <= +rule.maxRS))) return false;
-    if (rule.minClose !== '' && rule.minClose != null && (!(finite(x.close) && x.close >= +rule.minClose))) return false;
-    if (rule.maxClose !== '' && rule.maxClose != null && (!(finite(x.close) && x.close <= +rule.maxClose))) return false;
-    if (rule.minTurn !== '' && rule.minTurn != null && (!(finite(x.turn) && x.turn >= +rule.minTurn))) return false;
-    if (rule.maxNear !== '' && rule.maxNear != null && (!(finite(x.near) && x.near >= -Math.abs(+rule.maxNear)))) return false;
-    if (rule.minGap !== '' && rule.minGap != null && (!(finite(x.gap) && x.gap >= +rule.minGap))) return false;
-    if (rule.maxGap !== '' && rule.maxGap != null && (!(finite(x.gap) && x.gap <= +rule.maxGap))) return false;
-    if (rule.maxADR !== '' && rule.maxADR != null && (!(finite(x.adr) && x.adr <= +rule.maxADR))) return false;
-    if (rule.minVol !== '' && rule.minVol != null && (!(finite(x.rvol) && x.rvol >= +rule.minVol))) return false;
+    if (hasValue(rule.minRS) && (!(finite(x.rs) && x.rs >= +rule.minRS))) return false;
+    if (hasValue(rule.maxRS) && (!(finite(x.rs) && x.rs <= +rule.maxRS))) return false;
+    if (hasValue(rule.minClose) && (!(finite(x.close) && x.close >= +rule.minClose))) return false;
+    if (hasValue(rule.maxClose) && (!(finite(x.close) && x.close <= +rule.maxClose))) return false;
+    if (hasValue(rule.minTurn) && (!(finite(x.turn) && x.turn >= +rule.minTurn))) return false;
+    if (hasValue(rule.maxNear) && (!(finite(x.near) && x.near >= -Math.abs(+rule.maxNear)))) return false;
+    if (hasValue(rule.minGap) && (!(finite(x.gap) && x.gap >= +rule.minGap))) return false;
+    if (hasValue(rule.maxGap) && (!(finite(x.gap) && x.gap <= +rule.maxGap))) return false;
+    if (hasValue(rule.maxADR) && (!(finite(x.adr) && x.adr <= +rule.maxADR))) return false;
+    if (hasValue(rule.minVol) && (!(finite(x.rvol) && x.rvol >= +rule.minVol))) return false;
     if (rule.above20 && !(finite(x.s20) && x.close > x.s20)) return false;
     if (rule.above50 && !(finite(x.s50) && x.close > x.s50)) return false;
     if (rule.above200 && !(finite(x.s200) && x.close > x.s200)) return false;
