@@ -1,9 +1,15 @@
-import importlib.util, unittest
+import importlib.util, unittest, urllib.request
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("ownership_archive",Path(__file__).with_name("refresh_ownership_history.py"))
 M=importlib.util.module_from_spec(spec);spec.loader.exec_module(M)
 
 class T(unittest.TestCase):
+ def test_archive_source_allowlist_and_redirect_guard(self):
+  self.assertTrue(M._safe_archive_url(M.CSV_URL))
+  self.assertFalse(M._safe_archive_url("https://raw.githubusercontent.com/attacker/repo/main/file.csv"))
+  handler=M.NoRedirect()
+  req=urllib.request.Request(M.CSV_URL)
+  self.assertIsNone(handler.redirect_request(req,None,302,"Found",{},"https://evil.example/archive.csv"))
  def test_archive_parse_and_validation(self):
   csv="ticker,period,filing_date,submission_date,promoter_pct,fii_pct,dii_pct,public_pct,noninst_pct,total_shares,taxonomy,source_filename\nABC,2026-09,13-OCT-2026,14-OCT-2026,50,10,5,50,35,1000,x,SHP_12345_WEB.xml\nBAD,2026-10,13-OCT-2026,,50,10,5,50,35,1000,x,SHP_12346_WEB.xml\n"
   rows=M.parse_archive(csv)
@@ -19,6 +25,8 @@ class T(unittest.TestCase):
   self.assertEqual(result["h"]["ABC"][0][1],40)
   self.assertEqual(len(result["h"]["ABC"]),2)
   self.assertEqual(result["ownership_archive"]["historical_rows_added"],1)
+  self.assertEqual(result["ownership_archive"]["license"],"CC0-1.0")
+  self.assertEqual(result["ownership_archive"]["code_license"],"MIT")
   self.assertIn("filing_index_url",result["ownership_archive"]["symbol_filing_indexes"]["ABC"])
  def test_legacy_csv_row_is_normalized_before_archive_merge(self):
   raw="2026-09-30,6.18,53.97,23.67,16.18,,,,2026-10-19,18.41,https://nsearchives.nseindia.com/corporate/xbrl/SHP_1741965_19102026071436_WEB.xml"

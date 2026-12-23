@@ -8,6 +8,16 @@ UA="Mozilla/5.0 (compatible; T1InstitutionalResearch/1.0)"
 SOURCE="https://www.nseindia.com/report-detail/display-bulk-and-block-deals"
 BSE_SOURCE="https://www.bseindia.com/markets/equity/EQReports/BulknBlockDeals.aspx"
 BSE_API="https://api.bseindia.com/BseIndiaAPI/api/BulkDealData_ng/w"
+NSE_HOSTS={"www.nseindia.com","nseindia.com"}
+BSE_HOSTS={"api.bseindia.com","www.bseindia.com"}
+
+
+def _allowed_response_url(url, hosts):
+ try:
+  p=urllib.parse.urlparse(url)
+  return p.scheme=="https" and p.hostname in hosts and not p.username and not p.password and not p.port and not p.fragment
+ except (TypeError,ValueError):
+  return False
 def _date(raw):
  value=str(raw or "").strip()
  if re.match(r"^20\d{2}-\d{2}-\d{2}T",value):
@@ -49,7 +59,9 @@ def fetch_nse():
  jar=http.cookiejar.CookieJar();opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
  def get(url,referer=None):
   req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"text/csv,application/json,text/plain,*/*","Referer":referer or BASE+"/"})
-  with opener.open(req,timeout=35) as response:raw=response.read(32000001)
+  with opener.open(req,timeout=35) as response:
+   if not _allowed_response_url(response.geturl(),NSE_HOSTS):raise ValueError("NSE deal response redirected outside approved hosts")
+   raw=response.read(32000001)
   if len(raw)>32000000:raise ValueError("NSE CSV exceeds 32MB")
   return raw.decode("utf-8-sig","replace")
  get(BASE+"/")
@@ -133,7 +145,9 @@ def _fetch_bse_api(kind, floor, ceiling):
   "FDate":dt.date.fromisoformat(floor).strftime("%d/%m/%Y"),
   "TDate":dt.date.fromisoformat(ceiling).strftime("%d/%m/%Y")})
  request=urllib.request.Request(BSE_API+"?"+query,headers=headers)
- with opener.open(request,timeout=35) as response:raw=response.read(16000001)
+ with opener.open(request,timeout=35) as response:
+  if not _allowed_response_url(response.geturl(),BSE_HOSTS):raise ValueError("BSE deal response redirected outside approved hosts")
+  raw=response.read(16000001)
  if len(raw)>16000000:raise ValueError("BSE deal response exceeds 16MB")
  payload=json.loads(raw.decode("utf-8-sig","replace"))
  records=_bse_records(payload)
@@ -207,9 +221,9 @@ def main(argv):
  bulk=sum(r["dealType"]=="BULK" for r in rows);block=len(rows)-bulk
  payload={"schema":3,"checked_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"window_start":floor,"window_end":ceiling,
   "count":len(rows),"bulk_count":bulk,"block_count":block,
-  "sources":{"NSE":{"status":nse_status,"url":SOURCE,"coverage":"rolling 366-day historical CSV" if nse_status.startswith("verified") else None,"rows":sum(r["exchange"]=="NSE" for r in rows),"errors":nse_errors},
+  "sources":{"NSE":{"status":nse_status,"url":SOURCE,"coverage":"rolling 366-day historical CSV" if nse_status.startswith("verified") else None,"rows":sum(r["exchange"]=="NSE" for r in rows),"errors":nse_errors,"source_terms_status":"not_assessed"},
    "BSE":{"status":bse_status,"url":BSE_SOURCE,"coverage":"official BSE bulk/block API, rolling 7-calendar-day window" if bse_verified else None,
-    "rows":len(bse_rows),"errors":bse_errors,"api":"https://api.bseindia.com/BseIndiaAPI/api/BulkDealData_ng/w","window_start":bse_floor,"window_end":ceiling}},
+    "rows":len(bse_rows),"errors":bse_errors,"api":"https://api.bseindia.com/BseIndiaAPI/api/BulkDealData_ng/w","window_start":bse_floor,"window_end":ceiling,"source_terms_status":"not_assessed"}},
   "classification":"Disclosed clients are not automatically FII or DII.","rows":rows}
  out.mkdir(parents=True,exist_ok=True);tmp=out/"live-deals.json.tmp"
  tmp.write_text(json.dumps(payload,separators=(",",":"),ensure_ascii=False),encoding="utf-8");tmp.replace(out/"live-deals.json")

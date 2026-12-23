@@ -7,6 +7,7 @@ import unittest
 import tempfile
 import json
 import subprocess
+import urllib.request
 from unittest.mock import patch
 from pathlib import Path
 
@@ -15,6 +16,16 @@ import refresh_live_data as R
 
 
 class TestRefreshLiveData(unittest.TestCase):
+    def test_upstream_raw_github_allowlist_and_redirect_block(self):
+        self.assertTrue(R._safe_raw_source_url(R.EKDOST_BASE + "status.json"))
+        self.assertTrue(R._safe_raw_source_url(R.DESK_BASE + "index.json"))
+        self.assertFalse(R._safe_raw_source_url("https://raw.githubusercontent.com/attacker/repo/main/data.json"))
+        self.assertFalse(R._safe_raw_source_url("http://raw.githubusercontent.com/SandeepMandhan/ekdost-nse-data/main/status.json"))
+        self.assertFalse(R._safe_raw_source_url("https://raw.githubusercontent.com/SandeepMandhan/ekdost-nse-data/main/../attacker.json"))
+        handler = R.NoRedirect()
+        req = urllib.request.Request(R.EKDOST_BASE + "status.json")
+        self.assertIsNone(handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example/data.json"))
+
     def test_parse_ann_csv_filters_bad_links_and_future(self):
         csv_text = (
             "date,symbol,subject,text,link\n"
@@ -200,6 +211,7 @@ const storyRecords=new Map();
             self.assertEqual(result["holdings_periods_checked"], qes)
             self.assertEqual(result["holdings_periods_with_data"], qes)
             self.assertEqual(result["holdings_periods_requested"], 12)
+            self.assertEqual(result["source_terms_status"], "unverified")
 
 
     def test_parse_fund_statement_doc_preserves_full_reported_components_and_provenance(self):

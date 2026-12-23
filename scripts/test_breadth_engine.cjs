@@ -33,4 +33,5 @@ assert.equal(output.history.at(-1).breadthRegimeComponents.length,5);
 assert.throws(()=>B.calculate({adjustedBySymbol:{},rawBySymbol:{},dates:[dates[1],dates[0]]}),/ascending/);
 const bad=raw.map(r=>r.slice());bad[269][0]='2026-01-01';
 assert.equal(B.evaluate('TEST',adj,bad,269),null,'unaligned raw/adjusted sessions must be excluded');
+const missingVolume=raw.map(r=>r.slice());missingVolume[269][5]=null;assert.equal(B.evaluate('TEST',adj,missingVolume,269),null,'null volume must not be coerced to zero');
 console.log('India breadth engine tests passed.');

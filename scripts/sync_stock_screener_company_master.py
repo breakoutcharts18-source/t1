@@ -73,6 +73,8 @@ def build_payload(raw: bytes, *, source_revision: str = "main") -> dict:
             "path": SOURCE_PATH,
             "url": SOURCE_URL,
             "license": "Apache-2.0 (upstream repository)",
+            "data_rights_status": "not_independently_verified",
+            "data_rights_note": "Repository code licence is Apache-2.0; underlying source-data redistribution rights were not independently verified.",
             "revision": source_revision,
             "sha256": digest,
             "fetched_at_utc": datetime.now(timezone.utc).isoformat(),

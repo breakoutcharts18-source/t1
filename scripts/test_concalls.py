@@ -1,11 +1,21 @@
 """Synthetic attribution and matching checks. No live statements in test fixtures."""
 import unittest
 import datetime as dt
+import json
+import tempfile
+from pathlib import Path
 from call_reader import objective,interpret,period_end
-from concalls import build_index,MAX_PROCESS_SECONDS,MAX_ATTEMPTS_PER_RUN
+from concalls import build_index,MAX_PROCESS_SECONDS,MAX_ATTEMPTS_PER_RUN,write_json_atomic
 DAY='2026-08-09'
 TARGET="We expect consolidated revenue to grow 15% to 18% YoY in Q2 FY27."
 class Tests(unittest.TestCase):
+    def test_concall_index_is_written_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/"concall-index.json"
+            write_json_atomic(target,{"schema":1,"companies":{"ABC":[]}})
+            self.assertEqual(json.loads(target.read_text()),{"schema":1,"companies":{"ABC":[]}})
+            self.assertFalse(Path(str(target)+".tmp").exists())
+
     def test_incremental_processing_budget(self):
         self.assertEqual(MAX_PROCESS_SECONDS,140)
         self.assertEqual(MAX_ATTEMPTS_PER_RUN,64)

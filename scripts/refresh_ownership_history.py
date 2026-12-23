@@ -6,7 +6,7 @@ archive is historical enrichment only; its repository and per-symbol filing
 index are retained as provenance links. No archive value is labelled live.
 """
 from __future__ import annotations
-import csv, datetime as dt, io, json, math, sys, urllib.request
+import csv, datetime as dt, io, json, math, sys, urllib.parse, urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -17,12 +17,35 @@ BASE = "https://raw.githubusercontent.com/aditya-jha/nse-historical-membership/m
 CSV_URL = BASE + "shareholding_history/data/parsed/_flat.csv"
 REPO_URL = "https://github.com/aditya-jha/nse-historical-membership/tree/main/shareholding_history"
 UA = "T1-Institutional-Research/1.0 (+https://github.com/breakoutcharts18-source/t1)"
+
+
+def _safe_archive_url(url: str) -> bool:
+    try:
+        p = urllib.parse.urlparse(url)
+        return (p.scheme == "https" and p.hostname == "raw.githubusercontent.com"
+                and not p.username and not p.password and not p.port
+                and not p.query and not p.fragment
+                and p.path == "/aditya-jha/nse-historical-membership/main/shareholding_history/data/parsed/_flat.csv")
+    except (TypeError, ValueError):
+        return False
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_RAW_OPENER = urllib.request.build_opener(NoRedirect())
 QE = __import__("re").compile(r"^20\d{2}-(03-31|06-30|09-30|12-31)$")
 SYM = __import__("re").compile(r"^[A-Z0-9][A-Z0-9&_.-]{0,39}$")
 
 def fetch(url: str, limit: int = 120_000_000) -> bytes:
+    if not _safe_archive_url(url):
+        raise ValueError("ownership archive URL is not allow-listed")
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=45) as r:
+    with _RAW_OPENER.open(req, timeout=45) as r:
+        if not _safe_archive_url(r.geturl()):
+            raise ValueError("ownership archive redirected outside its approved source")
         b = r.read(limit + 1)
     if len(b) > limit: raise ValueError("archive payload too large")
     return b
@@ -119,7 +142,8 @@ def merge(primary: dict[str, Any], archive: dict[str, dict[str, list[Any]]], che
     result=dict(primary)
     result["h"]=merged
     result["ownership_archive"]={"source":"aditya-jha/nse-historical-membership",
-      "source_url":CSV_URL,"checked_at_utc":checked,"archive_symbols":len(archive),
+      "source_url":CSV_URL,"license":"CC0-1.0","code_license":"MIT",
+      "checked_at_utc":checked,"archive_symbols":len(archive),
       "archive_periods":sum(len(x) for x in archive.values()),
       "historical_rows_added":archive_periods,"official_rows_precedence":"NSE XBRL wins on matching symbol/quarter",
       "symbol_filing_indexes":sources}

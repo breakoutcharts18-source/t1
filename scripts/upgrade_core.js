@@ -7,6 +7,7 @@
   'use strict';
 
   const finite = Number.isFinite;
+  const hasValue = v => v !== null && v !== undefined && String(v).trim() !== '';
   const mean = arr => {
     const vals = arr.filter(finite);
     return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : NaN;
@@ -306,16 +307,16 @@
   /* Evaluate a custom screener rule against a metric row + optional ownership lookup */
   function evaluateRule(x, rule, own) {
     if (!x || x.excluded) return false;
-    if (rule.minRS !== '' && rule.minRS != null && (!(finite(x.rs) && x.rs >= +rule.minRS))) return false;
-    if (rule.maxRS !== '' && rule.maxRS != null && (!(finite(x.rs) && x.rs <= +rule.maxRS))) return false;
-    if (rule.minClose !== '' && rule.minClose != null && (!(finite(x.close) && x.close >= +rule.minClose))) return false;
-    if (rule.maxClose !== '' && rule.maxClose != null && (!(finite(x.close) && x.close <= +rule.maxClose))) return false;
-    if (rule.minTurn !== '' && rule.minTurn != null && (!(finite(x.turn) && x.turn >= +rule.minTurn))) return false;
-    if (rule.maxNear !== '' && rule.maxNear != null && (!(finite(x.near) && x.near >= -Math.abs(+rule.maxNear)))) return false;
-    if (rule.minGap !== '' && rule.minGap != null && (!(finite(x.gap) && x.gap >= +rule.minGap))) return false;
-    if (rule.maxGap !== '' && rule.maxGap != null && (!(finite(x.gap) && x.gap <= +rule.maxGap))) return false;
-    if (rule.maxADR !== '' && rule.maxADR != null && (!(finite(x.adr) && x.adr <= +rule.maxADR))) return false;
-    if (rule.minVol !== '' && rule.minVol != null && (!(finite(x.rvol) && x.rvol >= +rule.minVol))) return false;
+    if (hasValue(rule.minRS) && (!(finite(x.rs) && x.rs >= +rule.minRS))) return false;
+    if (hasValue(rule.maxRS) && (!(finite(x.rs) && x.rs <= +rule.maxRS))) return false;
+    if (hasValue(rule.minClose) && (!(finite(x.close) && x.close >= +rule.minClose))) return false;
+    if (hasValue(rule.maxClose) && (!(finite(x.close) && x.close <= +rule.maxClose))) return false;
+    if (hasValue(rule.minTurn) && (!(finite(x.turn) && x.turn >= +rule.minTurn))) return false;
+    if (hasValue(rule.maxNear) && (!(finite(x.near) && x.near >= -Math.abs(+rule.maxNear)))) return false;
+    if (hasValue(rule.minGap) && (!(finite(x.gap) && x.gap >= +rule.minGap))) return false;
+    if (hasValue(rule.maxGap) && (!(finite(x.gap) && x.gap <= +rule.maxGap))) return false;
+    if (hasValue(rule.maxADR) && (!(finite(x.adr) && x.adr <= +rule.maxADR))) return false;
+    if (hasValue(rule.minVol) && (!(finite(x.rvol) && x.rvol >= +rule.minVol))) return false;
     if (rule.above20 && !(finite(x.s20) && x.close > x.s20)) return false;
     if (rule.above50 && !(finite(x.s50) && x.close > x.s50)) return false;
     if (rule.above200 && !(finite(x.s200) && x.close > x.s200)) return false;
@@ -336,7 +337,8 @@
       return { triggered: matches > 0, note: matches + ' stock' + (matches === 1 ? '' : 's') + ' match', count: matches };
     }
     if (!x) return { triggered: false, note: 'Not in current dataset' };
-    const t = +alert.value;
+    if (x.excluded) return { triggered: false, note: 'Excluded: unresolved corporate action' };
+    const t = alert.value !== null && alert.value !== undefined && String(alert.value).trim() !== '' ? Number(alert.value) : NaN;
     switch (alert.type) {
       case 'price_above': return { triggered: finite(x.close) && finite(t) && x.close >= t, note: '₹' + fmt(x.close, 2) + ' vs ≥ ₹' + fmt(t, 2) };
       case 'price_below': return { triggered: finite(x.close) && finite(t) && x.close <= t, note: '₹' + fmt(x.close, 2) + ' vs ≤ ₹' + fmt(t, 2) };
@@ -401,37 +403,37 @@
   let _mcdCache = null;
   let _liveEvents = null;
   let _liveFund = null;
-  let _liveStarted = false;
+  let _liveEventsLoaded = false;
+  let _liveFundLoaded = false;
+  let _liveLoading = false;
   let _mergedMcCache = null;
   let _mergedBaseRef = null;
 
   function ensureLiveOverlays() {
-    if (_liveStarted || typeof fetch !== 'function') return;
-    _liveStarted = true;
-    const loadOne = (url, cb) =>
+    if (typeof fetch !== 'function' || _liveLoading || (_liveEventsLoaded && _liveFundLoaded)) return;
+    _liveLoading = true;
+    const loadOne = (url, validate, cb) =>
       fetch(url, { cache: 'no-store' })
         .then(r => (r.ok ? r.json() : null))
         .then(d => {
-          if (!d) return false;
+          if (!validate(d)) return false;
           cb(d);
           return true;
         })
         .catch(() => false);
     Promise.all([
-      loadOne('./data/live-events.json', d => {
-        if (Array.isArray(d?.events) && d.events.length) _liveEvents = d;
-      }),
-      loadOne('./data/live-fundamentals.json', d => {
-        if (d?.q || d?.h) {
-          _liveFund = d;
-          _mergedMcCache = null;
-        }
+      _liveEventsLoaded ? Promise.resolve(false) : loadOne('./data/live-events.json', d => !!d && Array.isArray(d.events), d => { _liveEvents = d; }),
+      _liveFundLoaded ? Promise.resolve(false) : loadOne('./data/live-fundamentals.json', d => !!d && typeof d === 'object' && (!!d.q || !!d.h), d => {
+        _liveFund = d;
+        _mergedMcCache = null;
       }),
     ]).then(flags => {
+      if (flags[0]) _liveEventsLoaded = true;
+      if (flags[1]) _liveFundLoaded = true;
       if (flags.some(Boolean) && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
         window.dispatchEvent(new CustomEvent('bc-live-data', { detail: { events: flags[0], fundamentals: flags[1] } }));
       }
-    });
+    }).finally(() => { _liveLoading = false; });
   }
   function getLiveEvents() { return _liveEvents; }
   function getLiveMeta() {

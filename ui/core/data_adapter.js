@@ -1,0 +1,740 @@
+/* Breakout Charts T1 v2 — Real Data & IndexedDB Adapter
+ * Fetches existing repo/CI JSON feeds honestly with status, source, and as-of metadata.
+ * Never fabricates or substitutes sample data as real.
+ */
+(() => {
+  'use strict';
+
+  const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
+  const ANNUAL_CACHE_TTL_MS = 60 * 60 * 1000;
+
+  const FEEDS = [
+    { id: 'companyMaster', label: 'Company master', url: './data/company-master.json', source: 'CI · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
+    { id: 'taxonomy', label: 'India Taxonomy', url: './data/india-taxonomy.json', source: 'Repo · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
+    { id: 'dailyPicks', label: 'Daily Picks', url: './data/daily_picks.json', source: 'CI · alpha/daily_picker.py (EkDost EOD; data rights unverified)', group: 'Core' },
+    { id: 'fiiDeals', label: 'FII Deals Seed', url: './data/fii-deals.json', source: 'Repo partial seed · mcapital.in/deals (terms not assessed)', group: 'Flows' },
+    { id: 'edgeHistory', label: '5Y Edge History', url: './data/edge-history.json', source: 'CI · studies/history.cjs (derived EOD data; rights not assessed)', group: 'Quant' },
+    { id: 'alphaHealth', label: 'ALPHA Data Health', url: './alpha/reports/data_health.json', source: 'Local sealed archive audit', group: 'Quant' },
+    { id: 'alphaSummary', label: 'ALPHA Summary', url: './alpha/reports/discovery_summary.json', source: 'ALPHA discovery report (2024+ sealed)', group: 'Quant' },
+    { id: 'eodRadar', label: 'Server EOD Radar', url: './eod/radar.json', source: 'CI · scripts/build_eod.mjs (derived EOD data; rights not assessed)', group: 'Live CI' },
+    { id: 'eodAdjustmentStatus', label: 'Corporate-action adjustment status', url: './eod/adjustment-status.json', source: 'CI · NSE corporate-action diagnostics (terms not assessed; symbol/count status only)', group: 'Live CI' },
+    { id: 'eodBreadth', label: 'Server Breadth (±4%)', url: './eod/breadth.json', source: 'CI · scripts/breadth_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
+    { id: 'eodHealth', label: 'Market Health', url: './eod/market-health.json', source: 'CI · scripts/market_health_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
+    { id: 'eodGroups', label: 'Groups Snapshot', url: './eod/groups.json', source: 'CI · scripts/build_suite_snapshots.mjs (derived EOD data; rights not assessed)', group: 'Live CI' },
+    { id: 'eodScan', label: 'Scan Snapshot', url: './eod/scan.json', source: 'CI · scripts/scan_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
+    { id: 'liveEvents', label: 'Live Events & Filings', url: './data/live-events.json', source: 'CI · EkDost + NSE Fundamentals Desk (data licence unverified)', group: 'Live CI' },
+    { id: 'liveFundamentals', label: 'Live NSE XBRL Fundamentals', url: './data/live-fundamentals.json', source: 'CI · NSE XBRL via NSE Fundamentals Desk + EkDost pledge (data licence unverified)', group: 'Live CI' },
+    { id: 'concalls', label: 'Concall & AI Index', url: './data/concall-index.json', source: 'CI · BSE/issuer disclosures + T1 AI (source terms not assessed)', group: 'Live CI' },
+    { id: 'nseHealth', label: 'NSE Feed Diagnostic', url: './nse-health.json', source: 'CI · scripts/nse_health.py', group: 'Live CI' },
+  ];
+
+  const cache = new Map();
+  const inflight = new Map();
+  const annualCache = new Map();
+  const annualInflight = new Map();
+
+  const ANNUAL_FIELDS = {
+    'Annual profit & loss': [
+      ['Revenue from operations', ['revenue_from_operations','revenue']],
+      ['Gross sales', ['gross_sales']], ['Excise duty', ['excise_duty']],
+      ['Other income', ['other_income']], ['Total income', ['total_income']],
+      ['Cost of materials', ['cost_of_materials']],
+      ['Purchases of stock-in-trade', ['purchases_stock_in_trade']],
+      ['Changes in inventories', ['changes_in_inventories']],
+      ['Employee benefit expense', ['employee_benefit_expense']],
+      ['Other expenses', ['other_expenses']], ['Total expenses', ['total_expenses']],
+      ['Depreciation & amortisation', ['depreciation_amortisation']],
+      ['Finance costs', ['finance_costs']],
+      ['Profit before exceptional items & tax', ['profit_before_exceptional_and_tax']],
+      ['Exceptional items', ['exceptional_items']], ['Profit before tax', ['profit_before_tax','pbt']],
+      ['Current tax', ['current_tax']], ['Deferred tax', ['deferred_tax']],
+      ['Profit for the year', ['profit_for_year','profit']],
+      ['PAT attributable to owners', ['pat_attributable_owners']],
+      ['PAT attributable to non-controlling interest', ['pat_attributable_nci']],
+      ['Basic EPS', ['eps_basic','eps']], ['Diluted EPS', ['eps_diluted']],
+    ],
+    'Balance sheet': [
+      ['Property, plant & equipment', ['property_plant_equipment']],
+      ['Capital work-in-progress', ['capital_wip']], ['Other intangibles', ['other_intangibles']],
+      ['Goodwill', ['goodwill']], ['Non-current investments', ['non_current_investments']],
+      ['Current investments', ['current_investments']], ['Inventories', ['inventories']],
+      ['Trade receivables', ['trade_receivables']], ['Cash & cash equivalents', ['cash_and_equivalents']],
+      ['Total current assets', ['total_current_assets']], ['Total non-current assets', ['total_non_current_assets']],
+      ['Total assets', ['total_assets','assets']], ['Equity share capital', ['equity_share_capital']],
+      ['Other equity', ['other_equity']], ['Total equity', ['total_equity','equity']],
+      ['Non-controlling interest', ['non_controlling_interest']],
+      ['Non-current borrowings', ['non_current_borrowings']], ['Current borrowings', ['current_borrowings']],
+      ['Trade payables', ['trade_payables']], ['Total current liabilities', ['total_current_liabilities']],
+      ['Total non-current liabilities', ['total_non_current_liabilities']],
+      ['Deferred tax liabilities', ['deferred_tax_liabilities']],
+      ['Total equity & liabilities', ['total_equity_and_liabilities']],
+    ],
+    'Cash flow': [
+      ['Cash generated from operations', ['cash_generated_from_operations']],
+      ['Cash flow from operations', ['cfo']], ['Cash flow from investing', ['cfi']],
+      ['Cash flow from financing', ['cff']], ['Net change in cash', ['net_change_in_cash']],
+      ['Capital expenditure', ['capex']], ['Dividends paid', ['dividends_paid']],
+      ['Interest paid', ['interest_paid']], ['Income tax paid', ['income_tax_paid']],
+      ['Proceeds from borrowings', ['proceeds_borrowings']],
+      ['Repayment of borrowings', ['repayment_borrowings']],
+    ],
+  };
+
+  function statementPeriodMeta(statements) {
+    const periods = new Set();
+    for (const section of Object.values(statements || {})) {
+      if (!section || typeof section !== 'object') continue;
+      for (const columns of Object.values(section)) {
+        if (!columns || typeof columns !== 'object' || Array.isArray(columns)) continue;
+        for (const period of Object.keys(columns)) periods.add(String(period));
+      }
+    }
+    let latestYear = 0;
+    for (const period of periods) {
+      const fullYears = (period.match(/(?:19|20)\d{2}/g) || []).map(Number);
+      const short = period.match(/(?:FY)?\d{2}[-/]([0-9]{2})/i);
+      const shortYear = short ? 2000 + Number(short[1]) : 0;
+      latestYear = Math.max(latestYear, ...fullYears, shortYear);
+    }
+    return {
+      periods: [...periods],
+      latestYear,
+      latestFY: latestYear ? `FY${String(latestYear-1).slice(-2)}-${String(latestYear).slice(-2)}` : 'Not available',
+    };
+  }
+
+  function normalizePhdAnnual(payload, symbol) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym || payload?.s !== sym || !Array.isArray(payload.years) ||
+        !payload.years.length || payload.years.length > 30 ||
+        !payload.years.every(y => Number.isInteger(y) && y >= 1900 && y <= 2100) ||
+        new Set(payload.years).size !== payload.years.length || !payload.b) return null;
+    const years = payload.years.slice();
+    const candidates = [];
+    for (const basis of ['consolidated','standalone']) {
+      const section = payload.b[basis];
+      if (!section || typeof section !== 'object') continue;
+      const flagged = new Set(Array.isArray(section.o) ? section.o.filter(Number.isInteger) : []);
+      const statements = {};
+      let latestYear = 0;
+      const validYears = new Set();
+      for (const [group, fields] of Object.entries(ANNUAL_FIELDS)) {
+        const rows = {};
+        for (const [label, keys] of fields) {
+          let values = null;
+          for (const key of keys) {
+            const candidate = section.x?.[key] ?? section.k?.[key];
+            if (Array.isArray(candidate) && candidate.length === years.length) {
+              values = candidate;
+              break;
+            }
+          }
+          if (!values) continue;
+          const columns = {};
+          for (let i=0;i<years.length;i++) {
+            const year = years[i];
+            if (flagged.has(year)) continue;
+            const value = values[i];
+            columns[`FY${String(year-1).slice(-2)}-${String(year).slice(-2)}`] =
+              typeof value === 'number' && Number.isFinite(value) ? value : null;
+            if (typeof value === 'number' && Number.isFinite(value)) { latestYear = Math.max(latestYear,year); validYears.add(year); }
+          }
+          if (Object.values(columns).some(Number.isFinite)) rows[label] = columns;
+        }
+        if (Object.keys(rows).length) statements[group] = rows;
+      }
+      if (latestYear && Object.keys(statements).length) {
+        const availableYearCount = validYears.size;
+        candidates.push({basis,statements,latestYear,availableYearCount,flaggedYears:flagged.size});
+      }
+    }
+    candidates.sort((a,b)=>b.latestYear-a.latestYear || Number(b.basis==='consolidated')-Number(a.basis==='consolidated'));
+    const chosen = candidates[0];
+    if (!chosen) return null;
+    return {
+      statements: chosen.statements,
+      meta: {
+        source: 'PhdSatyam/Phddata',
+        sourceLabel: 'PhdSatyam/Phddata · CC BY 4.0',
+        sourceUrl: `https://github.com/PhdSatyam/Phddata/blob/main/data/f/${encodeURIComponent(sym)}.json`,
+        license: 'CC BY 4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+        basis: chosen.basis,
+        latestFY: `FY${String(chosen.latestYear-1).slice(-2)}-${String(chosen.latestYear).slice(-2)}`,
+        yearCount: chosen.availableYearCount,
+        flaggedYears: chosen.flaggedYears,
+        qualityNote: 'Provider reports 1,270 companies, so coverage is partial; missing symbols use the labelled embedded baseline or remain unavailable. About 7% of company-years are flagged; older bank statements and unit scaling need extra care. Underlying issuer reports remain company property; verify material values against filings.',
+      },
+    };
+  }
+
+  function selectAnnualStatementSource(annualHistory, baselineStatements) {
+    const baselinePeriodMeta = statementPeriodMeta(baselineStatements);
+    const baselineMeta = baselineStatements ? {
+      source:'MCapital embedded baseline',
+      sourceLabel:'MCapital embedded baseline',
+      basis:'Not explicitly tagged',
+      latestFY:baselinePeriodMeta.latestFY,
+      yearCount:baselinePeriodMeta.periods.length,
+      flaggedYears:null,
+      license:'Provider terms not independently verified',
+      qualityNote:'Embedded baseline source terms and reporting basis are not independently verified.',
+    } : null;
+    const annualYear = annualHistory?.meta?.latestFY
+      ? (Number((annualHistory.meta.latestFY.match(/\d{2}$/)||[])[0]) + 2000) : 0;
+    const useOnline = !!annualHistory && (!baselineStatements || annualYear >= baselinePeriodMeta.latestYear);
+    return {
+      statements: useOnline ? annualHistory.statements : (baselineStatements || annualHistory?.statements || null),
+      meta: useOnline ? annualHistory.meta : (baselineMeta || annualHistory?.meta || null),
+      usingOnline: useOnline,
+    };
+  }
+
+  async function loadPhdAnnual(symbol) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym) return null;
+    const cached = annualCache.get(sym);
+    const retrievedAt = Date.parse(cached?.meta?.retrievedAt || '');
+    if (cached && Number.isFinite(retrievedAt) && Date.now() - retrievedAt < ANNUAL_CACHE_TTL_MS) return cached;
+    if (cached) annualCache.delete(sym);
+    if (annualInflight.has(sym)) return annualInflight.get(sym);
+    const pending = (async () => {
+      try {
+        const url = `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`;
+        const response = await fetch(url, {cache:'no-cache',credentials:'omit',signal:AbortSignal.timeout(12000)});
+        if (!response.ok) return null;
+        const normalized = normalizePhdAnnual(await response.json(),sym);
+        if (normalized) {
+          normalized.meta.sourceRevision = 'main';
+          normalized.meta.retrievedAt = new Date().toISOString();
+          normalized.meta.sourceETag = response.headers.get('etag') || null;
+          normalized.meta.sourceLastModified = response.headers.get('last-modified') || null;
+        }
+        return normalized;
+      } catch { return null; }
+      finally { annualInflight.delete(sym); }
+    })();
+    annualInflight.set(sym,pending);
+    const result = await pending;
+    if (result) annualCache.set(sym,result);
+    return result;
+  }
+
+  function extractAsOf(id, data) {
+    if (!data || typeof data !== 'object') return '';
+    return String(
+      data.latest ||
+      data.session_date ||
+      data.end ||
+      data.checked ||
+      data.coverage?.last_verified_session ||
+      data.updated_at ||
+      data.updated ||
+      data.generated_at_utc ||
+      data.generatedAt ||
+      data.date ||
+      ''
+    ).slice(0, 19).replace('T', ' ');
+  }
+
+  function extractCount(id, data) {
+    if (!data || typeof data !== 'object') return '';
+    if (id === 'taxonomy') return `${Object.keys(data.map || {}).length} symbols`;
+    if (id === 'dailyPicks') return `${data.eq_symbols_latest ?? '—'} symbols`;
+    if (id === 'fiiDeals') return `${(data.rows || []).length} rows (partial seed)`;
+    if (id === 'edgeHistory') return `${Array.isArray(data.blocks) ? data.blocks.length : (data.blocks ? Object.keys(data.blocks).length : 0)} blocks`;
+    if (id === 'alphaHealth') return `${data.coverage?.last_session_eq_symbols ?? '—'} EQ symbols`;
+    if (id === 'eodRadar') return `${(data.rows || data.symbols || []).length || Object.keys(data.data || {}).length || '—'} symbols`;
+    if (id === 'eodAdjustmentStatus') return `${Array.isArray(data.excludedSymbols) ? data.excludedSymbols.length : '—'} symbols excluded / ${data.unresolvedEventCount ?? '—'} unresolved events`;
+    if (id === 'eodBreadth') return `${(data.history || []).length} sessions`;
+    if (id === 'eodGroups') return `${(data.sectors || []).length} sectors`;
+    if (id === 'liveFundamentals') return `${Object.keys(data.q || {}).length} quarterly`;
+    if (id === 'concalls') return `${Object.keys(data.companies || {}).length} companies`;
+    return '';
+  }
+
+  async function fetchFeed(id, opts = {}) {
+    const spec = FEEDS.find(f => f.id === id);
+    if (!spec) throw new Error(`Unknown feed: ${id}`);
+    const cached = cache.get(id);
+    if (!opts.force && cached?.ok && Date.now() - cached.loadedAt < FEED_CACHE_TTL_MS) return cached;
+    if (cached) cache.delete(id);
+    if (!opts.force && inflight.has(id)) return inflight.get(id);
+
+    const p = (async () => {
+      const started = performance.now();
+      try {
+        const res = await fetch(spec.url, { cache: opts.force ? 'no-store' : 'default' });
+        const ms = Math.round(performance.now() - started);
+        if (!res.ok) {
+          const entry = {
+            ...spec,
+            ok: false,
+            status: res.status,
+            ms,
+            error: res.status === 404 ? 'Not published in this environment (HTTP 404)' : `HTTP ${res.status}`,
+            data: null,
+            asOf: '',
+            count: '',
+          };
+          return entry;
+        }
+        const data = await res.json();
+        const entry = {
+          ...spec,
+          ok: true,
+          status: res.status,
+          ms,
+          error: '',
+          data,
+          loadedAt: Date.now(),
+          asOf: extractAsOf(id, data),
+          count: extractCount(id, data),
+        };
+        cache.set(id, entry);
+        return entry;
+      } catch (err) {
+        const ms = Math.round(performance.now() - started);
+        const entry = {
+          ...spec,
+          ok: false,
+          status: 0,
+          ms,
+          error: err?.message || 'Network or JSON parse error',
+          data: null,
+          asOf: '',
+          count: '',
+        };
+        return entry;
+      } finally {
+        inflight.delete(id);
+      }
+    })();
+    inflight.set(id, p);
+    return p;
+  }
+
+  function getCached(id) {
+    return cache.get(id) || null;
+  }
+
+  // ---------- IndexedDB (breakouts-eod-v1) — read/write compatible with legacy terminal ----------
+  const IDB_NAME = 'breakouts-eod-v1';
+
+  function openEodDB() {
+    return new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) {
+        reject(new Error('IndexedDB unavailable in this browser.'));
+        return;
+      }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('symbols')) db.createObjectStore('symbols', { keyPath: 'symbol' });
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB.'));
+    });
+  }
+
+  async function readEodSummary() {
+    try {
+      const db = await openEodDB();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(['symbols', 'meta'], 'readonly');
+        const symStore = tx.objectStore('symbols');
+        const metaStore = tx.objectStore('meta');
+        const countReq = symStore.count();
+        const metaReq = metaStore.get('info');
+        let count = 0;
+        let meta = null;
+        countReq.onsuccess = () => { count = countReq.result || 0; };
+        metaReq.onsuccess = () => { meta = metaReq.result || null; };
+        tx.oncomplete = () => {
+          db.close();
+          resolve({ available: true, count, meta: meta || {} });
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve({ available: false, count: 0, meta: {}, error: 'IndexedDB read error' });
+        };
+      });
+    } catch (err) {
+      return { available: false, count: 0, meta: {}, error: err?.message || 'IndexedDB unavailable' };
+    }
+  }
+
+  async function readEodSymbol(symbol) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym) return null;
+    try {
+      const db = await openEodDB();
+      return await new Promise((resolve) => {
+        const tx = db.transaction('symbols', 'readonly');
+        const req = tx.objectStore('symbols').get(sym);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+        tx.oncomplete = () => db.close();
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function readAllEodData(maxSymbols = 0) {
+    const db = await openEodDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['symbols', 'meta'], 'readonly');
+      const data = {};
+      let meta = null;
+      let n = 0;
+      const metaReq = tx.objectStore('meta').get('info');
+      metaReq.onsuccess = () => { meta = metaReq.result || {}; };
+      const cursorReq = tx.objectStore('symbols').openCursor();
+      cursorReq.onsuccess = (e) => {
+        const c = e.target.result;
+        if (!c) return;
+        if (!maxSymbols || n < maxSymbols) {
+          const val = c.value;
+          const rows = Array.isArray(val?.rows) ? val.rows : Array.isArray(val?.bars) ? val.bars : [];
+          if (rows.length) {
+            data[val.symbol] = rows;
+            n++;
+          }
+          c.continue();
+        }
+      };
+      tx.oncomplete = () => { db.close(); resolve({ data, meta: meta || {}, count: n }); };
+      tx.onerror = () => { db.close(); reject(tx.error || new Error('Failed reading EOD database.')); };
+    });
+  }
+
+  async function writeEodBackup(payload) {
+    if (!payload || payload.format !== 'breakouts-eod-v1' || !payload.data || typeof payload.data !== 'object') {
+      throw new Error('Invalid EOD backup format. Expected { format: "breakouts-eod-v1", adjusted, data }.');
+    }
+    const entries = Object.entries(payload.data);
+    if (!entries.length) throw new Error('EOD backup contains no symbols.');
+    const db = await openEodDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['symbols', 'meta'], 'readwrite');
+      const symStore = tx.objectStore('symbols');
+      let count = 0;
+      for (const [symbol, rows] of entries) {
+        if (!/^[A-Z0-9&_.-]{1,40}$/.test(symbol) || !Array.isArray(rows) || !rows.length) continue;
+        const clean = rows
+          .filter(r => Array.isArray(r) && r.length >= 6 && /^\d{4}-\d{2}-\d{2}$/.test(r[0]))
+          .sort((a, b) => a[0].localeCompare(b[0]));
+        if (!clean.length) continue;
+        symStore.put({ symbol, rows: clean });
+        count++;
+      }
+      tx.objectStore('meta').put({
+        adjusted: payload.adjusted ?? null,
+        source: String(payload.source || 'Imported breakouts-eod-v1 backup'),
+        updated: new Date().toISOString(),
+      }, 'info');
+      tx.oncomplete = () => { db.close(); resolve(count); };
+      tx.onerror = () => { db.close(); reject(tx.error || new Error('Failed writing EOD database.')); };
+    });
+  }
+
+  async function clearEodDB() {
+    const db = await openEodDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['symbols', 'meta'], 'readwrite');
+      tx.objectStore('symbols').clear();
+      tx.objectStore('meta').clear();
+      tx.oncomplete = () => { db.close(); resolve(true); };
+      tx.onerror = () => { db.close(); reject(tx.error || new Error('Failed clearing EOD database.')); };
+    });
+  }
+
+  // ---------- Lazy loader for embedded mcFull & mcapitalData in ./index.html ----------
+  let embeddedPromise = null;
+  let embeddedCache = null;
+
+  function safeExternalUrl(raw) {
+    try {
+      const u = new URL(String(raw || ''));
+      if (u.protocol !== 'https:') return '';
+      const host = u.hostname.toLowerCase();
+      const allowed = [
+        'nseindia.com', 'www.nseindia.com', 'nsearchives.nseindia.com',
+        'bseindia.com', 'www.bseindia.com',
+        'www.screener.in', 'screener.in',
+        'www.divislabs.com', 'www.rossari.com',
+      ];
+      if (allowed.includes(host) || host.endsWith('.nseindia.com') || host.endsWith('.bseindia.com')) {
+        return u.href;
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function loadEmbeddedBaseline() {
+    if (embeddedCache) return embeddedCache;
+    if (embeddedPromise) return embeddedPromise;
+    embeddedPromise = (async () => {
+      try {
+        const res = await fetch('./index.html', { cache: 'force-cache' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const html = await res.text();
+        let mcFull = { m: {}, q: {}, h: {}, p: {}, s: {}, i: [] };
+        let announcements = {};
+        let mcDate = '2026-12-13';
+
+        const dtMatch = html.match(/mcDate='(\d{4}-\d{2}-\d{2})'/);
+        if (dtMatch) mcDate = dtMatch[1];
+
+        const mcIdx = html.indexOf('const mcFull=');
+        if (mcIdx >= 0) {
+          const jsonStart = mcIdx + 'const mcFull='.length;
+          const jsonEnd = html.indexOf('};', jsonStart);
+          if (jsonEnd > jsonStart) {
+            mcFull = JSON.parse(html.slice(jsonStart, jsonEnd + 1));
+          }
+        }
+
+        const capTag = '<script type="application/json" id="mcapitalData">';
+        const capIdx = html.indexOf(capTag);
+        if (capIdx >= 0) {
+          const start = capIdx + capTag.length;
+          const end = html.indexOf('</script>', start);
+          if (end > start) {
+            announcements = JSON.parse(html.slice(start, end));
+          }
+        }
+
+        embeddedCache = { ok: true, mcDate, mcFull, announcements, error: '' };
+      } catch (err) {
+        embeddedCache = {
+          ok: false,
+          mcDate: '',
+          mcFull: { m: {}, q: {}, h: {}, p: {}, s: {}, i: [] },
+          announcements: {},
+          error: err?.message || 'Could not load baseline data from index.html',
+        };
+      } finally {
+        embeddedPromise = null;
+      }
+      return embeddedCache;
+    })();
+    return embeddedPromise;
+  }
+
+  function isFinancialCompany(sector, group, sub) {
+    const s = `${sector || ''} ${group || ''} ${sub || ''}`.toLowerCase();
+    return /\b(bank|banks|banking|nbfc|housing finance|microfinance|insurance|life insurance|general insurance|financial service|wealth|asset management|broking|stockbroking|lending)\b/.test(s);
+  }
+
+  async function getCompanyBundle(symbol) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    const [taxFeed, base, liveFund, liveEv, concallFeed, annualHistory, adjustmentFeed] = await Promise.all([
+      fetchFeed('taxonomy'),
+      loadEmbeddedBaseline(),
+      fetchFeed('liveFundamentals'),
+      fetchFeed('liveEvents'),
+      fetchFeed('concalls'),
+      loadPhdAnnual(sym),
+      fetchFeed('eodAdjustmentStatus'),
+    ]);
+
+    let sector = '', group = '', subIndustry = '';
+    if (taxFeed.ok && taxFeed.data?.map?.[sym]) {
+      const info = taxFeed.data.map[sym];
+      if (Array.isArray(info)) {
+        sector = taxFeed.data.sectors?.[info[0]] || '';
+        group = taxFeed.data.groups?.[info[1]] || '';
+        subIndustry = taxFeed.data.subIndustries?.[info[2]] || '';
+      } else {
+        sector = info.sector || '';
+        group = info.group || '';
+        subIndustry = info.subIndustry || '';
+      }
+    }
+
+    const mc = base.mcFull || { m: {}, q: {}, h: {}, p: {}, s: {}, i: [] };
+    const mRow = mc.m?.[sym] || null;
+    const baseQ = Array.isArray(mc.q?.[sym]) ? mc.q[sym] : [];
+    const liveQ = liveFund.ok && Array.isArray(liveFund.data?.q?.[sym]) ? liveFund.data.q[sym] : [];
+    const qMap = new Map();
+    for (const r of baseQ) if (Array.isArray(r) && r[0]) qMap.set(r[0], r);
+    for (const r of liveQ) if (Array.isArray(r) && r[0]) qMap.set(r[0], r);
+    const quarters = [...qMap.values()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+
+    const baseH = Array.isArray(mc.h?.[sym]) ? mc.h[sym] : [];
+    const liveH = liveFund.ok && Array.isArray(liveFund.data?.h?.[sym]) ? liveFund.data.h[sym] : [];
+    const hMap = new Map();
+    for (const r of baseH) if (Array.isArray(r) && r[0]) hMap.set(r[0], r);
+    for (const r of liveH) if (Array.isArray(r) && r[0]) hMap.set(r[0], r);
+    const holdings = [...hMap.values()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+
+    const pledgeRow = liveFund.ok ? (liveFund.data?.pledge?.[sym] || null) : null;
+    const peHistory = Array.isArray(mc.p?.[sym]) ? mc.p[sym] : [];
+    const baselineStatements = mc.s?.[sym] || null;
+    const annualSelection = selectAnnualStatementSource(annualHistory, baselineStatements);
+    const statements = annualSelection.statements;
+    const statementMeta = annualSelection.meta;
+    const xMeta = liveFund.ok ? (liveFund.data?.meta?.[sym] || null) : null;
+
+    // Merge announcements (live-events.json + embedded mcapitalData)
+    const anns = [];
+    const seenUrl = new Set();
+    const liveRows = liveEv.ok ? (Array.isArray(liveEv.data?.events) ? liveEv.data.events : Array.isArray(liveEv.data?.rows) ? liveEv.data.rows : []) : [];
+    for (const ev of liveRows) {
+      if ((ev?.symbol || '').toUpperCase() !== sym) continue;
+      const url = safeExternalUrl(ev.url || ev.pdf || ev.link);
+      const key = `${ev.date}|${url || ev.headline || ev.title}`;
+      if (seenUrl.has(key)) continue;
+      seenUrl.add(key);
+      anns.push({
+        date: ev.date || '',
+        tags: Array.isArray(ev.tags) ? ev.tags : [],
+        summary: ev.summary || ev.headline || ev.title || '',
+        title: ev.title || ev.headline || '',
+        url,
+        source: 'Live exchange feed',
+      });
+    }
+    const baseAnns = Array.isArray(base.announcements?.[sym]) ? base.announcements[sym] : [];
+    for (const a of baseAnns) {
+      if (!Array.isArray(a)) continue;
+      const url = safeExternalUrl(a[3]);
+      const key = `${a[0]}|${url || a[4]}`;
+      if (seenUrl.has(key)) continue;
+      seenUrl.add(key);
+      anns.push({
+        date: a[0] || '',
+        tags: Array.isArray(a[1]) ? a[1] : [],
+        summary: a[2] || '',
+        title: a[4] || '',
+        url,
+        source: `MCapital snapshot (${base.mcDate})`,
+      });
+    }
+    anns.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+    const concalls = concallFeed.ok && Array.isArray(concallFeed.data?.companies?.[sym])
+      ? concallFeed.data.companies[sym]
+      : [];
+
+    const adjustmentData = adjustmentFeed.ok && adjustmentFeed.data && typeof adjustmentFeed.data === 'object'
+      ? adjustmentFeed.data : null;
+    const unresolvedAdjustmentSymbols = Array.isArray(adjustmentData?.excludedSymbols)
+      ? adjustmentData.excludedSymbols.map(x => String(x).toUpperCase()) : [];
+    const eodAdjustmentStatus = adjustmentData ? {
+      latest: adjustmentData.latest || null,
+      status: adjustmentData.status || 'unknown',
+      complete: adjustmentData.complete === true,
+      excluded: unresolvedAdjustmentSymbols.includes(sym),
+      unresolvedEventCount: Number.isInteger(adjustmentData.unresolvedEventCount) ? adjustmentData.unresolvedEventCount : null,
+    } : null;
+
+    // Peers in same group (or sector fallback)
+    const peers = [];
+    if (taxFeed.ok && (group || sector) && mc.m) {
+      const taxMap = taxFeed.data.map || {};
+      const secs = taxFeed.data.sectors || [];
+      const grps = taxFeed.data.groups || [];
+      for (const [s, info] of Object.entries(taxMap)) {
+        if (s === sym) continue;
+        const pSec = Array.isArray(info) ? (secs[info[0]] || '') : (info?.sector || '');
+        const pGrp = Array.isArray(info) ? (grps[info[1]] || '') : (info?.group || '');
+        if ((group && pGrp === group) || (!group && sector && pSec === sector)) {
+          const pm = mc.m[s];
+          if (pm) {
+            peers.push({
+              symbol: s,
+              name: pm[0] || s,
+              mcapCr: pm[1],
+              pe: pm[2],
+              pb: pm[3],
+              divYield: pm[4],
+              roe: pm[5],
+              roce: pm[6],
+              de: pm[7],
+              promoter: pm[8],
+            });
+          }
+        }
+      }
+      peers.sort((a, b) => (Number(b.mcapCr) || 0) - (Number(a.mcapCr) || 0));
+    }
+
+    const basisLabel = xMeta?.basis
+      ? `${xMeta.basis} (NSE XBRL quarterly data)`
+      : statementMeta?.source === 'PhdSatyam/Phddata' && statementMeta?.basis
+        ? `Annual ${statementMeta.basis} (PhdSatyam/Phddata)`
+        : baselineStatements
+          ? 'Basis not explicitly tagged in MCapital baseline (verify against filing)'
+          : liveQ.length
+            ? 'NSE XBRL'
+            : `MCapital baseline (${base.mcDate || 'undated'}) — verify consolidated vs standalone`;
+
+    return {
+      symbol: sym,
+      name: mRow?.[0] || xMeta?.name || sym,
+      sector,
+      group,
+      subIndustry,
+      isFinancial: isFinancialCompany(sector, group, subIndustry),
+      mcDate: base.mcDate,
+      baselineOk: base.ok,
+      baselineError: base.error,
+      liveFundOk: liveFund.ok,
+      liveFundSource: liveFund.ok ? String(liveFund.data?.source || liveFund.source || 'Source not declared') : 'Not available',
+      liveFundTermsStatus: liveFund.ok ? String(liveFund.data?.source_terms_status || 'unverified') : 'Not available',
+      liveEventsOk: liveEv.ok,
+      liveEventsSource: liveEv.ok ? (Array.isArray(liveEv.data?.sources) ? liveEv.data.sources.join(' + ') : 'External event mirrors') : 'Not available',
+      liveEventsTermsStatus: liveEv.ok ? String(liveEv.data?.source_terms_status || 'unverified') : 'Not available',
+      concallOk: concallFeed.ok,
+      concallStatus: concallFeed.ok ? concallFeed.data?.ai_status || null : null,
+      concallMeta: concallFeed.ok ? { upstream: String(concallFeed.data?.upstream || ''), revision: String(concallFeed.data?.rev || ''), noteLicenseStatus: String(concallFeed.data?.note_license_status || 'unverified') } : null,
+      eodAdjustmentStatus,
+      basisLabel,
+      xMeta,
+      ratios: mRow ? {
+        mcapCr: mRow[1],
+        pe: mRow[2],
+        pb: mRow[3],
+        divYield: mRow[4],
+        roe: mRow[5],
+        roce: mRow[6],
+        de: mRow[7],
+        promoter: mRow[8],
+        capTier: mRow[9] || '',
+      } : null,
+      quarters,
+      holdings,
+      pledgeRow,
+      peHistory,
+      statements,
+      statementMeta,
+      announcements: anns,
+      concalls,
+      peers: peers.slice(0, 15),
+    };
+  }
+
+  window.T1Data = {
+    FEEDS,
+    fetchFeed,
+    getCached,
+    readEodSummary,
+    readEodSymbol,
+    readAllEodData,
+    writeEodBackup,
+    clearEodDB,
+    safeExternalUrl,
+    loadEmbeddedBaseline,
+    isFinancialCompany,
+    normalizePhdAnnual,
+    statementPeriodMeta,
+    selectAnnualStatementSource,
+    getCompanyBundle,
+  };
+})();

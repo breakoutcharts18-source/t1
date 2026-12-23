@@ -1,12 +1,47 @@
 import csv
 import unittest
-from refresh_nse_security_master import parse_date, parse_security_master_text, select_security_report, build_payload, security_master_download_url
+from refresh_nse_security_master import parse_date, parse_security_master_text, select_security_report, build_payload, security_master_download_url, _safe_nse_response_url, _get_nse_response
 
 def row(token, symbol, series, instrument_type, isin, name=""):
     fields = [token, symbol, series, str(instrument_type)] + ["0"] * 11 + [name, isin]
     return "|".join(fields)
 
 class SecurityMasterTests(unittest.TestCase):
+    def test_nse_response_host_allowlist(self):
+        self.assertTrue(_safe_nse_response_url("https://www.nseindia.com/api/x"))
+        self.assertTrue(_safe_nse_response_url("https://nsearchives.nseindia.com/content/x"))
+        self.assertFalse(_safe_nse_response_url("https://evil.example/api/x"))
+        self.assertFalse(_safe_nse_response_url("http://www.nseindia.com/api/x"))
+        self.assertFalse(_safe_nse_response_url("https://www.nseindia.com/api/x#fragment"))
+
+    def test_redirect_to_untrusted_host_is_blocked(self):
+        class Response:
+            status_code = 302
+            headers = {"Location": "https://evil.example/file.csv.gz"}
+            url = "https://www.nseindia.com/api/daily-reports?key=CM"
+            def raise_for_status(self): pass
+        class Session:
+            def get(self, *args, **kwargs): return Response()
+        with self.assertRaisesRegex(ValueError, "redirect target"):
+            _get_nse_response(Session(), "https://www.nseindia.com/api/daily-reports?key=CM", 25)
+
+    def test_allowlisted_redirect_is_followed_without_automatic_redirects(self):
+        class Response:
+            def __init__(self, status, url, headers=None):
+                self.status_code=status; self.url=url; self.headers=headers or {}
+            def raise_for_status(self): pass
+        class Session:
+            def __init__(self): self.calls=[]
+            def get(self, url, **kwargs):
+                self.calls.append((url,kwargs))
+                if len(self.calls)==1:
+                    return Response(302,url,{"Location":"https://nsearchives.nseindia.com/content/master.csv.gz"})
+                return Response(200,url)
+        session=Session()
+        result=_get_nse_response(session,"https://www.nseindia.com/api/daily-reports?key=CM",25)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(len(session.calls),2)
+        self.assertTrue(all(call[1]["allow_redirects"] is False for call in session.calls))
     def test_parse_mii_rows_and_final_isin(self):
         raw = "\n".join([
             "NEATCM|15.0|1482400000",

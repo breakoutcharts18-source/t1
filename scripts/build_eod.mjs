@@ -7,8 +7,10 @@ import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
+import AdjustmentGuard from './eod_adjustment_guard.cjs';
 
 const [htmlPath,inputPath,outPath]=process.argv.slice(2);
+function writeFileAtomic(target, content){const temporary=target+'.tmp';fs.writeFileSync(temporary,content);fs.renameSync(temporary,target);}
 if(!htmlPath||!inputPath||!outPath) throw Error('Usage: node scripts/build_eod.mjs index.html input.json output/eod');
 const html=fs.readFileSync(htmlPath,'utf8');
 const start=html.indexOf('function calc(symbol,a){'),end=html.indexOf('function eodAgeDays(',start);
@@ -18,10 +20,10 @@ vm.createContext(sandbox);
 vm.runInContext("const mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:NaN,last=a=>a[a.length-1],finite=Number.isFinite;let referenceMaster={},instrumentMaster={},mode='actual';"+html.slice(start,end)+";globalThis.compute=calc;",sandbox,{timeout:5000});
 const input=JSON.parse(fs.readFileSync(inputPath,'utf8'));
 assert(input.format==='breakouts-eod-v1'&&typeof input.adjusted==='boolean','Canonical format/adjustment required');
+let adjustmentGuard = null;
 if(process.env.EOD_REQUIRE_ADJUSTED==='1'){
- assert(input.adjusted===true&&input.adjustment_provenance&&input.adjustment_provenance.source==='NSE corporate-actions API','Adjusted EOD required; refusing to publish raw prices into RS indicators');
- assert(Number.isInteger(input.adjustment_provenance.events_received)&&Number.isInteger(input.adjustment_provenance.events_applied)&&Array.isArray(input.adjustment_provenance.unresolved_events),'Incomplete corporate-action audit provenance');
- assert(input.raw_data&&typeof input.raw_data==='object','Raw OHLCV archive must be preserved alongside adjusted bars');
+ adjustmentGuard = AdjustmentGuard.buildAdjustmentGuard(input);
+ assert(input.raw_data&&typeof input.raw_data==='object'&&!Array.isArray(input.raw_data),'Raw OHLCV archive must be preserved alongside adjusted bars');
  for(const [symbol,rows] of Object.entries(input.data)){
   const raw=input.raw_data[symbol];
   assert(Array.isArray(raw)&&raw.length===rows.length,'Raw/adjusted history length mismatch: '+symbol);
@@ -30,8 +32,10 @@ if(process.env.EOD_REQUIRE_ADJUSTED==='1'){
    assert([1,2,3,4].every(k=>Number.isFinite(raw[i][k])&&raw[i][k]>0)&&Number.isFinite(raw[i][5])&&raw[i][5]>=0,'Invalid raw OHLCV: '+symbol);
   }
   assert(raw.at(-1).every((v,i)=>i===0?v===rows.at(-1)[i]:Math.abs(v-rows.at(-1)[i])<1e-8),'Latest raw and adjusted bar must be identical: '+symbol);
+  if(input.adjusted===false)assert(JSON.stringify(raw)===JSON.stringify(rows),'Unadjusted output must exactly match raw bars: '+symbol);
  }
 }
+const unresolvedSymbols = new Set(adjustmentGuard?.unresolvedSymbols || []);
 assert(typeof input.source==='string'&&input.source.trim()&&input.source.length<=120,'Explicit provider required');
 assert(input.data&&typeof input.data==='object'&&!Array.isArray(input.data),'Missing histories');
 const now=new Date(Date.now()+19800000).toISOString().slice(0,10);
@@ -50,19 +54,25 @@ for(const [s,rows] of Object.entries(input.data).sort(([a],[b])=>a.localeCompare
   }
   histories[s]=rows;
   latest=prev>latest?prev:latest;
-  metrics.push({...sandbox.compute(s,rows),swing:Swing.enrich(rows),study:Lab.signals(rows)});
+  const excluded=unresolvedSymbols.has(s);
+  const computed=excluded?{symbol:s,date:prev,close:rows.at(-1)[4],n:rows.length}:sandbox.compute(s,rows);
+  metrics.push({...computed,excluded,adjustmentStatus:excluded?'unresolved':'resolved',
+    exclusionReason:excluded?'Unresolved corporate action; no derived indicators computed':null,
+    swing:excluded?null:Swing.enrich(rows),study:excluded?null:Lab.signals(rows)});
 }
 const minimum=Number(process.env.EOD_MIN_SYMBOLS||'1000');
 assert(Number.isInteger(minimum)&&minimum>=1,'Invalid EOD_MIN_SYMBOLS');
-assert(metrics.length>=minimum,'Universe below configured coverage floor');
+const eligibleMetrics=metrics.filter(x=>!x.excluded);
+assert(eligibleMetrics.length>=minimum,'Corporate-action-eligible universe below configured coverage floor');
 assert(latest&&((Date.parse(now)-Date.parse(latest))/86400000)<=4,'Latest trading date is stale or absent');
-const current=metrics.filter(x=>x.date===latest);
-assert(current.length>=minimum&&current.length>=metrics.length*.8,'Insufficient latest-session coverage');
-assert(current.filter(x=>x.n>=274).length>=current.length*.7,'Insufficient history for RS and 21-day RS change');
-const version=crypto.createHash('sha256').update(JSON.stringify([input.source,input.adjusted,histories])).digest('hex').slice(0,24);
+const current=eligibleMetrics.filter(x=>x.date===latest);
+assert(current.length>=minimum&&current.length>=eligibleMetrics.length*.8,'Insufficient latest-session eligible coverage');
+assert(current.filter(x=>x.n>=274).length>=current.length*.7,'Insufficient eligible history for RS and 21-day RS change');
+const excludedSymbols=[...unresolvedSymbols].filter(s=>Object.hasOwn(histories,s)).sort();
+const version=crypto.createHash('sha256').update(JSON.stringify([input.source,input.adjusted,input.adjustment_status,adjustmentGuard?.applied,adjustmentGuard?.unresolvedCount,adjustmentGuard?.unresolvedSymbols,excludedSymbols,histories])).digest('hex').slice(0,24);
 const target=path.join(outPath,version);
 fs.mkdirSync(path.join(target,'charts'),{recursive:true});
-for(const [s,rows] of Object.entries(histories))fs.writeFileSync(path.join(target,'charts',s+'.json'),JSON.stringify(rows));
+for(const [s,rows] of Object.entries(histories))writeFileAtomic(path.join(target,'charts',s+'.json'),JSON.stringify(rows));
 // Browser applies user-specific classification and cross-sectional ranks to these precomputed indicators.
 const provenance=input.provenance&&typeof input.provenance==='object'?input.provenance:{};
 assert(provenance.latest_session===latest&&typeof provenance.official_refresh==='boolean','Missing or inconsistent latest-session provenance');
@@ -78,8 +88,18 @@ const snapshot={schema:1,version,source:input.source,provenance:{
  history_source:provenance.history_source,
  history_sessions:provenance.history_sessions,
  symbols_with_274_sessions:provenance.symbols_with_274_sessions
-},adjusted:input.adjusted,adjustment:input.adjustment_provenance?{...input.adjustment_provenance,unresolved_events:input.adjustment_provenance.unresolved_events.length}:null,latest,generatedAt:new Date().toISOString(),count:metrics.length,metrics};
+},adjusted:input.adjusted,adjustment_complete:adjustmentGuard?.complete??null,adjustment:adjustmentGuard?{
+ status:adjustmentGuard.status,complete:adjustmentGuard.complete,events_applied:adjustmentGuard.applied,
+ unresolved_events:adjustmentGuard.unresolvedCount,unresolved_symbols:adjustmentGuard.unresolvedSymbols,
+ excluded_symbols:excludedSymbols
+}:null,coverage:{totalSymbols:metrics.length,eligibleSymbols:eligibleMetrics.length,excludedCorporateActionSymbols:excludedSymbols.length},
+ latest,generatedAt:new Date().toISOString(),count:metrics.length,eligibleCount:eligibleMetrics.length,metrics};
 const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
-fs.writeFileSync(path.join(outPath,'radar.json'),bytes);
-console.log('Built validated radar: '+metrics.length+' symbols, '+latest+'; '+Buffer.byteLength(bytes)+' bytes');
+writeFileAtomic(path.join(outPath,'radar.json'),bytes);
+const adjustmentStatus={schema:1,version,latest,adjusted:input.adjusted,status:adjustmentGuard?.status||'not_checked',
+ complete:adjustmentGuard?.complete??false,eventsApplied:adjustmentGuard?.applied??null,
+ unresolvedEventCount:adjustmentGuard?.unresolvedCount??null,unresolvedSymbols:adjustmentGuard?.unresolvedSymbols||[],
+ excludedSymbols,generatedAt:new Date().toISOString()};
+writeFileAtomic(path.join(outPath,'adjustment-status.json'),JSON.stringify(adjustmentStatus));
+console.log('Built validated radar: '+eligibleMetrics.length+' eligible / '+metrics.length+' total symbols, '+latest+'; '+Buffer.byteLength(bytes)+' bytes');

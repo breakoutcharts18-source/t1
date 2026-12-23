@@ -38,6 +38,33 @@ QE_RE = re.compile(r"^20\d\d-(?:03-31|06-30|09-30|12-31)$")
 FILED_RE = re.compile(r"^(\d\d)-([A-Za-z]{3})-(20\d\d)")
 MONTHS = {m: i for i, m in enumerate(["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], 1)}
 UA = "breakout-charts-t1/1.0 (+https://github.com/breakoutcharts18-source/t1)"
+RAW_SOURCE_PREFIXES = (
+    "/SandeepMandhan/ekdost-nse-data/main/",
+    "/vs916491-maker/NSE-fundamentals-desk/main/site/data/",
+)
+
+
+def _safe_raw_source_url(url: str) -> bool:
+    try:
+        p = urllib.parse.urlparse(url)
+        path = urllib.parse.unquote(p.path)
+        return (
+            p.scheme == "https" and p.hostname == "raw.githubusercontent.com"
+            and not p.username and not p.password and not p.port
+            and not p.query and not p.fragment
+            and not any(part == ".." for part in path.split("/"))
+            and any(path.startswith(prefix) for prefix in RAW_SOURCE_PREFIXES)
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_RAW_OPENER = urllib.request.build_opener(NoRedirect())
 
 
 def _ist_today() -> str:
@@ -92,8 +119,12 @@ def _safe_nse_url(url: Any, xbrl_only: bool = False) -> str:
 
 
 def _fetch_bytes(url: str, timeout: int = 18, max_bytes: int = 24_000_000) -> bytes:
+    if not _safe_raw_source_url(url):
+        raise ValueError("Upstream URL is not an approved GitHub raw source")
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _RAW_OPENER.open(req, timeout=timeout) as resp:
+        if not _safe_raw_source_url(resp.geturl()):
+            raise ValueError("Upstream redirected outside the approved GitHub raw source")
         raw = resp.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise ValueError(f"Payload too large from {url}")
@@ -529,6 +560,8 @@ def refresh_events(out_dir: Path, today: str, desk_index: dict[str, Any] | None)
         "schema": 1,
         "checked_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "sources": ["EkDost NSE mirror", "NSE Fundamentals Desk"],
+        "source_terms_status": "unverified",
+        "source_terms_note": "The upstream GitHub repositories did not expose a data licence in this audit; source attribution is preserved but redistribution permission is not confirmed.",
         "ekdost_updated": ekdost_stamp,
         "desk_updated": str((desk_index or {}).get("updated") or ""),
         "latest_date": latest_date,
@@ -616,7 +649,9 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
     payload = {
         "schema": 1,
         "checked_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "source": "NSE XBRL via NSE-fundamentals-desk + EkDost pledge",
+        "source": "NSE XBRL via NSE Fundamentals Desk + EkDost pledge mirror",
+        "source_terms_status": "unverified",
+        "source_terms_note": "The upstream GitHub repositories did not expose a data licence in this audit; NSE/issuer source terms still apply and redistribution permission is not confirmed.",
         "updated": str((desk_index or {}).get("updated") or ""),
         "results_qe": results_qe,
         "holdings_qe": holdings_qe,

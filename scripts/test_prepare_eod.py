@@ -1,9 +1,15 @@
 import csv
 import io
 import unittest
-from prepare_eod import read_csv, reconcile_rows
+from prepare_eod import read_csv, reconcile_rows, _safe_official_archive_url
 
 class PrepareEodTests(unittest.TestCase):
+    def test_official_archive_url_allowlist(self):
+        self.assertTrue(_safe_official_archive_url("https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_18122026.csv"))
+        self.assertTrue(_safe_official_archive_url("https://archives.nseindia.com/products/content/sec_bhavdata_full_18122026.csv"))
+        self.assertFalse(_safe_official_archive_url("https://evil.example/products/content/sec_bhavdata_full_18122026.csv"))
+        self.assertFalse(_safe_official_archive_url("http://nsearchives.nseindia.com/products/content/sec_bhavdata_full_18122026.csv"))
+
     def test_parses_eq_and_ignores_other_series(self):
         out = io.StringIO()
         writer = csv.writer(out)

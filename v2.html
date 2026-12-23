@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Breakout Charts · Indian Equity Terminal (v2)</title>
+  <meta name="description" content="Minimal Indian equity research terminal: Market regime, TradingView-style charts, Screener-style fundamentals, screener, groups, and AI concall analysis.">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <script>
+    try {
+      const saved = localStorage.getItem('breakouts-theme');
+      document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
+    } catch {
+      document.documentElement.dataset.theme = 'dark';
+    }
+  </script>
+  <link rel="stylesheet" href="./ui/tokens.css">
+  <link rel="stylesheet" href="./ui/layout.css">
+</head>
+<body>
+  <header id="appTopbar" class="topbar"></header>
+  <main id="appMain" class="app-main" tabindex="-1"></main>
+  <footer id="appFooter" class="app-footer"></footer>
+  <div id="searchModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Global search"></div>
+  <div id="appToast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Existing pure calculation engines reused with zero duplication -->
+  <script src="./scripts/upgrade_core.js"></script>
+  <script src="./scripts/trade_lab.js"></script>
+
+  <!-- New v2 modular terminal shell -->
+  <script src="./ui/core/state.js"></script>
+  <script src="./ui/core/data_adapter.js"></script>
+  <script src="./ui/core/router.js"></script>
+  <script src="./ui/components/states.js"></script>
+  <script src="./ui/components/svg_charts.js"></script>
+  <script src="./ui/components/chart_canvas.js"></script>
+  <script src="./ui/components/topbar.js"></script>
+  <script src="./ui/views/market.js"></script>
+  <script src="./ui/views/charts.js"></script>
+  <script src="./ui/views/fundamentals.js"></script>
+  <script src="./ui/views/screener.js"></script>
+  <script src="./ui/views/groups.js"></script>
+  <script src="./ui/views/settings.js"></script>
+  <script src="./ui/app.js"></script>
+</body>
+</html>

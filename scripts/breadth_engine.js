@@ -23,7 +23,7 @@
     return Array.isArray(bars) && bars.every((r, i) =>
       Array.isArray(r) && r.length >= 6 && typeof r[0] === 'string' &&
       (i === 0 || r[0] > bars[i - 1][0]) &&
-      [1, 2, 3, 4, 5].every(k => finite(Number(r[k]))) &&
+      [1, 2, 3, 4, 5].every(k => typeof r[k] === 'number' && finite(r[k])) &&
       Number(r[1]) > 0 && Number(r[2]) > 0 && Number(r[3]) > 0 &&
       Number(r[4]) > 0 && Number(r[5]) >= 0 &&
       Number(r[3]) <= Math.min(Number(r[1]), Number(r[4])) &&
