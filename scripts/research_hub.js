@@ -505,6 +505,7 @@
         if(!record||!Array.isArray(record.rows)||!record.rows.length){showMissing();return;}
         const rows=record.rows.slice(0,10);
         const fmtValue=(value,digits=1)=>Number.isFinite(value)?BC.fmt(value,digits):'Not available';
+        const fmtPercent=value=>Number.isFinite(value)?BC.fmt(value,1)+'%':'Not available';
         const metrics=rows.map(row=>{
           const prior=rows.find(x=>x.year===row.year-1);
           const avg=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&(a+b)>0?(a+b)/2:null;
@@ -514,7 +515,7 @@
             roe:avgEquity&&Number.isFinite(row.profit)?row.profit/avgEquity*100:null,
             roa:avgAssets&&Number.isFinite(row.profit)?row.profit/avgAssets*100:null};
         });
-        const tableRows=metrics.map(row=>'<tr><td>'+row.year+'</td><td class="num">'+fmtValue(row.revenue)+'</td><td class="num">'+fmtValue(row.profit)+'</td><td class="num">'+fmtValue(row.eps,2)+'</td><td class="num">'+fmtValue(row.assets)+'</td><td class="num">'+fmtValue(row.equity)+'</td><td class="num">'+fmtValue(row.cfo)+'</td><td class="num">'+fmtValue(row.margin)+'%</td><td class="num">'+fmtValue(row.roe)+'%</td><td class="num">'+fmtValue(row.roa)+'%</td><td>Not available</td><td>Not available</td></tr>').join('');
+        const tableRows=metrics.map(row=>'<tr><td>'+row.year+'</td><td class="num">'+fmtValue(row.revenue)+'</td><td class="num">'+fmtValue(row.profit)+'</td><td class="num">'+fmtValue(row.eps,2)+'</td><td class="num">'+fmtValue(row.assets)+'</td><td class="num">'+fmtValue(row.equity)+'</td><td class="num">'+fmtValue(row.cfo)+'</td><td class="num">'+fmtPercent(row.margin)+'</td><td class="num">'+fmtPercent(row.roe)+'</td><td class="num">'+fmtPercent(row.roa)+'</td><td>Not available</td><td>Not available</td></tr>').join('');
         const spark=(label,key)=>{
           const values=metrics.slice().reverse().map(row=>row[key]).filter(Number.isFinite);
           if(values.length<2)return '<div class="bc-note">'+label+': Not available (insufficient consecutive annual observations).</div>';
