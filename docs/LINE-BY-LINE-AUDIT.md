@@ -143,5 +143,5 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - `harshul1404/marketdocs-india` is MIT-licensed software for a source/provenance metadata index, not a published summary corpus; its own README says it does not store or republish source documents and warns that exchange collection is disabled. It is not represented as a summary provider.
 - Concall pipeline now indexes external provider summary URLs and official filing references only. It does not download PDFs, extract transcripts, call an LLM, or generate summary text.
 - The GitHub Actions workflow no longer calls `scripts/ai_research.py` and explicitly publishes `ai_status=not_used` / `summary_mode=external_published_only`.
-- The Research Hub exposes a “Summary” link to the pinned upstream GitHub Markdown file. Where no provider summary is published, the official filing link remains available.
+- The v2 Fundamentals → Docs & Concalls section exposes a “Published AI summary” link to the pinned upstream GitHub Markdown file. Where no provider summary is published, the official filing link remains available.
 - Coverage reports published-summary links and unlinked call items separately; absence of an external summary is not described as AI work pending.
