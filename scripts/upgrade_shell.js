@@ -61,7 +61,13 @@
     }
 
     // 1. Add inline workspace breadcrumb, centered search trigger & Watchlist shortcut without touching #deskNav invariants
-    const brandEl = header.querySelector('.x-brand');
+    let brandEl = header.querySelector('.x-brand');
+    if (!brandEl) {
+      brandEl = document.createElement('div');
+      brandEl.className = 'x-brand';
+      brandEl.innerHTML = '<span class="t1-brand-mark" aria-hidden="true">T1</span><span class="t1-brand-name">Indian Equity Terminal</span>';
+      header.prepend(brandEl);
+    }
     if (brandEl && !document.getElementById('bcBreadcrumb')) {
       const bc = document.createElement('span');
       bc.id = 'bcBreadcrumb';
@@ -80,7 +86,33 @@
       modeEl.before(searchBtn);
       searchBtn.addEventListener('click', () => openCmd());
     }
-    const themeBtn = document.getElementById('themeToggle');
+    let themeBtn = document.getElementById('themeToggle');
+    if (!themeBtn) {
+      themeBtn = document.createElement('button');
+      themeBtn.type = 'button';
+      themeBtn.id = 'themeToggle';
+      themeBtn.className = 'bc-hdr-icon';
+      themeBtn.setAttribute('aria-label', 'Switch light or dark theme');
+      themeBtn.title = 'Switch light or dark theme';
+      themeBtn.textContent = '◐';
+      header.append(themeBtn);
+    }
+    const initialTheme = readPref('t1-theme-v1', 'dark') === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', initialTheme);
+    const syncThemeButton = () => {
+      const light = document.documentElement.getAttribute('data-theme') === 'light';
+      themeBtn.textContent = light ? '☾' : '☼';
+      themeBtn.setAttribute('aria-pressed', String(!light));
+      themeBtn.title = light ? 'Switch to dark theme' : 'Switch to light theme';
+    };
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      savePref('t1-theme-v1', next);
+      syncThemeButton();
+      document.dispatchEvent(new Event('breakouts-theme-change'));
+    });
+    syncThemeButton();
     if (themeBtn && !document.getElementById('bcWatchQuick')) {
       const wBtn = document.createElement('button');
       wBtn.type = 'button';
