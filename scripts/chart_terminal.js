@@ -135,7 +135,7 @@
     if(!$('t1PlanFields')){
       const fields=document.createElement('div');
       fields.id='t1PlanFields';fields.className='t1-plan-fields';
-      fields.innerHTML='<div class="notegrid"><label>Target<input id="t1Target" type="number" min="0" step=".01" placeholder="Target price"></label><label>Risk amount<input id="t1RiskAmount" type="number" min="0" step=".01" placeholder="₹ risk budget"></label></div><div class="t1-plan-quantity"><div><small>Position quantity</small><strong id="t1Quantity">Not available</strong></div><p>Sizing formula is not defined in the current specification. Quantity is intentionally not calculated.</p></div><button type="button" id="t1SavePlan" class="primary">Save trade plan</button><span id="t1PlanSaved" class="muted" role="status"></span>';
+      fields.innerHTML='<div class="notegrid"><label>Target<input id="t1Target" type="number" min="0" step=".01" placeholder="Target price"></label><label>Risk amount<input id="t1RiskAmount" type="number" min="0" step=".01" placeholder="₹ risk budget"></label></div><div class="t1-plan-quantity"><div><small>Position quantity</small><strong id="t1Quantity">Not available</strong></div><p id="t1QuantityBasis">Enter a valid entry, stop and risk budget. Whole-share sizing = floor(risk budget ÷ absolute entry/stop difference); fees and slippage are excluded.</p></div><button type="button" id="t1SavePlan" class="primary">Save trade plan</button><span id="t1PlanSaved" class="muted" role="status"></span>';
       const save=$('saveNote');
       if(save)notes.insertBefore(fields,save);else notes.append(fields);
     }
@@ -155,7 +155,7 @@
         const active=b.dataset.research===key;
         b.setAttribute('aria-selected',String(active));
       });
-      if(key==='plan')loadPlan();
+      if(key==='trade')loadPlan();
       if(key==='concall')renderConcall();
     }
     function renderConcall(){
@@ -185,6 +185,21 @@
       if(!['finance','story','trade'].includes(key))return;
       setTab(key);
     });
+    function updateQuantity(){
+      const entry=Number($('entry')?.value),stop=Number($('stop')?.value),risk=Number($('t1RiskAmount')?.value);
+      const out=$('t1Quantity'),basis=$('t1QuantityBasis');
+      if(!out)return;
+      if(!Number.isFinite(entry)||entry<=0||!Number.isFinite(stop)||stop<=0||entry===stop||!Number.isFinite(risk)||risk<=0){
+        out.textContent='Not available';
+        if(basis)basis.textContent='Enter positive entry and stop prices (not equal) and a positive ₹ risk budget. Whole-share sizing excludes fees and slippage.';
+        return;
+      }
+      const perShare=Math.abs(entry-stop),quantity=Math.floor(risk/perShare);
+      out.textContent=quantity.toLocaleString('en-IN')+' shares';
+      if(basis)basis.textContent='₹'+perShare.toFixed(2)+' risk/share × '+quantity.toLocaleString('en-IN')+' shares = ₹'+(perShare*quantity).toFixed(2)+' planned risk; floor sizing, before fees/slippage.';
+    }
+    ['entry','stop','t1RiskAmount'].forEach(id=>$(id)?.addEventListener('input',updateQuantity));
+    updateQuantity();
     $('t1SavePlan')?.addEventListener('click',()=>{
       const sym=symbol(),msg=$('t1PlanSaved');
       if(!sym){if(msg)msg.textContent='Select a stock before saving.';return;}
@@ -205,6 +220,7 @@
         const p=JSON.parse(localStorage.getItem('t1-trade-plan-v1:'+encodeURIComponent(sym))||'null');
         $('t1Target').value=p?.target||'';
         $('t1RiskAmount').value=p?.riskAmount||'';
+        updateQuantity();
         $('t1PlanSaved').textContent=p?.updatedAt?'Saved locally · '+new Date(p.updatedAt).toLocaleString():'';
       }catch{$('t1PlanSaved').textContent='Saved plan could not be read.';}
     }
