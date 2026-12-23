@@ -61,7 +61,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - `scripts/test_refresh_live_data.py`: raw GitHub path allowlist, redirect blocking and source-rights metadata.
 - `scripts/test_ai_research.py`: transcript PDF redirect blocking and atomic AI index writes.
 - `scripts/test_concalls.py`: atomic transcript-index writes.
-- `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py`, `scripts/test_adjust_eod.py` and `scripts/test_stock_screener_company_master.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
+- `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py`, `scripts/test_adjust_eod.py`, `scripts/test_eod_adjustment_guard.cjs`, `scripts/test_scan_engine.cjs`, `scripts/test_breadth_engine.cjs` and `scripts/test_stock_screener_company_master.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
 - `.github/workflows/nse-pages.yml` now runs the new Fundamentals source test and already includes Python compilation and source-pipeline tests.
 
 ## Outstanding work — do not mark the repository audit complete
@@ -70,6 +70,6 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 2. Confirm redistribution/data rights for the existing NSE Fundamentals Desk and EkDost mirrors and the concall discovery catalogue. Their repositories did not expose a data licence in this review; the feeds are explicitly labelled unverified.
 3. Continue the same line-by-line review for group/RRG, market health, screener, alert engines, service workers and the legacy `index.html` pipeline. Source-by-source resolution of the remaining corporate-action events against official disclosures is still outstanding.
 4. NSE MCP remains blocked for public caching/display pending written permission; see `docs/NSE-MCP-SOURCE-ASSESSMENT.md`.
-5. CI run #536 passed Python compilation but failed two `test_adjust_eod.py` assertions because their fixtures placed the event ex-date after the latest EOD session; the engine correctly treated those as future events. The fixtures were corrected on commit `cf3bf23`; no subsequent run has verified that correction or later commits. Run #536 skipped the remaining test steps after the failure.
+5. CI #536 passed Python compilation but failed two `test_adjust_eod.py` assertions because the fixtures placed event ex-dates after the latest EOD session; the engine correctly treated those as future events. The fixtures were corrected. CI #571 then passed Python compilation, ingestion tests, EOD/ownership/deal/security-master tests, concall/AI tests and UI syntax checks, but failed `test_fundamentals_sources.cjs` because three assertions referenced `adapter`/`ui` before declaration. Those assertions were moved below initialization on the latest head. The new EOD adjustment guard, per-symbol exclusions and null-volume tests were added after #571; no run has verified the current latest head. Remaining steps in #571 were skipped after the static test failure.
 
 No production merge or deployment has been performed.
