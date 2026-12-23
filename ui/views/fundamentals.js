@@ -182,21 +182,22 @@
         { label: 'Promoter Holding', val: b.holdings[0] && Number.isFinite(b.holdings[0][1]) ? `${fmtNum(b.holdings[0][1], 2)}%` : (Number.isFinite(r.promoter) ? `${fmtNum(r.promoter, 2)}%` : 'Not available'), foot: b.holdings[0]?.[0] || `As of ${b.mcDate}` },
       ] : [];
 
+      const numOrNaN = v => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? NaN : Number(v);
       const qAsc = [...b.quarters].reverse().slice(-8);
       const qLabels = qAsc.map(x => String(x[0]).slice(2, 7));
       const salesChart = qAsc.length >= 2 ? SVG.barChart({
         title: 'Quarterly Sales & Net Profit (₹ Cr)',
         labels: qLabels,
         series: [
-          { label: 'Sales', values: qAsc.map(x => Number(x[1])), color: 'var(--accent)' },
-          { label: 'Net Profit', values: qAsc.map(x => Number(x[2])), colorBySign: true },
+          { label: 'Sales', values: qAsc.map(x => numOrNaN(x[1])), color: 'var(--accent)' },
+          { label: 'Net Profit', values: qAsc.map(x => numOrNaN(x[2])), colorBySign: true },
         ],
         unit: ' cr',
       }) : '';
       const opmChart = qAsc.length >= 2 ? SVG.lineChart({
         title: 'Quarterly Operating Margin (OPM %)',
         labels: qLabels,
-        series: [{ label: 'OPM %', values: qAsc.map(x => Number(x[5])), color: 'var(--caution)' }],
+        series: [{ label: 'OPM %', values: qAsc.map(x => numOrNaN(x[5])), color: 'var(--caution)' }],
         unit: '%',
       }) : '';
 
