@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const view = fs.readFileSync('ui/views/screener.js', 'utf8');
+assert.ok(view.includes("Data.fetchFeed('liveFundamentals')"), 'Screener must fetch the dated XBRL feed');
+assert.ok(view.includes("Data.fetchFeed('eodScan')"), 'Screener must fetch the published EOD scan');
+assert.ok(view.includes('liveQ?.[sym]'), 'Live quarterly rows must take precedence over embedded baseline rows');
+assert.ok(view.includes('scanFeed.data.rows'), 'EOD scan rows must populate technical signals');
+assert.ok(view.includes('fundamentalCount') && view.includes('quarterlyYoYCount'), 'Screener must expose joined fundamental coverage');
+console.log('v2 Screener live XBRL and EOD scan integration checks passed.');
