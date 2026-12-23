@@ -159,7 +159,7 @@
         latestFY: `FY${String(chosen.latestYear-1).slice(-2)}-${String(chosen.latestYear).slice(-2)}`,
         yearCount: chosen.availableYearCount,
         flaggedYears: chosen.flaggedYears,
-        qualityNote: 'Provider flags approximately 7% of company-years; older bank statements and unit scaling need extra care. Underlying issuer reports remain company property; verify material values against filings.',
+        qualityNote: 'Provider reports 1,270 companies, so coverage is partial; missing symbols use the labelled embedded baseline or remain unavailable. About 7% of company-years are flagged; older bank statements and unit scaling need extra care. Underlying issuer reports remain company property; verify material values against filings.',
       },
     };
   }
