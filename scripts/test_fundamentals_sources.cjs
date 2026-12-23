@@ -20,9 +20,6 @@ const olderOnline = { ...onlineHistory, meta: { ...onlineHistory.meta, latestFY:
 assert.equal(selectAnnualStatementSource(olderOnline, baseline).usingOnline, false, 'newer baseline must not be replaced by older online data');
 assert.equal(selectAnnualStatementSource(null, baseline).statements, baseline, 'embedded data remains fallback');
 assert.equal(selectAnnualStatementSource(null, baseline).meta.flaggedYears, null, 'baseline must not claim provider flag checks');
-assert.ok(adapter.includes('sourceLastModified'), 'online annual source freshness metadata must be retained');
-assert.ok(ui.includes('Corporate-event source'), 'corporate event source must be visible');
-assert.ok(ui.includes('Event mirror terms'), 'corporate event data rights status must be visible');
 
 const sample = {
   s: 'TESTCO',
@@ -92,6 +89,9 @@ const screener = fs.readFileSync(path.join(__dirname, '../ui/views/screener.js')
 const charts = fs.readFileSync(path.join(__dirname, '../ui/views/charts.js'), 'utf8');
 const adapter = fs.readFileSync(path.join(__dirname, '../ui/core/data_adapter.js'), 'utf8');
 const concalls = fs.readFileSync(path.join(__dirname, 'concalls.py'), 'utf8');
+assert.ok(adapter.includes('sourceLastModified'), 'online annual source freshness metadata must be retained');
+assert.ok(ui.includes('Corporate-event source'), 'corporate event source must be visible');
+assert.ok(ui.includes('Event mirror terms'), 'corporate event data rights status must be visible');
 assert.ok(!market.includes('Number.isFinite(Number(row.sales_yoy_pct))'), 'missing Market sales growth must not become zero');
 assert.ok(!groups.includes('Number.isFinite(Number(r.medianPe))'), 'missing group P/E must not become zero');
 assert.ok(!groups.includes('Number(av) || -Infinity'), 'zero-valued Groups metrics must remain sortable');
