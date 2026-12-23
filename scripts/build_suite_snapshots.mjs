@@ -275,8 +275,9 @@ console.log(`Built groups.json: ${groupsPayload.groups.length} groups, ${groupsP
 // Current listed membership is replayed over history until a dated constituent
 // archive exists; the payload explicitly labels that limitation.
 assert(input.raw_data && typeof input.raw_data === 'object', 'Raw OHLCV archive required for StockBee liquidity rules');
-const breadthReference = active.slice().sort((a,b) =>
+const breadthReference = active.filter(x => seriesMap[x.symbol]?.at(-1)?.[0] === latest).sort((a,b) =>
   (seriesMap[b.symbol]?.length || 0) - (seriesMap[a.symbol]?.length || 0))[0]?.symbol;
+assert(breadthReference, 'No active stock history matches the latest radar session');
 const breadthDates = (seriesMap[breadthReference] || []).slice(-252).map(r => r[0]);
 const breadthUniverse = Object.fromEntries(breadthDates.map(d => [d, active.map(x => x.symbol)]));
 const breadthPayload = BR.calculate({
