@@ -1,15 +1,22 @@
 """Offline validation tests for optional transcript AI enrichment (v1 + v2)."""
 import unittest
+import urllib.request
 from ai_research import (
     validate_ai,
     transcript_excerpt,
     verify_figures_against_source,
     estimate_cost,
     find_pending,
+    NoRedirect,
 )
 
 
 class Tests(unittest.TestCase):
+    def test_transcript_pdf_redirects_are_disabled(self):
+        handler = NoRedirect()
+        req = urllib.request.Request("https://www.bseindia.com/test.pdf")
+        self.assertIsNone(handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example/test.pdf"))
+
     def sample_v1(self):
         return {
             "summary": "Management discussed demand, capacity utilisation and the planned commissioning of the new facility. It also described the principal execution risks and the near-term operating priorities.",
