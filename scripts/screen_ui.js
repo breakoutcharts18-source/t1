@@ -92,6 +92,91 @@
         rising:$('scRising').checked,verified:$('scVerified').checked,fundamentals:{salesGrowthMin:$('scSalesGrowth').value==='any'?null:+$('scSalesGrowth').value,profitGrowthMin:$('scProfitGrowth').value==='any'?null:+$('scProfitGrowth').value,roeMin:$('scROE').value==='any'?null:+$('scROE').value,deMax:$('scDE').value==='any'?null:+$('scDE').value,peMax:$('scPE').value==='any'?null:+$('scPE').value}});
     };
   }
+  const columnDefs=[
+    {key:'symbol',label:'Symbol',get:x=>x.symbol},
+    {key:'name',label:'Company',get:x=>x.name},
+    {key:'close',label:'Close ₹',get:x=>x.close},
+    {key:'rs',label:'RS',get:x=>x.rs},
+    {key:'rsDelta',label:'RS Δ 21D',get:x=>x.rsDelta},
+    {key:'pivot',label:'Pivot ₹',get:x=>x.pivot},
+    {key:'gap',label:'Pivot gap %',get:x=>x.gap},
+    {key:'turn',label:'Turnover ₹ cr',get:x=>x.turn},
+    {key:'rvol',label:'Relative volume',get:x=>x.rvol},
+    {key:'s20',label:'SMA 20',get:x=>x.s20},
+    {key:'s50',label:'SMA 50',get:x=>x.s50},
+    {key:'s200',label:'SMA 200',get:x=>x.s200},
+    {key:'salesGrowth',label:'Sales YoY %',get:x=>x.salesGrowth},
+    {key:'profitGrowth',label:'PAT YoY %',get:x=>x.profitGrowth},
+    {key:'roe',label:'ROE %',get:x=>x.roe},
+    {key:'de',label:'Debt/equity',get:x=>x.de},
+    {key:'pe',label:'P/E',get:x=>x.pe}
+  ];
+  const defaultColumns=['symbol','close','rs','rsDelta','pivot','gap','salesGrowth','profitGrowth'];
+  function selectedColumns(){
+    const stored=read('columns');
+    return Array.isArray(stored)?columnDefs.map(x=>x.key).filter(k=>stored.includes(k)):defaultColumns.slice();
+  }
+  function saveCustomScreens(){const list=read('screens');return Array.isArray(list)?list.filter(x=>x&&typeof x.name==='string'&&x.rules):[];}
+  function refreshCustomScreens(){
+    const select=$('scCustomSelect');if(!select)return;
+    const prior=select.value;select.replaceChildren();
+    const first=document.createElement('option');first.value='';first.textContent='Saved screens…';select.append(first);
+    for(const item of saveCustomScreens()){
+      const option=document.createElement('option');option.value=item.name;option.textContent=item.name;select.append(option);
+    }
+    if(saveCustomScreens().some(x=>x.name===prior))select.value=prior;
+  }
+  function saveCustomScreen(){
+    show('Save custom screen','<label>Screen name<input id="scCustomName" maxlength="48" autocomplete="off"></label><p class="sw-call">Saves the current technical and optional fundamental rules in this browser. It does not save stock prices.</p><div class="sw-row sw-between"><button id="scCustomCancel">Cancel</button><button class="sw-primary" id="scCustomConfirm">Save screen</button></div>');
+    $('scCustomCancel').onclick=()=>dialog.close();
+    $('scCustomConfirm').onclick=()=>{
+      const name=$('scCustomName').value.trim().replace(/\s+/g,' ');
+      if(!name){$('scCustomName').focus();return;}
+      const list=saveCustomScreens().filter(x=>x.name.toLowerCase()!==name.toLowerCase());
+      list.unshift({name,rules:JSON.parse(JSON.stringify(rules)),updatedAt:new Date().toISOString()});
+      if(!write('screens',list.slice(0,30)))return;
+      refreshCustomScreens();$('scCustomSelect').value=name;dialog.close();status();
+    };
+    $('scCustomName').focus();
+  }
+  function exportCsv(){
+    if(!filtered.length){$('scStatus').textContent='No rows to export. Adjust the screen filters.';return;}
+    const cols=selectedColumns(),defs=columnDefs.filter(x=>cols.includes(x.key));
+    const cell=value=>'"'+String(value==null?'Not available':value).replace(/"/g,'""')+'"';
+    const lines=[defs.map(x=>cell(x.label)).join(',')];
+    for(const row of filtered)lines.push(defs.map(col=>cell(col.get(row))).join(','));
+    const blob=new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='t1-screen-'+(current().latest||'latest')+'.csv';document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    $('scStatus').textContent='Exported '+filtered.length+' rows · '+defs.length+' columns.';
+  }
+  function resultsTable(){
+    const cols=selectedColumns();
+    const defs=columnDefs.filter(x=>cols.includes(x.key));
+    const sorted=[...filtered];
+    const fmtCell=v=>v==null||!Number.isFinite(v)&&typeof v==='number'?'Not available':typeof v==='number'?String(Number(v.toFixed(3))):String(v);
+    const head=defs.map(x=>'<th>'+esc(x.label)+'</th>').join('');
+    const body=sorted.map(row=>'<tr data-screen-open="'+esc(row.symbol)+'">'+defs.map(col=>'<td>'+esc(fmtCell(col.get(row)))+'</td>').join('')+'</tr>').join('');
+    show('Screen results · '+sorted.length+' stocks',
+      '<div class="sw-row sw-between"><span>Choose visible columns · sorting follows the current screen rule.</span><button id="scResultsExport">Export CSV</button></div>'+
+      '<div class="sc-column-picks">'+columnDefs.map(col=>'<label><input type="checkbox" data-screen-column="'+col.key+'" '+(cols.includes(col.key)?'checked':'')+'> '+esc(col.label)+'</label>').join('')+'</div>'+
+      '<div class="sw-scroll"><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table></div>',true);
+    $('scResultsExport').onclick=exportCsv;
+    dialog.querySelectorAll('[data-screen-column]').forEach(input=>input.addEventListener('change',()=>{
+      const chosen=[...dialog.querySelectorAll('[data-screen-column]:checked')].map(x=>x.dataset.screenColumn);
+      if(!chosen.length){input.checked=true;return;}
+      write('columns',chosen);resultsTable();
+    }));
+    dialog.querySelectorAll('[data-screen-open]').forEach(row=>row.addEventListener('click',()=>{
+      const sym=row.dataset.screenOpen;dialog.close();BC.openStock(sym,{keepCtx:true,forceChart:true,targetRoute:'scan'});
+    }));
+  }
+  function loadCustomScreen(){
+    const name=$('scCustomSelect').value,item=saveCustomScreens().find(x=>x.name===name);
+    if(!item){$('scStatus').textContent='Choose a saved screen to load.';return;}
+    change(item.rules);
+  }
   const query=()=>$('search').value.trim().toUpperCase();
   const current=()=>window.swingUI.session;
   const blocked=()=>mode==='actual'&&(!current().latest||!!current().stale||!!Swing.fresh(current().latest)||!metrics.some(x=>!x.stale));
