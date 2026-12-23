@@ -318,6 +318,13 @@
       <thead><tr><th>Quarter</th><th class="num">Sales (cr)</th><th class="num">PAT (cr)</th><th class="num">EPS</th><th class="num">OPM %</th></tr></thead>
       <tbody>${[...qRows].reverse().map(r => `<tr><td>${BC.esc(r[0])}</td><td class="num">${BC.fmt(r[1], 1)}</td><td class="num ${BC.clsSign(r[2])}">${BC.fmt(r[2], 1)}</td><td class="num">${BC.fmt(r[3], 2)}</td><td class="num">${BC.fmt(r[5], 1)}%</td></tr>`).join('')}</tbody>
     </table></div>` : '<div class="bc-empty">No quarterly financial series available for this symbol.</div>';
+    const qGrowthRows = [...qRows].reverse().map(r => {
+      const period=String(r[0]),idx=qRows.indexOf(r);
+      const prior=period.length>=7?qRows.find(x=>String(x[0]).slice(0,7)===`${Number(period.slice(0,4))-1}${period.slice(4,7)}`):null;
+      const previous=idx>0?qRows[idx-1]:null;
+      return `<tr><td>${BC.esc(period)}</td><td class="num">${BC.fmtSigned(yoy(r[1],prior?.[1]),1,'%')}</td><td class="num">${BC.fmtSigned(yoy(r[1],previous?.[1]),1,'%')}</td><td class="num">${BC.fmtSigned(yoy(r[2],prior?.[2]),1,'%')}</td><td class="num">${BC.fmtSigned(yoy(r[2],previous?.[2]),1,'%')}</td></tr>`;
+    }).join('');
+    const qGrowthTable = qRows.length ? `<div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Quarter</th><th class="num">Sales YoY</th><th class="num">Sales QoQ</th><th class="num">PAT YoY</th><th class="num">PAT QoQ</th></tr></thead><tbody>${qGrowthRows}</tbody></table></div>` : '';
 
     const pl = mc?.pledge?.[sym];
     const hNote = Array.isArray(pl) && Number.isFinite(pl[1])
@@ -376,7 +383,7 @@
       ddSubTab === 'note'
         ? (plainNoteHtml || '<div class="bc-empty">Plain-language research note module unavailable.</div>')
         : ddSubTab === 'financials'
-        ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}${qTable}</div>`
+        ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}<p class="bc-panel-meta">Reporting basis: ${BC.esc(quarterlyBasis)}</p>${qTable}${qGrowthTable}</div>`
         : ddSubTab === 'ownership'
         ? `<div class="bc-grid-even"><div><div class="td-subhead">Shareholding History</div>${hTable}</div><div><div class="td-subhead">Industry Peers${ind ? ` · ${BC.esc(ind)}` : ''}</div>${pTable}</div></div>`
         : ddSubTab === 'filings'
