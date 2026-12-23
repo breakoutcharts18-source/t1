@@ -17,6 +17,8 @@ Scope: annual fundamentals, ownership history, company reference data, concall t
 |---|---|---|
 | [JS12540/concall-parser](https://github.com/JS12540/concall-parser) | MIT parser for earnings-call PDFs; relies on Groq NLP credentials and does not guarantee T1's physical-PDF-page citation/figure-verification schema. | Do not replace T1's existing evidence-grounded AI pipeline. Revisit only as a separately tested parser. |
 | [tapariapurv/indian-stock-data-hub](https://github.com/tapariapurv/indian-stock-data-hub) | MIT application code, but not a bulk licensed corpus of transcripts or financial statements. | Implementation reference only; underlying issuer/exchange source terms still apply. |
+| [G-Majumder/indstocks](https://github.com/G-Majumder/indstocks) | MIT Python client; README says it aggregates Moneycontrol, Screener, Investing.com and other sources. | Code is MIT, but this is not an open financial dataset. Underlying website terms and redistribution rights are separate; not integrated as a data feed. |
+| [sahiljani/screener-india](https://github.com/sahiljani/screener-india) | MIT-licensed Node/TypeScript client for Screener.in; package requires Node 22 and fetches website data. | Client code licence does not grant rights to republish Screener.in data. Not integrated into public Pages pending source permission. |
 
 ## Not safe to copy or redistribute without permission
 
