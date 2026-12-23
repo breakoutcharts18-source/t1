@@ -313,7 +313,38 @@ smoke = r"""
      click('tapeClose');
      window.fetch=originalFetch;
      if(innerWidth>1000){await checkRecovery();return}
-     await send('PASS '+innerWidth);
+     // Chart workspace metadata, replay and research sidecar.
+   check($('t1ChartSector')&&$('t1ChartStats'),'Chart header or stats row missing');
+   check(includes('t1ChartStats','Structure')&&includes('t1ChartStats','RS change (21D)')&&
+     includes('t1ChartStats','5D range')&&includes('t1ChartStats','ADR20'),'Chart stats incomplete');
+   check($('t1RightResize')&&$('t1RightClose')&&$('t1RightOpen'),'Research panel controls missing');
+   click('t1RightOpen');
+   await until(()=>document.querySelector('.workspace').dataset.mobile==='research','Research bottom sheet did not open');
+   check(getComputedStyle(document.querySelector('.panel.right')).position==='fixed','Research panel is not a mobile bottom sheet');
+   document.querySelector('[data-research="plan"]').click();
+   await until(()=>$('researchNotes')&&!$('researchNotes').hidden,'Trade Plan tab did not open');
+   check($('t1Target')&&$('t1RiskAmount')&&$('t1Quantity')?.textContent==='Not available','Trade Plan fields or explicit quantity state missing');
+   $('t1Target').value='125';$('t1RiskAmount').value='1000';
+   click('t1SavePlan');
+   const planKey='t1-trade-plan-v1:'+encodeURIComponent($('symbol').textContent.trim());
+   const savedPlan=JSON.parse(localStorage.getItem(planKey)||'null');
+   check(savedPlan?.target==='125'&&savedPlan?.riskAmount==='1000','Trade Plan was not saved per symbol');
+   document.querySelector('[data-research="concall"]').click();
+   await until(()=>!$('researchConcall').hidden,'AI Concall tab did not open');
+   check(includes('researchConcall','Not available in demo mode'),'Demo concall panel did not refuse unsupported summaries');
+   click('t1RightClose');
+   await until(()=>document.querySelector('.workspace').dataset.mobile==='chart','Research bottom sheet did not close');
+   click('xReplay');
+   await until(()=>$('xReplayRange')&&document.querySelector('dialog[open]'),'Chart replay dialog did not open');
+   const replayRange=$('xReplayRange');
+   replayRange.value=String(Math.max(0,Number(replayRange.max)-2));
+   replayRange.dispatchEvent(new Event('input',{bubbles:true}));
+   const replayBefore=$('xReplayDate').textContent;
+   click('xReplayNext');
+   await until(()=>$('xReplayDate').textContent!==replayBefore,'Replay did not advance one bar');
+   click('xReplayExit');
+   check(!document.querySelector('dialog[open]'),'Replay dialog did not close');
+   await send('PASS '+innerWidth);
      return;
    }
    check(document.documentElement.scrollWidth<=innerWidth+2,'Page overflow '+document.documentElement.scrollWidth+' at '+innerWidth);
