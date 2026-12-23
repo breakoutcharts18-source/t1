@@ -113,12 +113,13 @@
       pane.innerHTML='<div id="t1ConcallMount"><p class="muted">Select AI Concall to check source transcript coverage.</p></div>';
       researchBody.append(pane);
     }
+    notes.hidden=true;notes.style.removeProperty('display');
     if(setup&&!setup.dataset.t1Moved){
       const details=document.createElement('details');
       details.className='researchDetails t1-plan-setup';
       const summary=document.createElement('summary');summary.textContent='Setup evidence';
       details.append(summary);
-      setup.hidden=false;setup.removeAttribute('role');setup.dataset.t1Moved='1';
+      setup.hidden=false;setup.style.removeProperty('display');setup.removeAttribute('role');setup.dataset.t1Moved='1';
       details.append(setup);notes.append(details);
     }
     if(!$('t1PlanFields')){
