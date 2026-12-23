@@ -46,6 +46,11 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Disabled redirects for transcript PDF downloads and revalidated the final URL against the host allowlist.
 - OpenAI credentials remain in GitHub Actions secrets and are not written to published JSON. AI index writes are atomic, including the no-key status path.
 
+### UI views: Fundamentals, Screener and Charts
+- Fundamentals quarterly charts pass missing values as `NaN` so SVG chart helpers omit them rather than drawing zero bars; tables keep unavailable values as dashes.
+- Screener filter parsing treats null, blank and invalid values as unset while preserving explicit zero thresholds.
+- The Charts trade-plan default preserves an explicitly saved zero risk amount and validates capital before applying its fallback.
+
 ### `sw.js`
 - Bumped the shell cache to v15 and precaches `v2.html`.
 - HTML, JSON and app JS/MJS/CSS are network-first with cache fallback; only icons, manifest and other static assets remain stale-while-revalidate. This prevents unversioned UI modules from staying stale after deployment.
