@@ -195,7 +195,7 @@
     const sh = dhCache.serverHealth;
     const qa = dhCache.productionQuality;
     const qd = qa?.datasets || {};
-    const qaBadge = x => x ? '<span class="bc-pill ' + (x.status === 'healthy' ? 'pos' : x.status === 'partial' || x.status === 'stale' ? 'warn' : 'neg') + '">' + BC.esc(x.status) + '</span>' : '<span class="bc-pill">Pending</span>';
+    const qaBadge = x => { const status = x?.status || x?.overall_status; return status ? '<span class="bc-pill ' + (status === 'healthy' ? 'pos' : status === 'partial' || status === 'attention' || status === 'stale' ? 'warn' : 'neg') + '">' + BC.esc(status) + '</span>' : '<span class="bc-pill">Pending</span>'; };
     const qaNote = x => (x?.notes || []).map(note => BC.esc(note)).join(' · ');
     const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'EkDost mirror' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
     const phProviderShort = ph?.provider ? String(ph.provider).split(' (')[0] : '';
