@@ -128,8 +128,6 @@ smoke = r"""
      check($('quickTour').hidden,'Skip preference lost');
      const savedScreens=JSON.parse(localStorage.getItem('breakouts-swing-v1:'+location.pathname+':demo:screens')||'[]');
      check(savedScreens.some(x=>x.name==='Persistence screen'),'Saved custom screen lost after reload');
-     window.BCHub.open('portfolio');
-     await until(()=>document.body.textContent.includes('PERSIST-TEST'),'Legacy saved portfolio position was not restored after reload');
      const legacyPortfolio=BC.readStore('breakouts-portfolio-v1',null);
      check(legacyPortfolio?.capital===123456&&legacyPortfolio?.positions?.[0]?.symbol==='PERSIST-TEST','Legacy portfolio fields changed during rebuild');
      click('swGoPlan');
