@@ -2616,3 +2616,49 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
  .bc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
  .bc-section .bc-table tbody td{padding:5px 6px}
 }
+
+
+/* Minimal Research Hub and Institutional Flows surfaces. */
+.rh-header{display:flex;align-items:center;justify-content:space-between;gap:9px;padding-bottom:10px;margin-bottom:11px;border-bottom:1px solid var(--bc-line)}
+.rh-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.rh-title h2{font-size:17px;letter-spacing:-.025em;margin:0 3px 0 0}
+.rh-title>span{font-size:10px;color:var(--bc-muted)}
+.rh-header .bc-controls{gap:5px}
+.rh-header .bc-input{height:30px!important;max-width:150px}
+.rh-header .bc-btn{min-height:28px;padding:4px 8px;font-size:10px}
+.td-subhead{font-size:11px;font-weight:650;letter-spacing:.01em;margin:9px 0 6px;padding-bottom:5px;border-bottom:1px solid var(--bc-line)}
+.bc-page .bc-tabs{display:flex;gap:2px;flex-wrap:wrap;padding:2px;margin:8px 0 11px;border:0;border-bottom:1px solid var(--bc-line);border-radius:0;background:transparent}
+.bc-page .bc-tabs button{font-size:10.5px;padding:6px 9px;border:0;border-radius:5px;background:transparent;color:var(--bc-muted);white-space:nowrap}
+.bc-page .bc-tabs button.active{background:var(--bc-surface-2);color:var(--bc-ink);box-shadow:inset 0 0 0 1px var(--bc-line)}
+.bc-page .bc-controls{gap:5px;flex-wrap:wrap}
+.bc-page .bc-controls .bc-input,.bc-page .bc-controls .bc-select{height:29px!important;font-size:10.5px;border-radius:6px}
+.bc-page .bc-panel{border-radius:8px;box-shadow:none;padding:11px}
+.bc-page .bc-panel-head{gap:7px;margin-bottom:8px}
+.bc-page .bc-panel-head h2,.bc-page .bc-panel-head h3{font-size:12px}
+.bc-page .bc-panel-meta{font-size:10px;line-height:1.45}
+.bc-page .bc-table-wrap{border-radius:7px}
+.bc-page .bc-table thead th{font-size:8.8px;letter-spacing:.05em}
+.bc-page .bc-table tbody td{font-size:10.5px;padding:6px 7px}
+.bc-page .bc-kpis{margin:8px 0 10px}
+.bc-page .bc-kpi{padding:7px 9px}
+.bc-page .bc-kpi small{font-size:8.8px}
+.bc-page .bc-kpi strong{font-size:14.5px}
+.bc-page .bc-kpi span{font-size:9px;line-height:1.35}
+.bc-page .bc-grid-2,.bc-page .bc-grid-even{gap:8px}
+.bc-page .bc-note{font-size:10px;line-height:1.45;padding:8px 9px;border-radius:7px}
+.bc-page .bc-event{grid-template-columns:68px minmax(0,1fr) auto;gap:7px;padding:7px 2px}
+.bc-page .bc-event-title{font-size:11px;line-height:1.4}
+.bc-page .bc-event-date{font-size:9px}
+.bc-page .bc-event-actions .bc-btn{min-height:24px;padding:3px 7px;font-size:9px}
+.bc-code-pill{display:inline-flex;align-items:center;border:1px solid var(--bc-line);border-radius:5px;padding:3px 6px;color:var(--bc-muted);background:var(--bc-surface-2);font-size:9.5px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:760px){
+ .rh-header{align-items:flex-start;flex-direction:column}
+ .rh-header .bc-controls{width:100%;flex-wrap:wrap}
+ .bc-page .bc-tabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+ .bc-page .bc-tabs button{flex:0 0 auto}
+ .bc-page .bc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bc-page .bc-kpi{padding:7px 8px}
+ .bc-page .bc-kpi:nth-child(n+3){border-top:1px solid var(--bc-line)}
+ .bc-page .bc-event{grid-template-columns:56px minmax(0,1fr);gap:5px 7px}
+ .bc-page .bc-event-actions{grid-column:2;justify-content:flex-start}
+}
