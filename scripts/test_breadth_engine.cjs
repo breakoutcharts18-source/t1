@@ -27,6 +27,9 @@ assert.equal(output.history.at(-1).ratio5,null,'ratio is undefined when there ar
 assert.equal(output.policy.minAdtv20,100000);
 assert.equal(output.policy.fxInput,false);
 assert.equal(output.revision,'t1-india-stockbee-r1');
+assert.ok(Number.isFinite(output.history.at(-1).breadthRegime));
+assert.ok(output.history.at(-1).breadthRegime>=0&&output.history.at(-1).breadthRegime<=100);
+assert.equal(output.history.at(-1).breadthRegimeComponents.length,5);
 assert.throws(()=>B.calculate({adjustedBySymbol:{},rawBySymbol:{},dates:[dates[1],dates[0]]}),/ascending/);
 const bad=raw.map(r=>r.slice());bad[269][0]='2026-01-01';
 assert.equal(B.evaluate('TEST',adj,bad,269),null,'unaligned raw/adjusted sessions must be excluded');
