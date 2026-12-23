@@ -3,9 +3,10 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 function sortedSymbols(metrics){
-  return [...new Set((metrics||[]).filter(x=>x&&!x.excluded&&Number.isFinite(x.close)&&x.close>0)
-    .map(x=>String(x.symbol||'').trim().toUpperCase().replace(/\.(NS|BO)$/i,'')))
-    .filter(x=>/^[A-Z0-9&_.-]{1,40}$/.test(x))].sort();
+  const values=(metrics||[]).filter(x=>x&&!x.excluded&&Number.isFinite(x.close)&&x.close>0)
+    .map(x=>String(x.symbol||'').trim().toUpperCase().replace(/\.(NS|BO)$/i,''))
+    .filter(x=>/^[A-Z0-9&_.-]{1,40}$/.test(x));
+  return [...new Set(values)].sort();
 }
 function reconstruct(index){
   const current=new Set(index.baseSymbols||[]);
