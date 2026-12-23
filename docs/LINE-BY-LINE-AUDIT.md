@@ -46,6 +46,14 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Disabled redirects for transcript PDF downloads and revalidated the final URL against the host allowlist.
 - OpenAI credentials remain in GitHub Actions secrets and are not written to published JSON.
 
+### FII/DII, ownership, EOD, deals and security-master pipelines
+- `scripts/refresh_fii_dii.py`: validates the Hugging Face rows API host and response size; historical backfill is attributed to the CC BY 4.0 dataset, while the latest session remains NSE/nselib.
+- `scripts/refresh_ownership_history.py`: allowlists the exact raw GitHub archive URL, blocks redirects, and emits CC0-1.0 data / MIT code attribution. Official NSE XBRL rows retain precedence.
+- `scripts/prepare_eod.py`: validates official NSE archive hosts and labels the EkDost historical mirror's data licence as unverified; OHLCV schema, date, duplicate and parity checks remain in place.
+- `scripts/refresh_deals.py`: validates final NSE/BSE response hosts, retains exchange and deal-type attribution, and does not classify disclosed clients as FII/DII. Redistribution terms are marked not assessed.
+- `scripts/refresh_nse_security_master.py`: redirects are followed manually only to allowlisted NSE hosts; the compressed source file is hashed and the source terms are marked not assessed.
+- `scripts/adjust_eod.py`: fixed a silent-drop defect where unrecognized corporate actions were not included in unresolved diagnostics. It now records unknown/missing-symbol events, detects conflicting duplicate factors, deduplicates identical events, rejects already-adjusted input, leaves ambiguous generic split ratios unresolved, preserves raw bars and writes atomically. Every unresolved factor remains unguessed.
+
 ## Tests added
 
 - `scripts/test_fundamentals_sources.cjs`: symbol/schema checks, basis selection, flagged-year exclusion, null preservation, malformed array rejection, attribution, MR20 absence and null-safe rendering in Market/Groups/Screener.
@@ -57,7 +65,8 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 
 1. Wait for and inspect the latest GitHub Actions run; the new tests have been added but their result is not yet verified.
 2. Confirm redistribution/data rights for the existing NSE Fundamentals Desk and EkDost mirrors and the concall discovery catalogue. Their repositories did not expose a data licence in this review; the feeds are explicitly labelled unverified.
-3. Continue the same line-by-line review for FII/DII, bulk/block deals, ownership history, EOD adjustment/corporate actions, group/RRG, market health, screener, alert engines, service workers and the legacy `index.html` pipeline.
+3. Continue the same line-by-line review for group/RRG, market health, screener, alert engines, service workers and the legacy `index.html` pipeline. Source-by-source resolution of the remaining corporate-action events against official disclosures is still outstanding.
 4. NSE MCP remains blocked for public caching/display pending written permission; see `docs/NSE-MCP-SOURCE-ASSESSMENT.md`.
+5. Latest CI must rerun after the final corporate-action and pipeline hardening commits; no result is claimed for commits newer than run #507.
 
 No production merge or deployment has been performed.
