@@ -246,8 +246,8 @@
     };
     handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
     function close(){
-      tabs?.querySelector('[data-research="finance"]')?.click();
       if(innerWidth<=760){workspace.dataset.mobile='chart';return;}
+      tabs?.querySelector('[data-research="finance"]')?.click();
       workspace.removeAttribute('data-mobile');workspace.classList.add('t1-right-collapsed','bc-hide-right');
       try{localStorage.setItem('bc-chart-right-hidden','1')}catch{}
     }
