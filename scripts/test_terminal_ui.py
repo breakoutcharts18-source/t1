@@ -343,6 +343,12 @@ smoke = r"""
    $('notes').value='Test plan note';$('t1Target').value='125';
    $('t1RiskAmount').value='1000';$('t1RiskAmount').dispatchEvent(new Event('input',{bubbles:true}));
    check($('t1Quantity').textContent==='200 shares'&&includes('t1QuantityBasis','₹5.00 risk/share'),'Risk-based whole-share sizing failed');
+   $('stop').value='100';$('stop').dispatchEvent(new Event('input',{bubbles:true}));
+   check($('t1Quantity').textContent==='Not available','Equal entry/stop must not produce a position size');
+   $('stop').value='95';$('stop').dispatchEvent(new Event('input',{bubbles:true}));
+   $('t1RiskAmount').value='50';$('t1RiskAmount').dispatchEvent(new Event('input',{bubbles:true}));
+   check($('t1Quantity').textContent==='10 shares','Risk-budget change did not update whole-share quantity');
+   $('t1RiskAmount').value='1000';$('t1RiskAmount').dispatchEvent(new Event('input',{bubbles:true}));
    click('t1SavePlan');
    const planKey='t1-trade-plan-v1:'+encodeURIComponent($('symbol').textContent.trim());
    const savedPlan=JSON.parse(localStorage.getItem(planKey)||'null');
