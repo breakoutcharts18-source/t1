@@ -32,6 +32,13 @@ assert.ok(S.rank([{...first}],{fundamentals:{roeMin:10}}).details.get('EXAMPLE')
 assert.equal(S.rank([{...first,ready:true}],{group:'ready'}).list.length,1);
 assert.equal(S.rank([{...first,vcp:true}],{group:'vcp'}).list.length,1);
 assert.equal(S.rank([{...first,earningsGrowth:true}],{group:'earnings'}).list.length,1);
+const qualityRow={...first,salesGrowth:14,profitGrowth:18,roe:17,de:.8,pe:22};
+assert.equal(S.rank([qualityRow],{fundamentals:{salesGrowthMin:10,profitGrowthMin:10,roeMin:15,deMax:1,peMax:25}}).list.length,1);
+assert.ok(S.rank([qualityRow],{fundamentals:{salesGrowthMin:20}}).details.get('EXAMPLE').why.some(x=>x.includes('Sales YoY growth below')));
+assert.ok(S.rank([{...first}],{fundamentals:{roeMin:10}}).details.get('EXAMPLE').why.includes('ROE unavailable'));
+assert.equal(S.rank([{...first,ready:true}],{group:'ready'}).list.length,1);
+assert.equal(S.rank([{...first,vcp:true}],{group:'vcp'}).list.length,1);
+assert.equal(S.rank([{...first,earningsGrowth:true}],{group:'earnings'}).list.length,1);
 assert.equal(S.rank([{...first,s20:100}],{trend:'both'}).list.length,0);
 assert.deepEqual(S.config({rs:0,group:'constructor',turn:'2'}),S.defaults);
 const start='2026-12-17',dates=S.datesAfter(start,session);
