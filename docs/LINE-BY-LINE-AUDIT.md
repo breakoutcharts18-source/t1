@@ -121,3 +121,17 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 6. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
 7. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible.
 8. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
+
+
+## Integration completion work — 2026-12-24
+
+- Groups v2 now has a Matrix tab consuming the published `eod/groups.json` Matrix rows. It supports symbol/company/sector/group search, sector/group/cap-tier filters, sorting, progressive 100-row rendering, and direct chart/fundamentals navigation.
+- v2 Screener now includes an India Scan mode consuming `eod/scan.json`, with Minervini, CANSLIM proxy, volume-breakout and setup filters. It displays matched quarterly EPS, sales and PAT growth alongside technical scores and data coverage.
+- The scan builder now joins the automatically refreshed `data/live-fundamentals.json` NSE XBRL quarterly rows by symbol. Year-on-year growth is calculated only where a same-quarter prior-year filing is present. Annual EPS growth, institutional sponsorship and verified listing-date coverage remain explicitly unavailable; no missing inputs are fabricated.
+- The workflow now injects an Advanced Terminal link into the legacy root header at Pages build time, avoiding a direct edit to the large generated legacy HTML source.
+- A lagging EOD session now leaves the newer point-in-time universe archive untouched rather than failing the entire production build or rolling history backward. A regression test covers the stale-session case.
+- Added `scripts/test_groups_view.cjs` to check Matrix, India Scan and root-to-v2 route wiring; the workflow runs it alongside scan-engine tests.
+
+## Audit status and remaining limits
+
+The Matrix and India Scan are integrated in the v2 UI, but actual production values still depend on the next successful Pages build. Fundamental coverage is not guaranteed for every stock: only symbols with a validated current quarter and comparable year-ago NSE XBRL row receive growth rates. Annual growth, institutional sponsorship and listing-date filters remain unavailable until suitable dated source feeds are integrated and validated. Historical universe data remains limited by missing delisted-stock price histories even as the session archive grows.
