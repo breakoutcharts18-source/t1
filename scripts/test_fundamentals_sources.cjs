@@ -108,6 +108,7 @@ assert.ok(adapter.includes("id: 'companyMaster'"), 'company master provenance mu
 assert.ok(adapter.includes("id: 'eodAdjustmentStatus'"), 'corporate-action adjustment status feed must be loaded');
 assert.ok(adapter.includes("id === 'eodAdjustmentStatus'"), 'Data Health must show unresolved corporate-action counts');
 assert.ok(ui.includes('Adjusted EOD eligibility'), 'Fundamentals must show per-symbol adjustment eligibility');
+assert.ok(charts.includes('const savedRisk = r.riskAmount !== null'), 'saved zero risk must not be overwritten by the default');
 assert.ok(charts.includes('Corporate action unresolved for'), 'Charts must warn for symbols with unresolved corporate actions');
 assert.ok(concalls.includes("'note_license_status':'unverified'"), 'external note rights status must be explicit');
 assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
