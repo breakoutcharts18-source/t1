@@ -1,6 +1,6 @@
 """Offline validation tests for optional transcript AI enrichment."""
 import unittest
-from ai_research import validate_ai, transcript_excerpt
+from ai_research import validate_ai, transcript_excerpt, estimate_cost
 
 class Tests(unittest.TestCase):
     def sample(self):
@@ -43,6 +43,19 @@ class Tests(unittest.TestCase):
         x = self.sample()
         with self.assertRaises(ValueError):
             validate_ai(x, "test-model", "a" * 64, allowed_pages={1, 2, 3})
+
+    def test_cost_preflight_uses_conservative_output_cap(self):
+        estimate = estimate_cost(["x" * 4000, "y" * 2000], "gpt-4.1-mini")
+        self.assertEqual(estimate["calls"], 2)
+        self.assertEqual(estimate["estimated_input_tokens"], 2450)
+        self.assertEqual(estimate["output_token_budget"], 4400)
+        self.assertGreater(estimate["estimated_max_usd"], 0)
+
+    def test_unknown_model_requires_explicit_pricing(self):
+        self.assertIsNone(estimate_cost(["transcript"], "custom-model"))
+        estimate = estimate_cost(["transcript"], "custom-model", "1.0", "5.0")
+        self.assertIsNotNone(estimate)
+        self.assertEqual(estimate["input_usd_per_million"], 1.0)
 
     def test_excerpt_keeps_page_labels(self):
         x = transcript_excerpt("Page one\fPage two\fPage three", limit=200)
