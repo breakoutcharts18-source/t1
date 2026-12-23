@@ -1,7 +1,9 @@
 import datetime as dt
 import json
+import io
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import refresh_fii_dii as M
 
@@ -38,6 +40,18 @@ class DailyFiiDiiTests(unittest.TestCase):
         with self.assertRaises(ValueError): M.parse_activity(self.records()[:1])
         rows=self.records(); rows[1]["date"]="21-Dec-2026"
         with self.assertRaises(ValueError): M.parse_activity(rows)
+
+    def test_fetch_huggingface_rows_api_unwraps_dataset_rows(self):
+        payload={"num_rows_total":2,"rows":[
+            {"row":{"date":"2024-01-01","institution":"FII","net_buy_cr":-1,"buy_value_cr":2,"sell_value_cr":3}},
+            {"row":{"date":"2024-01-01","institution":"DII","net_buy_cr":4,"buy_value_cr":5,"sell_value_cr":1}},
+        ]}
+        response=io.BytesIO(json.dumps(payload).encode("utf-8"))
+        with patch("refresh_fii_dii.urllib.request.urlopen",return_value=response) as mocked:
+            rows=M.fetch_hf_history()
+        self.assertEqual(len(rows),2)
+        self.assertEqual(rows[0]["institution"],"FII")
+        self.assertIn("datasets-server.huggingface.co/rows",mocked.call_args.args[0].full_url)
 
     def test_parse_historical_mirror_and_preserve_missing_gross_as_null(self):
         rows=M.parse_history_rows(self.history_records())
