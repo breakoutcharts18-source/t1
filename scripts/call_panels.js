@@ -85,11 +85,11 @@ const callReview=(()=>{
     catalog(refresh).then(data=>{
       if(!current())return;
       if(!data){
-        status.remove();noticeRow(section,'Call analysis unavailable. Filing links are below.',()=>view(host,sym,true));return;
+        status.remove();noticeRow(section,'Not available — transcript index could not be loaded. Filing links are below.',()=>view(host,sym,true));return;
       }
       const items=Array.isArray(data.companies[sym])?data.companies[sym].filter(r=>kit.entry(r,today())).slice(0,6):[];
       if(!items.length){
-        status.textContent='No indexed call for '+sym+' as of '+data.checked.slice(0,10)+'. See available filings below.';return;
+        status.textContent='Not available — no indexed transcript for '+sym+' as of '+data.checked.slice(0,10)+'. See available filings below.';return;
       }
       const picker=e('select');picker.setAttribute('aria-label','Choose earnings call');
       for(const [idx,r] of items.entries()){
