@@ -115,8 +115,11 @@ def download_security_master(expected_date: str, session: requests.Session | Non
     last_error: Exception | None = None
     for attempt in range(3):
         try:
+            # Establish the NSE website session before calling its report API.
+            if attempt == 0:
+                s.get("https://www.nseindia.com/all-reports", timeout=25)
             response = s.get(API_URL, timeout=25)
-            if response.status_code in (401, 403) and attempt == 0:
+            if response.status_code in (401, 403):
                 s.get("https://www.nseindia.com/all-reports", timeout=25)
                 response = s.get(API_URL, timeout=25)
             response.raise_for_status()
