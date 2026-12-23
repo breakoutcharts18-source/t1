@@ -11,14 +11,14 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Validates symbol identity, year type/range/uniqueness, basis, and array length before mapping fields.
 - Chooses the source with the latest fiscal year; the licensed Phd dataset wins a tie against the embedded baseline. Within Phd data, the latest basis wins and consolidated wins a tie. Standalone and consolidated are never mixed.
 - Excludes provider-flagged years, preserves nulls, and returns source URL, licence, basis, latest FY, flagged-year count and provider quality note.
-- Uses a 12-second timeout, `credentials: omit`, `cache: no-cache`, per-symbol in-flight deduplication and successful-result session cache. Failed fetches are not cached permanently.
+- Uses a 12-second timeout, `credentials: omit`, `cache: no-cache`, per-symbol in-flight deduplication and successful-result session cache. Failed fetches are not cached permanently. Retrieval time, upstream Last-Modified and ETag are retained for freshness checks.
 - Keeps the embedded MCapital statement data only as fallback and labels its basis/terms as unverified.
 - Exposes the quarterly mirror source and unverified terms status to the view.
 
 ### `ui/views/fundamentals.js`
 - Fixed `Number(null) === 0` causing missing financial statement cells to appear as zero.
 - Missing values now remain blank in tables and trend-series calculations.
-- Displays annual provider, licence, reporting basis, source URL, latest FY, flagged-year count and quality caveat.
+- Displays annual provider, licence, reporting basis, source URL, latest FY, provider-validated flagged-year count, retrieval time, HTTP freshness metadata and coverage caveat.
 - Debt trend is labelled as derived total borrowings and is plotted only when both current and non-current borrowings exist for the same periods.
 - Removed the stale “88 companies only” annual-data message.
 - Shows the live quarterly mirror source and marks its data licence as unverified.
