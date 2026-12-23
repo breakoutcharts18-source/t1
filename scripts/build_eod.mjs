@@ -89,7 +89,8 @@ const snapshot={schema:1,version,source:input.source,provenance:{
  history_sessions:provenance.history_sessions,
  symbols_with_274_sessions:provenance.symbols_with_274_sessions
 },adjusted:input.adjusted,adjustment_complete:adjustmentGuard?.complete??null,adjustment:adjustmentGuard?{
- status:adjustmentGuard.status,complete:adjustmentGuard.complete,events_applied:adjustmentGuard.applied,
+ status:adjustmentGuard.status,complete:adjustmentGuard.complete,events_received:adjustmentGuard.received,
+ events_unique:adjustmentGuard.unique,events_applied:adjustmentGuard.applied,
  unresolved_events:adjustmentGuard.unresolvedCount,unresolved_symbols:adjustmentGuard.unresolvedSymbols,
  excluded_symbols:excludedSymbols
 }:null,coverage:{totalSymbols:metrics.length,eligibleSymbols:eligibleMetrics.length,excludedCorporateActionSymbols:excludedSymbols.length},
@@ -98,7 +99,8 @@ const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
 writeFileAtomic(path.join(outPath,'radar.json'),bytes);
 const adjustmentStatus={schema:1,version,latest,adjusted:input.adjusted,status:adjustmentGuard?.status||'not_checked',
- complete:adjustmentGuard?.complete??false,eventsApplied:adjustmentGuard?.applied??null,
+ complete:adjustmentGuard?.complete??false,eventsReceived:adjustmentGuard?.received??null,
+ eventsUnique:adjustmentGuard?.unique??null,eventsApplied:adjustmentGuard?.applied??null,
  unresolvedEventCount:adjustmentGuard?.unresolvedCount??null,unresolvedSymbols:adjustmentGuard?.unresolvedSymbols||[],
  excludedSymbols,generatedAt:new Date().toISOString()};
 writeFileAtomic(path.join(outPath,'adjustment-status.json'),JSON.stringify(adjustmentStatus));
