@@ -82,13 +82,13 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| C1 | Stock header with symbol, sector, price, change, data date, watchlist and navigation. | TODO | |
-| C2 | Candles/volume, timeframe and range controls, zoom, pan and reset. | TODO | |
-| C3 | SMA 20/50/200, RS, base/pivot, drawings and replay; reuse existing code; ask before new libraries. | TODO | |
-| C4 | Stats row: structure, RS/21D change, 5D range, volume comparison, pivot gap, ADR20. | TODO | |
-| C5 | Resizable right panel with Financials, Business, Trade Plan and AI Concall; mobile bottom sheet. | TODO | |
-| C6 | Financials panel with promoter, pledge, results and linked announcements. | TODO | |
-| C7 | Saved Trade Plan with entry, stop, target, risk-based quantity and notes. | TODO | |
+| C1 | Stock header with symbol, sector, price, change, data date, watchlist and navigation. | TODO | Existing header already supplies price/change/date/star/previous/next. Added sector lookup from the existing company taxonomy. Syntax checked; browser verification pending. |
+| C2 | Candles/volume, timeframe and range controls, zoom, pan and reset. | TODO | Existing chart engine contains daily/weekly/monthly, 3M/6M/1Y/All, zoom, pan and reset controls. End-to-end runtime test still pending. |
+| C3 | SMA 20/50/200, RS, base/pivot, drawings and replay; reuse existing code; ask before new libraries. | TODO | Reuses the existing chart engine and replay; no new chart library added. Replay integration test exists but the full browser suite has not passed yet. |
+| C4 | Stats row: structure, RS/21D change, 5D range, volume comparison, pivot gap, ADR20. | TODO | Added a read-only daily-OHLC accessor and a five-session high/low range derived from the last five daily bars. Other stats reuse existing technical metrics. Syntax checked; browser/CI verification pending. |
+| C5 | Resizable right panel with Financials, Business, Trade Plan and AI Concall; mobile bottom sheet. | TODO | Added panel resize/open/close and mobile-sheet controls. Fixed integration with the existing saved `bc-chart-right-hidden` preference; desktop browser test is pending. |
+| C6 | Financials panel with promoter, pledge, results and linked announcements. | TODO | Existing panel provides reported quarterly results and shareholding. Added dated pledge display when the existing snapshot supplies it, plus source-linked NSE/BSE announcement list and filing links. Syntax checked; browser/CI verification pending. |
+| C7 | Saved Trade Plan with entry, stop, target, risk-based quantity and notes. | TODO | Entry, stop, target, risk amount and notes are persisted per symbol in localStorage. Quantity remains `Not available` because the specification does not define risk sizing/rounding; no formula was invented. Browser test expanded; pending CI. |
 
 ## Phase 4 — Fundamentals tab
 
@@ -119,7 +119,7 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 |---|---|---|---|
 | I1 | Obtain transcripts from official exchange filings or issuer websites. | TODO | |
 | I2 | Generate via GitHub Actions; keep API key only in repository secrets, never frontend/logs/JSON. | TODO | |
-| I3 | Analyse summary, guidance, drivers, margins, capex, risks, Q&A, tone, quarter changes and promises vs delivery. | TODO | |
+| I3 | Analyse summary, guidance, drivers, margins, capex, risks, Q&A, tone, quarter changes and promises vs delivery. | TODO | Expanded the cited AI schema/prompt and panel renderer with margins, capex, management-tone evidence and explicit quarter comparisons. Existing transcript-goal checks provide promise-vs-reported-result comparisons. Offline/CI tests pending. |
 | I4 | Cite source document and page for every point; check figures against source. | TODO | |
 | I5 | Display “Not available” without a transcript; never summarise from memory. | TODO | |
 | I6 | Label AI-generated output with date; skip already-processed source files. | TODO | |
