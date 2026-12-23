@@ -7,10 +7,13 @@
   const sorts={rs:'Highest RS',gain:'21-day RS gain',gap:'Closest to pivot',volume:'Highest relative volume'};
   const groupCopy={
     all:'A base, pullback or volume breakout. Each stock appears once.',
+    ready:'Pre-breakout candidates from the existing daily setup flags; review the pivot and price structure.',
+    vcp:'Candidates meeting the existing range-contraction study. A technical candidate is not a guaranteed VCP.',
+    earnings:'Requires comparable, refreshed quarterly filings and positive sales and profit growth.',
     base:'Below the prior 20-day high, with tight closes or a contracting range.',
     pull:'First test of a moving average, SMA 20 reclaim or pivot retest.',
     cross:'Fresh pivot cross with at least 1.5× normal volume.',
-    leaders:'All stocks passing your rules, including those without a setup.'
+    leaders:'High-RS leaders passing your rules, including those without a separate setup.'
   };
   const groupKeys=Object.keys(S.presets);
   tabs.classList.add('screenTabs');
