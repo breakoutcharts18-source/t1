@@ -4,7 +4,7 @@
   const BC = window.BC;
   const SCREENS_KEY = 'breakouts-custom-screens-v1';
   const ALERTS_KEY = 'breakouts-alerts-v1';
-  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below', 'near_52w_high', 'near_52w_low', 'adx_above', 'mfi_below', 'ext_atr_above']);
+  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below']);
   const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
   const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
 
@@ -57,15 +57,15 @@
     if (a.type === 'macd_bear') return { triggered: ind?.macd?.cross === 'bearish', note: `MACD cross: ${ind?.macd?.cross || 'none'} (hist ${BC.fmtSigned(ind?.macd?.hist, 2)})` };
     if (a.type === 'ma_cross_up') return { triggered: ind?.cross20_50 === 'bullish', note: `SMA 20/50 cross: ${ind?.cross20_50 || 'none'}` };
     if (a.type === 'ma_cross_dn') return { triggered: ind?.cross20_50 === 'bearish', note: `SMA 20/50 cross: ${ind?.cross20_50 || 'none'}` };
-    if (a.type === 'near_52w_high') return { triggered: !!(ind && BC.finite(ind.off52Hi) && ind.off52Hi >= -Math.abs(th)), note: `${BC.fmtSigned(ind?.off52Hi, 1, '%')} from 52W high` };
-    if (a.type === 'near_52w_low') return { triggered: !!(ind && BC.finite(ind.off52Lo) && ind.off52Lo <= Math.abs(th)), note: `${BC.fmtSigned(ind?.off52Lo, 1, '%')} above 52W low` };
+    if (a.type === 'near_52w_high') return { triggered: !!(ind && BC.finite(ind.off52Hi) && ind.off52Hi >= -Math.abs(th ?? 5)), note: `${BC.fmtSigned(ind?.off52Hi, 1, '%')} from 52W high` };
+    if (a.type === 'near_52w_low') return { triggered: !!(ind && BC.finite(ind.off52Lo) && ind.off52Lo <= Math.abs(th ?? 5)), note: `${BC.fmtSigned(ind?.off52Lo, 1, '%')} above 52W low` };
     if (a.type === 'squeeze_on') return { triggered: !!ind?.squeeze?.on, note: ind?.squeeze?.on ? `BB/KC Squeeze active (${ind.squeeze.bars}d)` : 'No active squeeze' };
     if (a.type === 'squeeze_release') return { triggered: !!ind?.squeeze?.released, note: ind?.squeeze?.released ? `Squeeze fired (mom ${BC.fmtSigned(ind.squeeze.mom, 2)})` : 'No squeeze release today' };
     if (a.type === 'pocket_pivot') return { triggered: !!ind?.pocketPivot?.fired, note: ind?.pocketPivot?.fired ? `Pocket Pivot (${BC.fmt(ind.pocketPivot.ratioVsMaxDown, 2)}× max down vol)` : 'No pocket pivot today' };
-    if (a.type === 'adx_above') return { triggered: !!(ind?.adx && BC.finite(ind.adx.adx) && ind.adx.adx >= th), note: `ADX(14) ${BC.fmt(ind?.adx?.adx, 1)} (${ind?.adx?.trendBias || 'neutral'})` };
+    if (a.type === 'adx_above') return { triggered: !!(ind?.adx && BC.finite(ind.adx.adx) && ind.adx.adx >= (th ?? 25)), note: `ADX(14) ${BC.fmt(ind?.adx?.adx, 1)} (${ind?.adx?.trendBias || 'neutral'})` };
     if (a.type === 'mfi_below') return { triggered: !!(ind && BC.finite(ind.mfi14) && ind.mfi14 <= th), note: `MFI(14) ${BC.fmt(ind?.mfi14, 1)} (≤ ${th || 25})` };
     if (a.type === 'obv_60d_div') return { triggered: !!ind?.obvM?.bullDiv, note: ind?.obvM?.bullDiv ? 'OBV at 60D high ahead of price' : 'No OBV 60D divergence' };
-    if (a.type === 'ext_atr_above') return { triggered: !!(ind && BC.finite(ind.extSma50Atr) && ind.extSma50Atr >= th), note: `Ext vs SMA50: ${BC.fmtSigned(ind?.extSma50Atr, 2, ' ATR')}` };
+    if (a.type === 'ext_atr_above') return { triggered: !!(ind && BC.finite(ind.extSma50Atr) && ind.extSma50Atr >= (th ?? 3.5)), note: `Ext vs SMA50: ${BC.fmtSigned(ind?.extSma50Atr, 2, ' ATR')}` };
     return { triggered: false, note: 'Unsupported rule' };
   }
 
