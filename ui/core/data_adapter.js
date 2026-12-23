@@ -89,7 +89,7 @@
       const flagged = new Set(Array.isArray(section.o) ? section.o.filter(Number.isInteger) : []);
       const statements = {};
       let latestYear = 0;
-      let availableYearCount = 0;
+      const validYears = new Set();
       for (const [group, fields] of Object.entries(ANNUAL_FIELDS)) {
         const rows = {};
         for (const [label, keys] of fields) {
@@ -109,14 +109,14 @@
             const value = values[i];
             columns[`FY${String(year-1).slice(-2)}-${String(year).slice(-2)}`] =
               typeof value === 'number' && Number.isFinite(value) ? value : null;
-            if (typeof value === 'number' && Number.isFinite(value)) latestYear = Math.max(latestYear,year);
+            if (typeof value === 'number' && Number.isFinite(value)) { latestYear = Math.max(latestYear,year); validYears.add(year); }
           }
           if (Object.values(columns).some(Number.isFinite)) rows[label] = columns;
         }
         if (Object.keys(rows).length) statements[group] = rows;
       }
       if (latestYear && Object.keys(statements).length) {
-        availableYearCount = years.filter(y => !flagged.has(y) && y <= latestYear).length;
+        const availableYearCount = validYears.size;
         candidates.push({basis,statements,latestYear,availableYearCount,flaggedYears:flagged.size});
       }
     }
@@ -156,7 +156,7 @@
     })();
     annualInflight.set(sym,pending);
     const result = await pending;
-    annualCache.set(sym,result);
+    if (result) annualCache.set(sym,result);
     return result;
   }
 
