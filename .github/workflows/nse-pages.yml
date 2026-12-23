@@ -120,16 +120,11 @@ jobs:
         with:
           node-version: '22'
       - uses: actions/configure-pages@v5
-      - name: Enable transcript text extraction
-        run: |
-          if ! command -v pdftotext >/dev/null; then
-            sudo apt-get -qq update && sudo apt-get -qq install -y --no-install-recommends poppler-utils || echo "PDF reader unavailable. Keep the call directory."
-          fi
-      - name: Refresh public concall evidence
+      - name: Refresh published third-party concall summaries
         run: |
           set -euo pipefail
           mkdir -p _site/data
-          timeout 185s python3 -u scripts/concalls.py _site/data/concall-index.next.json
+          timeout 60s python3 -u scripts/concalls.py _site/data/concall-index.next.json
           test -s _site/data/concall-index.next.json
       - name: Build existing site and connection diagnostic
         shell: bash
@@ -217,24 +212,23 @@ jobs:
           assert d['india_daily_price']['sha256']
           print('Upstream India price publication tracked:', d['india_daily_price']['as_of_date'])
           PY
-      - name: Publish transcript index and generate grounded AI updates
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          T1_AI_MODEL: ${{ vars.T1_AI_MODEL || 'gpt-4.1-mini' }}
-          T1_AI_MAX_CALLS: '8'
+      - name: Publish third-party concall summary links (no AI generation)
         shell: bash
         run: |
           set -euo pipefail
           test -s _site/data/concall-index.next.json
           mv _site/data/concall-index.next.json _site/data/concall-index.json
-          python3 -u scripts/ai_research.py _site/data/concall-index.json
           python3 - <<'PY'
           import json
           from pathlib import Path
           d=json.loads(Path('_site/data/concall-index.json').read_text())
           assert d.get('schema') == 1 and isinstance(d.get('companies'), dict)
-          assert isinstance(d.get('ai_status'), dict)
-          print('Transcript index verified:', len(d['companies']), 'companies; AI:', d['ai_status'].get('status'))
+          assert d.get('summary_mode') == 'external_published_only'
+          assert d.get('ai_status', {}).get('status') == 'not_used'
+          rows=[x for calls in d['companies'].values() for x in calls]
+          links=[x.get('note_url') for x in rows if x.get('note_url')]
+          assert all(u.startswith('https://github.com/prasoonvj-del/concalls/blob/') for u in links)
+          print('Third-party summaries indexed:', len(d['companies']), 'companies;', len(rows), 'calls;', len(links), 'published summary links; AI generation disabled.')
           PY
       # A separate aggregate experiment never publishes the market checkout.
       - name: Restore trial record
