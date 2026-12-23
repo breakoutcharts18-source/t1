@@ -1,4 +1,5 @@
 import importlib.util,unittest
+import refresh_deals as M
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("refresh_deals",Path(__file__).with_name("refresh_deals.py"))
 M=importlib.util.module_from_spec(spec);spec.loader.exec_module(M)
