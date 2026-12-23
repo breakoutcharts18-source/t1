@@ -12,6 +12,7 @@ class SecurityMasterTests(unittest.TestCase):
         self.assertTrue(_safe_nse_response_url("https://nsearchives.nseindia.com/content/x"))
         self.assertFalse(_safe_nse_response_url("https://evil.example/api/x"))
         self.assertFalse(_safe_nse_response_url("http://www.nseindia.com/api/x"))
+        self.assertFalse(_safe_nse_response_url("https://www.nseindia.com/api/x#fragment"))
 
     def test_redirect_to_untrusted_host_is_blocked(self):
         class Response:
