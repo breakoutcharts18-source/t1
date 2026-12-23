@@ -67,14 +67,16 @@ Implementation notes: the production build embeds `app/theme.css` via `scripts/a
 
 ## Phase 2 — Market tab
 
+Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
+
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| M1 | Data-derived market status card: date, close time, Bullish/Neutral/Weak, traffic light, reason. | TODO | |
-| M2 | MR20 range bar and marker using the specified five bands. | TODO | |
-| M3 | MR20, U4, D4 and W20 cards with previous-day change. | TODO | |
-| M4 | Market-state-dependent Do / Don't playbook. | TODO | |
-| M5 | Three-session forward view (+1/+2/+3), all-three figure, sample size and small-sample warning. | TODO | |
-| M6 | Verify every displayed value is calculated from eligible source data, never hardcoded. | TODO | |
+| M1 | Data-derived market status card: date, close time, Bullish/Neutral/Weak, traffic light, reason. | BLOCKED | Market Pulse shows session date, existing engine posture, traffic light and reason. Close time is not in source data and no approved mapping to Bullish/Neutral/Weak exists. See `docs/PHASE-2-MARKET-AUDIT.md`. |
+| M2 | MR20 range bar and marker using the specified five bands. | BLOCKED | Five reference bands are rendered, but marker is intentionally unavailable: MR20 formula and eligible universe are missing. |
+| M3 | MR20, U4, D4 and W20 cards with previous-day change. | BLOCKED | U4/D4 and prior-session deltas use the existing breadth snapshot; MR20/W20 are unavailable because their formulas do not exist. |
+| M4 | Market-state-dependent Do / Don't playbook. | DONE | Playbook uses existing Daily Picker guidance and current qualified-pick state; model limitations are explicit. Browser smoke and Market Pulse tests passed in run `51317998977`. |
+| M5 | Three-session forward view (+1/+2/+3), all-three figure, sample size and small-sample warning. | BLOCKED | No market-state-conditioned forward study, all-three outcome or sample size exists; UI says Not available rather than borrowing stock analogues. |
+| M6 | Verify every displayed value is calculated from eligible source data, never hardcoded. | DONE | `scripts/market_pulse.js` joins only same-session snapshots; tests cover date mismatch, deltas, provenance and null missing values. Run `51317998977`. |
 
 ## Phase 3 — Charts tab
 
