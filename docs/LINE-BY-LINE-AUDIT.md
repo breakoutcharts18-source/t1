@@ -13,7 +13,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Excludes provider-flagged years, preserves nulls, and returns source URL, licence, basis, latest FY, flagged-year count and provider quality note.
 - Uses a 12-second timeout, `credentials: omit`, `cache: no-cache`, per-symbol in-flight deduplication and successful-result session cache. Failed fetches are not cached permanently. Retrieval time, upstream Last-Modified and ETag are retained for freshness checks.
 - Keeps the embedded MCapital statement data only as fallback and labels its basis/terms as unverified.
-- Exposes the quarterly mirror source and unverified terms status to the view.
+- Exposes quarterly and corporate-event mirror sources and their unverified terms status to the view; company-master provenance is also included in Data Health.
 
 ### `ui/views/fundamentals.js`
 - Fixed `Number(null) === 0` causing missing financial statement cells to appear as zero.
