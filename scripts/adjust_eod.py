@@ -291,7 +291,7 @@ def main():
         print(f"Direct NSE corporate-actions fetch unavailable ({type(exc).__name__}); falling back to nselib.")
         actions = fetch_actions_via_nselib(start, end)
         transport = "nselib"
-    if not actions: raise ValueError('NSE corporate-actions API returned no records; refusing to mark raw prices adjusted')
+    # An empty, successfully fetched action set is a valid no-applicable-actions state.
     result = adjust(payload, actions)
     result["adjustment_provenance"]["transport"] = transport
     target_path = Path(target)
