@@ -436,6 +436,11 @@
         ${calls.slice(0, 4).map(c => {
           const ai = c.report?.ai || null;
           const pdfUrl = Data.safeExternalUrl(c.report?.pdf || c.pdf);
+          const notePath = typeof c.note === 'string' && /^summaries\/[^/\\\x00-\x1f]{1,120}\/[^/\\\x00-\x1f]{1,210}\.md$/.test(c.note) && !c.note.includes('..') ? c.note : '';
+          const noteRevision = b.concallMeta?.revision || '';
+          const externalNote = notePath && b.concallMeta?.upstream === 'prasoonvj-del/concalls' && /^[a-f0-9]{40}$/.test(noteRevision)
+            ? `https://github.com/prasoonvj-del/concalls/blob/${noteRevision}/${notePath.split('/').map(encodeURIComponent).join('/')}`
+            : '';
           return `
             <div class="stat-mini">
               <div class="row-between">
@@ -443,6 +448,7 @@
                 <span class="card-meta tnum">${esc(c.date || '')}</span>
               </div>
               ${pdfUrl ? `<a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
+              ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">External GitHub AI note (unverified) ↗</a>` : ''}
               ${ai ? `
                 <div class="row" style="margin-top:6px">${statusBadge('accent', 'AI-generated', '●')}<span class="card-meta">${esc(String(ai.generated_at || '').slice(0, 10))} · ${esc(ai.model || '')}</span></div>
                 <p style="font-size:12px;margin:6px 0 0">${esc(ai.summary || '')}</p>
