@@ -2,10 +2,14 @@
 import unittest
 import datetime as dt
 from call_reader import objective,interpret,period_end
-from concalls import build_index
+from concalls import build_index,MAX_PROCESS_SECONDS,MAX_ATTEMPTS_PER_RUN
 DAY='2026-08-09'
 TARGET="We expect consolidated revenue to grow 15% to 18% YoY in Q2 FY27."
 class Tests(unittest.TestCase):
+    def test_incremental_processing_budget(self):
+        self.assertEqual(MAX_PROCESS_SECONDS,140)
+        self.assertEqual(MAX_ATTEMPTS_PER_RUN,64)
+        self.assertLess(MAX_PROCESS_SECONDS,185)  # workflow step timeout
     def test_target(self):
         g=objective(TARGET,DAY)
         self.assertEqual((g['metric'],g['span'],g['end'],g['low'],g['high']),('growth','quarter','2026-09-30',15,18))
