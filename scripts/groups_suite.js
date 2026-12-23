@@ -149,7 +149,7 @@
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
         if (j && j.schema === 't1-market-health-v1' && j.latest && Array.isArray(j.components)) {
-          _healthSrv.data = j; _healthSrv.version = j.latest; _healthSrv.failed = false;
+          _healthSrv.data = j; _healthSrv.version = j.version || ver; _healthSrv.failed = false;
           window.T1MarketHealthSnapshot = j;
           window.dispatchEvent(new CustomEvent('t1-market-health-ready', { detail: { latest: j.latest, revision: j.revision } }));
           const hv = document.getElementById('hubView');
