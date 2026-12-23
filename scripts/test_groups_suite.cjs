@@ -43,6 +43,10 @@ assert(rrg && rrg.tail.length === 8, 'Expected 8-week RRG tail');
 assert(rrg.current.x >= 80 && rrg.current.x <= 120, 'RS-Ratio clamped 80..120');
 assert(rrg.current.y >= 80 && rrg.current.y <= 120, 'RS-Momentum clamped 80..120');
 assert(['Leading', 'Improving', 'Weakening', 'Lagging'].includes(rrg.quadrant));
+assert.equal(G.classifyQuadrant(100, 100), 'Leading');
+assert.equal(G.classifyQuadrant(99, 100), 'Improving');
+assert.equal(G.classifyQuadrant(100, 99), 'Weakening');
+assert.equal(G.classifyQuadrant(99, 99), 'Lagging');
 
 // 5. Verify full group aggregation, movers, matrix & breadth attribution
 const makeBars = (drift, vol = 100000, bigLast = 0) => {
@@ -72,6 +76,18 @@ const seriesMap = {
   B2: makeBars(-0.0018, 100000, -0.044),
   B3: makeBars(-0.0015, 100000, -0.005),
 };
+
+// Historical RS must anchor every constituent to the same exact exchange
+// session. A missing session is unavailable, not a silently shifted close.
+const staleA2 = seriesMap.A2.slice(0, -1);
+const exactSession = G.computeBalancedRS(
+  [{ symbol: 'A1' }, { symbol: 'A2' }],
+  { A1: seriesMap.A1, A2: staleA2 },
+  0,
+  seriesMap.A1.at(-1)[0]
+);
+assert.equal(Number.isNaN(exactSession.rsMap.get('A2').rs), true,
+  'A2 without the exact as-of session must not enter historical RS');
 const mc = { m: { A1: ['Alpha 1', 80000], A2: ['Alpha 2', 20000], A3: ['Alpha 3', 5000], B1: ['Beta 1', 1000], B2: ['Beta 2', 200], B3: ['Beta 3', null] } };
 const full = G.computeFullGroups(active, seriesMap, mc, { sectors: [], groups: [], subIndustries: [], map: {} }, { minMembers: 3 });
 assert.equal(full.groups.length, 2);
@@ -79,6 +95,11 @@ assert.equal(full.groups[0].name, 'Alpha');
 assert.equal(full.groups[0].rank, 1);
 assert.equal(full.groups[1].name, 'Beta');
 assert(full.rrgGroups.length === 2, 'Both groups should produce RRG series');
+assert(full.sectors.length === 2, 'Both sectors should be ranked');
+for (const sector of full.sectors) {
+  assert.deepEqual(Object.keys(sector.rankChanges).sort(), ['1m', '1w', '3m', '6m']);
+  assert.equal(sector.rank_change_1w, sector.rankChanges['1w']);
+}
 assert(full.breadthAttr.length > 0 && full.breadthAttr[0].totalUp >= 2 && full.breadthAttr[0].totalDown >= 2, 'Breadth ±4% attribution counts');
 
 // 6. Verify circle packing produces finite non-overlapping bounds inside 0..100
@@ -88,7 +109,15 @@ for (const p of packed) {
   assert(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100 && p.r > 0, 'Circle out of bounds');
 }
 
-// 7. Verify Catmull-Rom + null-last sorting
+// 7. Verify Matrix filters are conjunctive and preserve the selected stock only
+const target = full.matrix.stocks[0];
+const filteredMatrix = G.buildMatrixModel(full.matrix.stocks, {
+  sector: target.sector, group: target.group, tiers: [target.capTier], search: target.symbol,
+});
+assert.equal(filteredMatrix.matched.length, 1);
+assert.equal(filteredMatrix.matched[0].symbol, target.symbol);
+
+// 8. Verify Catmull-Rom + null-last sorting
 const segs = G.catmullRomSegments([{ x: 0, y: 0 }, { x: 20, y: 10 }, { x: 40, y: 30 }]);
 assert.equal(segs.length, 2);
 assert(G.splinePathD(segs).startsWith('M 0.0 0.0 C'));

@@ -230,8 +230,27 @@ for (const k of ['1w', '1m', '3m', '6m']) {
 }
 const groupsPayload = {
   schema: 1,
+  formulaRevision: 't1-groups-balanced-rs-r2',
   version,
   latest,
+  methodology: {
+    currentAndHistoricalRs: 'Same seven-horizon balanced RS engine; historical ranks are anchored to exact exchange sessions.',
+    historicalUniverse: 'Current available universe replayed historically; not survivorship-bias-free until dated constituent archives exist.',
+    historicalSampling: 'Every five trading sessions plus explicit 1w/1m/3m/6m rank checkpoints.',
+    rrg: 'Weekly last-observation buckets; 5-week EMA RS-Ratio; trailing 26-week z-score; 4-week ratio ROC; 3-week EMA; trailing 13-week momentum z-score; display clamp 80-120.',
+    matrix: 'Sector/group taxonomy and cap tiers from T1 reference data; missing classifications and values remain explicit.',
+  },
+  coverage: {
+    activeUniverse: active.length,
+    groupsRanked: full.groups.length,
+    sectorsRanked: full.sectors.length,
+    rrgGroups: full.rrgGroups.length,
+    rrgSectors: full.rrgSectors.length,
+    matrixSymbols: full.matrix.stockCount,
+    mappedSymbols: full.matrix.mappedCount,
+    exactSessionHistoricalRs: true,
+    pointInTimeUniverse: false,
+  },
   generatedAt: new Date().toISOString(),
   groups: full.groups.map(compactBucket),
   sectors: full.sectors.map(compactBucket),
