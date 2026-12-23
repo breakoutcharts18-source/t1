@@ -207,7 +207,12 @@
     // emit numeric FY/quarter keys). Normalize before sorting or slicing.
     const periodText = value => String(value ?? '');
     const comparePeriod = (a, b) => periodText(a).localeCompare(periodText(b), undefined, { numeric: true });
-    const qRows = (mc?.q?.[sym] || []).filter(r => Array.isArray(r) && r[0] != null && r[0] !== '').sort((a, b) => comparePeriod(a[0], b[0]));
+    const officialQuarter = (() => { try { return typeof qRecords !== 'undefined' ? qRecords.get(sym) || null : null; } catch { return null; } })();
+    const qRows = (officialQuarter?.rows?.length
+      ? officialQuarter.rows.map(r => [r.end, r.revenue, r.pat, r.eps, null, null])
+      : (mc?.q?.[sym] || []))
+      .filter(r => Array.isArray(r) && r[0] != null && r[0] !== '')
+      .sort((a, b) => comparePeriod(a[0], b[0]));
     // Ownership feeds can contain a legacy CSV-serialized row beside the
     // normalized NSE XBRL array. Expand that row before rendering so its
     // comma-delimited payload never appears as one giant "Quarter" cell.
@@ -301,6 +306,13 @@
     const salesYoy = yoy(lastQ?.[1], yoyQ?.[1]);
     const patYoy = yoy(lastQ?.[2], yoyQ?.[2]);
     const opmChg = (Number.isFinite(lastQ?.[5]) && Number.isFinite(yoyQ?.[5])) ? lastQ[5] - yoyQ[5] : NaN;
+    const prevQ = qRows.length > 1 ? qRows.at(-2) : null;
+    const salesQoq = yoy(lastQ?.[1], prevQ?.[1]);
+    const patQoq = yoy(lastQ?.[2], prevQ?.[2]);
+    const opmQoq = Number.isFinite(lastQ?.[5]) && Number.isFinite(prevQ?.[5]) ? lastQ[5] - prevQ[5] : NaN;
+    const quarterlyBasis = officialQuarter
+      ? officialQuarter.basis + ' · NSE XBRL · filed ' + officialQuarter.filed
+      : 'MCapital reference snapshot · ' + (mcDt || 'as-of date unavailable') + ' · reporting basis Not available';
 
     const qTable = qRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
       <thead><tr><th>Quarter</th><th class="num">Sales (cr)</th><th class="num">PAT (cr)</th><th class="num">EPS</th><th class="num">OPM %</th></tr></thead>
@@ -402,7 +414,7 @@
         <div class="bc-kpi"><small>Market Cap</small><strong>${mRow && Number.isFinite(mRow[1]) ? '₹' + Math.round(mRow[1]).toLocaleString('en-IN') + ' cr' : '—'}</strong><span>Snapshot: ${BC.esc(mcDt || 'Unavailable')}</span></div>
         <div class="bc-kpi"><small>Valuation (P/E · P/B)</small><strong>${mRow ? `${BC.fmt(mRow[2], 1)}× / ${BC.fmt(mRow[3], 2)}×` : '—'}</strong><span>Div yield ${mRow ? BC.fmt(mRow[4], 2) + '%' : '—'}</span></div>
         <div class="bc-kpi"><small>ROE / ROCE</small><strong>${mRow ? `${BC.fmt(mRow[5], 1)}% / ${BC.fmt(mRow[6], 1)}%` : '—'}</strong><span>D/E ${mRow ? BC.fmt(mRow[7], 2) + '×' : '—'}</span></div>
-        <div class="bc-kpi"><small>Latest YoY (${BC.esc(lastQ?.[0] || '—')})</small><strong class="${BC.clsSign(salesYoy)}">${BC.fmtSigned(salesYoy, 1, '%')}</strong><span>PAT ${BC.fmtSigned(patYoy, 1, '%')} · OPM Δ ${BC.fmtSigned(opmChg, 1, ' pp')}</span></div>
+        <div class="bc-kpi"><small>Latest YoY / QoQ (${BC.esc(lastQ?.[0] || '—')})</small><strong class="${BC.clsSign(salesYoy)}">${BC.fmtSigned(salesYoy, 1, '%')} / ${BC.fmtSigned(salesQoq, 1, '%')}</strong><span>PAT ${BC.fmtSigned(patYoy, 1, '%')} YoY · ${BC.fmtSigned(patQoq, 1, '%')} QoQ · OPM Δ ${BC.fmtSigned(opmChg, 1, ' pp')}</span></div>
         <div class="bc-kpi"><small>Technical Strength</small><strong>${tech ? `RS ${tech.rs ?? '—'}` : '—'}</strong><span>${tech ? `₹${BC.fmt(tech.close, 2)} · ${BC.fmtSigned(tech.near, 1, '%')} 52W · ${BC.esc(sm?.bias || '—')}` : 'Not in loaded price tape'}</span></div>
       </div>
 
