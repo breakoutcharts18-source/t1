@@ -41,12 +41,17 @@ class DailyFiiDiiTests(unittest.TestCase):
         rows=self.records(); rows[1]["date"]="21-Dec-2026"
         with self.assertRaises(ValueError): M.parse_activity(rows)
 
+    def test_huggingface_rows_url_allowlist(self):
+        self.assertTrue(M._safe_hf_rows_url(M.HF_ROWS_API + "?dataset=x"))
+        self.assertFalse(M._safe_hf_rows_url("https://evil.example/rows"))
+        self.assertFalse(M._safe_hf_rows_url("http://datasets-server.huggingface.co/rows"))
+
     def test_fetch_huggingface_rows_api_unwraps_dataset_rows(self):
         payload={"num_rows_total":2,"rows":[
             {"row":{"date":"2024-01-01","institution":"FII","net_buy_cr":-1,"buy_value_cr":2,"sell_value_cr":3}},
             {"row":{"date":"2024-01-01","institution":"DII","net_buy_cr":4,"buy_value_cr":5,"sell_value_cr":1}},
         ]}
-        response=io.BytesIO(json.dumps(payload).encode("utf-8"))
+        response=io.BytesIO(json.dumps(payload).encode("utf-8")); response.geturl=lambda: M.HF_ROWS_API
         with patch("refresh_fii_dii.urllib.request.urlopen",return_value=response) as mocked:
             rows=M.fetch_hf_history()
         self.assertEqual(len(rows),2)
@@ -62,6 +67,7 @@ class DailyFiiDiiTests(unittest.TestCase):
             {"row":{"date":"2024-01-02","institution":"FII","net_buy_cr":-2}},
         ]}
         responses=[io.BytesIO(json.dumps(first).encode()),io.BytesIO(json.dumps(second).encode())]
+        for response in responses: response.geturl=lambda: M.HF_ROWS_API
         with patch("refresh_fii_dii.urllib.request.urlopen",side_effect=responses) as mocked:
             rows=M.fetch_hf_history()
         self.assertEqual(len(rows),3)
