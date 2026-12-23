@@ -9,7 +9,7 @@ SOURCE="https://www.nseindia.com/report-detail/display-bulk-and-block-deals"
 BSE_SOURCE="https://www.bseindia.com/markets/equity/EQReports/BulknBlockDeals.aspx"
 BSE_API="https://api.bseindia.com/BseIndiaAPI/api/BulkDealData_ng/w"
 def _date(raw):
- for fmt in ("%d-%b-%Y","%d-%B-%Y","%d-%m-%Y","%d/%m/%Y","%Y-%m-%d"):
+ for fmt in ("%d-%b-%Y","%d-%B-%Y","%d-%m-%Y","%d/%m/%Y","%Y-%m-%d","%Y%m%d"):
   try:return dt.datetime.strptime(str(raw or "").strip(),fmt).date().isoformat()
   except ValueError:pass
  return ""
@@ -146,7 +146,11 @@ def fetch_bse_today():
   try:
    records=_fetch_bse_api(kind,floor,ceiling)
    parsed=parse_bse_rows(records,kind,ceiling,floor,ceiling,require_date=True)
-   if records and not parsed:raise ValueError("BSE API returned rows with an unrecognised schema or invalid date")
+   if records and not parsed:
+    sample=records[0] if isinstance(records[0],dict) else {}
+    keys=list(sample)[:40]
+    date_values={k:str(v)[:40] for k,v in sample.items() if "date" in str(k).lower() or str(k).lower().endswith("dt")}
+    raise ValueError("BSE API row schema keys="+json.dumps(keys)+" date_fields="+json.dumps(date_values))
    rows.extend(parsed);verified+=1
   except Exception as exc:
    errors.append(kind+" API: "+type(exc).__name__+": "+str(exc)[:220])
