@@ -55,6 +55,9 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   assert.equal(groups.matrix.missing?.sector,unknownSector.length,'Unknown sector diagnostics mismatch');
   assert.equal(groups.matrix.missing?.cap,unknownCap.length,'Unknown cap diagnostics mismatch');
   assert.equal(groups.matrix.missing?.rs,nullRs.length,'Missing RS diagnostics mismatch');
+  assert.equal(groups.matrix.classificationGaps?.unclassifiedGroup?.length,unclassified.length,'Unclassified symbol list mismatch');
+  assert.equal(groups.matrix.classificationGaps?.unknownSector?.length,unknownSector.length,'Unknown-sector symbol list mismatch');
+  assert.equal(groups.matrix.classificationGaps?.unknownCapTier?.length,unknownCap.length,'Unknown-cap symbol list mismatch');
 
   const available=(health.components||[]).filter(x=>Number.isFinite(x.value));
   const weight=available.reduce((n,x)=>n+x.weight,0);
