@@ -17,7 +17,7 @@
     { id: 'alphaHealth', label: 'ALPHA Data Health', url: './alpha/reports/data_health.json', source: 'Local sealed archive audit', group: 'Quant' },
     { id: 'alphaSummary', label: 'ALPHA Summary', url: './alpha/reports/discovery_summary.json', source: 'ALPHA discovery report (2024+ sealed)', group: 'Quant' },
     { id: 'eodRadar', label: 'Server EOD Radar', url: './eod/radar.json', source: 'CI · scripts/build_eod.mjs (derived EOD data; rights not assessed)', group: 'Live CI' },
-    { id: 'eodAdjustmentStatus', label: 'Corporate-action adjustment status', url: './eod/adjustment-status.json', source: 'CI · build_eod; unresolved symbols excluded from derived analytics', group: 'Live CI' },
+    { id: 'eodAdjustmentStatus', label: 'Corporate-action adjustment status', url: './eod/adjustment-status.json', source: 'CI · NSE corporate-action diagnostics (terms not assessed; symbol/count status only)', group: 'Live CI' },
     { id: 'eodBreadth', label: 'Server Breadth (±4%)', url: './eod/breadth.json', source: 'CI · scripts/breadth_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
     { id: 'eodHealth', label: 'Market Health', url: './eod/market-health.json', source: 'CI · scripts/market_health_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
     { id: 'eodGroups', label: 'Groups Snapshot', url: './eod/groups.json', source: 'CI · scripts/build_suite_snapshots.mjs (derived EOD data; rights not assessed)', group: 'Live CI' },
