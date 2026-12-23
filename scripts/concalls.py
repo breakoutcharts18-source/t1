@@ -3,16 +3,10 @@ page references go to Pages. No source PDFs, broker records or API tokens.
 """
 import datetime as dt
 import hashlib
-import html
 import json
 from pathlib import Path
 import re
-import shutil
-import time
-import urllib.parse
 import urllib.request
-import urllib.error
-import urllib.robotparser
 from call_reader import period_end
 from research import IST,NoRedirect
 
@@ -20,36 +14,9 @@ ORIGIN='https://breakoutcharts18-source.github.io/t1/data/'
 UPSTREAM='prasoonvj-del/concalls'
 RAW='https://raw.githubusercontent.com/'+UPSTREAM+'/'
 BSE='https://www.bseindia.com/xml-data/corpfiling/'
-PAGES={
- 'DIVISLAB':('https://www.divislabs.com/investor-relations/statutory-communication/',
-   {'Q2 FY27':'https://www.divislabs.com/wp-content/uploads/2026/11/Transcript-of-Q2FY27-Earnings-Conference-Call-held-on-07.11.2026.pdf'}),
- 'ROSSARI':('https://www.rossari.com/announcement-2/',
-   {'Q2 FY27':'https://www.rossari.com/wp-content/uploads/2026/10/Q2-FY27-Earnings-Conference-call-Transcript-19th-October-2026.pdf'})
-}
 VER=3
-# The Pages workflow gives this stage 185 seconds; keep a safety margin.
-MAX_PROCESS_SECONDS=140
-MAX_ATTEMPTS_PER_RUN=64
 UA='BreakoutChartsResearch/1.0 (+https://breakoutcharts18-source.github.io/terminal/)'
 opener=urllib.request.build_opener(NoRedirect())
-rules={}
-def get(url,limit=9_000_000,timeout=8):
-    with opener.open(urllib.request.Request(url,headers={'User-Agent':UA}),timeout=timeout) as res:
-        data=res.read(limit+1)
-    if len(data)>limit:raise ValueError('Oversize response')
-    return data
-
-def allowed(url):
-    host=urllib.parse.urlsplit(url).netloc
-    if host not in rules:
-        parser=urllib.robotparser.RobotFileParser()
-        try:parser.parse(get('https://'+host+'/robots.txt',500000,5).decode('utf-8','replace').splitlines())
-        except urllib.error.HTTPError as e:
-            if e.code==404:parser.parse([])
-            else:parser.disallow_all=True
-        except Exception:parser.disallow_all=True
-        rules[host]=parser
-    return rules[host].can_fetch(UA,url)
 
 def build_index(directory,library,today):
     mapped={};ids={}
@@ -89,22 +56,6 @@ def build_index(directory,library,today):
         old=by_period.get(period)
         if not old or old['date']<row['date'] or (old['date']==row['date'] and path):by_period[period]=row
     return {s:sorted(groups.values(),key=lambda r:r['date'],reverse=True)[:12] for s,groups in mapped.items()}
-
-def issuer_docs(sym):
-    url,fallback=PAGES[sym]
-    found=dict(fallback)
-    try:
-        if not allowed(url):return found
-        doc=html.unescape(get(url,4_000_000).decode('utf-8','replace'))
-        for link,label in re.findall(r'<a\b[^>]*?href=["\x27]([^"\x27]+)["\x27][^>]*>(.{0,600}?)</a>',doc,re.I|re.S):
-            loc=urllib.parse.urljoin(url,link)
-            if not loc.startswith(url.split('/')[0]+'//'+url.split('/')[2]+'/wp-content/uploads/') or not loc.lower().endswith('.pdf'):continue
-            title=re.sub(r'[^a-z0-9]','',(link+' '+label).lower())
-            if 'transcript' not in title or 'agm' in title:continue
-            m=re.search(r'q([1-4])fy(?:20)?(\d\d)',title)
-            if m:found.setdefault('Q'+m[1]+' FY'+m[2],loc)
-    except Exception as e:print('Issuer index',sym,type(e).__name__)
-    return found
 
 def get_catalog(today):
     sha=json.loads(get('https://api.github.com/repos/'+UPSTREAM+'/branches/data',4_000_000))['commit']['sha']
