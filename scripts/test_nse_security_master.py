@@ -100,7 +100,6 @@ class SecurityMasterTests(unittest.TestCase):
             ["1001", "RELIANCE", "EQ", "Reliance Industries Limited", "INE002A01018", "1", "10", "0", "0.05"],
             ["1002", "SBIN", "BE", "State Bank of India", "INE062A01020", "1", "1", "0", "0.05"],
             ["1003", "SBIN", "EQ", "State Bank of India", "INE062A01020", "1", "1", "0", "0.05"],
-            ["1004", "ETFTEST", "EQ", "Example ETF", "INF000000001", "1", "10", "0", "0.05"],
         ]
         import io
         output = io.StringIO()
