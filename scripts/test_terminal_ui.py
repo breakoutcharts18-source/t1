@@ -126,6 +126,8 @@ smoke = r"""
    }
    if(location.hash==='#reload'){
      check($('quickTour').hidden,'Skip preference lost');
+     const savedScreens=JSON.parse(localStorage.getItem('breakouts-swing-v1:'+location.pathname+':demo:screens')||'[]');
+     check(savedScreens.some(x=>x.name==='Persistence screen'),'Saved custom screen lost after reload');
      window.BCHub.open('portfolio');
      await until(()=>document.body.textContent.includes('PERSIST-TEST'),'Legacy saved portfolio position was not restored after reload');
      const legacyPortfolio=BC.readStore('breakouts-portfolio-v1',null);
@@ -518,6 +520,8 @@ smoke = r"""
    fill('search','');click('scEdit');fill('scRS','70');click('scApply');click('sc-leaders');
    check(filtered.length===2&&includes('scHeading','70'),'Rules did not apply');
    click('scSave');check($('scSave').disabled,'Repeated save possible');
+   click('scCustomSave');fill('scCustomName','Persistence screen');click('scCustomConfirm');
+   check([...$('scCustomSelect').options].some(x=>x.value==='Persistence screen'),'Custom screen was not saved');
    click('sc-base');click('scReview');
    check(includes('scOutcomes','DEMO-DELTA')&&includes('scOutcomes','Pending'),'Saved ranking changed');
    click('scClose');click('allTab');select(initialSymbol);
