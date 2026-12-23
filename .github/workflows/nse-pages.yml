@@ -222,12 +222,14 @@ jobs:
           import json
           from pathlib import Path
           d=json.loads(Path('_site/data/concall-index.json').read_text())
-          assert d.get('schema') == 1 and isinstance(d.get('companies'), dict)
+          assert d.get('schema') == 2 and isinstance(d.get('companies'), dict)
           assert d.get('summary_mode') == 'external_published_only'
           assert d.get('ai_status', {}).get('status') == 'not_used'
           rows=[x for calls in d['companies'].values() for x in calls]
           links=[x.get('note_url') for x in rows if x.get('note_url')]
-          assert all(u.startswith('https://github.com/prasoonvj-del/concalls/blob/') for u in links)
+          assert all(u.startswith('https://github.com/prasoonvj-del/concalls/blob/') and len(u.split('/blob/')[1].split('/')[0]) == 40 for u in links)
+          assert len(links) == d.get('summary_count')
+          assert not any('report' in x or 'retry' in x for x in rows), 'Legacy locally generated AI reports must not be published.'
           print('Third-party summaries indexed:', len(d['companies']), 'companies;', len(rows), 'calls;', len(links), 'published summary links; AI generation disabled.')
           PY
       # A separate aggregate experiment never publishes the market checkout.
