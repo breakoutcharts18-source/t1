@@ -403,37 +403,37 @@
   let _mcdCache = null;
   let _liveEvents = null;
   let _liveFund = null;
-  let _liveStarted = false;
+  let _liveEventsLoaded = false;
+  let _liveFundLoaded = false;
+  let _liveLoading = false;
   let _mergedMcCache = null;
   let _mergedBaseRef = null;
 
   function ensureLiveOverlays() {
-    if (_liveStarted || typeof fetch !== 'function') return;
-    _liveStarted = true;
-    const loadOne = (url, cb) =>
+    if (typeof fetch !== 'function' || _liveLoading || (_liveEventsLoaded && _liveFundLoaded)) return;
+    _liveLoading = true;
+    const loadOne = (url, validate, cb) =>
       fetch(url, { cache: 'no-store' })
         .then(r => (r.ok ? r.json() : null))
         .then(d => {
-          if (!d) return false;
+          if (!validate(d)) return false;
           cb(d);
           return true;
         })
         .catch(() => false);
     Promise.all([
-      loadOne('./data/live-events.json', d => {
-        if (Array.isArray(d?.events) && d.events.length) _liveEvents = d;
-      }),
-      loadOne('./data/live-fundamentals.json', d => {
-        if (d?.q || d?.h) {
-          _liveFund = d;
-          _mergedMcCache = null;
-        }
+      _liveEventsLoaded ? Promise.resolve(false) : loadOne('./data/live-events.json', d => !!d && Array.isArray(d.events), d => { _liveEvents = d; }),
+      _liveFundLoaded ? Promise.resolve(false) : loadOne('./data/live-fundamentals.json', d => !!d && typeof d === 'object' && (!!d.q || !!d.h), d => {
+        _liveFund = d;
+        _mergedMcCache = null;
       }),
     ]).then(flags => {
+      if (flags[0]) _liveEventsLoaded = true;
+      if (flags[1]) _liveFundLoaded = true;
       if (flags.some(Boolean) && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
         window.dispatchEvent(new CustomEvent('bc-live-data', { detail: { events: flags[0], fundamentals: flags[1] } }));
       }
-    });
+    }).finally(() => { _liveLoading = false; });
   }
   function getLiveEvents() { return _liveEvents; }
   function getLiveMeta() {
