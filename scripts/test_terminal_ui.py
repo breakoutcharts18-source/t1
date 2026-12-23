@@ -126,6 +126,10 @@ smoke = r"""
    }
    if(location.hash==='#reload'){
      check($('quickTour').hidden,'Skip preference lost');
+     window.BCHub.open('portfolio');
+     await until(()=>document.body.textContent.includes('PERSIST-TEST'),'Legacy saved portfolio position was not restored after reload');
+     const legacyPortfolio=BC.readStore('breakouts-portfolio-v1',null);
+     check(legacyPortfolio?.capital===123456&&legacyPortfolio?.positions?.[0]?.symbol==='PERSIST-TEST','Legacy portfolio fields changed during rebuild');
      click('swGoPlan');
      check($('sp-capital').value==='100000'&&$('star').textContent==='★','Plans or watchlist lost');
      check(document.documentElement.dataset.theme==='light','Theme lost');
@@ -604,6 +608,7 @@ smoke = r"""
    await until(()=>includes('jStatus','Saved'),'Tags not saved');
    click('swClose');click('star');click('themeToggle');
    await send('AUDIT '+innerWidth+' controls/groups '+samples.size+' button interactions (unique) '+interactions.size);
+   localStorage.setItem('breakouts-portfolio-v1',JSON.stringify({capital:123456,positions:[{symbol:'PERSIST-TEST',date:'2026-12-22',entry:100,qty:3,stop:90,target:120,tag:'Persistence smoke'}],closed:[]}));
    location.hash='reload';location.reload();
  }catch(e){await send('FAIL '+innerWidth+' '+e.message+' '+String(e.stack).slice(0,480))}
 })();
