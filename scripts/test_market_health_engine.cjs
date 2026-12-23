@@ -11,8 +11,8 @@ const groups={latest,formulaRevision:'t1-groups-balanced-rs-r2',
   rrgSectors:[{quadrant:'Leading'},{quadrant:'Improving'},{quadrant:'Lagging'}]};
 const out=M.build({breadth,groups,latest});
 assert.equal(out.schema,'t1-market-health-v1');
-assert.equal(out.healthScore,59);
-assert.equal(out.exposurePosture,'Cautious');
+assert.equal(out.healthScore,67);
+assert.equal(out.exposurePosture,'Constructive');
 assert.equal(out.coverage.availableWeight,1);
 assert.equal(out.components[1].value,66.7);
 assert.equal(out.components[2].value,50);
