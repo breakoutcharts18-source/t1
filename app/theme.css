@@ -172,7 +172,7 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
 /* Chart terminal header, compact statistics, and research sidecar */
 .workspace{--t1-right-width:300px;grid-template-columns:260px minmax(0,1fr) var(--t1-right-width)!important}
 @media(max-width:1150px) and (min-width:761px){.workspace{grid-template-columns:200px minmax(0,1fr) var(--t1-right-width)!important}}
-.t1-chart-sector{margin-top:2px;font-size:10px;color:var(--bc-muted);line-height:1.25}
+.t1-chart-meta{display:flex;align-items:center;gap:8px;min-height:24px;padding:2px 12px;border-bottom:1px solid var(--bc-line);background:var(--bc-surface)}.t1-chart-sector{display:block;font-size:10px;color:var(--bc-muted);line-height:1.25}
 .t1-research-open{display:none;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--bc-line);border-radius:8px;background:var(--bc-surface);color:var(--bc-ink);font-size:11px}
 .workspace.t1-right-collapsed{grid-template-columns:260px minmax(0,1fr) 0!important}
 .workspace.t1-right-collapsed .panel.right{display:none!important}
