@@ -117,13 +117,13 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| I1 | Obtain transcripts from official exchange filings or issuer websites. | TODO | |
+| I1 | Obtain transcripts from official exchange filings or issuer websites. | BLOCKED | BSE filing archive and issuer-site discovery are implemented, but the issuer-site allow-list currently covers only a narrow subset (DIVISLAB and ROSSARI); this is not broad enough for universal issuer coverage. See `docs/PHASE-6-CONCALL-AUDIT.md`. |
 | I2 | Generate via GitHub Actions; keep API key only in repository secrets, never frontend/logs/JSON. | TODO | |
 | I3 | Analyse summary, guidance, drivers, margins, capex, risks, Q&A, tone, quarter changes and promises vs delivery. | TODO | Expanded the cited AI schema/prompt and panel renderer with margins, capex, management-tone evidence and explicit quarter comparisons. Existing transcript-goal checks provide promise-vs-reported-result comparisons. Offline/CI tests pending. |
 | I4 | Cite source document and page for every point; check figures against source. | TODO | |
 | I5 | Display “Not available” without a transcript; never summarise from memory. | TODO | |
 | I6 | Label AI-generated output with date; skip already-processed source files. | TODO | |
-| I7 | Estimate API cost before processing many companies. | TODO | |
+| I7 | Estimate API cost before processing many companies. | TODO | Implemented a bounded preflight that fetches/validates pending PDFs, estimates input tokens and full output-token cap, prints/stores an upper cost estimate, and halts for unknown-model pricing unless explicit rates are configured. Awaiting CI after final model/test changes. |
 
 ## Cross-phase data and release controls
 
