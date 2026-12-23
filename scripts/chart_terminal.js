@@ -223,6 +223,9 @@
     let width=300;
     try{const saved=Number(localStorage.getItem('t1-right-width-v1'));if(Number.isFinite(saved)&&saved>=280&&saved<=560)width=saved;}catch{}
     workspace.style.setProperty('--t1-right-width',width+'px');
+    const initiallyHidden=workspace.classList.contains('bc-hide-right')||workspace.classList.contains('t1-right-collapsed');
+    workspace.classList.toggle('t1-right-collapsed',initiallyHidden);
+    workspace.classList.toggle('bc-hide-right',initiallyHidden);
     let dragging=false,startX=0,startWidth=width;
     handle.addEventListener('pointerdown',e=>{
       if(innerWidth<=760)return;
@@ -248,13 +251,18 @@
     }
     function open(){
       if(innerWidth<=760){workspace.dataset.mobile='research';return;}
-      workspace.removeAttribute('data-mobile');workspace.classList.remove('t1-right-collapsed');
+      workspace.removeAttribute('data-mobile');workspace.classList.remove('t1-right-collapsed','bc-hide-right');
+      try{localStorage.setItem('bc-chart-right-hidden','0')}catch{}
     }
     $('t1RightClose')?.addEventListener('click',close);
     $('t1RightOpen')?.addEventListener('click',open);
     window.addEventListener('resize',()=>{if(innerWidth>760)workspace.removeAttribute('data-mobile');else if(!workspace.dataset.mobile)workspace.dataset.mobile='chart';});
-    if(innerWidth>760){workspace.removeAttribute('data-mobile');workspace.classList.remove('t1-right-collapsed');}
-    new MutationObserver(()=>{if(innerWidth>760&&workspace.dataset.mobile==='chart')workspace.removeAttribute('data-mobile');}).observe(workspace,{attributes:true,attributeFilter:['data-mobile']});
+    if(innerWidth>760)workspace.removeAttribute('data-mobile');
+    new MutationObserver(()=>{
+      if(innerWidth>760&&workspace.dataset.mobile==='chart')workspace.removeAttribute('data-mobile');
+      const hidden=workspace.classList.contains('bc-hide-right');
+      if(workspace.classList.contains('t1-right-collapsed')!==hidden)workspace.classList.toggle('t1-right-collapsed',hidden);
+    }).observe(workspace,{attributes:true,attributeFilter:['data-mobile','class']});
   }
   document.addEventListener('click',event=>{
     const mobileButton=event.target.closest?.('.mobiletabs [data-mobile]');
