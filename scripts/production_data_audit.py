@@ -205,10 +205,25 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["breadth"] = dataset("unavailable", notes=["eod/breadth.json missing or invalid."])
 
     if scan:
-        items["scanner"] = dataset("healthy" if scan.get("latest") == (radar or {}).get("latest") else "partial",
-            latest=scan.get("latest"), symbols=(scan.get("coverage") or {}).get("symbolsEvaluated", 0),
+        scan_cov = scan.get("coverage") or {}
+        scan_symbols = scan_cov.get("symbolsEvaluated", 0)
+        fundamental_coverage = scan_cov.get("fundamentalCoverage", 0)
+        listing_coverage = scan_cov.get("listingDateCoverage", 0)
+        scan_notes = []
+        if fundamental_coverage < scan_symbols:
+            scan_notes.append(f"Quarterly XBRL is joined for {fundamental_coverage}/{scan_symbols} evaluated symbols; annual EPS and institutional sponsorship remain incomplete.")
+        if listing_coverage < scan_symbols:
+            scan_notes.append(f"Verified listing dates are joined for {listing_coverage}/{scan_symbols} evaluated symbols; IPO-age screens remain unavailable.")
+        if scan.get("latest") != (radar or {}).get("latest"):
+            scan_notes.append("Scanner and EOD radar dates do not match.")
+        scanner_status = "healthy" if not scan_notes else "partial"
+        items["scanner"] = dataset(scanner_status,
+            latest=scan.get("latest"), symbols=scan_symbols,
             rows=len(scan.get("rows") or []), screeners=len(scan.get("screeners") or {}),
-            notes=[])
+            quarterly_fundamental_coverage=fundamental_coverage,
+            quarterly_yoy_coverage=scan_cov.get("fundamentalYoYCoverage", 0),
+            listing_date_coverage=listing_coverage,
+            notes=scan_notes)
     else:
         items["scanner"] = dataset("unavailable", notes=["eod/scan.json missing or invalid."])
 
