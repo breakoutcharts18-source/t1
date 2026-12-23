@@ -58,13 +58,13 @@
     const prev=Number(adjusted[end-1][4]);
     const daily=ratio(c[end],prev);
     const ret20=ratio(c[end],c[end-20]);
-    const ret34=ratio(c[end],min(c.slice(end-33,end+1)));
-    const down34=ratio(c[end],max(c.slice(end-33,end+1)));
-    const ret65=ratio(c[end],min(c.slice(end-64,end+1)));
+    const ret34=ratio(c[end],min(adjusted.slice(end-33,end+1).map(r=>Number(r[3]))));
+    const down34=ratio(c[end],max(adjusted.slice(end-33,end+1).map(r=>Number(r[2]))));
+    const ret65=ratio(c[end],min(adjusted.slice(end-64,end+1).map(r=>Number(r[3]))));
     const sma40=sma(c,40,end), sma50=sma(c,50,end);
     const a=atr(adjusted,end,14);
-    const high252=max(c.slice(Math.max(0,end-251),end+1));
-    const low252=min(c.slice(Math.max(0,end-251),end+1));
+    const high252=max(adjusted.slice(Math.max(0,end-251),end+1).map(r=>Number(r[2])));
+    const low252=min(adjusted.slice(Math.max(0,end-251),end+1).map(r=>Number(r[3])));
     return {
       symbol, date:adjusted[end][0], close:c[end], rawClose:rc, volume, adtv20:adtv,
       liquid, dailyPct:daily,
