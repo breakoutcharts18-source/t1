@@ -1,13 +1,12 @@
 /* Breakout Charts T1 v2 — Market Tab (Phase 2: M1–M6)
  * All numbers computed strictly from fetched JSON feeds (never hardcoded).
- * Transparently labels pending user confirmation for MR20, U4/D4, W20, Do/Don't, and 3-day-ahead model.
+ * Shows only existing, source-backed breadth values; undefined metrics remain unavailable.
  */
 (() => {
   'use strict';
   const { esc, fmtInt, fmtNum, statusBadge, sourceStrip, renderLoading, renderEmpty, renderError } = window.T1UI;
   const Data = window.T1Data;
   const Router = window.T1Router;
-  const SVG = window.T1SVG;
 
   const getPicksList = v => Array.isArray(v) ? v : (Array.isArray(v?.picks) ? v.picks : []);
 
@@ -81,27 +80,6 @@
     const lightLabel = regimeTone === 'up' ? 'Green' : regimeTone === 'down' ? 'Red' : regimeTone === 'caution' ? 'Amber' : 'Unclassified';
     const reasonLine = hData?.confidenceReason || reg?.guidance || 'Reason line not provided in feed.';
 
-    // M2: Segmented range bar (<20, 20-35, 35-50, 50-80, 80+)
-    const barMetricVal = Number.isFinite(bCur?.t2108)
-      ? bCur.t2108
-      : Number.isFinite(reg?.pct_abv20)
-        ? reg.pct_abv20
-        : NaN;
-    const barMetricLabel = Number.isFinite(bCur?.t2108)
-      ? 'Above SMA 40 (T2108, breadth.json)'
-      : 'Above 20-DMA % (daily_picks.json)';
-    const rangeBarHtml = SVG.rangeBar({
-      value: barMetricVal,
-      label: barMetricLabel,
-      bands: [
-        { min: 0, max: 20, label: '<20', bg: 'var(--down-soft)' },
-        { min: 20, max: 35, label: '20–35', bg: 'var(--caution-soft)' },
-        { min: 35, max: 50, label: '35–50', bg: 'var(--card-subtle)' },
-        { min: 50, max: 80, label: '50–80', bg: 'var(--accent-soft)' },
-        { min: 80, max: 100, label: '80+', bg: 'var(--up-soft)' },
-      ],
-    });
-
     // M3: Four cards with change from previous session/period (never invented)
     let cards = [];
     if (bCur) {
@@ -111,7 +89,7 @@
           value: Number.isFinite(bCur.t2108) ? `${fmtNum(bCur.t2108, 1)}%` : 'Not available',
           foot: bPrev && Number.isFinite(bCur.t2108) && Number.isFinite(bPrev.t2108)
             ? deltaHtml(bCur.t2108 - bPrev.t2108, ' pp', 1)
-            : 'MR20 formula pending confirmation',
+            : 'Previous session delta not available',
         },
         {
           label: 'Up ≥ 4% (U4 / up4)',
@@ -138,24 +116,17 @@
     } else if (reg) {
       cards = [
         {
-          label: 'Above 20-DMA (MR20 pending)',
-          value: Number.isFinite(reg.pct_abv20) ? `${fmtNum(reg.pct_abv20, 1)}%` : 'Not available',
-          foot: Number.isFinite(reg.chg_abv20_5d_pp)
-            ? deltaHtml(reg.chg_abv20_5d_pp, ' pp (5D)', 1)
-            : 'Prev day delta: Not available',
-        },
-        {
-          label: 'Above 50-DMA (U4 pending)',
+          label: 'Above 50-DMA',
           value: Number.isFinite(reg.pct_abv50) ? `${fmtNum(reg.pct_abv50, 1)}%` : 'Not available',
-          foot: 'breadth.json not published locally (HTTP 404)',
+          foot: 'Reference breadth metric; not a U4 count',
         },
         {
-          label: 'Above 200-DMA (D4 pending)',
+          label: 'Above 200-DMA',
           value: Number.isFinite(reg.pct_abv200) ? `${fmtNum(reg.pct_abv200, 1)}%` : 'Not available',
           foot: Number.isFinite(reg.pct_dd30) ? `Drawdown ≥30%: ${fmtNum(reg.pct_dd30, 1)}%` : 'From daily_picks.json',
         },
         {
-          label: 'Near 52W High (W20 pending)',
+          label: 'Near 52W High',
           value: Number.isFinite(reg.pct_near_52wh) ? `${fmtNum(reg.pct_near_52wh, 1)}%` : 'Not available',
           foot: Number.isFinite(reg.med_ret21_pct)
             ? `Med 21D: ${reg.med_ret21_pct >= 0 ? '+' : ''}${fmtNum(reg.med_ret21_pct, 1)}% · 5D: ${fmtNum(reg.med_ret5_pct, 1)}%`
@@ -163,7 +134,6 @@
         },
       ];
     }
-
     // M4: Playbook (grounded in feed guidance; pending user Do/Don't confirmation)
     const playbookHtml = `
       <div class="card">
@@ -272,15 +242,7 @@
           </div>
           ${hData && Number.isFinite(hData.healthScore) ? `<div class="kpi" style="min-width:160px"><div class="kpi-label">Health Score</div><div class="kpi-value tnum">${hData.healthScore} / 100</div></div>` : ''}
         </div>
-        ${Number.isFinite(barMetricVal) ? `
-          <div style="margin-top:16px">
-            <div class="row-between">
-              <span class="kpi-label">${esc(barMetricLabel)}</span>
-              <span class="card-meta">Bands: &lt;20 · 20–35 · 35–50 · 50–80 · 80+ (MR20 pending confirmation)</span>
-            </div>
-            ${rangeBarHtml}
-          </div>
-        ` : ''}
+
       </div>
 
       ${pData?.stale_warning ? `<div class="callout" style="margin-top:16px"><div class="row">${statusBadge('caution', 'Stale snapshot', '!')}<strong>Data freshness warning</strong></div><p>${esc(pData.stale_warning)}</p></div>` : ''}
