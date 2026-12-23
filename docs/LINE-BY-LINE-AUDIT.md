@@ -49,9 +49,9 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 ### FII/DII, ownership, EOD, deals and security-master pipelines
 - `scripts/refresh_fii_dii.py`: validates the Hugging Face rows API host and response size; historical backfill is attributed to the CC BY 4.0 dataset, while the latest session remains NSE/nselib.
 - `scripts/refresh_ownership_history.py`: allowlists the exact raw GitHub archive URL, blocks redirects, and emits CC0-1.0 data / MIT code attribution. Official NSE XBRL rows retain precedence.
-- `scripts/prepare_eod.py`: validates official NSE archive hosts and labels the EkDost historical mirror's data licence as unverified; OHLCV schema, date, duplicate and parity checks remain in place.
+- `scripts/prepare_eod.py`: validates official NSE archive hosts, labels the EkDost historical mirror's data licence as unverified, retains OHLCV schema/date/duplicate/parity checks and now writes the canonical snapshot atomically.
 - `scripts/refresh_deals.py`: validates final NSE/BSE response hosts, retains exchange and deal-type attribution, and does not classify disclosed clients as FII/DII. Redistribution terms are marked not assessed.
-- `scripts/refresh_nse_security_master.py`: redirects are followed manually only to allowlisted NSE hosts; the compressed source file is hashed and the source terms are marked not assessed.
+- `scripts/refresh_nse_security_master.py`: redirects are followed manually only to allowlisted NSE hosts; the compressed source file is hashed, source terms are marked not assessed and output is atomic.
 - `scripts/adjust_eod.py`: fixed a silent-drop defect where unrecognized corporate actions were not included in unresolved diagnostics. It now records unknown/missing-symbol events, detects conflicting duplicate factors, deduplicates identical events, rejects already-adjusted input, leaves ambiguous generic split ratios unresolved, preserves raw bars and writes atomically. Every unresolved factor remains unguessed.
 
 ## Tests added
