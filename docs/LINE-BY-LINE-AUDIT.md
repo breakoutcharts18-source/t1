@@ -52,6 +52,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - `scripts/prepare_eod.py`: validates official NSE archive hosts, labels the EkDost historical mirror's data licence as unverified, retains OHLCV schema/date/duplicate/parity checks and now writes the canonical snapshot atomically.
 - `scripts/refresh_deals.py`: validates final NSE/BSE response hosts, retains exchange and deal-type attribution, and does not classify disclosed clients as FII/DII. Redistribution terms are marked not assessed.
 - `scripts/refresh_nse_security_master.py`: redirects are followed manually only to allowlisted NSE hosts; the compressed source file is hashed, source terms are marked not assessed and output is atomic.
+- `scripts/sync_stock_screener_company_master.py`: validates symbol/ISIN/exchange, minimum universe size, source revision and SHA-256; the Apache-2.0 code licence is separated from unverified underlying data redistribution rights and surfaced in Data Health.
 - `scripts/adjust_eod.py`: fixed a silent-drop defect where unrecognized corporate actions were not included in unresolved diagnostics. It now records unknown/missing-symbol events, detects conflicting duplicate factors, deduplicates identical events, rejects already-adjusted input, leaves ambiguous generic split ratios unresolved, preserves raw bars and writes atomically. Every unresolved factor remains unguessed.
 
 ## Tests added
@@ -60,7 +61,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - `scripts/test_refresh_live_data.py`: raw GitHub path allowlist, redirect blocking and source-rights metadata.
 - `scripts/test_ai_research.py`: transcript PDF redirect blocking and atomic AI index writes.
 - `scripts/test_concalls.py`: atomic transcript-index writes.
-- `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py` and `scripts/test_adjust_eod.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
+- `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py`, `scripts/test_adjust_eod.py` and `scripts/test_stock_screener_company_master.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
 - `.github/workflows/nse-pages.yml` now runs the new Fundamentals source test and already includes Python compilation and source-pipeline tests.
 
 ## Outstanding work — do not mark the repository audit complete
