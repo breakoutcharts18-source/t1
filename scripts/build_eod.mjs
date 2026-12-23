@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import AdjustmentGuard from './eod_adjustment_guard.cjs';
 
 const [htmlPath,inputPath,outPath]=process.argv.slice(2);
+function writeFileAtomic(target, content){const temporary=target+'.tmp';fs.writeFileSync(temporary,content);fs.renameSync(temporary,target);}
 if(!htmlPath||!inputPath||!outPath) throw Error('Usage: node scripts/build_eod.mjs index.html input.json output/eod');
 const html=fs.readFileSync(htmlPath,'utf8');
 const start=html.indexOf('function calc(symbol,a){'),end=html.indexOf('function eodAgeDays(',start);
@@ -94,10 +95,10 @@ const snapshot={schema:1,version,source:input.source,provenance:{
  latest,generatedAt:new Date().toISOString(),count:metrics.length,eligibleCount:eligibleMetrics.length,metrics};
 const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
-fs.writeFileSync(path.join(outPath,'radar.json'),bytes);
+writeFileAtomic(path.join(outPath,'radar.json'),bytes);
 const adjustmentStatus={schema:1,version,latest,adjusted:input.adjusted,status:adjustmentGuard?.status||'not_checked',
  complete:adjustmentGuard?.complete??false,eventsApplied:adjustmentGuard?.applied??null,
  unresolvedEventCount:adjustmentGuard?.unresolvedCount??null,unresolvedSymbols:adjustmentGuard?.unresolvedSymbols||[],
  excludedSymbols,generatedAt:new Date().toISOString()};
-fs.writeFileSync(path.join(outPath,'adjustment-status.json'),JSON.stringify(adjustmentStatus));
+writeFileAtomic(path.join(outPath,'adjustment-status.json'),JSON.stringify(adjustmentStatus));
 console.log('Built validated radar: '+eligibleMetrics.length+' eligible / '+metrics.length+' total symbols, '+latest+'; '+Buffer.byteLength(bytes)+' bytes');
