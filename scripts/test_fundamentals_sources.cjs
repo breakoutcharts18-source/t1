@@ -111,6 +111,8 @@ assert.ok(charts.includes('Corporate action unresolved for'), 'Charts must warn 
 assert.ok(concalls.includes("'note_license_status':'unverified'"), 'external note rights status must be explicit');
 assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
 assert.ok(ui.includes('meta.sourceUrl'), 'annual source URL must be displayed');
+assert.ok(ui.includes('qAsc.map(x => numOrNaN(x[1]))'), 'missing quarterly sales must not be charted as zero');
+assert.ok(!ui.includes('qAsc.map(x => Number(x[1]))'), 'quarterly chart must not coerce null to zero');
 assert.ok(ui.includes('Total Borrowings (current + non-current'), 'derived debt chart must be labelled');
 
 console.log('Fundamentals source adapter: schema, basis, flags, nulls, attribution and malformed arrays passed.');
