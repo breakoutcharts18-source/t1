@@ -55,7 +55,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Missing score/RS values sort last instead of being coerced to zero. Missing 50-DMA breadth renders as unavailable rather than 0%; event tags and high/low counts are null-safe. Alerts are suppressed for symbols excluded by unresolved corporate actions.
 
 ### `scripts/research_hub.js`
-- Timeline event dates are normalized to strict valid ISO calendar dates before sorting/filtering.
+- Timeline event dates are normalized to strict valid ISO calendar dates before sorting/filtering. Failed concall-index fetches reset their retry state; live-data refreshes invalidate the cached concall index.
 - Missing peer RS sorts last. Quarterly revenue/PAT charts scale only from observed finite values and omit missing bars; tables preserve missing values as unavailable. Smart Money analysis is skipped for unresolved corporate-action symbols.
 
 ### `scripts/upgrade_core.js`
