@@ -16,6 +16,9 @@ assert 'Indian Equity Terminal' in built and 'breakouts-theme' in built
 assert 'hasExistingThemeController' in built
 assert "document.body.classList.add('desk')" in built
 assert 'header.after(ctxBar)' in built
+assert 'function showRouteEmpty(route)' in built and 'function showRouteError(route, err)' in built
+assert 'aria-busy' in built and 'Loading workspace' in built
+assert 'could not render' in built
 assert 'data-bc-mod="upgrade_shell.js"' in built
 for label in ("Market", "Charts", "Fundamentals", "Screener", "Groups"):
     assert f"<span>{label}</span>" in built, f"Missing primary tab: {label}"
