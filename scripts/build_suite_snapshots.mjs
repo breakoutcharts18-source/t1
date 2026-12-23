@@ -13,6 +13,7 @@ const BR = require('./breadth_engine.js');
 const SW = require('./swing_lab_engine.js');
 const SM = require('./smart_money.js');
 const ML = require('./market_lab_data.js');
+const MH = require('./market_health_engine.js');
 
 const [htmlPath, inputPath, outDir] = process.argv.slice(2);
 if (!htmlPath || !inputPath || !outDir) {
@@ -318,6 +319,15 @@ assert(breadthPayload.coverage.universeCount > 0, 'Breadth universe is empty');
 assert(Buffer.byteLength(breadthJson) <= 1_500_000, 'breadth.json exceeds size budget');
 fs.writeFileSync(path.join(outDir, 'breadth.json'), breadthJson);
 console.log(`Built breadth.json: ${breadthPayload.history.length} sessions, ${breadthPayload.coverage.universeCount} current-universe rows; ${Buffer.byteLength(breadthJson)} bytes`);
+
+// 1c. Market Health & Exposure: transparent breadth/sector-rotation regime.
+const marketHealthPayload = MH.build({ breadth: breadthPayload, groups: groupsPayload, latest });
+const marketHealthJson = JSON.stringify(marketHealthPayload);
+assert(marketHealthPayload.latest === latest, 'Market Health latest session must match radar');
+assert(marketHealthPayload.schema === 't1-market-health-v1', 'Unexpected Market Health schema');
+assert(Buffer.byteLength(marketHealthJson) <= 500_000, 'market-health.json exceeds size budget');
+fs.writeFileSync(path.join(outDir, 'market-health.json'), marketHealthJson);
+console.log(`Built market-health.json: score ${marketHealthPayload.healthScore ?? 'unavailable'}, ${marketHealthPayload.coverage.availableWeight * 100}% weight coverage; ${Buffer.byteLength(marketHealthJson)} bytes`);
 
 
 // 1c. India Scan snapshot. Exact raw/adjusted date alignment is mandatory.
