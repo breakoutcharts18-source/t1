@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const G = require('./groups_engine.js');
+const BR = require('./breadth_engine.js');
 const SW = require('./swing_lab_engine.js');
 const SM = require('./smart_money.js');
 const ML = require('./market_lab_data.js');
@@ -268,6 +269,35 @@ const groupsJson = JSON.stringify(groupsPayload);
 assert(Buffer.byteLength(groupsJson) <= 6_000_000, `groups.json exceeds budget (${Buffer.byteLength(groupsJson)} bytes)`);
 fs.writeFileSync(path.join(outDir, 'groups.json'), groupsJson);
 console.log(`Built groups.json: ${groupsPayload.groups.length} groups, ${groupsPayload.sectors.length} sectors, ${groupsPayload.rrgGroups.length} RRG groups, ${groupsPayload.breadthAttr.length} breadth sessions; ${Buffer.byteLength(groupsJson)} bytes`);
+
+ 
+// 1b. India StockBee-style breadth from the same validated T1 EOD snapshot.
+// Current listed membership is replayed over history until a dated constituent
+// archive exists; the payload explicitly labels that limitation.
+assert(input.raw_data && typeof input.raw_data === 'object', 'Raw OHLCV archive required for StockBee liquidity rules');
+const breadthReference = active.slice().sort((a,b) =>
+  (seriesMap[b.symbol]?.length || 0) - (seriesMap[a.symbol]?.length || 0))[0]?.symbol;
+const breadthDates = (seriesMap[breadthReference] || []).slice(-252).map(r => r[0]);
+const breadthUniverse = Object.fromEntries(breadthDates.map(d => [d, active.map(x => x.symbol)]));
+const breadthPayload = BR.calculate({
+  adjustedBySymbol: seriesMap,
+  rawBySymbol: input.raw_data,
+  dates: breadthDates,
+  universeByDate: breadthUniverse,
+});
+breadthPayload.source = {
+  provider: input.source,
+  eodVersion: version,
+  asOf: latest,
+  adjustment: input.adjustment_provenance ? 'NSE-corporate-actions-adjusted' : 'unknown',
+  rawBarsUsedForEligibility: true,
+};
+const breadthJson = JSON.stringify(breadthPayload);
+assert(breadthPayload.latest === latest, 'Breadth latest session must match radar');
+assert(breadthPayload.coverage.universeCount > 0, 'Breadth universe is empty');
+assert(Buffer.byteLength(breadthJson) <= 1_500_000, 'breadth.json exceeds size budget');
+fs.writeFileSync(path.join(outDir, 'breadth.json'), breadthJson);
+console.log(`Built breadth.json: ${breadthPayload.history.length} sessions, ${breadthPayload.coverage.universeCount} current-universe rows; ${Buffer.byteLength(breadthJson)} bytes`);
 
 // 2. Swing Lab (top 260 liquid NSE symbols ranked by 20D median turnover)
 const liqRanked = active
