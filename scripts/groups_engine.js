@@ -600,6 +600,7 @@
     const grpHistMap = new Map(groups.map(g => [g.name, []]));
     const secHistMap = new Map(sectors.map(s => [s.name, []]));
     const rankAtShift = new Map();
+    const sectorRankAtShift = new Map();
 
     // Fast historical composite strength score per shift using available 21/63/126d returns
     for (const sh of sampleShifts) {
@@ -635,9 +636,13 @@
         }
       }
       secScores.sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name));
+      const secRankMap = new Map();
       secScores.forEach((ss, i) => {
-        secHistMap.get(ss.name)?.push({ date: dt, val: ss.avg, rank: i + 1, numStocks: ss.n });
+        const rank = i + 1;
+        secRankMap.set(ss.name, { rank, avg: ss.avg, n: ss.n, date: dt });
+        secHistMap.get(ss.name)?.push({ date: dt, val: ss.avg, rank, numStocks: ss.n });
       });
+      sectorRankAtShift.set(sh, secRankMap);
     }
 
     // Attach rank changes (1W=5, 1M=21, 3M=63, 6M=126) & history (newest first for modal)
@@ -656,7 +661,7 @@
       sObj.history = (secHistMap.get(sObj.name) || []).slice().reverse();
       sObj.rankChanges = {};
       for (const [label, sh] of moveDefs) {
-        const old = rankAtShift.get(sh)?.get(sObj.name)?.rank;
+        const old = sectorRankAtShift.get(sh)?.get(sObj.name)?.rank;
         const delta = finite(old) ? old - sObj.rank : null;
         sObj.rankChanges[label] = delta;
         sObj['rank_change_' + label] = delta;
