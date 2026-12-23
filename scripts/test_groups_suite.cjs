@@ -72,6 +72,18 @@ const seriesMap = {
   B2: makeBars(-0.0018, 100000, -0.044),
   B3: makeBars(-0.0015, 100000, -0.005),
 };
+
+// Historical RS must anchor every constituent to the same exact exchange
+// session. A missing session is unavailable, not a silently shifted close.
+const staleA2 = seriesMap.A2.slice(0, -1);
+const exactSession = G.computeBalancedRS(
+  [{ symbol: 'A1' }, { symbol: 'A2' }],
+  { A1: seriesMap.A1, A2: staleA2 },
+  0,
+  seriesMap.A1.at(-1)[0]
+);
+assert.equal(Number.isNaN(exactSession.rsMap.get('A2').rs), true,
+  'A2 without the exact as-of session must not enter historical RS');
 const mc = { m: { A1: ['Alpha 1', 80000], A2: ['Alpha 2', 20000], A3: ['Alpha 3', 5000], B1: ['Beta 1', 1000], B2: ['Beta 2', 200], B3: ['Beta 3', null] } };
 const full = G.computeFullGroups(active, seriesMap, mc, { sectors: [], groups: [], subIndustries: [], map: {} }, { minMembers: 3 });
 assert.equal(full.groups.length, 2);
