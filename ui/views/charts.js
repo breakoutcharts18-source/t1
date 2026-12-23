@@ -369,7 +369,9 @@
     if (ui.panelTab === 'plan') {
       const r = research.data || {};
       const defaultEntry = r.entry || (stats ? String(stats.pivot > stats.close ? stats.pivot.toFixed(2) : stats.close.toFixed(2)) : '');
-      const defaultRisk = r.riskAmount || String(Math.round((Number(pf.capital) || 500000) * 0.01));
+      const capitalValue = pf.capital !== null && pf.capital !== undefined && String(pf.capital).trim() !== '' && Number.isFinite(Number(pf.capital)) ? Number(pf.capital) : 500000;
+      const savedRisk = r.riskAmount !== null && r.riskAmount !== undefined && String(r.riskAmount).trim() !== '' ? String(r.riskAmount) : null;
+      const defaultRisk = savedRisk ?? String(Math.round(capitalValue * 0.01));
       body.innerHTML = `
         <form id="tpForm" class="stack">
           <div class="card-meta">Saved directly to <code>breakouts-research-v1</code> (${esc(research.mode)})</div>
