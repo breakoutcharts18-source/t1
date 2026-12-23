@@ -449,7 +449,7 @@
               <div class="row-between"><strong>${esc(c.period)}</strong><span class="card-meta tnum">${esc(c.date)}</span></div>
               <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">
                 ${pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
-                ${summaryUrl ? `<a href="${esc(summaryUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Published AI summary · ${esc(provider)} ↗</a>` : ''}
+                ${summaryUrl ? `<a href="${esc(summaryUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">External GitHub AI note (unverified) · ${esc(provider)} ↗</a>` : ''}
               </div>
               <p class="card-meta" style="margin:6px 0 0">${summaryUrl ? 'Externally published summary; opened at a pinned upstream commit.' : 'No third-party summary is indexed for this call yet.'} ${esc(b.concallMeta?.noteLicenseStatus || 'Provider licence unverified')}.</p>
             </div>`;
