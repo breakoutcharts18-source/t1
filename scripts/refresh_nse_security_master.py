@@ -39,7 +39,7 @@ def _safe_nse_response_url(url: str) -> bool:
     try:
         parsed = urlsplit(url)
         return (parsed.scheme == "https" and parsed.hostname in ALLOWED_NSE_HOSTS
-                and not parsed.username and not parsed.password
+                and not parsed.username and not parsed.password and not parsed.fragment
                 and parsed.port in (None, 443))
     except (TypeError, ValueError):
         return False
