@@ -39,11 +39,13 @@ This is a target proposal, not a commitment to split the existing 8 MB monolithi
 
 ## Phase 0 — Audit (no application code changes)
 
+Audit artifacts: `docs/PHASE-0-REPO-INVENTORY.md`, `docs/PHASE-0-DATA-AUDIT.md`, and `docs/PHASE-0-FORMULA-AUDIT.md`.
+
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| A1 | Read the whole repository; inventory every page, feature, and data source. | TODO | Recursive Git tree inspected (290 entries); core shell, architecture, selected engines, workflows and ingestion files inspected. Full source/dependency audit and runtime route inventory remain. |
-| A2 | Classify every data item as REAL, SAMPLE, or MISSING. | TODO | Source-level classification started. Live Pages JSON endpoints were not readable through the connected GitHub fetcher; complete generated-data status verification remains. |
-| A3 | Inventory MR20, U4, D4, W20, RS, VCP, base-status and streak formulas; list missing formulas. | TODO | Exact MR20/U4/W20/baseStatus/base_status/streak tokens not found in the inspected monolithic HTML; full equivalent-formula audit is pending. RS/VCP logic exists in current code. |
+| A1 | Read the whole repository; inventory every page, feature, and data source. | TODO | Full tracked-file/page/feature/source inventory is documented in `docs/PHASE-0-REPO-INVENTORY.md` (272 files). A line-by-line review of all local-companion and test files remains; no claim that every source file has been read. |
+| A2 | Classify every data item as REAL, SAMPLE, or MISSING. | DONE | `docs/PHASE-0-DATA-AUDIT.md` classifies tracked, generated, sample, derived and missing datasets; unverified Pages outputs are explicitly marked unverified/missing rather than assumed healthy. |
+| A3 | Inventory MR20, U4, D4, W20, RS, VCP, base-status and streak formulas; list missing formulas. | DONE | `docs/PHASE-0-FORMULA-AUDIT.md` records the existing U4/D4 equivalents, breadth composites, both RS/VCP variants, lifecycle and squeeze streak; MR20, W20 and base-age streak are explicitly missing. |
 | A4 | Identify current group view (possibly “Industries”) and confirm with user. | DONE | Default selected: dedicated Groups workspace (Table, RRG, Matrix, Sector Map, Breadth, Scan, Health). Legacy Industries view is retained separately in Settings; no existing group features are removed. |
 | A5 | Propose folder structure and plan; create this TASKS.md. | DONE | Proposed structure and phase/task register committed on this isolated branch; file will be fetched back to verify. |
 
@@ -53,14 +55,14 @@ Implementation notes: the production build embeds `app/theme.css` via `scripts/a
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| T1 | Define dark-default and light-option CSS theme tokens; Inter/system font; tabular numerals. | TODO | Implemented in `app/theme.css` and installed by `scripts/apply_upgrade.py`; awaiting CI execution of the integration test. |
+| T1 | Define dark-default and light-option CSS theme tokens; Inter/system font; tabular numerals. | DONE | `app/theme.css` embedded by `scripts/apply_upgrade.py`; integration test and full GitHub Actions suite passed in run `51315199918`. |
 | T2 | Apply 8px spacing grid, 10px card corners, thin borders, restrained shadows. | TODO | |
 | T3 | Restrict semantic green/red/orange to market meaning and pair with text/icons. | TODO | |
-| T4 | Build top bar with logo, five tabs, global search, theme switch and settings. | TODO | Implemented through `scripts/upgrade_shell.js`; runtime verification pending. |
-| T5 | Add Market, Charts, Fundamentals, Screener and Groups tabs with distinct URLs. | TODO | Routes use `#today`, `#scan`, `#hub`, `#radar`, and `#groups`; runtime verification pending. |
+| T4 | Build top bar with logo, five tabs, global search, theme switch and settings. | DONE | Chrome browser smoke passed at 1440px and 390px in run `51315199918`; five-tab navigation, logo, command search, theme toggle and Settings controls were checked. |
+| T5 | Add Market, Charts, Fundamentals, Screener and Groups tabs with distinct URLs. | DONE | Five primary routes use `#today`, `#scan`, `#hub`, `#radar`, `#groups`; route registry and browser shell tests passed in run `51315199918`. |
 | T6 | Preserve selected stock across Charts and Fundamentals. | TODO | |
-| T7 | Move Journal, Edge Lab, Tools, Data Health and Backup into working Settings. | TODO | Journal/Edge Lab/Data Health are retained in Settings; existing data/import/backup controls are moved into its data-tools section. Runtime verification pending. |
-| T8 | Verify responsive layouts at 1440px, 1024px and 390px without horizontal page scroll. | TODO | |
+| T7 | Move Journal, Edge Lab, Tools, Data Health and Backup into working Settings. | DONE | Settings now contains Journal, Edge Lab, Data Health, existing utility/data controls, import and the legacy Industry view. Integration and browser smoke passed in run `51315199918`; explicit backup interaction is part of the existing data dialog. |
+| T8 | Verify responsive layouts at 1440px, 1024px and 390px without horizontal page scroll. | TODO | Browser harness now covers all three widths and asserts `document.documentElement.scrollWidth <= innerWidth + 2`; run after the 1024px addition is pending. |
 | T9 | Implement and test loading, empty and error states in every section. | TODO | |
 
 ## Phase 2 — Market tab
