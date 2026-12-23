@@ -115,7 +115,7 @@ assert.ok(ui.includes('Adjusted EOD eligibility'), 'Fundamentals must show per-s
 assert.ok(charts.includes('const savedRisk = r.riskAmount !== null'), 'saved zero risk must not be overwritten by the default');
 assert.ok(charts.includes('Corporate action unresolved for'), 'Charts must warn for symbols with unresolved corporate actions');
 assert.ok(charts.includes("['concall', 'Concall Summaries']"), 'Charts must label the external summary panel clearly');
-assert.ok(charts.includes('External published AI summary (licence unverified)'), 'Charts must link to published provider summaries');
+assert.ok(charts.includes('External GitHub summary (licence unverified)'), 'Charts must link to published provider summaries');
 assert.ok(!charts.includes("statusBadge('accent', 'AI-generated'"), 'Charts must not display T1-generated AI concall output');
 assert.ok(concalls.includes("'note_license_status':'unverified'"), 'external note rights status must be explicit');
 assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
