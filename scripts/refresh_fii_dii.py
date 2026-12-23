@@ -21,7 +21,7 @@ def _safe_hf_rows_url(url: str) -> bool:
     try:
         p = urllib.parse.urlparse(url)
         return (p.scheme == "https" and p.hostname == "datasets-server.huggingface.co"
-                and not p.username and not p.password and not p.port
+                and not p.username and not p.password and not p.port and not p.fragment
                 and p.path == "/rows")
     except (TypeError, ValueError):
         return False
