@@ -6,6 +6,7 @@
   'use strict';
 
   const FEEDS = [
+    { id: 'companyMaster', label: 'Company master', url: './data/company-master.json', source: 'CI · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
     { id: 'taxonomy', label: 'India Taxonomy', url: './data/india-taxonomy.json', source: 'Repo · xang1234/stock-screener (Apache-2.0)', group: 'Core' },
     { id: 'dailyPicks', label: 'Daily Picks', url: './data/daily_picks.json', source: 'CI · alpha/daily_picker.py (EkDost EOD)', group: 'Core' },
     { id: 'fiiDeals', label: 'FII Deals Seed', url: './data/fii-deals.json', source: 'Repo partial seed · mcapital.in/deals', group: 'Flows' },
