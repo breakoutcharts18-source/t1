@@ -302,7 +302,7 @@
               statements
             };
           }).sort((a,b)=>a.year-b.year);
-          if (rows.some(row => !row.flagged && Object.values(row.statements).some(Number.isFinite))) {
+          if (rows.some(row => !row.flagged && ([row.revenue,row.profit,row.pbt,row.assets,row.equity,row.cfo,row.eps].some(Number.isFinite) || Object.values(row.statements).some(Number.isFinite)))) {
             choices.push({basis,rows,kind:d.kind,quality:Array.isArray(b.cal)?b.cal:[]});
           }
         }
@@ -362,6 +362,7 @@
 
   function annualStatementsMarkup(record) {
     if (!record?.rows?.length) return '<p class="encStatus unavailable">No validated annual statement history is available.</p>';
+    const flaggedCount = record.rows.filter(r=>r.flagged).length;
     const rows = record.rows.filter(r=>!r.flagged).slice().sort((a,b)=>b.year-a.year).slice(0,10);
     const years = rows.map(r=>r.year);
     const groups = ANNUAL_STATEMENT_GROUPS.map(group => {
@@ -378,7 +379,7 @@
       ? 'Data attribution: PhdSatyam/Phddata · CC BY 4.0. Extracted from issuer annual reports; underlying reports remain the issuers’ property.'
       : 'Source attribution and reuse terms must be checked against the source record.';
     return '<details class="encSection"><summary><span>Full annual statements · '+safe(record.basis)+' · '+years.length+' years</span></summary>'+
-      '<div class="encBody">'+groups+'<p class="encMeta">₹ crore unless the source item is per-share. Missing cells remain blank; flagged years are excluded. Values are third-party extracted data, not exchange-verified. '+safe(attribution)+' '+link(record.sourceUrl||record.source,'Open source dataset')+
+      '<div class="encBody">'+groups+'<p class="encMeta">₹ crore unless the source item is per-share. Missing cells remain blank; ${flaggedCount} flagged company-years are excluded. The provider reports ~7% of company-years flagged; earlier bank years and unit scaling need extra care. Values are third-party extracted data, not exchange-verified. '+safe(attribution)+' '+link(record.sourceUrl||record.source,'Open source dataset')+
       (record.license==='CC BY 4.0'?' · '+link('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0 licence'):'')+
       '</p></div></details>';
   }
