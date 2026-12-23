@@ -304,6 +304,7 @@ console.log(`Built breadth.json: ${breadthPayload.history.length} sessions, ${br
 // 1c. India Scan snapshot. Exact raw/adjusted date alignment is mandatory.
 const SCAN = require('./scan_engine.js');
 const scanPayload = SCAN.build({ seriesBySymbol: seriesMap, rawBySymbol: input.raw_data, stocks: full.matrix.stocks, latest });
+scanPayload.version = version;
 assert(scanPayload.coverage.symbolsEvaluated > 0, 'Scan has no aligned stock histories');
 const scanJson = JSON.stringify(scanPayload);
 assert(Buffer.byteLength(scanJson) <= 4_000_000, 'scan.json exceeds size budget');
