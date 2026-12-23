@@ -44,7 +44,7 @@ def build_index(directory,library,today,upstream_rev):
         if path and (not re.fullmatch(r'summaries/[^/\\\x00-\x1f]{1,120}/[^/\\\x00-\x1f]{1,210}\.md',path) or '..' in path or not path.endswith(' - '+period+'.md')):path=''
         pdf=x.get('pdf_url') or BSE+'AttachHis/'+fn
         if pdf not in (BSE+'AttachHis/'+fn,BSE+'AttachLive/'+fn):continue
-        row={'date':day.isoformat(),'period':period,'file':fn,'bucket':'Live' if 'AttachLive' in pdf else 'His','code':code}
+        row={'date':day.isoformat(),'period':period,'file':fn,'bucket':'Live' if 'AttachLive' in pdf else 'His','code':code,'pdf':pdf}
         if path:
             row['note']=path
             row['note_url']='https://github.com/'+UPSTREAM+'/blob/'+upstream_rev+'/'+urllib.parse.quote(path,safe='/')
