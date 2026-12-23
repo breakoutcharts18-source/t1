@@ -46,6 +46,10 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Disabled redirects for transcript PDF downloads and revalidated the final URL against the host allowlist.
 - OpenAI credentials remain in GitHub Actions secrets and are not written to published JSON. AI index writes are atomic, including the no-key status path.
 
+### `sw.js`
+- Bumped the shell cache to v15 and precaches `v2.html`.
+- HTML, JSON and app JS/MJS/CSS are network-first with cache fallback; only icons, manifest and other static assets remain stale-while-revalidate. This prevents unversioned UI modules from staying stale after deployment.
+
 ### FII/DII, ownership, EOD, deals and security-master pipelines
 - `scripts/refresh_fii_dii.py`: validates the Hugging Face rows API host and response size; historical backfill is attributed to the CC BY 4.0 dataset, while the latest session remains NSE/nselib.
 - `scripts/refresh_ownership_history.py`: allowlists the exact raw GitHub archive URL, blocks redirects, and emits CC0-1.0 data / MIT code attribution. Official NSE XBRL rows retain precedence.
@@ -61,6 +65,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - `scripts/test_refresh_live_data.py`: raw GitHub path allowlist, redirect blocking and source-rights metadata.
 - `scripts/test_ai_research.py`: transcript PDF redirect blocking and atomic AI index writes.
 - `scripts/test_concalls.py`: atomic transcript-index writes.
+- `scripts/test_sw_cache.cjs`: service-worker cache version and network-first app-code strategy.
 - `scripts/test_refresh_fii_dii.py`, `scripts/test_refresh_ownership_history.py`, `scripts/test_prepare_eod.py`, `scripts/test_refresh_deals.py`, `scripts/test_nse_security_master.py`, `scripts/test_adjust_eod.py`, `scripts/test_eod_adjustment_guard.cjs`, `scripts/test_scan_engine.cjs`, `scripts/test_breadth_engine.cjs` and `scripts/test_stock_screener_company_master.py`: API/source host validation, licence metadata, and corporate-action unresolved/deduplication behavior.
 - `.github/workflows/nse-pages.yml` now runs the new Fundamentals source test and already includes Python compilation and source-pipeline tests.
 
@@ -68,7 +73,7 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 
 1. Wait for and inspect the latest GitHub Actions run; the new tests have been added but their result is not yet verified.
 2. Confirm redistribution/data rights for the existing NSE Fundamentals Desk and EkDost mirrors and the concall discovery catalogue. Their repositories did not expose a data licence in this review; the feeds are explicitly labelled unverified.
-3. Continue the same line-by-line review for group/RRG, market health, screener, alert engines, service workers and the legacy `index.html` pipeline. Source-by-source resolution of the remaining corporate-action events against official disclosures is still outstanding.
+3. Continue the same line-by-line review for group/RRG, market health, screener, alert engines and the legacy `index.html` pipeline; `sw.js` has been reviewed. Source-by-source resolution of the remaining corporate-action events against official disclosures is still outstanding.
 4. NSE MCP remains blocked for public caching/display pending written permission; see `docs/NSE-MCP-SOURCE-ASSESSMENT.md`.
 5. CI #536 passed Python compilation but failed two `test_adjust_eod.py` assertions because the fixtures placed event ex-dates after the latest EOD session; the engine correctly treated those as future events. The fixtures were corrected. CI #571 then passed Python compilation, ingestion tests, EOD/ownership/deal/security-master tests, concall/AI tests and UI syntax checks, but failed `test_fundamentals_sources.cjs` because three assertions referenced `adapter`/`ui` before declaration. Those assertions were moved below initialization on the latest head. The new EOD adjustment guard, per-symbol exclusions and null-volume tests were added after #571; no run has verified the current latest head. Remaining steps in #571 were skipped after the static test failure.
 
