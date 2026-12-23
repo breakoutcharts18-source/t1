@@ -1,6 +1,6 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.BCScan=api;})(typeof globalThis!=='undefined'?globalThis:window,function(){
 'use strict';
-const finite=Number.isFinite,REVISION='t1-india-scan-r1';
+const finite=Number.isFinite,REVISION='t1-india-scan-r2';
 const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
 const sma=(a,n,end=a.length-1)=>end+1<n?null:mean(a.slice(end-n+1,end+1));
 const pct=(a,b)=>finite(a)&&finite(b)&&b>0?(a/b-1)*100:null;
