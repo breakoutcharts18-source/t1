@@ -257,14 +257,29 @@
     return out;
   }
 
-  function retAt(bars, n, shift = 0) {
+  function retAt(bars, n, shift = 0, asOfDate = '') {
     if (!Array.isArray(bars) || bars.length <= n + shift) return NaN;
-    const c = bars[bars.length - 1 - shift]?.[4];
-    const p = bars[bars.length - 1 - n - shift]?.[4];
+    let end = bars.length - 1 - shift;
+    if (asOfDate) {
+      // Historical rankings must use the exact reference session. Never silently
+      // substitute a stale prior close when a symbol missed that exchange session.
+      let lo = 0, hi = bars.length - 1, found = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const d = String(bars[mid]?.[0] || '');
+        if (d === asOfDate) { found = mid; break; }
+        if (d < asOfDate) lo = mid + 1; else hi = mid - 1;
+      }
+      if (found < 0) return NaN;
+      end = found - shift;
+    }
+    if (end < n || end >= bars.length) return NaN;
+    const c = bars[end]?.[4];
+    const p = bars[end - n]?.[4];
     return finite(c) && finite(p) && p > 0 ? (c / p - 1) : NaN;
   }
 
-  function computeBalancedRS(active, seriesBySym, shift = 0) {
+  function computeBalancedRS(active, seriesBySym, shift = 0, asOfDate = '') {
     const syms = active.map(x => x.symbol);
     const rawByH = {};
     const benchByH = {};
@@ -273,7 +288,7 @@
       const vals = [];
       const map = new Map();
       for (const s of syms) {
-        const r = retAt(seriesBySym?.[s], h.n, shift);
+        const r = retAt(seriesBySym?.[s], h.n, shift, asOfDate);
         if (finite(r)) { vals.push(r); map.set(s, r); }
       }
       const med = median(vals);
@@ -292,7 +307,7 @@
         const r = ratingByH[h.key].get(s);
         if (finite(r)) { sum += r * h.w; wSum += h.w; }
       }
-      // Require at least 60% weight coverage for composite; fall back cleanly on shorter histories
+      // Require at least 45% weight coverage for composite; fall back cleanly on shorter histories
       if (wSum >= 0.45) compPairs.push({ sym: s, val: sum / wSum });
     }
     const overall = percentileRatings(compPairs);
@@ -585,37 +600,16 @@
     const grpHistMap = new Map(groups.map(g => [g.name, []]));
     const secHistMap = new Map(sectors.map(s => [s.name, []]));
     const rankAtShift = new Map();
+    const sectorRankAtShift = new Map();
 
     // Fast historical composite strength score per shift using available 21/63/126d returns
     for (const sh of sampleShifts) {
       const dt = refBars[refBars.length - 1 - sh]?.[0] || '';
       if (!dt) continue;
-      // Universe median returns at shift sh
-      const r21s = [], r63s = [], r5s = [];
-      const symScore = new Map();
-      for (const m of stockRecords) {
-        const b = m.bars;
-        const v21 = retAt(b, 21, sh);
-        const v63 = retAt(b, 63, sh);
-        const v5 = retAt(b, 5, sh);
-        if (finite(v21)) r21s.push(v21);
-        if (finite(v63)) r63s.push(v63);
-        if (finite(v5)) r5s.push(v5);
-        symScore.set(m.symbol, { v5, v21, v63 });
-      }
-      const u21 = median(r21s), u63 = median(r63s), u5 = median(r5s);
-      const pairs = [];
-      for (const m of stockRecords) {
-        const sc = symScore.get(m.symbol);
-        if (!sc) continue;
-        // Fast balanced excess proxy for historical weekly points
-        let w = 0, s = 0;
-        if (finite(sc.v21) && finite(u21)) { s += (sc.v21 - u21) * 0.45; w += 0.45; }
-        if (finite(sc.v63) && finite(u63)) { s += (sc.v63 - u63) * 0.40; w += 0.40; }
-        if (finite(sc.v5) && finite(u5)) { s += (sc.v5 - u5) * 0.15; w += 0.15; }
-        if (w >= 0.45) pairs.push({ sym: m.symbol, val: s / w });
-      }
-      const histRs = percentileRatings(pairs);
+      // Reuse the same seven-horizon balanced RS calculation as the current
+      // snapshot. Historical points are anchored to an exact exchange session;
+      // a missing symbol bar is excluded instead of shifting its calendar.
+      const { rsMap: histRs } = computeBalancedRS(stockRecords, seriesBySym, 0, dt);
       const grpScores = [];
       for (const g of groups) {
         const vals = g.members.map(m => histRs.get(m.symbol)).filter(finite);
@@ -642,9 +636,13 @@
         }
       }
       secScores.sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name));
+      const secRankMap = new Map();
       secScores.forEach((ss, i) => {
-        secHistMap.get(ss.name)?.push({ date: dt, val: ss.avg, rank: i + 1, numStocks: ss.n });
+        const rank = i + 1;
+        secRankMap.set(ss.name, { rank, avg: ss.avg, n: ss.n, date: dt });
+        secHistMap.get(ss.name)?.push({ date: dt, val: ss.avg, rank, numStocks: ss.n });
       });
+      sectorRankAtShift.set(sh, secRankMap);
     }
 
     // Attach rank changes (1W=5, 1M=21, 3M=63, 6M=126) & history (newest first for modal)
@@ -661,11 +659,13 @@
     }
     for (const sObj of sectors) {
       sObj.history = (secHistMap.get(sObj.name) || []).slice().reverse();
-      const sMap = new Map(sObj.history.map((h, idx) => [idx, h.rank]));
-      sObj.rank_change_1w = sObj.history[1] ? sObj.history[1].rank - sObj.rank : null;
-      sObj.rank_change_1m = sObj.history[4] ? sObj.history[4].rank - sObj.rank : null;
-      sObj.rank_change_3m = sObj.history[12] ? sObj.history[12].rank - sObj.rank : null;
-      sObj.rank_change_6m = sObj.history[25] ? sObj.history[25].rank - sObj.rank : null;
+      sObj.rankChanges = {};
+      for (const [label, sh] of moveDefs) {
+        const old = sectorRankAtShift.get(sh)?.get(sObj.name)?.rank;
+        const delta = finite(old) ? old - sObj.rank : null;
+        sObj.rankChanges[label] = delta;
+        sObj['rank_change_' + label] = delta;
+      }
     }
 
     // Build movers (strictly split by sign)
@@ -1094,7 +1094,7 @@
     DAILY_COLORS, RS_SOLID_COLORS, QUADRANT_COLORS, CAP_TIERS, HORIZONS,
     capTierFor, rsTone, rsCellStyle, matrixColor, rankColor,
     setTaxonomy, getTaxonomy, ensureTaxonomy, resolveTaxonomy, mergeCompanyMaster,
-    percentileRatings, computeBalancedRS,
+    percentileRatings, computeBalancedRS, retAt,
     ema, centeredZScore, bucketWeekly, classifyQuadrant, computeGroupRRGSeries,
     deriveStage, computeFullGroups, computeBreadthAttribution,
     buildMatrixModel, packCircles,
