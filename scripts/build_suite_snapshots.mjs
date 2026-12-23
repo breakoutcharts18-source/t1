@@ -373,15 +373,21 @@ fs.writeFileSync(path.join(outDir, 'groups.json'), groupsJson);
 console.log(`Built groups.json: ${groupsPayload.groups.length} groups, ${groupsPayload.sectors.length} sectors, ${groupsPayload.rrgGroups.length} RRG groups, ${groupsPayload.breadthAttr.length} breadth sessions; ${Buffer.byteLength(groupsJson)} bytes`);
 
  
-// 1b. India StockBee-style breadth from the same validated T1 EOD snapshot.
-// Current listed membership is replayed over history until a dated constituent
-// archive exists; the payload explicitly labels that limitation.
+// 1b. India StockBee-style breadth from the common-equity universe.
+// Use archived membership on exact sessions where available; earlier sessions
+// fall back to the current common-equity universe and remain explicitly labelled.
 assert(input.raw_data && typeof input.raw_data === 'object', 'Raw OHLCV archive required for StockBee liquidity rules');
 const breadthReference = active.filter(x => seriesMap[x.symbol]?.at(-1)?.[0] === latest).sort((a,b) =>
   (seriesMap[b.symbol]?.length || 0) - (seriesMap[a.symbol]?.length || 0))[0]?.symbol;
 assert(breadthReference, 'No active stock history matches the latest radar session');
 const breadthDates = (seriesMap[breadthReference] || []).slice(-252).map(r => r[0]);
-const breadthUniverse = Object.fromEntries(breadthDates.map(d => [d, active.map(x => x.symbol)]));
+const commonSymbols = new Set(active.map(x => x.symbol));
+const breadthArchivedSessions = breadthDates.filter(d => universeByDate.has(d)).length;
+const breadthUniverse = Object.fromEntries(breadthDates.map(d => {
+  const archived = universeByDate.get(d);
+  const members = archived ? [...archived].filter(sym => commonSymbols.has(sym)) : [...commonSymbols];
+  return [d, members];
+}));
 const breadthPayload = BR.calculate({
   adjustedBySymbol: seriesMap,
   rawBySymbol: input.raw_data,
@@ -395,6 +401,7 @@ breadthPayload.source = {
   adjustment: input.adjustment_provenance ? 'NSE-corporate-actions-adjusted' : 'unknown',
   rawBarsUsedForEligibility: true,
   assetUniverse: { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 },
+  historicalMembership: { archivedSessionsAvailable: breadthArchivedSessions, sampledSessions: breadthDates.length, archiveFirstDate: universeHistory?.firstDate || null, archiveLatestDate: universeHistory?.latest || null },
 };
 const breadthJson = JSON.stringify(breadthPayload);
 assert(breadthPayload.latest === latest, 'Breadth latest session must match radar');
