@@ -9,13 +9,22 @@ class T(unittest.TestCase):
   self.assertEqual(len(r),1);self.assertEqual(r[0]["side"],"buy");self.assertAlmostEqual(r[0]["valueCr"],1.255)
   self.assertEqual(r[0]["classification"],"Unclassified disclosed client")
  def test_bse_daily_parser(self):
-  rows=M.parse_bse_rows([{"Security Id":"ABC","Security Name":"ABC Ltd","Client Name":"Fund A","Buy/Sell":"BUY","Quantity":"100000","Price":"125.50"}],"BULK","2026-12-22")
+  rows=M.parse_bse_rows([{"Security Id":"ABC","Security Name":"ABC Ltd","Client Name":"Fund A","Buy/Sell":"BUY","Quantity":"100000","Price":"125.50","Deal Date":"23/12/2026"}],"BULK","2026-12-23")
   self.assertEqual(len(rows),1)
   self.assertEqual(rows[0]["exchange"],"BSE")
   self.assertAlmostEqual(rows[0]["valueCr"],1.255)
- def test_bse_numeric_security_code_is_not_mislabelled_as_nse_symbol(self):
-  rows=M.parse_bse_rows([{"Security Code":"500325","Security Name":"ABC Ltd","Client Name":"Fund A","Buy/Sell":"BUY","Quantity":"100000","Price":"125.50"}],"BULK","2026-12-22")
-  self.assertEqual(rows,[])
+  self.assertEqual(rows[0]["date"],"2026-12-23")
+ def test_bse_api_numeric_code_is_explicitly_exchange_scoped(self):
+  payload={"Table":[{"ScripCode":"500325","ScripName":"ABC Ltd","ClientName":"Fund A","BuySell":"BUY","Quantity":"100000","Price":"125.50","DealDate":"23/12/2026"}]}
+  records=M._bse_records(payload)
+  rows=M.parse_bse_rows(records,"BULK","2026-12-23")
+  self.assertEqual(len(rows),1)
+  self.assertEqual(rows[0]["symbol"],"BSE:500325")
+  self.assertEqual(rows[0]["bseScripCode"],"500325")
+ def test_bse_empty_api_table_is_valid(self):
+  self.assertEqual(M._bse_records({"Table":[]}),[])
+ def test_bse_rejects_unknown_schema(self):
+  self.assertIsNone(M._bse_records({"unexpected":[]}))
  def test_bse_rejects_unknown_schema(self):
   self.assertEqual(M.parse_bse_rows([{"foo":"bar"}],"BLOCK","2026-12-22"),[])
  def test_window(self):
