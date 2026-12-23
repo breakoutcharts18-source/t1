@@ -20,7 +20,7 @@ const output=B.calculate({
 assert.equal(output.latest,dates.at(-1));
 assert.equal(output.history.length,10);
 assert.equal(output.history.at(-1).up4,1);
-assert.equal(output.history.at(-1).ratio5,1);
+assert.equal(output.history.at(-1).ratio5,null,'ratio is undefined when there are no down-4% movers');
 assert.equal(output.policy.minAdtv20,100000);
 assert.equal(output.policy.fxInput,false);
 assert.equal(output.revision,'t1-india-stockbee-r1');
