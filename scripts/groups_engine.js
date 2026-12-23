@@ -307,7 +307,7 @@
         const r = ratingByH[h.key].get(s);
         if (finite(r)) { sum += r * h.w; wSum += h.w; }
       }
-      // Require at least 60% weight coverage for composite; fall back cleanly on shorter histories
+      // Require at least 45% weight coverage for composite; fall back cleanly on shorter histories
       if (wSum >= 0.45) compPairs.push({ sym: s, val: sum / wSum });
     }
     const overall = percentileRatings(compPairs);
