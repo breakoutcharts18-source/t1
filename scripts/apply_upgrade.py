@@ -28,6 +28,7 @@ ASSETS_JS = [
     'intel_desks.js',
     'upgrade_shell.js',
     'pwa.js',
+    'chart_terminal.js',
 ]
 
 def install(html):
