@@ -2,7 +2,7 @@
 
 Audit date: 23 December 2026  
 Baseline: `main` at `7752e0ca5de007408e0d35e007fe7577f1129656`  
-Repository inventory: 272 tracked files across 10 root files, 142 scripts, 60 local-companion files, 30 ALPHA research files, 14 validation files, 4 data files, and supporting docs/config/assets.
+Repository inventory: 287 tracked files across 11 root files, 148 scripts, 60 local-companion files, 30 ALPHA research files, 14 validation files, 4 data files, 9 docs, 3 studies, 3 icons, 3 workflow/config files, 1 app stylesheet and 1 license.
 
 ## Published GitHub Pages entry points
 
@@ -93,4 +93,4 @@ The 142 files under `scripts/` fall into these functional families:
 
 ## Audit limitations
 
-This is a full tracked-file and page/feature inventory with focused inspection of the production shell, major data engines, ingestion code, workflows, audit reports and local-companion documentation. It is not a line-by-line review of every one of the 272 tracked files. The local-companion implementation and all automated test fixtures have not yet been read end-to-end. A1 remains open until those remaining files are reviewed; the local companion itself remains out of scope for the Pages redesign.
+This is a full tracked-file and page/feature inventory with focused inspection of the production shell, major data engines, ingestion code, workflows, audit reports and local-companion documentation. It is not a line-by-line review of every one of the 287 tracked files. The local-companion implementation and all automated test fixtures have not yet been read end-to-end. A1 remains open until those remaining files are reviewed; the local companion itself remains out of scope for the Pages redesign.
