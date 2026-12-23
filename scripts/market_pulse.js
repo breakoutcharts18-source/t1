@@ -16,9 +16,9 @@
     const h = validHealth ? health : null;
     const regime = dailyPicks?.market_regime || {};
     const sources = [];
-    if (dailyPicks && session) sources.push({name:'Daily Picker',source:'data/daily_picks.json',asOf:session});
-    if (current) sources.push({name:'T1 breadth',source:'eod/breadth.json',asOf:current.date});
-    if (h) sources.push({name:'T1 Market Health',source:'eod/market-health.json',asOf:h.latest});
+    if (dailyPicks && session) sources.push({name:'Daily Picker',provider:'NSE bhavcopy mirror (EkDost)',source:'data/daily_picks.json',asOf:session});
+    if (current) sources.push({name:'T1 breadth',provider:'Derived from the same EOD universe',source:'eod/breadth.json',asOf:current.date});
+    if (h) sources.push({name:'T1 Market Health',provider:'Derived from breadth and Groups snapshots',source:'eod/market-health.json',asOf:h.latest});
     return {
       sessionDate:session,
       closeTime:null,
