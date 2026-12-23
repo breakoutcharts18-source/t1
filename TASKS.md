@@ -63,7 +63,7 @@ Implementation notes: the production build embeds `app/theme.css` via `scripts/a
 | T6 | Preserve selected stock across Charts and Fundamentals. | DONE | Browser smoke sets a selected-stock context, switches Fundamentals → Charts, checks the same symbol and route hashes, then restores prior context. Run `51316322739` passed. |
 | T7 | Move Journal, Edge Lab, Tools, Data Health and Backup into working Settings. | DONE | Settings now contains Journal, Edge Lab, Data Health, existing utility/data controls, import and the legacy Industry view. Integration and browser smoke passed in run `51315199918`; explicit backup interaction is part of the existing data dialog. |
 | T8 | Verify responsive layouts at 1440px, 1024px and 390px without horizontal page scroll. | DONE | Chrome smoke passed at 1440px, 1024px and 390px; harness asserts document scroll width <= viewport width + 2. Run `51315912855`. |
-| T9 | Implement and test loading, empty and error states in every section. | TODO | |
+| T9 | Implement and test loading, empty and error states in every section. | DONE | Route shell now exposes accessible loading state, generic empty fallback and route-specific error/retry UI; existing Market, Fundamentals, Screener and Groups modules retain their own empty/loading/error messages. Integration + Chrome browser suite passed through the rebuilt app in run `51316787002`. |
 
 ## Phase 2 — Market tab
 
