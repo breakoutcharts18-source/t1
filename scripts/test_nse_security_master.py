@@ -1,5 +1,5 @@
 import unittest
-from refresh_nse_security_master import parse_date, parse_security_master_text, select_security_report, build_payload
+from refresh_nse_security_master import parse_date, parse_security_master_text, select_security_report, build_payload, security_master_download_url
 
 def row(token, symbol, series, instrument_type, isin, name=""):
     fields = [token, symbol, series, str(instrument_type)] + ["0"] * 11 + [name, isin]
@@ -37,6 +37,32 @@ class SecurityMasterTests(unittest.TestCase):
         self.assertIn("BSE Exclusive", picked["displayName"])
         with self.assertRaisesRegex(ValueError, "not available"):
             select_security_report(reports, "2026-12-23")
+
+    def test_official_archive_hosts_are_allowed(self):
+        filename = "NSE_CM_security_22122026.csv.gz"
+        self.assertEqual(
+            security_master_download_url("/content/cm/" + filename, filename),
+            "https://nsearchives.nseindia.com/content/cm/" + filename,
+        )
+        self.assertEqual(
+            security_master_download_url("https://archives.nseindia.com/content/cm", filename),
+            "https://archives.nseindia.com/content/cm/" + filename,
+        )
+        self.assertEqual(
+            security_master_download_url("https://nsearchives.nseindia.com/content/cm", filename),
+            "https://nsearchives.nseindia.com/content/cm/" + filename,
+        )
+
+    def test_untrusted_hosts_and_schemes_are_rejected(self):
+        filename = "NSE_CM_security_22122026.csv.gz"
+        for url in (
+            "https://nsearchives.nseindia.com.attacker.example/content",
+            "https://attacker.example/nsearchives.nseindia.com",
+            "http://nsearchives.nseindia.com/content",
+            "https://user@nsearchives.nseindia.com/content",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                security_master_download_url(url, filename)
 
     def test_payload_requires_matching_date_and_nonempty_rows(self):
         securities = [{"symbol":"RAJMET","series":"EQ","instrumentType":0,"isin":"INE00KV01022"}]
