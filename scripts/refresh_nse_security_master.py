@@ -31,7 +31,13 @@ ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{10}$")
 
 
 def parse_date(value: str) -> str:
-    return datetime.strptime(value, "%d-%b-%Y").date().isoformat()
+    value = str(value).strip()
+    for fmt in ("%d-%b-%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(value, fmt).date().isoformat()
+        except ValueError:
+            pass
+    raise ValueError(f"Unsupported NSE trading date: {value}")
 
 
 def parse_security_master_text(text: str) -> list[dict[str, Any]]:
@@ -52,10 +58,13 @@ def parse_security_master_text(text: str) -> list[dict[str, Any]]:
         isin = next((str(x).strip().upper() for x in reversed(fields) if str(x).strip()), "")
         if not re.fullmatch(r"[A-Z0-9&_.-]{1,40}", symbol) or not ISIN_RE.fullmatch(isin):
             continue
+        # NSE MII CM master field 15 is the security name (zero-based index).
+        name = str(fields[15]).strip() if len(fields) > 15 else ""
         row = {
             "symbol": symbol,
             "series": series,
             "instrumentType": instrument_type,
+            "name": name,
             "isin": isin,
         }
         previous = by_symbol.get(symbol)
