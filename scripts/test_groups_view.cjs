@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const groups=fs.readFileSync('ui/views/groups.js','utf8');
+const screener=fs.readFileSync('ui/views/screener.js','utf8');
+const scan=fs.readFileSync('scripts/scan_engine.js','utf8');
+const workflow=fs.readFileSync('.github/workflows/nse-pages.yml','utf8');
+for(const token of ['data-gsub="matrix"','matrix.stocks','matrixSector','matrixGroup','matrixTier','data-mx-chart','data-mx-fund','Show next 100'])assert(groups.includes(token),'Groups Matrix UI missing '+token);
+for(const token of ['data-screen-mode="scan"',"Data.fetchFeed('eodScan')",'quarterly XBRL','data-scan-symbol','Qtr EPS YoY','Qtr Sales YoY'])assert(screener.includes(token),'India Scan UI missing '+token);
+for(const token of ['fundamentalsFor','revenueGrowthYoY','epsGrowthYoY','fundamentalCoverage:rows.filter'])assert(scan.includes(token),'Scan fundamentals join missing '+token);
+assert(workflow.includes('Advanced Terminal ↗'),'Production home must link to v2 Advanced Terminal');
+console.log('Groups Matrix, India Scan and Advanced Terminal navigation tests passed.');
