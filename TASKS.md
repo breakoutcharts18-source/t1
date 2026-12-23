@@ -45,7 +45,7 @@ Audit artifacts: `docs/PHASE-0-REPO-INVENTORY.md`, `docs/PHASE-0-DATA-AUDIT.md`,
 |---|---|---|---|
 | A1 | Read the whole repository; inventory every page, feature, and data source. | TODO | Full tracked-file/page/feature/source inventory is documented in `docs/PHASE-0-REPO-INVENTORY.md` (287 files). A line-by-line review of all local-companion and test files remains; no claim that every source file has been read. |
 | A2 | Classify every data item as REAL, SAMPLE, or MISSING. | DONE | `docs/PHASE-0-DATA-AUDIT.md` classifies tracked, generated, sample, derived and missing datasets; unverified Pages outputs are explicitly marked unverified/missing rather than assumed healthy. |
-| A3 | Inventory MR20, U4, D4, W20, RS, VCP, base-status and streak formulas; list missing formulas. | DONE | `docs/PHASE-0-FORMULA-AUDIT.md` records the existing U4/D4 equivalents, breadth composites, both RS/VCP variants, lifecycle and squeeze streak; MR20, W20 and base-age streak are explicitly missing. |
+| A3 | Inventory U4, D4, W20, RS, VCP, base-status and streak formulas; MR20 excluded. | DONE | Existing U4/D4 equivalents, breadth composites, RS/VCP variants, lifecycle and squeeze streak are documented. MR20 is explicitly excluded by user instruction; W20 and base-age streak remain missing. |
 | A4 | Identify current group view (possibly “Industries”) and confirm with user. | DONE | Default selected: dedicated Groups workspace (Table, RRG, Matrix, Sector Map, Breadth, Scan, Health). Legacy Industries view is retained separately in Settings; no existing group features are removed. |
 | A5 | Propose folder structure and plan; create this TASKS.md. | DONE | Proposed structure and phase/task register committed and fetched back to verify on this isolated branch. |
 
@@ -72,8 +72,8 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
 | M1 | Data-derived market status card: date, close time, Bullish/Neutral/Weak, traffic light, reason. | BLOCKED | Market Pulse shows session date, existing engine posture, traffic light and reason. Close time is not in source data and no approved mapping to Bullish/Neutral/Weak exists. See `docs/PHASE-2-MARKET-AUDIT.md`. |
-| M2 | MR20 range bar and marker using the specified five bands. | BLOCKED | Five reference bands are rendered, but marker is intentionally unavailable: MR20 formula and eligible universe are missing. |
-| M3 | MR20, U4, D4 and W20 cards with previous-day change. | BLOCKED | U4/D4 and prior-session deltas use the existing breadth snapshot; MR20/W20 are unavailable because their formulas do not exist. |
+| M2 | MR20 range bar and marker using the specified five bands. | SKIPPED | User explicitly instructed: skip MR20. Do not implement, infer, approximate or add MR20 UI. |
+| M3 | U4, D4 and W20 cards with previous-day change. | PARTIAL | U4/D4 and prior-session deltas use the existing breadth snapshot. MR20 is excluded; W20 remains unavailable because its formula does not exist. |
 | M4 | Market-state-dependent Do / Don't playbook. | DONE | Playbook uses existing Daily Picker guidance and current qualified-pick state; model limitations are explicit. Browser smoke and Market Pulse tests passed in run `51317998977`. |
 | M5 | Three-session forward view (+1/+2/+3), all-three figure, sample size and small-sample warning. | BLOCKED | No market-state-conditioned forward study, all-three outcome or sample size exists; UI says Not available rather than borrowing stock analogues. |
 | M6 | Verify every displayed value is calculated from eligible source data, never hardcoded. | DONE | `scripts/market_pulse.js` joins only same-session snapshots; tests cover date mismatch, deltas, provenance and null missing values. Run `51317998977`. |
@@ -94,10 +94,10 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| F1 | Overview and ratios; bank/financial-specific metrics where appropriate. | BLOCKED | Available annual ratios are limited to revenue/profit/assets/equity inputs; complete current valuation ratios and bank-specific models are not consistently sourced. See `docs/PHASE-4-FUNDAMENTALS-AUDIT.md`. |
+| F1 | Overview and ratios; bank/financial-specific metrics where appropriate. | PARTIAL | Expanded annual statements now use the CC BY 4.0 PhdSatyam/Phddata dataset where available. Current valuation and bank-specific ratio models remain incomplete. See `docs/PHASE-4-FUNDAMENTALS-AUDIT.md`. |
 | F2 | Quarterly results with YoY and QoQ comparisons. | DONE | Company Hub displays dated quarterly filings with source basis, and computes YoY/QoQ sales and PAT comparisons only when a matching prior period exists. Missing periods remain unavailable; no extrapolation. Chart/Hub integration checks passed run `51350961059`. |
-| F3 | Annual P&L, balance sheet and cash flow, up to ten years where available. | BLOCKED | Current annual source has a limited subset (revenue, profit, EPS, CFO, assets, equity); full P&L, liabilities, debt, cash and capex schedules are not universally available. |
-| F4 | Trend charts for sales, profit, margins, ROE, ROCE and debt. | BLOCKED | Annual trends exist for sales, profit, net margin and limited ROE/ROA; ROCE and debt cannot be calculated reliably without EBIT, capital employed and liability schedules. |
+| F3 | Annual P&L, balance sheet and cash flow, up to ten years where available. | PARTIAL | The dossier now renders aligned detailed P&L, balance-sheet and cash-flow arrays from PhdSatyam/Phddata for covered issuers, with basis separation, flagged-year exclusion and CC BY 4.0 attribution. Coverage and some statement line items remain incomplete. |
+| F4 | Trend charts for sales, profit, margins, ROE, ROCE and debt. | BLOCKED | Annual trend tables exist for selected metrics. ROCE/ROIC and complete debt/leverage trends remain unavailable where validated EBIT, capital employed and liability schedules are absent. |
 | F5 | Shareholding and pledge history. | DONE | Official NSE XBRL rows take precedence; validated historical archive adds missing quarter rows without overwriting official filings. Pledge is displayed when source-reported. Refresh/merge tests and browser ownership rendering passed run `51350961059`; missing issuer periods remain explicit. |
 | F6 | Peer comparison. | BLOCKED | Existing peer view is taxonomy-dependent; no universal source with consistent metrics, periods and reporting basis has been verified. |
 | F7 | Linked annual reports, presentations, transcripts and announcements. | BLOCKED | NSE/BSE filing links, announcements and a narrow transcript index are available, but a verified annual-report/presentation/transcript index is not comprehensive across issuers. See `docs/PHASE-6-CONCALL-AUDIT.md`. |
@@ -139,4 +139,5 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 ## Phase gates
 
 - Continue implementation without asking for phase-by-phase permission. Use conservative defaults where reversible; document unresolved requirements and never invent formulas or data.
+- MR20 is out of scope by explicit user instruction; do not implement it in any later phase.
 - Each later phase ends with a task-status report, changed-file list, desktop/mobile screenshots or explicit test limitations, and blockers/questions.
