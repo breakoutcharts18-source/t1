@@ -45,7 +45,9 @@ The Groups snapshot now uses the same seven-horizon balanced relative-strength c
 
 The RRG transform retains the upstream documented temporal method: UTC Sunday-origin weekly buckets using the last observation in each week, 5-week EMA, 26-week trailing RS-Ratio z-score, 4-week ROC, 3-week EMA, 13-week trailing momentum z-score, and 80–120 display clamp. The snapshot publishes its formula revision, methodology, universe coverage and the historical-universe limitation.
 
-**Important limitation:** exact-session alignment fixes date drift, but historical group membership still replays today's available universe and taxonomy. It is not a point-in-time constituent backtest until T1 has dated constituent and taxonomy archives.
+**Point-in-time membership archive:** each successful EOD Pages build now appends the dated T1 radar universe to a compact delta archive. Same-session rebuilds replace that date rather than duplicate it. Historical group RS uses the archived membership set when a sampled exchange session exists in the archive; sessions before the archive begins explicitly fall back to the current available universe. The snapshot publishes archive start/latest dates, archived-session coverage and the fallback method. T1's original `india-taxonomy.json` classifications remain authoritative; the daily company-master enrichment fills only symbols absent from that taxonomy and its source hash is retained. The server-side Groups builder and browser now use the same merged taxonomy.
+
+**Remaining limitation:** this is not yet a fully survivorship-bias-free constituent backtest. The price-history input still lacks delisted securities and the taxonomy itself is not versioned by date. Archived membership can only constrain symbols with usable T1 price histories. Historical sessions before the archive start still use the current available universe. These limitations remain visible in the snapshot and must not be described as complete point-in-time history.
 
 
 
