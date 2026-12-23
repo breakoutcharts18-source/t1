@@ -48,11 +48,10 @@
     }
     return mean(tr);
   }
-  function evaluate(symbol, adjusted, raw, end) {
-    if(!validBars(adjusted)||!validBars(raw)||end<65||end>=adjusted.length||end>=raw.length)return null;
+  function evaluatePrepared(symbol, adjusted, raw, end, c) {
+    if(end<65||end>=adjusted.length||end>=raw.length)return null;
     // The EOD contract requires aligned raw and adjusted dates. Never slide dates.
     if(adjusted[end][0]!==raw[end][0])return null;
-    const c=adjusted.map(r=>Number(r[4]));
     const rc=Number(raw[end][4]), volume=Number(raw[end][5]);
     const adtv=mean(raw.slice(Math.max(0,end-19),end+1).map(r=>Number(r[4])*Number(r[5])));
     const liquid=finite(adtv)&&adtv>=POLICY.minAdtv20&&volume>=POLICY.minDailyShares&&rc>=POLICY.minRawPrice;
@@ -87,22 +86,34 @@
       sma40,sma50,atr14:a,
     };
   }
+  function evaluate(symbol, adjusted, raw, end) {
+    if(!validBars(adjusted)||!validBars(raw))return null;
+    return evaluatePrepared(symbol,adjusted,raw,end,adjusted.map(r=>Number(r[4])));
+  }
   function calculate({adjustedBySymbol,rawBySymbol,dates,universeByDate,seedCounts=[]}) {
     if(!adjustedBySymbol||!rawBySymbol||!Array.isArray(dates))throw new TypeError('Adjusted/raw histories and ordered dates are required');
     const ordered=[...new Set(dates)].sort();
     if(ordered.length!==dates.length||ordered.some((d,i)=>d!==dates[i]))throw new Error('Dates must be unique and ascending');
     const seed=new Map(seedCounts.map(x=>[x.date,x]));
+    const prepared=new Map();
+    for(const [symbol,adj] of Object.entries(adjustedBySymbol)){
+      const raw=rawBySymbol[symbol];
+      if(!validBars(adj)||!validBars(raw))continue;
+      const positions=new Map(adj.map((r,i)=>[r[0],i]));
+      prepared.set(symbol,{adj,raw,close:adj.map(r=>Number(r[4])),positions});
+    }
     const daily=[];
     for(const date of ordered){
       const members=Array.isArray(universeByDate?.[date])?universeByDate[date]:Object.keys(adjustedBySymbol);
       const rows=[];
       for(const symbol of [...new Set(members)].sort()){
-        const adj=adjustedBySymbol[symbol],raw=rawBySymbol[symbol];
-        if(!validBars(adj)||!validBars(raw))continue;
+        const item=prepared.get(symbol);
+        if(!item)continue;
+        const {adj,raw,close,positions}=item;
         // Exact session lookup prevents a missing exchange day from shifting windows.
-        const end=adj.findIndex(r=>r[0]===date);
-        if(end<0||raw[end]?.[0]!==date)continue;
-        const row=evaluate(symbol,adj,raw,end);
+        const end=positions.get(date);
+        if(end===undefined||raw[end]?.[0]!==date)continue;
+        const row=evaluatePrepared(symbol,adj,raw,end,close);
         if(row)rows.push(row);
       }
       const count=(key)=>rows.filter(x=>x[key]).length;
@@ -145,6 +156,7 @@
       schema:'t1-india-breadth-v1',revision:REVISION,market:'IN',currency:'INR',
       generatedAt:new Date().toISOString(),latest:latest?.date||null,
       policy:{...POLICY,method:'fixed-local-currency-thresholds',fxInput:false},
+      universe:{mode:'current-listed-universe-replayed',pointInTimeMembership:false,warning:'Historical rows reuse the current T1 listed universe. Delisted/removed constituents are not reconstructed; use history for exploratory context, not unbiased historical breadth backtests.'},
       formulaNotes:{
         movers:'Liquid common stocks closing at least +4% / -4% versus prior session.',
         ratios:'Sum of up-4% movers divided by down-4% movers; trailing windows include today.',
