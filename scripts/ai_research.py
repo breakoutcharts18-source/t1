@@ -107,7 +107,7 @@ Each array item must be {{ "text": "...", "page": 1, "speaker": "..." }}. Use an
 
 Transcript:
 {text}"""
-    payload = {"model": model, "temperature": 0.1, "max_tokens": 2200,
+    payload = {"model": model, "reasoning_effort": "none", "max_completion_tokens": 2200,
                "response_format": {"type": "json_object"},
                "messages": [{"role": "system", "content": system},
                             {"role": "user", "content": user}]}
@@ -127,7 +127,7 @@ Transcript:
 
 def estimate_cost(excerpts, model, input_rate=None, output_rate=None, output_cap=2200):
     """Conservative standard-API estimate; output is budgeted at max_tokens."""
-    defaults = {"gpt-4.1-mini": (0.70, 2.80)}
+    defaults = {"gpt-5.4-mini": (0.75, 4.50)}
     rates = defaults.get(model)
     try:
         input_rate = float(input_rate) if input_rate is not None else (rates[0] if rates else None)
@@ -154,7 +154,7 @@ def run(path):
     if data.get("schema") != 1 or not isinstance(data.get("companies"), dict):
         raise ValueError("Unexpected concall index schema")
     key = os.environ.get("OPENAI_API_KEY", "").strip()
-    model = os.environ.get("T1_AI_MODEL", "gpt-4.1-mini").strip() or "gpt-4.1-mini"
+    model = os.environ.get("T1_AI_MODEL", "gpt-5.4-mini").strip() or "gpt-5.4-mini"
     max_calls = max(0, min(20, int(os.environ.get("T1_AI_MAX_CALLS", "8"))))
     if not key:
         data["ai_status"] = {"status": "not_configured",
