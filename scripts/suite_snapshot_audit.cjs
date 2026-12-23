@@ -13,6 +13,10 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   assert.equal(groups?.matrix?.stockCount,groups?.matrix?.stocks?.length,'Matrix stock count mismatch');
   assert.equal(groups?.coverage?.matrixSymbols,groups?.matrix?.stockCount,'Groups Matrix coverage mismatch');
   assert.equal(groups?.coverage?.mappedSymbols,groups?.matrix?.mappedCount,'Groups mapped count mismatch');
+  assert.ok(Number.isInteger(groups?.coverage?.companyMasterSymbols)&&groups.coverage.companyMasterSymbols>=2000,'Groups snapshot must include the validated company master');
+  assert.ok(Number.isInteger(groups?.coverage?.companyMasterAdded)&&groups.coverage.companyMasterAdded>=0,'Company master merge count is missing');
+  assert.ok(groups.coverage.companyMasterAdded<=groups.coverage.companyMasterSymbols,'Company master added count exceeds source universe');
+  assert.ok(groups?.taxonomySources?.enrichment?.sha256,'Company master source hash must be preserved in Groups snapshot');
   assert.equal(breadth?.latest,latest,'Breadth and radar sessions must match');
   assert.ok(Array.isArray(breadth?.history)&&breadth.history.length>0,'Breadth history is empty');
   assert.equal(breadth.history.at(-1)?.date,latest,'Breadth history must end on radar session');
@@ -60,7 +64,7 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   return {
     latest,
     scanner:{symbols:scan.rows.length,minervini:scan.screeners?.minervini?.length||0,canslimProxy:scan.screeners?.canslim?.length||0,volume:scan.screeners?.volume?.length||0,setups:scan.screeners?.setups?.length||0},
-    groups:{groups:groups.groups?.length||0,sectors:groups.sectors?.length||0,rrgGroups:groups.rrgGroups?.length||0,rrgSectors:groups.rrgSectors?.length||0,matrixSymbols:count,mappedSymbols:mapped,mappedPct,unclassifiedGroup:unclassified.length,unknownSector:unknownSector.length,unknownCap:unknownCap.length,missingRs:nullRs.length,unclassifiedSample:unclassified.slice(0,25)},
+    groups:{groups:groups.groups?.length||0,sectors:groups.sectors?.length||0,rrgGroups:groups.rrgGroups?.length||0,rrgSectors:groups.rrgSectors?.length||0,matrixSymbols:count,mappedSymbols:mapped,mappedPct,companyMasterSymbols:groups.coverage.companyMasterSymbols,companyMasterAdded:groups.coverage.companyMasterAdded,mergedTaxonomySymbols:groups.coverage.mergedTaxonomySymbols,unclassifiedGroup:unclassified.length,unknownSector:unknownSector.length,unknownCap:unknownCap.length,missingRs:nullRs.length,unclassifiedSample:unclassified.slice(0,25)},
     breadth:{sessions:breadth.history.length,universe:breadth.coverage?.universeCount,liquid:breadth.coverage?.liquidCount},
     health:{score:health.healthScore,posture:health.exposurePosture,availableWeight:health.coverage?.availableWeight,components:health.components?.map(x=>({key:x.key,value:x.value,weight:x.weight}))},
   };
