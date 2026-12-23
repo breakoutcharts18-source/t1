@@ -8,6 +8,7 @@ class T(unittest.TestCase):
   self.assertTrue(M._allowed_response_url("https://api.bseindia.com/api/x",M.BSE_HOSTS))
   self.assertFalse(M._allowed_response_url("https://evil.example/api/x",M.NSE_HOSTS))
   self.assertFalse(M._allowed_response_url("http://www.nseindia.com/api/x",M.NSE_HOSTS))
+  self.assertFalse(M._allowed_response_url("https://www.nseindia.com/api/x#fragment",M.NSE_HOSTS))
  def test_parse(self):
   s="Date,Symbol,Security Name,Client Name,Buy / Sell,Quantity Traded,Trade Price / Wght. Avg. Price,Remarks\n21-DEC-2026,ABC,ABC Ltd,Sample Fund,BUY,100000,125.50,-\n"
   r=M.parse_csv(s,"NSE","BULK","2026-12-01","2026-12-31")
