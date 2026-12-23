@@ -44,7 +44,11 @@ class AdjustEodTests(unittest.TestCase):
             {"kind":"dividend","reason":"Dividend amount cannot be converted to a valid theoretical ex-date factor","symbol":"PQR","ex_date":"2026-01-04","subject":"Dividend"},
         ]
         out = mod.unresolved_diagnostics(rows)
-        self.assertEqual([x["count"] for x in out["summary"]], [1, 2])
+        counts = {row["reason"]: row["count"] for row in out["summary"]}
+        self.assertEqual(counts, {
+            "Terms require non-standard valuation; not guessed": 2,
+            "Dividend amount cannot be converted to a valid theoretical ex-date factor": 1,
+        })
         self.assertEqual(out["samples"][0]["symbol"], "ABC")
         self.assertEqual(out["samples"][0]["subject"], "Rights issue")
     def test_nse_dd_mon_yyyy_ex_date(self):
