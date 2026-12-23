@@ -12,7 +12,8 @@ assert 'id="bcUpgradeCss"' in built
 assert 'id="t1TerminalCss"' in built
 assert built.count('id="t1TerminalCss"') == 1
 assert 'id="t1TerminalShell"' not in built
-assert 'Indian Equity Terminal' in built and 't1-theme-v1' in built
+assert 'Indian Equity Terminal' in built and 'breakouts-theme' in built
+assert 'hasExistingThemeController' in built
 assert "document.body.classList.add('desk')" in built
 assert 'header.after(ctxBar)' in built
 assert 'data-bc-mod="upgrade_shell.js"' in built
