@@ -68,6 +68,12 @@ class Tests(unittest.TestCase):
         self.assertNotIn('retry',item)
         self.assertEqual(retained['ai_status']['status'],'not_used')
         self.assertEqual(retained['coverage']['published_summary_links'],1)
+    def test_workflow_never_generates_concall_ai(self):
+        workflow=Path(__file__).parents[1]/".github"/"workflows"/"nse-pages.yml"
+        text=workflow.read_text()
+        self.assertNotIn("OPENAI_API_KEY",text)
+        self.assertNotIn("python3 -u scripts/ai_research.py",text)
+        self.assertIn("external_published_only",text)
     def test_external_provider_mode_is_explicit(self):
         source=Path(__file__).with_name('concalls.py').read_text()
         self.assertIn("'summary_mode':'external_published_only'",source)
