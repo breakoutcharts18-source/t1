@@ -45,6 +45,7 @@ class DailyFiiDiiTests(unittest.TestCase):
         self.assertTrue(M._safe_hf_rows_url(M.HF_ROWS_API + "?dataset=x"))
         self.assertFalse(M._safe_hf_rows_url("https://evil.example/rows"))
         self.assertFalse(M._safe_hf_rows_url("http://datasets-server.huggingface.co/rows"))
+        self.assertFalse(M._safe_hf_rows_url("https://datasets-server.huggingface.co/rows#fragment"))
 
     def test_fetch_huggingface_rows_api_unwraps_dataset_rows(self):
         payload={"num_rows_total":2,"rows":[
