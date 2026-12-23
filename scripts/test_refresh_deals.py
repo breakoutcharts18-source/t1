@@ -3,6 +3,11 @@ from pathlib import Path
 spec=importlib.util.spec_from_file_location("refresh_deals",Path(__file__).with_name("refresh_deals.py"))
 M=importlib.util.module_from_spec(spec);spec.loader.exec_module(M)
 class T(unittest.TestCase):
+ def test_exchange_response_host_allowlists(self):
+  self.assertTrue(M._allowed_response_url("https://www.nseindia.com/api/x",M.NSE_HOSTS))
+  self.assertTrue(M._allowed_response_url("https://api.bseindia.com/api/x",M.BSE_HOSTS))
+  self.assertFalse(M._allowed_response_url("https://evil.example/api/x",M.NSE_HOSTS))
+  self.assertFalse(M._allowed_response_url("http://www.nseindia.com/api/x",M.NSE_HOSTS))
  def test_parse(self):
   s="Date,Symbol,Security Name,Client Name,Buy / Sell,Quantity Traded,Trade Price / Wght. Avg. Price,Remarks\n21-DEC-2026,ABC,ABC Ltd,Sample Fund,BUY,100000,125.50,-\n"
   r=M.parse_csv(s,"NSE","BULK","2026-12-01","2026-12-31")
