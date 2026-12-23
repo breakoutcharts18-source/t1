@@ -129,46 +129,64 @@ def external_only_snapshot(prior):
     return prior
 
 
+def external_only_snapshot(source):
+    """Strip legacy generated reports and retain only official filing/provider links."""
+    data=dict(source or {})
+    rev=data.get('rev') if re.fullmatch(r'[0-9a-f]{40}',str(data.get('rev') or '')) else ''
+    companies={}
+    for symbol,calls in (data.get('companies') or {}).items():
+        if not isinstance(calls,list):continue
+        clean=[]
+        for original in calls:
+            if not isinstance(original,dict):continue
+            item={k:v for k,v in original.items() if k not in ('report','retry','ai','generated_at')}
+            path=item.get('note')
+            if isinstance(path,str) and path.startswith('summaries/') and path.endswith('.md') and '..' not in path and rev:
+                item['note_url']='https://github.com/'+UPSTREAM+'/blob/'+rev+'/'+urllib.parse.quote(path,safe='/')
+                item['summary_provider']=UPSTREAM
+            clean.append(item)
+        if clean:companies[str(symbol)]=clean
+    rows=[item for calls in companies.values() for item in calls]
+    linked=sum(bool(item.get('note_url')) for item in rows)
+    return {
+        **data,'schema':2,'upstream':UPSTREAM,'summary_mode':'external_published_only',
+        'summary_providers':[UPSTREAM],'note_license_status':'unverified',
+        'source_url':'https://github.com/'+UPSTREAM+'/tree/data',
+        'ai_status':{'status':'not_used','reason':'T1 only indexes third-party published summaries; no AI calls are made'},
+        'summary_count':linked,'company_count':sum(bool(calls) for calls in companies.values()),
+        'coverage':{'companies':len(companies),'call_items':len(rows),'published_summary_links':linked,'unlinked_call_items':len(rows)-linked},
+        'companies':companies,
+    }
+
 def build(dest):
-    """Index external published summaries; T1 does not generate or republish summary text."""
     today=dt.datetime.now(IST).date()
     previous_data=previous()
-    try:
-        rev,companies=get_catalog(today)
+    try:rev,companies=get_catalog(today)
     except Exception as e:
         print('Published concall catalogue unavailable',type(e).__name__)
-        if not previous_data:
-            return
-        retained=external_only_snapshot(previous_data)
-        retained['retained']=True
-        write_json_atomic(dest,retained)
+        if not previous_data:return
+        write_json_atomic(dest,external_only_snapshot(previous_data))
         return
     if len(companies)<len(previous_data.get('companies',{}))*.75:
-        retained=external_only_snapshot(previous_data)
-        retained['retained']=True
-        write_json_atomic(dest,retained)
+        write_json_atomic(dest,external_only_snapshot(previous_data))
         return
-    rows=[item for calls in companies.values() for item in calls]
-    linked=sum(bool(x.get('note_url')) for x in rows)
+    note_count=sum(bool(item.get('note_url')) for calls in companies.values() for item in calls)
     company_count=sum(bool(calls) for calls in companies.values())
-    data={
-        'schema':2,
-        'rev':rev,
-        'upstream':UPSTREAM,
-        'source_url':'https://github.com/'+UPSTREAM+'/tree/data',
-        'summary_mode':'external_published_only',
-        'summary_providers':[UPSTREAM],
-        'note_license_status':'unverified',
-        'ai_status':{'status':'not_used','reason':'T1 indexes third-party published summaries; no AI calls are made'},
-        'checked':dt.datetime.now(IST).isoformat(timespec='minutes'),
-        'companies':companies,
-        'company_count':company_count,
-        'summary_count':linked,
-        'coverage':{'companies':company_count,'call_items':len(rows),
-                    'published_summary_links':linked,'unlinked_call_items':len(rows)-linked}
-    }
+    call_count=sum(map(len,companies.values()))
+    prior_count=int(previous_data.get('summary_count') or sum(bool(item.get('note') or item.get('note_url')) for calls in previous_data.get('companies',{}).values() for item in calls))
+    if prior_count and note_count<prior_count*.65:
+        print('Published summary coverage collapsed; retaining previous index',note_count,'vs',prior_count)
+        write_json_atomic(dest,external_only_snapshot(previous_data))
+        return
+    print('Published concall index',company_count,'companies,',call_count,'calls,',note_count,'pre-published GitHub summaries; no local AI generation')
+    data={'schema':2,'rev':rev,'upstream':UPSTREAM,'note_license_status':'unverified',
+          'summary_mode':'external_published_only','summary_providers':[UPSTREAM],
+          'ai_status':{'status':'not_used','reason':'T1 only indexes third-party published summaries; no AI calls are made'},
+          'source_url':'https://github.com/'+UPSTREAM+'/tree/data',
+          'summary_count':note_count,'company_count':company_count,
+          'coverage':{'companies':company_count,'call_items':call_count,'published_summary_links':note_count,'unlinked_call_items':call_count-note_count},
+          'checked':dt.datetime.now(IST).isoformat(timespec='minutes'),'companies':companies}
     write_json_atomic(dest,data)
-    print('Published external concall index:',company_count,'companies,',len(rows),'calls,',linked,'published summary links; no AI generation')
 
 if __name__=='__main__':
     import sys
