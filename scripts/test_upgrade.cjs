@@ -37,7 +37,8 @@ for (const route of ['today', 'sectors', 'groups', 'radar', 'alerts', 'hub', 'sc
 }
 assert(shellSrc.includes('bcMoreEdgeLab') && shellSrc.includes('bcMoreJournal') && shellSrc.includes('bcMoreTheme'), 'More workspace actions missing');
 assert(shellSrc.includes('data-mhub="groups"') && shellSrc.includes('data-mhub="scan"'), 'Mobile More drawer must expose desktop-only Groups and Chart routes');
-assert.equal((shellSrc.match(/data-hub="(?:today|sectors|groups|radar|alerts|hub|scan)"/g) || []).length, 7, 'Core navigation should stay focused');
+assert.equal((shellSrc.match(/data-hub="(?:today|scan|hub|radar|groups)"/g) || []).length, 5, 'Primary navigation must contain exactly five workspaces');
+assert(shellSrc.includes('data-mhub="sectors"') && shellSrc.includes('data-mhub="alerts"'), 'Sector Rotation and Alerts must remain reachable in Settings');
 // Regression checks for ISS-002 (honest regime gating claim) & ISS-003 (failed breakouts excluded)
 const alphaSrc = fs.readFileSync(path.join(root, 'scripts/alpha_view.js'), 'utf8');
 assert(!alphaSrc.includes('Improves Sharpe in both 2013–19 &amp; 2020–23') && !alphaSrc.includes('Improves Sharpe in both 2013-19'), 'ISS-002 false Sharpe claim must stay removed');
