@@ -52,6 +52,14 @@ class SecurityMasterTests(unittest.TestCase):
             security_master_download_url("https://nsearchives.nseindia.com/content/cm", filename),
             "https://nsearchives.nseindia.com/content/cm/" + filename,
         )
+        self.assertEqual(
+            security_master_download_url("https://www.nseindia.com/content/cm", filename),
+            "https://www.nseindia.com/content/cm/" + filename,
+        )
+        self.assertEqual(
+            security_master_download_url("//archives.nseindia.com/content/cm", filename),
+            "https://archives.nseindia.com/content/cm/" + filename,
+        )
 
     def test_untrusted_hosts_and_schemes_are_rejected(self):
         filename = "NSE_CM_security_22122026.csv.gz"

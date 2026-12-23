@@ -111,19 +111,23 @@ def select_security_report(reports: dict[str, Any], expected_date: str) -> dict[
 
 
 def security_master_download_url(file_path: str, filename: str) -> str:
-    """Build a download URL only for NSE's two official archive hosts."""
+    """Build a download URL only for NSE-controlled report/archive hosts."""
     from urllib.parse import urlunsplit
 
     base = str(file_path or "").strip().rstrip("/")
     if not base:
         raise ValueError("NSE security-master report has no filePath")
-    if base.startswith("/"):
+    if base.startswith("//"):
+        base = "https:" + base
+    elif base.startswith("/"):
         base = "https://nsearchives.nseindia.com" + base
     parsed = urlsplit(base)
-    allowed_hosts = {"nsearchives.nseindia.com", "archives.nseindia.com"}
+    # NSE may return a same-site report URL instead of an archive URL.
+    # Restrict to exact NSE-controlled hosts; never suffix-match.
+    allowed_hosts = {"nsearchives.nseindia.com", "archives.nseindia.com", "www.nseindia.com"}
     if (parsed.scheme != "https" or parsed.hostname not in allowed_hosts or
             parsed.username or parsed.password or parsed.port not in (None, 443)):
-        raise ValueError("NSE security-master download URL is not on an approved NSE archive host")
+        raise ValueError(f"NSE security-master download URL rejected (scheme={parsed.scheme!r}, host={parsed.hostname!r}, port={parsed.port!r})")
     path = parsed.path.rstrip("/")
     if not path.endswith("/" + filename) and path != filename:
         path = path + "/" + filename
