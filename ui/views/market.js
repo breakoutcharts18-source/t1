@@ -7,6 +7,7 @@
   const { esc, fmtInt, fmtNum, statusBadge, sourceStrip, renderLoading, renderEmpty, renderError } = window.T1UI;
   const Data = window.T1Data;
   const Router = window.T1Router;
+  const hasNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 
   const getPicksList = v => Array.isArray(v) ? v : (Array.isArray(v?.picks) ? v.picks : []);
 
@@ -207,8 +208,8 @@
                 <td class="txt-muted">${esc(row.primary_setup || row.lifecycle || 'Not available')}</td>
                 <td class="num">${fmtNum(row.close, 2)}</td>
                 <td class="num">${fmtNum(row.rs_pct, 1)}</td>
-                <td class="num">${Number.isFinite(Number(row.sales_yoy_pct)) ? `${fmtNum(row.sales_yoy_pct, 1)}%` : '—'}</td>
-                <td class="num">${Number.isFinite(Number(row.pat_yoy_pct)) ? `${fmtNum(row.pat_yoy_pct, 1)}%` : '—'}</td>
+                <td class="num">${hasNum(row.sales_yoy_pct) ? `${fmtNum(row.sales_yoy_pct, 1)}%` : '—'}</td>
+                <td class="num">${hasNum(row.pat_yoy_pct) ? `${fmtNum(row.pat_yoy_pct, 1)}%` : '—'}</td>
                 <td>
                   <div class="row">
                     <button type="button" class="btn btn-sm" data-open-chart="${esc(row.symbol)}">Chart</button>
@@ -247,7 +248,7 @@
 
       ${pData?.stale_warning ? `<div class="callout" style="margin-top:16px"><div class="row">${statusBadge('caution', 'Stale snapshot', '!')}<strong>Data freshness warning</strong></div><p>${esc(pData.stale_warning)}</p></div>` : ''}
 
-      <div class="grid grid-4" style="margin-top:16px">
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:16px">
         ${cards.length ? cards.map(c => `
           <div class="kpi">
             <div class="kpi-label">${esc(c.label)}</div>
