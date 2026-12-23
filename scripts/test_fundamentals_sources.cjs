@@ -94,6 +94,7 @@ const adapter = fs.readFileSync(path.join(__dirname, '../ui/core/data_adapter.js
 const concalls = fs.readFileSync(path.join(__dirname, 'concalls.py'), 'utf8');
 assert.ok(!market.includes('Number.isFinite(Number(row.sales_yoy_pct))'), 'missing Market sales growth must not become zero');
 assert.ok(!groups.includes('Number.isFinite(Number(r.medianPe))'), 'missing group P/E must not become zero');
+assert.ok(!groups.includes('Number(av) || -Infinity'), 'zero-valued Groups metrics must remain sortable');
 assert.ok(!screener.includes('Number.isFinite(Number(r.rs_pct))'), 'missing Screener RS must not become zero');
 assert.ok(ui.includes('External GitHub AI note (unverified)'), 'external concall note must be labelled unverified');
 assert.ok(charts.includes('External GitHub AI note (unverified)'), 'chart panel must expose the same external note label');
