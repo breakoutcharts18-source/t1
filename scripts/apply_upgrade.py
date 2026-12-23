@@ -8,6 +8,7 @@ ASSETS_JS = [
     'swing_lab_engine.js',
     'research_note.js',
     'intelligence_engine.js',
+    'market_pulse.js',
     'today_desk.js',
     'sector_rotation.js',
     'groups_suite.js',
