@@ -1,8 +1,8 @@
 // A research screen. Inputs are close-of-session statistics, never fills or positions.
 const SwingScreen=(()=>{
   'use strict';
-  const presets={all:'All setups',base:'Tight bases',pull:'Pullbacks',cross:'Breakouts',leaders:'All leaders'};
-  const defaults={rs:80,turn:2,trend:'50',sort:'rs',rising:false,verified:false,group:'all'};
+  const presets={all:'All setups',ready:'Breakout ready',vcp:'VCP candidate',base:'Tight bases',pull:'Pullbacks',cross:'Breakouts',earnings:'Earnings growth',leaders:'High RS'};
+  const defaults={rs:80,turn:2,trend:'50',sort:'rs',rising:false,verified:false,group:'all',fundamentals:{salesGrowthMin:null,profitGrowthMin:null,roeMin:null,deMax:null,peMax:null}};
   const finite=Number.isFinite;
   function config(input){
     const r=input||{};
@@ -12,7 +12,14 @@ const SwingScreen=(()=>{
       trend:['50','both','stack','any'].includes(r.trend)?r.trend:defaults.trend,
       sort:['rs','gain','gap','volume'].includes(r.sort)?r.sort:defaults.sort,
       rising:r.rising===true,verified:r.verified===true,
-      group:Object.hasOwn(presets,r.group)?r.group:'all'
+      group:Object.hasOwn(presets,r.group)?r.group:'all',
+      fundamentals:{
+        salesGrowthMin:[null,0,5,10,20].includes(r.fundamentals?.salesGrowthMin)?r.fundamentals.salesGrowthMin:null,
+        profitGrowthMin:[null,0,5,10,20].includes(r.fundamentals?.profitGrowthMin)?r.fundamentals.profitGrowthMin:null,
+        roeMin:[null,5,10,15,20].includes(r.fundamentals?.roeMin)?r.fundamentals.roeMin:null,
+        deMax:[null,0.5,1,2].includes(r.fundamentals?.deMax)?r.fundamentals.deMax:null,
+        peMax:[null,15,20,25,30,40].includes(r.fundamentals?.peMax)?r.fundamentals.peMax:null
+      }
     };
   }
   function check(x,c){
