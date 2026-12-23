@@ -244,15 +244,16 @@
     function close(){
       tabs?.querySelector('[data-research="finance"]')?.click();
       if(innerWidth<=760){workspace.dataset.mobile='chart';return;}
-      workspace.classList.add('t1-right-collapsed');
+      workspace.removeAttribute('data-mobile');workspace.classList.add('t1-right-collapsed');
     }
     function open(){
       if(innerWidth<=760){workspace.dataset.mobile='research';return;}
-      workspace.classList.remove('t1-right-collapsed');
+      workspace.removeAttribute('data-mobile');workspace.classList.remove('t1-right-collapsed');
     }
     $('t1RightClose')?.addEventListener('click',close);
     $('t1RightOpen')?.addEventListener('click',open);
-    window.addEventListener('resize',()=>{if(innerWidth>760&&workspace.dataset.mobile==='research')workspace.dataset.mobile='chart';});
+    window.addEventListener('resize',()=>{if(innerWidth>760)workspace.removeAttribute('data-mobile');else if(!workspace.dataset.mobile)workspace.dataset.mobile='chart';});
+    if(innerWidth>760)workspace.removeAttribute('data-mobile');
   }
   ensureHeader();ensureStats();ensureResearchTabs();ensureRightControls();
   updateChartMeta();
