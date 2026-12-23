@@ -5,7 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 from call_reader import objective,interpret,period_end
-from concalls import build_index,MAX_PROCESS_SECONDS,MAX_ATTEMPTS_PER_RUN,write_json_atomic
+from concalls import build_index,MAX_PROCESS_SECONDS,MAX_ATTEMPTS_PER_RUN,write_json_atomic,UPSTREAM
 DAY='2026-08-09'
 TARGET="We expect consolidated revenue to grow 15% to 18% YoY in Q2 FY27."
 class Tests(unittest.TestCase):
@@ -38,8 +38,11 @@ class Tests(unittest.TestCase):
         key='555555_'+'a'*36
         row={'code':'555555','id':key,'date':DAY,'quarter':'Q1 FY27','pdf':'a'*36+'.pdf'}
         def test(**changes):
-            return build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,**changes}}},dt.date(2026,9,1))
+            return build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,**changes}}},dt.date(2026,9,1),'a'*40)
         self.assertIn('TEST',test())
+        valid_note=build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,'summary':'summaries/Industrials/TEST Ltd - Q1 FY27.md'}}},dt.date(2026,9,1),'a'*40)['TEST'][0]
+        self.assertEqual(valid_note['note_url'],'https://github.com/'+UPSTREAM+'/blob/'+'a'*40+'/summaries/Industrials/TEST%20Ltd%20-%20Q1%20FY27.md')
+        self.assertEqual(valid_note['summary_provider'],UPSTREAM)
         self.assertFalse(test(date='2027-01-01'))
         self.assertFalse(test(pdf_url='https://example.invalid/not-a-filing'))
         self.assertFalse(test(quarter='Q2 FY27'))
@@ -55,4 +58,10 @@ class Tests(unittest.TestCase):
                 many[k]={'code':'555555','id':k,'date':date,'quarter':quarter,'pdf':fn}
         history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1))
         self.assertEqual(len(history['TEST']),12)
+    def test_external_provider_mode_is_explicit(self):
+        source=Path(__file__).with_name('concalls.py').read_text()
+        self.assertIn("'summary_mode':'external_published_only'",source)
+        self.assertIn("'status':'not_used'",source)
+        self.assertNotIn("ai_research.py",source)
+        self.assertIn("note_url",source)
 if __name__=='__main__':unittest.main()
