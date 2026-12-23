@@ -26,7 +26,7 @@ function evaluate(symbol,bars,raw,stock,latest){
  const canslimChecks={leader:finite(stock?.rs)&&stock.rs>=80,newHigh:finite(fromHigh)&&fromHigh>=-15,supplyDemand:finite(upDown)&&upDown>=1.3};
  const fundamentalsStatus='unavailable: dated quarterly EPS/sales growth and institutional sponsorship are not joined to this EOD snapshot';
  return {symbol,date:latest,name:stock?.name||'',sector:stock?.sector||'',group:stock?.group||'',close,rs:finite(stock?.rs)?stock.rs:null,ret5,ret21,ret63,s20,s50,s150,s200,fromHigh,fromLow,adr20:adr,rvol50:rvol,upDownVolumeRatio:upDown,
- minervini:{pass:Object.values(checks).every(Boolean),score:Object.values(checks).filter(Boolean).length*20,checks,available:5},
+ minervini:{pass:Object.values(checks).every(Boolean),score:Math.round(Object.values(checks).filter(Boolean).length/6*100),checks,available:6},
  canslim:{technicalScore:Object.values(canslimChecks).filter(Boolean).length/3*100,checks:canslimChecks,available:3,missing:['current quarterly EPS growth','annual EPS growth','institutional sponsorship'],status:fundamentalsStatus},
  ipo:{eligible:false,status:'unavailable: verified NSE listing-date history is not present in the scan input'},
  setups:{signals:setups,vcpRanges:ranges,nearPivot,qualityScore:Math.round((vcp?40:0)+(tight?25:0)+(nearPivot?20:0)+(finite(stock?.rs)&&stock.rs>=80?15:0))},
