@@ -1,3 +1,4 @@
+import csv
 import unittest
 from refresh_nse_security_master import parse_date, parse_security_master_text, select_security_report, build_payload, security_master_download_url
 
@@ -115,10 +116,9 @@ class SecurityMasterTests(unittest.TestCase):
         self.assertEqual(by["SBIN"]["instrumentType"], 0)
 
     def test_iso_tagged_parser_is_column_order_independent(self):
-        raw = (
-            "ISIN,FinInstrmNm,SctyTpFlg,SctySrs,TckrSymb,FinInstrmId\\n"
-            "INE002A01018,\\"Reliance Industries, Limited\\",0,EQ,RELIANCE,1001\\n"
-        )
+        raw = """ISIN,FinInstrmNm,SctyTpFlg,SctySrs,TckrSymb,FinInstrmId
+INE002A01018,"Reliance Industries, Limited",0,EQ,RELIANCE,1001
+"""
         parsed = parse_security_master_text(raw)
         self.assertEqual(parsed[0]["symbol"], "RELIANCE")
         self.assertEqual(parsed[0]["name"], "Reliance Industries, Limited")
