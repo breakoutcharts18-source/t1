@@ -146,3 +146,13 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The GitHub Actions workflow no longer calls `scripts/ai_research.py` and explicitly publishes `ai_status=not_used` / `summary_mode=external_published_only`.
 - The legacy Research Hub → Earnings Calls section exposes a clearly labelled external provider-summary link to the pinned upstream GitHub Markdown file and keeps the official BSE filing link beside it for cross-checking. Where no provider summary is published, the official filing link remains available.
 - Coverage reports published-summary links and unlinked call items separately; absence of an external summary is not described as AI work pending.
+
+## Published GitHub concall summaries — external-only sourcing
+
+- Upstream provider: [prasoonvj-del/concalls](https://github.com/prasoonvj-del/concalls/tree/data), pinned per publication to the exact `data` branch commit SHA.
+- At the checked upstream revision `1581a03b2f156e60fa761aefb426978bc920443e`, the library contained 2,907 calls and 2,037 published Markdown summaries across 1,348 BSE company codes.
+- T1 publishes only validated metadata, company/period mapping, official transcript PDF URL, summary path, upstream model label and provider-supplied quality flags. The summary itself opens on GitHub at the pinned revision; T1 does not download, rewrite, or host the Markdown.
+- T1's concall publication workflow no longer runs local PDF interpretation or any AI provider. The source pipeline imports no model client and requires no OpenAI/Gemini API key.
+- Provider model labels and `unverified` / `metrics_unchecked` flags are passed through as upstream claims, not independently validated by T1. The UI shows these warnings beside the external summary link.
+- The upstream repository has no declared content licence. Redistribution permission is therefore unverified; linking is used instead of copying. Other candidate GitHub projects found during discovery publish parsers, source PDFs or authenticated MCP APIs, not another verified, freely accessible corpus of pre-generated summaries. They are not copied into the site.
+- The index retains the prior known-good publication if upstream coverage drops materially, preventing a transient or malformed provider index from erasing coverage.
