@@ -337,6 +337,7 @@
       return { triggered: matches > 0, note: matches + ' stock' + (matches === 1 ? '' : 's') + ' match', count: matches };
     }
     if (!x) return { triggered: false, note: 'Not in current dataset' };
+    if (x.excluded) return { triggered: false, note: 'Excluded: unresolved corporate action' };
     const t = alert.value !== null && alert.value !== undefined && String(alert.value).trim() !== '' ? Number(alert.value) : NaN;
     switch (alert.type) {
       case 'price_above': return { triggered: finite(x.close) && finite(t) && x.close >= t, note: '₹' + fmt(x.close, 2) + ' vs ≥ ₹' + fmt(t, 2) };
