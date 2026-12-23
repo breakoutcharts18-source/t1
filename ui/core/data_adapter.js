@@ -75,6 +75,29 @@
     ],
   };
 
+  function statementPeriodMeta(statements) {
+    const periods = new Set();
+    for (const section of Object.values(statements || {})) {
+      if (!section || typeof section !== 'object') continue;
+      for (const columns of Object.values(section)) {
+        if (!columns || typeof columns !== 'object' || Array.isArray(columns)) continue;
+        for (const period of Object.keys(columns)) periods.add(String(period));
+      }
+    }
+    let latestYear = 0;
+    for (const period of periods) {
+      const fullYears = (period.match(/(?:19|20)\d{2}/g) || []).map(Number);
+      const short = period.match(/(?:FY)?\d{2}[-/]([0-9]{2})/i);
+      const shortYear = short ? 2000 + Number(short[1]) : 0;
+      latestYear = Math.max(latestYear, ...fullYears, shortYear);
+    }
+    return {
+      periods: [...periods],
+      latestYear,
+      latestFY: latestYear ? `FY${String(latestYear-1).slice(-2)}-${String(latestYear).slice(-2)}` : 'Not available',
+    };
+  }
+
   function normalizePhdAnnual(payload, symbol) {
     const sym = String(symbol || '').trim().toUpperCase();
     if (!sym || payload?.s !== sym || !Array.isArray(payload.years) ||
@@ -513,8 +536,22 @@
     const pledgeRow = liveFund.ok ? (liveFund.data?.pledge?.[sym] || null) : null;
     const peHistory = Array.isArray(mc.p?.[sym]) ? mc.p[sym] : [];
     const baselineStatements = mc.s?.[sym] || null;
-    const statements = annualHistory?.statements || baselineStatements;
-    const statementMeta = annualHistory?.meta || (baselineStatements ? {source:'MCapital embedded baseline',sourceLabel:'MCapital embedded baseline',basis:'Not explicitly tagged',latestFY:'Not available',license:'Provider terms not independently verified'} : null);
+    const baselinePeriodMeta = statementPeriodMeta(baselineStatements);
+    const baselineMeta = baselineStatements ? {
+      source:'MCapital embedded baseline',
+      sourceLabel:'MCapital embedded baseline',
+      basis:'Not explicitly tagged',
+      latestFY:baselinePeriodMeta.latestFY,
+      yearCount:baselinePeriodMeta.periods.length,
+      flaggedYears:0,
+      license:'Provider terms not independently verified',
+      qualityNote:'Embedded baseline source terms and reporting basis are not independently verified.',
+    } : null;
+    const annualYear = annualHistory?.meta?.latestFY
+      ? (Number((annualHistory.meta.latestFY.match(/\d{2}$/)||[])[0]) + 2000) : 0;
+    const useOnlineAnnual = !!annualHistory && (!baselineStatements || annualYear >= baselinePeriodMeta.latestYear);
+    const statements = useOnlineAnnual ? annualHistory.statements : (baselineStatements || annualHistory?.statements || null);
+    const statementMeta = useOnlineAnnual ? annualHistory.meta : (baselineMeta || annualHistory?.meta || null);
     const xMeta = liveFund.ok ? (liveFund.data?.meta?.[sym] || null) : null;
 
     // Merge announcements (live-events.json + embedded mcapitalData)
@@ -591,8 +628,8 @@
 
     const basisLabel = xMeta?.basis
       ? `${xMeta.basis} (NSE XBRL quarterly data)`
-      : annualHistory?.meta?.basis
-        ? `Annual ${annualHistory.meta.basis} (PhdSatyam/Phddata)`
+      : statementMeta?.source === 'PhdSatyam/Phddata' && statementMeta?.basis
+        ? `Annual ${statementMeta.basis} (PhdSatyam/Phddata)`
         : baselineStatements
           ? 'Basis not explicitly tagged in MCapital baseline (verify against filing)'
           : liveQ.length
