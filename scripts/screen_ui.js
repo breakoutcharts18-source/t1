@@ -114,7 +114,8 @@
   const defaultColumns=['symbol','close','rs','rsDelta','pivot','gap','salesGrowth','profitGrowth'];
   function selectedColumns(){
     const stored=read('columns');
-    return Array.isArray(stored)?columnDefs.map(x=>x.key).filter(k=>stored.includes(k)):defaultColumns.slice();
+    const valid=Array.isArray(stored)?columnDefs.map(x=>x.key).filter(k=>stored.includes(k)):defaultColumns.slice();
+    return valid.length?valid:defaultColumns.slice();
   }
   function saveCustomScreens(){const list=read('screens');return Array.isArray(list)?list.filter(x=>x&&typeof x.name==='string'&&x.rules):[];}
   function refreshCustomScreens(){
@@ -169,7 +170,7 @@
       write('columns',chosen);resultsTable();
     }));
     dialog.querySelectorAll('[data-screen-open]').forEach(row=>row.addEventListener('click',()=>{
-      const sym=row.dataset.screenOpen;dialog.close();BC.openStock(sym,{keepCtx:true,forceChart:true,targetRoute:'scan'});
+      const sym=row.dataset.screenOpen;dialog.close();window.BC?.openStock(sym,{keepCtx:true,forceChart:true,targetRoute:'scan'});
     }));
   }
   function loadCustomScreen(){
@@ -365,6 +366,11 @@
   $('scEdit').onclick=()=>settings(rules);
   $('scSave').onclick=save;
   $('scReview').onclick=()=>review();
+  $('scCustomSave').onclick=saveCustomScreen;
+  $('scCustomLoad').onclick=loadCustomScreen;
+  $('scResults').onclick=resultsTable;
+  $('scExport').onclick=exportCsv;
+  refreshCustomScreens();
   function capture(){
     if(mode!=='actual'||blocked()||document.hidden)return;
     const {latest,source,view}=current(),clock=S.clock(latest,Swing.session);
