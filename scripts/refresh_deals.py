@@ -88,7 +88,7 @@ def _bse_records(payload):
   if isinstance(value,list) and all(isinstance(x,dict) for x in value):return value
  return None
 
-def parse_bse_rows(records, kind, trade_date):
+def parse_bse_rows(records, kind, trade_date, floor=None, ceiling=None, require_date=False):
  """Normalize BSE JSON/HTML rows without confusing numeric BSE codes for NSE tickers."""
  out=[]
  for row in records:
@@ -106,7 +106,10 @@ def parse_bse_rows(records, kind, trade_date):
   side="buy" if side in ("buy","b","1") else "sell" if side in ("sell","s","2") else ""
   qty=_num(pick("Quantity","Quantity Traded","Qty","DEAL_QTY","QTY","QTY_TRADED"))
   price=_num(pick("Price","Trade Price","Weighted Average Price","Avg Price","DEAL_PRICE","AVG_PRICE","TRADE_PRICE"))
-  date=_date(pick("Date","Trade Date","Deal Date","DealDate","DEAL_DATE")) or trade_date
+  parsed_date=_date(pick("Date","Trade Date","Deal Date","DealDate","DEAL_DATE"))
+  if require_date and not parsed_date:continue
+  date=parsed_date or trade_date
+  if floor and date<floor or ceiling and date>ceiling:continue
   if not re.fullmatch(r"(?:[A-Z][A-Z0-9&_.-]{0,39}|BSE:[0-9]{1,12})",symbol) or not investor or not side or not qty or not price:continue
   item={"date":date,"symbol":symbol,"name":str(pick("Security Name","Company Name","Scrip Name","SCRIP_NAME","SC_NAME") or symbol).strip(),
    "investor":investor,"classification":"Unclassified disclosed client","side":side,
@@ -144,8 +147,8 @@ def fetch_bse_today():
  for kind in ("BULK","BLOCK"):
   try:
    records=_fetch_bse_api(kind,floor,ceiling)
-   parsed=parse_bse_rows(records,kind,ceiling)
-   if records and not parsed:raise ValueError("BSE API returned rows with an unrecognised schema")
+   parsed=parse_bse_rows(records,kind,ceiling,floor,ceiling,require_date=True)
+   if records and not parsed:raise ValueError("BSE API returned rows with an unrecognised schema or invalid date")
    rows.extend(parsed);verified+=1
   except Exception as exc:
    errors.append(kind+" API: "+type(exc).__name__+": "+str(exc)[:220])
@@ -193,6 +196,7 @@ def main(argv):
   bse_errors=[type(exc).__name__+": "+str(exc)[:220]]
  rows.extend(bse_rows)
  bse_status="verified" if bse_verified==2 else "partial" if bse_verified else "unavailable"
+ print(f"BSE deals: {len(bse_rows)} rows; {bse_verified}/2 sources verified; {bse_floor} to {ceiling}")
  for error in bse_errors:print("BSE source warning:",error)
  if not rows:raise SystemExit("No valid NSE or BSE deal rows; refusing to overwrite previous snapshot")
  bulk=sum(r["dealType"]=="BULK" for r in rows);block=len(rows)-bulk
