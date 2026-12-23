@@ -123,3 +123,47 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
   #bcCtxBar{left:0!important;right:0!important}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+
+/* Market Pulse: data-backed cards and explicit unavailable states */
+.t1-market-pulse{display:grid;gap:16px;margin:0 0 16px;padding:16px;background:var(--bc-surface)!important;border:1px solid var(--bc-line);border-radius:10px;color:var(--bc-ink)}
+.t1-market-pulse-head,.t1-market-section-title{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.t1-market-pulse-head h2{margin:2px 0 0;font-size:17px;letter-spacing:-.35px}
+.t1-market-asof,.t1-market-section-title span,.t1-market-muted,.t1-market-sources{font-size:11px;color:var(--bc-muted)}
+.t1-market-status{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;padding:14px;background:var(--bc-surface-2);border:1px solid var(--bc-line);border-radius:10px}
+.t1-market-status-main{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.t1-market-status-main>div{display:grid;gap:4px;min-width:0}
+.t1-market-status-main small,.t1-market-status-meta small,.t1-market-metric small,.t1-market-playbook small,.t1-forward-cards small{font-size:10px;color:var(--bc-muted);text-transform:uppercase;letter-spacing:.04em;font-weight:650}
+.t1-market-status-main strong{font-size:19px;line-height:1.2}
+.t1-market-status-main span:not(.t1-market-light){font-size:11px;color:var(--bc-muted);line-height:1.5}
+.t1-market-light{width:10px;height:10px;flex:0 0 10px;border-radius:50%;margin-top:5px;background:var(--bc-info);border:1px solid var(--bc-line-strong)}
+.t1-market-light.good{background:var(--bc-pos)}.t1-market-light.bad{background:var(--bc-neg)}.t1-market-light.warn{background:var(--bc-warn)}
+.t1-market-status-meta{display:grid;grid-template-columns:auto auto;align-content:center;gap:5px 12px;text-align:right}
+.t1-market-status-meta strong{font-size:12px;font-weight:650}
+.t1-market-range{display:grid;gap:8px}
+.t1-range-bands{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.t1-range-bands>div{min-height:34px;display:grid;place-items:center;background:var(--bc-surface-2);border:1px solid var(--bc-line);border-radius:6px}
+.t1-range-bands span{font-size:10px;color:var(--bc-muted);font-weight:650}
+.t1-market-muted{margin:0}
+.t1-market-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.t1-market-metric{min-width:0;display:grid;gap:5px;padding:12px;background:var(--bc-surface-2);border:1px solid var(--bc-line);border-radius:10px}
+.t1-market-metric strong{font-size:20px;line-height:1.2;letter-spacing:-.3px;overflow-wrap:anywhere}
+.t1-market-metric span{font-size:10px;color:var(--bc-muted)}
+.t1-market-playbook{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.t1-market-playbook>div{padding:12px;border:1px solid var(--bc-line);border-radius:10px;background:var(--bc-surface)}
+.t1-market-playbook p{margin:6px 0 0;font-size:12px;line-height:1.5;color:var(--bc-ink-2)}
+.t1-market-forward{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--bc-line)}
+.t1-forward-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.t1-forward-cards article{display:grid;gap:6px;padding:10px;background:var(--bc-surface-2);border:1px solid var(--bc-line);border-radius:8px}
+.t1-forward-cards strong{font-size:13px;color:var(--bc-muted)}
+.t1-market-warning{margin:0;padding:10px 12px;border:1px solid var(--bc-line);border-radius:8px;background:var(--bc-warn-bg);color:var(--bc-ink-2);font-size:11px;line-height:1.5}
+.t1-market-sources{padding-top:8px;border-top:1px solid var(--bc-line);overflow-wrap:anywhere}
+@media(max-width:760px){
+ .t1-market-pulse{padding:12px;gap:12px}
+ .t1-market-status{grid-template-columns:1fr}
+ .t1-market-status-meta{text-align:left;justify-content:start;grid-template-columns:auto auto}
+ .t1-market-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .t1-market-playbook{grid-template-columns:1fr}
+ .t1-forward-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .t1-market-pulse-head{align-items:flex-start;flex-direction:column}
+}
