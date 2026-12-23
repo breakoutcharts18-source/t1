@@ -10,7 +10,7 @@ ASSETS_JS = [
     'intelligence_engine.js',
     'today_desk.js',
     'sector_rotation.js',
-    'groups_suite.js',
+    'groups_suite.js',\n    'scan_engine.js',
     'swing_lab_view.js',
     'smart_tape_view.js',
     'brokers_view.js',
