@@ -7,8 +7,9 @@ BASE="https://www.nseindia.com"; API=BASE+"/api/historicalOR/bulk-block-short-de
 UA="Mozilla/5.0 (compatible; T1InstitutionalResearch/1.0)"
 SOURCE="https://www.nseindia.com/report-detail/display-bulk-and-block-deals"
 BSE_SOURCE="https://www.bseindia.com/markets/equity/EQReports/BulknBlockDeals.aspx"
+BSE_API="https://api.bseindia.com/BseIndiaAPI/api/BulkDealData_ng/w"
 def _date(raw):
- for fmt in ("%d-%b-%Y","%d-%B-%Y","%d-%m-%Y","%Y-%m-%d"):
+ for fmt in ("%d-%b-%Y","%d-%B-%Y","%d-%m-%Y","%d/%m/%Y","%Y-%m-%d"):
   try:return dt.datetime.strptime(str(raw or "").strip(),fmt).date().isoformat()
   except ValueError:pass
  return ""
@@ -72,46 +73,105 @@ def fetch_nse_via_nselib():
 def _key(s):
  return re.sub(r"[^a-z0-9]+","",str(s).lower())
 
-def parse_bse_rows(records, kind, trade_date):
- """Normalize the public BSE daily bulk/block table; reject ambiguous schemas."""
+def _bse_records(payload):
+ """Extract a row table from documented/observed BSE JSON envelopes."""
+ if isinstance(payload,list):
+  return payload if all(isinstance(x,dict) for x in payload) else None
+ if not isinstance(payload,dict):return None
+ for key in ("Table","Table1","data","Data","records","Records","result","Result","deals","Deals"):
+  value=payload.get(key)
+  if isinstance(value,list) and all(isinstance(x,dict) for x in value):return value
+  if isinstance(value,dict):
+   nested=_bse_records(value)
+   if nested is not None:return nested
+ return None
+
+def parse_bse_rows(records, kind, trade_date, floor=None, ceiling=None, require_date=False):
+ """Normalize BSE JSON/HTML rows without confusing numeric BSE codes for NSE tickers."""
  out=[]
  for row in records:
+  if not isinstance(row,dict):continue
   cols={_key(k):v for k,v in row.items()}
   def pick(*names):
    for n in names:
     if _key(n) in cols:return cols[_key(n)]
    return None
-  symbol=str(pick("Security Id","Scrip ID","NSE Symbol","Symbol") or "").strip().upper()
-  investor=str(pick("Client Name","Client","Client / Member Name","Name of Client") or "").strip()
-  side=str(pick("Buy/Sell","Buy Sell","Transaction Type","Buy/Sell Type") or "").strip().lower()
-  side="buy" if side in ("buy","b") else "sell" if side in ("sell","s") else ""
-  qty=_num(pick("Quantity","Quantity Traded","Qty"))
-  price=_num(pick("Price","Trade Price","Weighted Average Price","Avg Price"))
-  if not re.fullmatch(r"(?=.*[A-Z])[A-Z0-9][A-Z0-9&_.-]{0,39}",symbol) or not investor or not side or not qty or not price:continue
-  out.append({"date":trade_date,"symbol":symbol,"name":str(pick("Security Name","Company Name") or symbol).strip(),
+  raw_symbol=str(pick("Security Id","Scrip ID","NSE Symbol","Symbol","Scrip Code","ScripCode","Security Code","SCRIP_CD","SC_CODE") or "").strip().upper()
+  code=str(pick("Scrip Code","ScripCode","Security Code","SCRIP_CD","SC_CODE") or "").strip()
+  symbol=("BSE:"+raw_symbol if raw_symbol.isdigit() else raw_symbol)
+  investor=str(pick("Client Name","Client","Client / Member Name","Name of Client","CLIENT_NAME","ClientName") or "").strip()
+  side=str(pick("Buy/Sell","Buy Sell","Transaction Type","Buy/Sell Type","BuySell","BUY_SELL","B/S") or "").strip().lower()
+  side="buy" if side in ("buy","b","1") else "sell" if side in ("sell","s","2") else ""
+  qty=_num(pick("Quantity","Quantity Traded","Qty","DEAL_QTY","QTY","QTY_TRADED"))
+  price=_num(pick("Price","Trade Price","Weighted Average Price","Avg Price","DEAL_PRICE","AVG_PRICE","TRADE_PRICE"))
+  parsed_date=_date(pick("Date","Trade Date","Deal Date","DealDate","DEAL_DATE"))
+  if require_date and not parsed_date:continue
+  date=parsed_date or trade_date
+  if floor and date<floor or ceiling and date>ceiling:continue
+  if not re.fullmatch(r"(?:[A-Z][A-Z0-9&_.-]{0,39}|BSE:[0-9]{1,12})",symbol) or not investor or not side or not qty or not price:continue
+  item={"date":date,"symbol":symbol,"name":str(pick("Security Name","Company Name","Scrip Name","SCRIP_NAME","SC_NAME") or symbol).strip(),
    "investor":investor,"classification":"Unclassified disclosed client","side":side,
    "quantity":int(qty),"price":price,"valueCr":round(qty*price/10000000,6),
-   "exchange":"BSE","dealType":kind})
+   "exchange":"BSE","dealType":kind}
+  if code:item["bseScripCode"]=code
+  out.append(item)
  return out
 
+def _fetch_bse_api(kind, floor, ceiling):
+ """Fetch official BSE bulk/block JSON with an exchange-origin session."""
+ jar=http.cookiejar.CookieJar()
+ opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+ headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+  "Accept":"application/json, text/plain, */*","Origin":"https://www.bseindia.com",
+  "Referer":BSE_SOURCE}
+ warm=urllib.request.Request("https://www.bseindia.com/",headers=headers)
+ with opener.open(warm,timeout=25) as response:response.read(1024)
+ query=urllib.parse.urlencode({"DealType":"1" if kind=="BULK" else "2","sc_code":"",
+  "FDate":dt.date.fromisoformat(floor).strftime("%d/%m/%Y"),
+  "TDate":dt.date.fromisoformat(ceiling).strftime("%d/%m/%Y")})
+ request=urllib.request.Request(BSE_API+"?"+query,headers=headers)
+ with opener.open(request,timeout=35) as response:raw=response.read(16000001)
+ if len(raw)>16000000:raise ValueError("BSE deal response exceeds 16MB")
+ payload=json.loads(raw.decode("utf-8-sig","replace"))
+ records=_bse_records(payload)
+ if records is None:raise ValueError("Unexpected BSE API response schema: "+str(list(payload)[:12] if isinstance(payload,dict) else type(payload).__name__))
+ return records
+
 def fetch_bse_today():
- """Use the open-source bseindia wrapper for BSE's published daily tables."""
- import importlib
- importlib.import_module("bseindia")
- equity=importlib.import_module("bseindia.equity")
- today=dt.date.today().isoformat()
- rows=[]
- errors=[]
- for fn,kind in ((equity.bulk_deal_as_on_today,"BULK"),(equity.block_deal_as_on_today,"BLOCK")):
+ """Use the official BSE API for a rolling seven-day bulk/block window."""
+ today=dt.date.today()
+ floor=(today-dt.timedelta(days=7)).isoformat();ceiling=today.isoformat()
+ rows=[];errors=[];verified=0
+ for kind in ("BULK","BLOCK"):
   try:
-   frame=fn()
-   records=frame.to_dict(orient="records") if hasattr(frame,"to_dict") else []
-   parsed=parse_bse_rows(records,kind,today)
-   if records and not parsed: errors.append(kind+": unexpected BSE columns or invalid rows")
-   rows.extend(parsed)
+   records=_fetch_bse_api(kind,floor,ceiling)
+   parsed=parse_bse_rows(records,kind,ceiling,floor,ceiling,require_date=True)
+   if records and not parsed:raise ValueError("BSE API returned rows with an unrecognised schema or invalid date")
+   rows.extend(parsed);verified+=1
   except Exception as exc:
-   errors.append(kind+": "+type(exc).__name__+": "+str(exc)[:240])
- return today,rows,errors
+   errors.append(kind+" API: "+type(exc).__name__+": "+str(exc)[:220])
+ # Last-resort public HTML adapter. It is only used for API failures and never
+ # overwrites validated API rows. Keep errors visible if the fallback also fails.
+ if verified<2:
+  try:
+   import importlib
+   importlib.import_module("bseindia")
+   equity=importlib.import_module("bseindia.equity")
+   funcs={"BULK":equity.bulk_deal_as_on_today,"BLOCK":equity.block_deal_as_on_today}
+   for kind in ("BULK","BLOCK"):
+    if any(e.startswith(kind+" API:") for e in errors):
+     try:
+      frame=funcs[kind]()
+      records=frame.to_dict(orient="records") if hasattr(frame,"to_dict") else []
+      parsed=parse_bse_rows(records,kind,ceiling)
+      if records and not parsed:raise ValueError("BSE HTML table schema not recognised")
+      rows.extend(parsed);verified+=1
+      errors=[e for e in errors if not e.startswith(kind+" API:")]
+     except Exception as exc:
+      errors.append(kind+" HTML fallback: "+type(exc).__name__+": "+str(exc)[:180])
+  except Exception as exc:
+   errors.append("HTML adapter import: "+type(exc).__name__+": "+str(exc)[:180])
+ return ceiling,floor,rows,errors,verified
 
 def main(argv):
  out=Path(argv[1] if len(argv)>1 else "_site/data")
@@ -127,19 +187,22 @@ def main(argv):
    nse_status="verified_via_nselib"
   except Exception as lib_exc:
    nse_status="unavailable";nse_errors.append("nselib fallback: "+type(lib_exc).__name__)
- bse_rows=[];bse_errors=["bseindia package unavailable"]
+ bse_rows=[];bse_errors=["BSE API not attempted"];bse_floor=(today-dt.timedelta(days=7)).isoformat();bse_verified=0
  try:
-  ceiling,bse_rows,bse_errors=fetch_bse_today()
+  ceiling,bse_floor,bse_rows,bse_errors,bse_verified=fetch_bse_today()
  except Exception as exc:
-  bse_errors=[type(exc).__name__]
+  bse_errors=[type(exc).__name__+": "+str(exc)[:220]]
  rows.extend(bse_rows)
+ bse_status="verified" if bse_verified==2 else "partial" if bse_verified else "unavailable"
+ print(f"BSE deals: {len(bse_rows)} rows; {bse_verified}/2 sources verified; {bse_floor} to {ceiling}")
+ for error in bse_errors:print("BSE source warning:",error)
  if not rows:raise SystemExit("No valid NSE or BSE deal rows; refusing to overwrite previous snapshot")
  bulk=sum(r["dealType"]=="BULK" for r in rows);block=len(rows)-bulk
  payload={"schema":3,"checked_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"window_start":floor,"window_end":ceiling,
   "count":len(rows),"bulk_count":bulk,"block_count":block,
   "sources":{"NSE":{"status":nse_status,"url":SOURCE,"coverage":"rolling 366-day historical CSV" if nse_status.startswith("verified") else None,"rows":sum(r["exchange"]=="NSE" for r in rows),"errors":nse_errors},
-   "BSE":{"status":"verified" if bse_rows else "unavailable","url":BSE_SOURCE,"coverage":"current-day published bulk/block tables only" if bse_rows else None,
-    "rows":len(bse_rows),"errors":bse_errors}},
+   "BSE":{"status":bse_status,"url":BSE_SOURCE,"coverage":"official BSE bulk/block API, rolling 7-calendar-day window" if bse_verified else None,
+    "rows":len(bse_rows),"errors":bse_errors,"api":"https://api.bseindia.com/BseIndiaAPI/api/BulkDealData_ng/w","window_start":bse_floor,"window_end":ceiling}},
   "classification":"Disclosed clients are not automatically FII or DII.","rows":rows}
  out.mkdir(parents=True,exist_ok=True);tmp=out/"live-deals.json.tmp"
  tmp.write_text(json.dumps(payload,separators=(",",":"),ensure_ascii=False),encoding="utf-8");tmp.replace(out/"live-deals.json")
