@@ -22,11 +22,10 @@ class AdjustEodTests(unittest.TestCase):
     def test_conflicting_duplicate_action_factors_are_unresolved(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10]]}}
         events=[
-            {"symbol":"ABC","subject":"Bonus 1:1","exDate":"2026-01-02"},
-            {"symbol":"ABC","subject":"Bonus 1:1","exDate":"2026-01-02","faceVal":"different"},
+            {"symbol":"ABC","subject":"Dividend 5%","exDate":"2026-01-02","faceVal":"10"},
+            {"symbol":"ABC","subject":"Dividend 5%","exDate":"2026-01-02","faceVal":"20"},
         ]
-        # Same source event with inconsistent parsed factors is not applied.
-        events[1]["subject"]="Bonus 2:1"
+        # Same source event with inconsistent parsed dividend amounts is not applied.
         out=mod.adjust(raw,events)
         self.assertFalse(out["adjusted"])
         self.assertEqual(out["adjustment_provenance"]["duplicate_conflicts"],1)
