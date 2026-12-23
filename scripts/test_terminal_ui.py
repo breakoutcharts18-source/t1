@@ -314,6 +314,8 @@ smoke = r"""
      window.fetch=originalFetch;
      if(innerWidth>1000){
        check($('t1RightResize')&&$('t1RightClose')&&$('t1RightOpen'),'Desktop research controls missing');
+       const ws=document.querySelector('.workspace');
+       if(ws.classList.contains('t1-right-collapsed')||ws.classList.contains('bc-hide-right'))click('t1RightOpen');
        const rightPanel=document.querySelector('.panel.right'),resizeHandle=$('t1RightResize');
        const beforeWidth=rightPanel.getBoundingClientRect().width,beforeCols=getComputedStyle(document.querySelector('.workspace')).gridTemplateColumns,handleX=resizeHandle.getBoundingClientRect().left+4;
        resizeHandle.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1,clientX:handleX}));
