@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 
 import requests
 
@@ -29,6 +29,42 @@ HEADERS = {
     "Referer": "https://www.nseindia.com/all-reports",
 }
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{10}$")
+ALLOWED_NSE_HOSTS = {
+    "nsearchives.nseindia.com", "archives.nseindia.com", "www.nseindia.com",
+    "nsearchives.nseindia.in", "archives.nseindia.in", "www.nseindia.in",
+}
+
+
+def _safe_nse_response_url(url: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+        return (parsed.scheme == "https" and parsed.hostname in ALLOWED_NSE_HOSTS
+                and not parsed.username and not parsed.password
+                and parsed.port in (None, 443))
+    except (TypeError, ValueError):
+        return False
+
+
+def _get_nse_response(session: requests.Session, url: str, timeout: int):
+    if not _safe_nse_response_url(url):
+        raise ValueError("NSE request URL is not allow-listed")
+    current = url
+    for _ in range(4):
+        response = session.get(current, timeout=timeout, allow_redirects=False)
+        if response.status_code in (301, 302, 303, 307, 308):
+            location = response.headers.get("Location")
+            if not location:
+                raise ValueError("NSE redirect has no Location header")
+            next_url = urljoin(current, location)
+            if not _safe_nse_response_url(next_url):
+                raise ValueError("NSE redirect target is not allow-listed")
+            current = next_url
+            continue
+        if not _safe_nse_response_url(response.url):
+            raise ValueError("NSE response URL is not allow-listed")
+        response.raise_for_status()
+        return response
+    raise ValueError("Too many NSE redirects")
 
 
 def parse_date(value: str) -> str:
@@ -211,8 +247,8 @@ def download_security_master(expected_date: str, session: requests.Session | Non
         try:
             # Establish the NSE website session before calling its report API.
             if attempt == 0:
-                s.get("https://www.nseindia.com/all-reports", timeout=25)
-            response = s.get(API_URL, timeout=25)
+                _get_nse_response(s, "https://www.nseindia.com/all-reports", 25)
+            response = _get_nse_response(s, API_URL, 25)
             if response.status_code in (401, 403):
                 s.get("https://www.nseindia.com/all-reports", timeout=25)
                 response = s.get(API_URL, timeout=25)
@@ -223,7 +259,7 @@ def download_security_master(expected_date: str, session: requests.Session | Non
             if not filename.startswith("NSE_CM_security_") or "/" in filename or "\\" in filename:
                 raise ValueError("Invalid NSE security-master filename")
             url = security_master_download_url(str(report.get("filePath") or ""), filename)
-            file_response = s.get(url, timeout=40)
+            file_response = _get_nse_response(s, url, 40)
             file_response.raise_for_status()
             compressed = file_response.content
             raw = gzip.decompress(compressed) if compressed[:2] == b"\x1f\x8b" else compressed
@@ -238,6 +274,7 @@ def download_security_master(expected_date: str, session: requests.Session | Non
                 "sha256": hashlib.sha256(compressed).hexdigest(),
                 "fileSize": len(compressed),
                 "securityCount": len(rows),
+                "source_terms_status": "not_assessed",
             }
             return rows, metadata
         except Exception as exc:  # retry NSE's occasionally delayed report publication
