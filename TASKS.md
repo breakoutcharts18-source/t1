@@ -131,8 +131,8 @@ Implementation and blockers documented in `docs/PHASE-2-MARKET-AUDIT.md`.
 |---|---|---|---|
 | R1 | Display source and as-of date for every data item. | TODO | |
 | R2 | Label missing values “Not available”; never present sample data as real. | TODO | |
-| R3 | Verify NSE/BSE/provider terms and permitted use before ingestion or redistribution. | TODO | |
-| R4 | Mark unavailable/free-but-unlicensed data BLOCKED and present user-approved options. | TODO | |
+| R3 | Verify NSE/BSE/provider terms and permitted use before ingestion or redistribution. | BLOCKED | NSE MCP page says informational use only, not commercial; linked Terms of Use restrict storing, aggregating, displaying and redistributing site data without prior written permission. Public Pages ingestion is therefore blocked pending written NSE permission/licence. Full assessment: `docs/NSE-MCP-SOURCE-ASSESSMENT.md`. |
+| R4 | Mark unavailable/free-but-unlicensed data BLOCKED and present user-approved options. | DONE | NSE MCP ingestion/public redistribution marked BLOCKED; safe interactive personal-research use and written-licence path documented in `docs/NSE-MCP-SOURCE-ASSESSMENT.md`. |
 | R5 | Preserve existing saved notes, watchlists, journal entries, portfolios and screens across migration. | TODO | |
 | R6 | Keep work on a non-production branch; deploy only after explicit user approval. | TODO | |
 
