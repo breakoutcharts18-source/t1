@@ -199,12 +199,16 @@
       const annPnl = b.statements?.['Annual profit & loss'];
       const annBs = b.statements?.['Balance sheet'];
       const annRatios = b.statements?.['Ratios'];
-      const debtSeries = annBs ? extractSeries(annBs, 'Borrowings') : { labels: [], values: [] };
+      const debtCurrent = annBs ? extractSeries(annBs, 'Current borrowings') : { labels: [], values: [] };
+      const debtLong = annBs ? extractSeries(annBs, 'Non-current borrowings') : { labels: [], values: [] };
+      const debtSeries = debtCurrent.labels.length && debtCurrent.labels.join('|') === debtLong.labels.join('|')
+        ? { labels: debtCurrent.labels, values: debtCurrent.values.map((v,i)=>Number.isFinite(v)&&Number.isFinite(debtLong.values[i])?v+debtLong.values[i]:NaN) }
+        : (annBs ? extractSeries(annBs, 'Borrowings') : { labels: [], values: [] });
       const roceSeries = annRatios ? extractSeries(annRatios, 'ROCE %') : { labels: [], values: [] };
       const debtChart = !b.isFinancial && debtSeries.labels.length >= 2 ? SVG.lineChart({
-        title: 'Annual Borrowings / Debt (₹ Cr)',
+        title: 'Annual Total Borrowings (current + non-current, ₹ Cr)',
         labels: debtSeries.labels,
-        series: [{ label: 'Borrowings', values: debtSeries.values, color: 'var(--down)' }],
+        series: [{ label: 'Total borrowings', values: debtSeries.values, color: 'var(--down)' }],
         unit: ' cr',
       }) : '';
       const roceChart = !b.isFinancial && roceSeries.labels.length >= 2 ? SVG.lineChart({
@@ -301,7 +305,7 @@
         ['Ratios', 'Historical Ratios'],
       ];
       const meta = b.statementMeta;
-      const sourceNote = meta ? `<p class="card-meta">Source: ${esc(meta.sourceLabel || meta.source)} · ${esc(meta.basis)} · ${esc(meta.yearCount)} unflagged years · ${esc(meta.flaggedYears)} flagged years excluded. ${esc(meta.qualityNote || '')} <a href="${esc(meta.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open dataset ↗</a> · <a href="${esc(meta.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licence ↗</a></p>` : '';
+      const sourceNote = meta ? `<p class="card-meta">Source: ${esc(meta.sourceLabel || meta.source)} · ${esc(meta.basis)} · ${esc(meta.yearCount)} unflagged years · ${esc(meta.flaggedYears)} flagged years excluded. ${esc(meta.qualityNote || '')} ${meta.sourceUrl ? `<a href="${esc(meta.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open dataset ↗</a>` : ''} ${meta.licenseUrl ? `· <a href="${esc(meta.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licence ↗</a>` : ''}</p>` : '';
       body.innerHTML = `${sourceNote}<div class="stack">${sections.map(([k, title]) => {
         const html = statementTable(b.statements[k]);
         return html ? `<div class="card"><div class="card-head"><h2 class="card-title">${esc(title)}</h2><span class="card-meta">${esc(meta?.latestFY || 'Available periods')} · ${esc(meta?.basis || 'Basis not tagged')}</span></div>${html}</div>` : '';
