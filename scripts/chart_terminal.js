@@ -259,6 +259,11 @@
     }
     $('t1RightClose')?.addEventListener('click',close);
     $('t1RightOpen')?.addEventListener('click',open);
+    // Delegated fallback keeps the panel controls reliable if a research-tab render replaces their nodes.
+    document.addEventListener('click',event=>{
+      if(event.target.closest?.('#t1RightClose')) close();
+      else if(event.target.closest?.('#t1RightOpen')) open();
+    },true);
     window.addEventListener('resize',()=>{if(innerWidth>760)workspace.removeAttribute('data-mobile');else if(!workspace.dataset.mobile)workspace.dataset.mobile='chart';});
     if(innerWidth>760)workspace.removeAttribute('data-mobile');
     new MutationObserver(()=>{
