@@ -441,7 +441,7 @@
         </div>
 
         <div class="card">
-          <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; AI Analysis</h2></div>
+          <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; Published AI Summaries</h2></div>
           ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 6).map(c => {
             const ai = null; // This app consumes published provider notes; it does not generate them.
             const pdf = Data.safeExternalUrl(c.pdf);
