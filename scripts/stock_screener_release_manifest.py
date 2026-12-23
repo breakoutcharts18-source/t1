@@ -16,7 +16,7 @@ from pathlib import Path
 SCHEMA = "t1-stock-screener-upstream-v1"
 REPOSITORY = "xang1234/stock-screener"
 RELEASE_TAG = "daily-price-data"
-ASSET_RE = re.compile(r"^daily-price-in-(\\d{8})\\.json\\.gz$")
+ASSET_RE = re.compile(r"^daily-price-in-([0-9]{8})[.]json[.]gz$")
 
 
 def build_manifest(release: dict, *, checked_at: str | None = None) -> dict:
