@@ -25,6 +25,140 @@
 
   const cache = new Map();
   const inflight = new Map();
+  const annualCache = new Map();
+  const annualInflight = new Map();
+
+  const ANNUAL_FIELDS = {
+    'Annual profit & loss': [
+      ['Revenue from operations', ['revenue_from_operations','revenue']],
+      ['Gross sales', ['gross_sales']], ['Excise duty', ['excise_duty']],
+      ['Other income', ['other_income']], ['Total income', ['total_income']],
+      ['Cost of materials', ['cost_of_materials']],
+      ['Purchases of stock-in-trade', ['purchases_stock_in_trade']],
+      ['Changes in inventories', ['changes_in_inventories']],
+      ['Employee benefit expense', ['employee_benefit_expense']],
+      ['Other expenses', ['other_expenses']], ['Total expenses', ['total_expenses']],
+      ['Depreciation & amortisation', ['depreciation_amortisation']],
+      ['Finance costs', ['finance_costs']],
+      ['Profit before exceptional items & tax', ['profit_before_exceptional_and_tax']],
+      ['Exceptional items', ['exceptional_items']], ['Profit before tax', ['profit_before_tax','pbt']],
+      ['Current tax', ['current_tax']], ['Deferred tax', ['deferred_tax']],
+      ['Profit for the year', ['profit_for_year','profit']],
+      ['PAT attributable to owners', ['pat_attributable_owners']],
+      ['PAT attributable to non-controlling interest', ['pat_attributable_nci']],
+      ['Basic EPS', ['eps_basic','eps']], ['Diluted EPS', ['eps_diluted']],
+    ],
+    'Balance sheet': [
+      ['Property, plant & equipment', ['property_plant_equipment']],
+      ['Capital work-in-progress', ['capital_wip']], ['Other intangibles', ['other_intangibles']],
+      ['Goodwill', ['goodwill']], ['Non-current investments', ['non_current_investments']],
+      ['Current investments', ['current_investments']], ['Inventories', ['inventories']],
+      ['Trade receivables', ['trade_receivables']], ['Cash & cash equivalents', ['cash_and_equivalents']],
+      ['Total current assets', ['total_current_assets']], ['Total non-current assets', ['total_non_current_assets']],
+      ['Total assets', ['total_assets','assets']], ['Equity share capital', ['equity_share_capital']],
+      ['Other equity', ['other_equity']], ['Total equity', ['total_equity','equity']],
+      ['Non-controlling interest', ['non_controlling_interest']],
+      ['Non-current borrowings', ['non_current_borrowings']], ['Current borrowings', ['current_borrowings']],
+      ['Trade payables', ['trade_payables']], ['Total current liabilities', ['total_current_liabilities']],
+      ['Total non-current liabilities', ['total_non_current_liabilities']],
+      ['Deferred tax liabilities', ['deferred_tax_liabilities']],
+      ['Total equity & liabilities', ['total_equity_and_liabilities']],
+    ],
+    'Cash flow': [
+      ['Cash generated from operations', ['cash_generated_from_operations']],
+      ['Cash flow from operations', ['cfo']], ['Cash flow from investing', ['cfi']],
+      ['Cash flow from financing', ['cff']], ['Net change in cash', ['net_change_in_cash']],
+      ['Capital expenditure', ['capex']], ['Dividends paid', ['dividends_paid']],
+      ['Interest paid', ['interest_paid']], ['Income tax paid', ['income_tax_paid']],
+      ['Proceeds from borrowings', ['proceeds_borrowings']],
+      ['Repayment of borrowings', ['repayment_borrowings']],
+    ],
+  };
+
+  function normalizePhdAnnual(payload, symbol) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym || payload?.s !== sym || !Array.isArray(payload.years) ||
+        !payload.years.length || payload.years.length > 30 ||
+        !payload.years.every(y => Number.isInteger(y) && y >= 1900 && y <= 2100) ||
+        new Set(payload.years).size !== payload.years.length || !payload.b) return null;
+    const years = payload.years.slice();
+    const candidates = [];
+    for (const basis of ['consolidated','standalone']) {
+      const section = payload.b[basis];
+      if (!section || typeof section !== 'object') continue;
+      const flagged = new Set(Array.isArray(section.o) ? section.o.filter(Number.isInteger) : []);
+      const statements = {};
+      let latestYear = 0;
+      let availableYearCount = 0;
+      for (const [group, fields] of Object.entries(ANNUAL_FIELDS)) {
+        const rows = {};
+        for (const [label, keys] of fields) {
+          let values = null;
+          for (const key of keys) {
+            const candidate = section.x?.[key] ?? section.k?.[key];
+            if (Array.isArray(candidate) && candidate.length === years.length) {
+              values = candidate;
+              break;
+            }
+          }
+          if (!values) continue;
+          const columns = {};
+          for (let i=0;i<years.length;i++) {
+            const year = years[i];
+            if (flagged.has(year)) continue;
+            const value = values[i];
+            columns[`FY${String(year-1).slice(-2)}-${String(year).slice(-2)}`] =
+              typeof value === 'number' && Number.isFinite(value) ? value : null;
+            if (typeof value === 'number' && Number.isFinite(value)) latestYear = Math.max(latestYear,year);
+          }
+          if (Object.values(columns).some(Number.isFinite)) rows[label] = columns;
+        }
+        if (Object.keys(rows).length) statements[group] = rows;
+      }
+      if (latestYear && Object.keys(statements).length) {
+        availableYearCount = years.filter(y => !flagged.has(y) && y <= latestYear).length;
+        candidates.push({basis,statements,latestYear,availableYearCount,flaggedYears:flagged.size});
+      }
+    }
+    candidates.sort((a,b)=>b.latestYear-a.latestYear || Number(b.basis==='consolidated')-Number(a.basis==='consolidated'));
+    const chosen = candidates[0];
+    if (!chosen) return null;
+    return {
+      statements: chosen.statements,
+      meta: {
+        source: 'PhdSatyam/Phddata',
+        sourceLabel: 'PhdSatyam/Phddata · CC BY 4.0',
+        sourceUrl: `https://github.com/PhdSatyam/Phddata/blob/main/data/f/${encodeURIComponent(sym)}.json`,
+        license: 'CC BY 4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+        basis: chosen.basis,
+        latestFY: `FY${String(chosen.latestYear-1).slice(-2)}-${String(chosen.latestYear).slice(-2)}`,
+        yearCount: chosen.availableYearCount,
+        flaggedYears: chosen.flaggedYears,
+        qualityNote: 'Provider flags approximately 7% of company-years; older bank statements and unit scaling need extra care. Verify material values against issuer annual reports.',
+      },
+    };
+  }
+
+  async function loadPhdAnnual(symbol) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym) return null;
+    if (annualCache.has(sym)) return annualCache.get(sym);
+    if (annualInflight.has(sym)) return annualInflight.get(sym);
+    const pending = (async () => {
+      try {
+        const url = `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`;
+        const response = await fetch(url, {cache:'no-cache',credentials:'omit',signal:AbortSignal.timeout(12000)});
+        if (!response.ok) return null;
+        return normalizePhdAnnual(await response.json(),sym);
+      } catch { return null; }
+      finally { annualInflight.delete(sym); }
+    })();
+    annualInflight.set(sym,pending);
+    const result = await pending;
+    annualCache.set(sym,result);
+    return result;
+  }
 
   function extractAsOf(id, data) {
     if (!data || typeof data !== 'object') return '';
@@ -337,12 +471,13 @@
 
   async function getCompanyBundle(symbol) {
     const sym = String(symbol || '').trim().toUpperCase();
-    const [taxFeed, base, liveFund, liveEv, concallFeed] = await Promise.all([
+    const [taxFeed, base, liveFund, liveEv, concallFeed, annualHistory] = await Promise.all([
       fetchFeed('taxonomy'),
       loadEmbeddedBaseline(),
       fetchFeed('liveFundamentals'),
       fetchFeed('liveEvents'),
       fetchFeed('concalls'),
+      loadPhdAnnual(sym),
     ]);
 
     let sector = '', group = '', subIndustry = '';
@@ -377,7 +512,9 @@
 
     const pledgeRow = liveFund.ok ? (liveFund.data?.pledge?.[sym] || null) : null;
     const peHistory = Array.isArray(mc.p?.[sym]) ? mc.p[sym] : [];
-    const statements = mc.s?.[sym] || null;
+    const baselineStatements = mc.s?.[sym] || null;
+    const statements = annualHistory?.statements || baselineStatements;
+    const statementMeta = annualHistory?.meta || (baselineStatements ? {source:'MCapital embedded baseline',sourceLabel:'MCapital embedded baseline',basis:'Not explicitly tagged',latestFY:'Not available',license:'Provider terms not independently verified'} : null);
     const xMeta = liveFund.ok ? (liveFund.data?.meta?.[sym] || null) : null;
 
     // Merge announcements (live-events.json + embedded mcapitalData)
@@ -492,6 +629,7 @@
       pledgeRow,
       peHistory,
       statements,
+      statementMeta,
       announcements: anns,
       concalls,
       peers: peers.slice(0, 15),
@@ -510,6 +648,7 @@
     safeExternalUrl,
     loadEmbeddedBaseline,
     isFinancialCompany,
+    normalizePhdAnnual,
     getCompanyBundle,
   };
 })();
