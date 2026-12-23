@@ -2,7 +2,7 @@
  * Full native canvas candlestick chart + volume, 1D/1W/1M, 3M/6M/1Y/All, zoom/pan/reset,
  * SMA 20/50/200, RS line, base/pivot, drawing tools, candle replay, technical stats row,
  * and open/close resizable right panel (bottom sheet on mobile) with Financials, Business,
- * Trade Plan (saved to breakouts-research-v1), and AI Concall tabs.
+ * Trade Plan (saved to breakouts-research-v1), and published concall summary links.
  */
 (() => {
   'use strict';
@@ -157,7 +157,7 @@
               <div class="card-meta" style="margin-top:8px">Scroll: zoom · Drag: pan · Drawings saved per symbol in <code>breakouts-chart-v2</code></div>
             ` : renderEmpty(
               `No local OHLCV bars for ${sym}`,
-              'Import a breakouts-eod-v1 JSON file in Settings → Backup (or sync real history in v1 terminal). Fundamentals, Business, Trade Plan, and AI Concall in the right panel work immediately.',
+              'Import a breakouts-eod-v1 JSON file in Settings → Backup (or sync real history in v1 terminal). Fundamentals, Business, Trade Plan, and published concall links in the right panel work immediately.',
               `<a class="btn btn-sm btn-primary" href="#/settings/backup">Import EOD backup</a>
                <a class="btn btn-sm" href="./index.html">Open v1 to sync</a>`
             )}
@@ -173,7 +173,7 @@
             <button type="button" class="btn btn-sm" id="chPanelClose" style="height:28px">Close</button>
           </div>
           <div class="panel-tabs" role="tablist" aria-label="Research panel tabs">
-            ${[['financials', 'Financials'], ['business', 'Business'], ['plan', 'Trade Plan'], ['concall', 'AI Concall']].map(([k, l]) =>
+            ${[['financials', 'Financials'], ['business', 'Business'], ['plan', 'Trade Plan'], ['concall', 'Concall Summaries']].map(([k, l]) =>
               `<button type="button" class="panel-tab" role="tab" data-ptab="${k}" aria-selected="${ui.panelTab === k}">${l}</button>`
             ).join('')}
           </div>
@@ -428,7 +428,7 @@
       return;
     }
 
-    // AI Concall tab (I5: No transcript => "Not available", never summarize from memory)
+    // Published concall summaries: external GitHub links only; T1 does not generate them.
     const calls = b.concalls || [];
     if (!calls.length) {
       body.innerHTML = renderEmpty(
