@@ -75,8 +75,10 @@ def merge_history(previous: dict[str, Any] | None, current: dict[str, Any], chec
                 continue
     by_date[current["date"]] = current
     rows = sorted(by_date.values(), key=lambda x: x["date"], reverse=True)[:500]
+    latest = rows[0]["date"] if rows else None
+    status = "available" if latest and current["date"] >= latest else "stale"
     return {"schema":"t1-fii-dii-daily-v1","checked_at_utc":checked,
-            "latest_date":rows[0]["date"] if rows else None,"status":"available",
+            "latest_date":latest,"status":status,
             "source":"NSE cash-market FII/FPI and DII activity via nselib",
             "count":len(rows),"rows":rows}
 
