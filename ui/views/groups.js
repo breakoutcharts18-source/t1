@@ -25,7 +25,7 @@
       <div class="page-head">
         <div>
           <h1 class="page-title">Groups</h1>
-          <p class="page-subtitle">Industry fundamentals, NSE sector/group taxonomy, and relative-strength rotation.</p>
+          <p class="page-subtitle">Industry taxonomy, relative-strength rotation, and a searchable multi-horizon market-cap Matrix.</p>
         </div>
       </div>
       <div class="subtabs" role="tablist" aria-label="Group views">
