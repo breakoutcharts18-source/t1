@@ -1,0 +1,10 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const css=fs.readFileSync('scripts/upgrade.css','utf8');
+const groups=fs.readFileSync('scripts/groups_suite.js','utf8');
+const alerts=fs.readFileSync('scripts/alerts_briefing.js','utf8');
+for(const selector of ['.ss-table-layout','.ss-movers-pair','.ss-rank-tbl','.bc-heatmap','.bc-tile','.bc-kpis','.bc-event','.bc-note','@media(max-width:760px)']) assert(css.includes(selector),selector);
+for(const marker of ['Market Health &amp; Exposure','India Stock Scanner','ss-rank-tbl']) assert(groups.includes(marker),marker);
+for(const marker of ['Daily Digest','renderAlertsDesk','bc-kpis','bc-event']) assert(alerts.includes(marker),marker);
+console.log('Minimal Markets, Groups/RRG/Matrix and Alerts UI regression checks passed.');
