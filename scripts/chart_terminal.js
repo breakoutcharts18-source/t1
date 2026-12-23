@@ -62,8 +62,8 @@
     const row=metricRow();
     const sector=$('t1ChartSector');
     if(sector){
-      const source=row?.industry||$('rightSub')?.textContent?.trim()||'Sector / industry not available';
-      sector.textContent=source==='Synthetic research example'?'Demo data · sector not available':source;
+      const source=row?.industry||row?.sector||'';
+      sector.textContent=source||'Not available';
       sector.title='Company sector / industry from the existing instrument reference';
     }
     const stats=$('t1ChartStats');
@@ -76,7 +76,7 @@
         ['Structure',structure],
         ['RS',values.get('RS percentile')||'Not available'],
         ['RS change (21D)',values.get('RS change (21D)')||'Not available'],
-        ['5D range','Not available'],
+        ['5D range',(()=>{try{const bars=window.T1ChartDesk?.getDailyBars?.()||[];const last=bars.slice(-5);if(last.length<5)return 'Not available';const lows=last.map(b=>Number(b[3])).filter(Number.isFinite),highs=last.map(b=>Number(b[2])).filter(Number.isFinite);if(lows.length!==5||highs.length!==5)return 'Not available';const lo=Math.min(...lows),hi=Math.max(...highs);return lo.toFixed(2)+' – '+hi.toFixed(2)}catch{return 'Not available'}})()],
         ['5D / prior 50D volume',values.get('Volume 5D/prior 50D')||'Not available'],
         ['Pivot gap',values.get('Pivot gap')||'Not available'],
         ['ADR20',values.get('ADR 20D')||'Not available']
