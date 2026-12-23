@@ -105,6 +105,7 @@ assert.ok(charts.includes('External GitHub AI note (unverified)'), 'chart panel 
 assert.ok(adapter.includes('concallMeta:'), 'pinned external note metadata must reach the UI');
 assert.ok(adapter.includes("id: 'companyMaster'"), 'company master provenance must appear in Data Health');
 assert.ok(adapter.includes("id: 'eodAdjustmentStatus'"), 'corporate-action adjustment status feed must be loaded');
+assert.ok(adapter.includes("id === 'eodAdjustmentStatus'"), 'Data Health must show unresolved corporate-action counts');
 assert.ok(ui.includes('Adjusted EOD eligibility'), 'Fundamentals must show per-symbol adjustment eligibility');
 assert.ok(charts.includes('Corporate action unresolved for'), 'Charts must warn for symbols with unresolved corporate actions');
 assert.ok(concalls.includes("'note_license_status':'unverified'"), 'external note rights status must be explicit');
