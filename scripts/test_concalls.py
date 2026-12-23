@@ -5,7 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 from call_reader import objective,interpret,period_end
-from concalls import build_index,write_json_atomic
+from concalls import build_index,write_json_atomic,external_only_snapshot
 DAY='2026-08-09'
 TARGET="We expect consolidated revenue to grow 15% to 18% YoY in Q2 FY27."
 class Tests(unittest.TestCase):
@@ -41,12 +41,14 @@ class Tests(unittest.TestCase):
              'summary':'summaries/Industrials/Test Ltd - Q1 FY27.md','model':'gemini-flash-lite',
              'unverified':['₹123'],'metrics_unchecked':['revenue_cr']}
         def test(**changes):
-            return build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,**changes}}},dt.date(2026,9,1))
+            return build_index({'555555':{'id':'TEST'}},{'calls':{key:{**row,**changes}}},dt.date(2026,9,1),'a'*40)
         indexed=test()
         self.assertIn('TEST',indexed)
         self.assertEqual(indexed['TEST'][0]['note_model'],'gemini-flash-lite')
         self.assertEqual(indexed['TEST'][0]['note_unverified'],['₹123'])
         self.assertEqual(indexed['TEST'][0]['note_metrics_unchecked'],['revenue_cr'])
+        self.assertEqual(indexed['TEST'][0]['note_url'],'https://github.com/prasoonvj-del/concalls/blob/'+'a'*40+'/summaries/Industrials/Test%20Ltd%20-%20Q1%20FY27.md')
+        self.assertEqual(indexed['TEST'][0]['summary_provider'],'prasoonvj-del/concalls')
         self.assertTrue(indexed['TEST'][0]['pdf'].startswith('https://www.bseindia.com/'))
         self.assertFalse(test(date='2027-01-01'))
         self.assertFalse(test(pdf_url='https://example.invalid/not-a-filing'))
@@ -66,4 +68,17 @@ class Tests(unittest.TestCase):
                 many[k]={'code':'555555','id':k,'date':date,'quarter':quarter,'pdf':fn}
         history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1))
         self.assertEqual(len(history['TEST']),12)
+
+    def test_external_only_snapshot_removes_legacy_ai_and_pins_published_notes(self):
+        old={'schema':1,'rev':'a'*40,'companies':{'TEST':[{'note':'summaries/Industrials/Test Ltd - Q1 FY27.md',
+              'report':{'ai':{'summary':'legacy generated text'}},'retry':'2026-01-01','pdf':'https://www.bseindia.com/example.pdf'}]}}
+        clean=external_only_snapshot(old)
+        item=clean['companies']['TEST'][0]
+        self.assertEqual(clean['schema'],2)
+        self.assertEqual(clean['summary_mode'],'external_published_only')
+        self.assertEqual(clean['ai_status']['status'],'not_used')
+        self.assertNotIn('report',item)
+        self.assertNotIn('retry',item)
+        self.assertEqual(item['note_url'],'https://github.com/prasoonvj-del/concalls/blob/'+'a'*40+'/summaries/Industrials/Test%20Ltd%20-%20Q1%20FY27.md')
+        self.assertEqual(clean['coverage']['published_summary_links'],1)
 if __name__=='__main__':unittest.main()
