@@ -119,7 +119,8 @@ def merge(primary: dict[str, Any], archive: dict[str, dict[str, list[Any]]], che
     result=dict(primary)
     result["h"]=merged
     result["ownership_archive"]={"source":"aditya-jha/nse-historical-membership",
-      "source_url":CSV_URL,"checked_at_utc":checked,"archive_symbols":len(archive),
+      "source_url":CSV_URL,"license":"CC0-1.0","code_license":"MIT",
+      "checked_at_utc":checked,"archive_symbols":len(archive),
       "archive_periods":sum(len(x) for x in archive.values()),
       "historical_rows_added":archive_periods,"official_rows_precedence":"NSE XBRL wins on matching symbol/quarter",
       "symbol_filing_indexes":sources}
