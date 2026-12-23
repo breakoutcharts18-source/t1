@@ -116,6 +116,11 @@ smoke = r"""
      await until(()=>$('bcCtxBar')?.textContent.includes(selected),'Selected stock context missing on Charts');
      check(location.hash==='#scan','Charts URL not retained');
      BC.ctx.set(savedCtx);
+     document.querySelector('[data-hub="today"]').click();
+     await until(()=>document.querySelector('.t1-market-pulse')?.textContent.includes('MR20'),'Market Pulse did not render from the EOD snapshot');
+     check(includes('bcRouteView','U4 · +4% movers')&&includes('bcRouteView','W20'),'Market Pulse metrics missing');
+     check(includes('bcRouteView','Not available'),'Missing breadth values were not labelled unavailable');
+     document.querySelector('[data-hub="scan"]').click();
      click('tourOpen');check(!guide.hidden,'Tour replay unavailable');
      $('syncEod').disabled=true;$('syncInfo').textContent='Checking fixture…';
      await until(()=>$('tourSync').disabled&&includes('tourStatus','Checking fixture'),'Missing progress');
@@ -569,13 +574,22 @@ class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             body = b'<iframe width="1440" height="900" src="/desktop/"></iframe><iframe width="1024" height="900" src="/tablet/"></iframe><iframe width="390" height="844" src="/mobile/"></iframe>'
+            content_type = "text/html;charset=utf-8"
         elif self.path in ('/desktop/','/tablet/','/mobile/'):
             body = site
+            content_type = "text/html;charset=utf-8"
+        elif self.path in ('/data/daily_picks.json','/alpha/reports/data_health.json'):
+            source = pathlib.Path(__file__).resolve().parents[1] / self.path.lstrip('/')
+            if not source.is_file():
+                self.send_error(404)
+                return
+            body = source.read_bytes()
+            content_type = "application/json;charset=utf-8"
         else:
             self.send_error(404)
             return
         self.send_response(200)
-        self.send_header("Content-Type", "text/html;charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header('Content-Security-Policy',"default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'")
         self.end_headers()
         self.wfile.write(body)
