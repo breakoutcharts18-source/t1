@@ -455,7 +455,7 @@
                 <span class="card-meta tnum">${esc(c.date || '')}</span>
               </div>
               ${pdfUrl ? `<a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
-              ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">External published AI summary (licence unverified) ↗</a>` : ''}
+              ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">External GitHub summary (licence unverified) ↗</a>` : ''}
               <div class="card-meta" style="margin-top:6px">${externalNote ? 'Summary is published by an external GitHub provider and opens at its pinned source revision.' : 'No third-party summary is indexed for this call yet.'}</div>
             </div>`;
         }).join('')}
