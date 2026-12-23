@@ -56,7 +56,7 @@ class Tests(unittest.TestCase):
                 fn=f'{q}{fy:02d}'+'a'*33+'.pdf'
                 k='555555_'+fn[:-4]
                 many[k]={'code':'555555','id':k,'date':date,'quarter':quarter,'pdf':fn}
-        history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1))
+        history=build_index({'555555':{'id':'TEST'}},{'calls':many},dt.date(2027,4,1),'a'*40)
         self.assertEqual(len(history['TEST']),12)
     def test_external_provider_mode_is_explicit(self):
         source=Path(__file__).with_name('concalls.py').read_text()
