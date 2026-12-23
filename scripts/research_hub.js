@@ -384,6 +384,8 @@
         ? (plainNoteHtml || '<div class="bc-empty">Plain-language research note module unavailable.</div>')
         : ddSubTab === 'financials'
         ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}<p class="bc-panel-meta">Reporting basis: ${BC.esc(quarterlyBasis)}</p>${qTable}${qGrowthTable}</div>`
+        : ddSubTab === 'annual'
+        ? `<div id="bcAnnual" class="bc-empty" role="status">Loading annual statements…</div>`
         : ddSubTab === 'ownership'
         ? `<div class="bc-grid-even"><div><div class="td-subhead">Shareholding History</div>${hTable}</div><div><div class="td-subhead">Industry Peers${ind ? ` · ${BC.esc(ind)}` : ''}</div>${pTable}</div></div>`
         : ddSubTab === 'filings'
@@ -429,6 +431,7 @@
         <button type="button" class="${ddSubTab === 'overview' ? 'active' : ''}" data-ddsub="overview">Overview</button>
         <button type="button" class="${ddSubTab === 'note' ? 'active' : ''}" data-ddsub="note">Plain-Language Note &amp; SWOT</button>
         <button type="button" class="${ddSubTab === 'financials' ? 'active' : ''}" data-ddsub="financials">Quarterly Results (${qRows.length})</button>
+        <button type="button" class="${ddSubTab === 'annual' ? 'active' : ''}" data-ddsub="annual">Annual Statements</button>
         <button type="button" class="${ddSubTab === 'ownership' ? 'active' : ''}" data-ddsub="ownership">Ownership &amp; Peers</button>
         <button type="button" class="${ddSubTab === 'filings' ? 'active' : ''}" data-ddsub="filings">Filings (${filings.length})</button>
       </div>
@@ -487,6 +490,37 @@
     host.querySelectorAll('[data-htag]').forEach(b => b.onclick = () => { state.tag = b.dataset.htag; state.limit = 60; render(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open, { keepCtx: true, forceChart: true, targetRoute: 'scan' }));
     host.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => { state.company = b.dataset.comp; render(host); });
+    const annualMount=host.querySelector('#bcAnnual');
+    if(annualMount){
+      const annualSymbol=(state.company||(typeof selected!=='undefined'?selected:'')||snap.active[0]?.symbol||'').toUpperCase();
+      const showMissing=()=>{
+        if(!annualMount.isConnected)return;
+        annualMount.replaceChildren();
+        const p=document.createElement('p');p.textContent='Annual statements: Not available for '+annualSymbol+' in the current licensed dataset.';annualMount.append(p);
+        const a=document.createElement('a');a.href='https://www.nseindia.com/companies-listing/corporate-filings-financial-results';a.target='_blank';a.rel='noopener noreferrer';a.textContent='NSE financial results filings ↗';annualMount.append(a);
+      };
+      if(typeof annualLoad!=='function')showMissing();
+      else annualLoad(annualSymbol).then(record=>{
+        if(!annualMount.isConnected)return;
+        if(!record||!Array.isArray(record.rows)||!record.rows.length){showMissing();return;}
+        const rows=record.rows.slice(0,10);
+        const fmtValue=(value,digits=1)=>Number.isFinite(value)?BC.fmt(value,digits):'Not available';
+        const metrics=rows.map(row=>{
+          const prior=rows.find(x=>x.year===row.year-1);
+          const avg=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&(a+b)>0?(a+b)/2:null;
+          const avgEquity=prior?avg(prior.equity,row.equity):null;
+          const avgAssets=prior?avg(prior.assets,row.assets):null;
+          return {...row,margin:Number.isFinite(row.revenue)&&row.revenue>0&&Number.isFinite(row.profit)?row.profit/row.revenue*100:null,
+            roe:avgEquity&&Number.isFinite(row.profit)?row.profit/avgEquity*100:null,
+            roa:avgAssets&&Number.isFinite(row.profit)?row.profit/avgAssets*100:null};
+        });
+        const tableRows=metrics.map(row=>'<tr><td>'+row.year+'</td><td class="num">'+fmtValue(row.revenue)+'</td><td class="num">'+fmtValue(row.profit)+'</td><td class="num">'+fmtValue(row.eps,2)+'</td><td class="num">'+fmtValue(row.assets)+'</td><td class="num">'+fmtValue(row.equity)+'</td><td class="num">'+fmtValue(row.cfo)+'</td><td class="num">'+fmtValue(row.margin)+'%</td><td class="num">'+fmtValue(row.roe)+'%</td><td class="num">'+fmtValue(row.roa)+'%</td><td>Not available</td><td>Not available</td></tr>').join('');
+        annualMount.innerHTML='<p class="bc-panel-meta">Annual-report dataset · '+BC.esc(String(record.basis||'Not available'))+' · Latest FY '+BC.esc(String(record.latest))+' · '+rows.length+' years shown · ₹ crore except EPS (₹/share).</p>'+
+          '<div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>FY</th><th>Revenue</th><th>Profit</th><th>EPS</th><th>Total assets</th><th>Equity</th><th>CFO</th><th>Net margin</th><th>ROE*</th><th>ROA*</th><th>ROCE</th><th>Debt</th></tr></thead><tbody>'+tableRows+'</tbody></table></div>'+
+          '<p class="bc-panel-meta">*ROE/ROA use average opening and closing balance-sheet values where consecutive years exist. ROCE and debt are Not available because EBIT, capital employed and liability schedules are not supplied. CFO is shown separately; investing/financing cash flows and capex are Not available in this dataset.</p>'+
+          '<p class="bc-panel-meta"><a href="https://github.com/PhdSatyam/Phddata/blob/main/data/f/'+encodeURIComponent(annualSymbol)+'.json" target="_blank" rel="noopener noreferrer">Open annual source dataset ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 licence ↗</a> · Verify figures against the issuer annual report.</p>';
+      }).catch(showMissing);
+    }
     const goC = host.querySelector('#bcCompGo'), inpC = host.querySelector('#bcCompInput');
     if (goC && inpC) {
       const load = () => { const v = inpC.value.trim().toUpperCase(); if (v) { state.company = v; render(host); } };
