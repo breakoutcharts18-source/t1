@@ -11,6 +11,9 @@ const adj=makeBars({spike:true}),raw=makeBars({spike:true});
 const row=B.evaluate('TEST',adj,raw,269);
 assert.equal(row.liquid,true,'turnover, volume and raw-price floors should pass');
 assert.equal(row.up4,true,'+4% mover should be counted');
+assert.equal(row.monthlyEligible,true,'monthly reference price floor should pass');
+const lowRef=raw.map(r=>r.slice()); lowRef[249]=[lowRef[249][0],10,11,9,10,20000];
+assert.equal(B.evaluate('TEST',adj,lowRef,269).monthlyEligible,false,'monthly signals require the raw close exactly 20 sessions earlier to meet the price floor');
 assert.equal(B.evaluate('TEST',adj,raw,65).aboveSma40,false,'strictly above SMA40 only');
 const output=B.calculate({
   adjustedBySymbol:{TEST:adj},rawBySymbol:{TEST:raw},
