@@ -33,7 +33,7 @@ function updateHistory(radar,index){
   }
   const next=JSON.parse(JSON.stringify(index));
   const latestDate=next.latest||next.firstDate;
-  if(date<latestDate)throw new Error('Refusing to append an older universe session');
+  if(date<latestDate)return next; // A lagging EOD feed must not roll back the archived universe; keep the newer verified history.
   let prior=reconstruct(next);
   if(date===latestDate){
     if(next.sessions?.length){
@@ -73,10 +73,11 @@ function main(){
   const radar=JSON.parse(fs.readFileSync(radarPath,'utf8'));
   const previous=fs.existsSync(indexPath)?JSON.parse(fs.readFileSync(indexPath,'utf8')):null;
   const index=updateHistory(radar,previous);
+  const stale=!!previous&&String(radar.latest)<String(previous.latest||previous.firstDate||'');
   fs.mkdirSync(outDir,{recursive:true});
   fs.writeFileSync(path.join(outDir,'index.json'),JSON.stringify(index));
   if(path.resolve(indexPath)!==path.resolve(path.join(outDir,'index.json')))fs.rmSync(indexPath,{force:true});
-  console.log('Archived T1 point-in-time EOD universe:',JSON.stringify({firstDate:index.firstDate,latest:index.latest,sessions:index.coverage.sessions,latestSymbols:index.coverage.latestSymbols,added:index.sessions.at(-1)?.added.length||0,removed:index.sessions.at(-1)?.removed.length||0}));
+  console.log(stale?'Skipped stale EOD universe session; retained newer archive:':'Archived T1 point-in-time EOD universe:',JSON.stringify({firstDate:index.firstDate,latest:index.latest,sessions:index.coverage.sessions,latestSymbols:index.coverage.latestSymbols,added:stale?0:index.sessions.at(-1)?.added.length||0,removed:stale?0:index.sessions.at(-1)?.removed.length||0}));
 }
 module.exports={sortedSymbols,reconstruct,delta,updateHistory,toUniverseMap};
 if(require.main===module)main();
