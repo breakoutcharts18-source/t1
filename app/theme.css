@@ -217,3 +217,5 @@ body.desk{padding-left:0!important;padding-bottom:0!important;padding-top:var(--
  .researchTabs button{font-size:9px!important}
  .t1-chart-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+.t1-swing-plan-slot{margin:12px 0;padding-top:10px;border-top:1px solid var(--bc-line)}.t1-swing-plan-open{width:100%;text-align:left;border:1px solid var(--bc-line);border-radius:8px;padding:9px 10px;background:var(--bc-surface-2);color:var(--bc-ink);font-size:11px}
