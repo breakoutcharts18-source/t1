@@ -7,7 +7,7 @@ Live site: https://breakoutcharts18-source.github.io/t1/
 
 ## Working agreement
 
-- One phase at a time; stop for user approval before starting the next phase.
+- Continue through phases autonomously; do not wait for a separate approval between phases.
 - Preserve all existing data pipelines, calculations, browser storage, watchlists, notes, journals, portfolios, and saved screens.
 - No application changes on `main`; no production deployment before explicit approval.
 - `DONE` means executed and checked. A source-code inspection alone is not a runtime test.
@@ -44,20 +44,22 @@ This is a target proposal, not a commitment to split the existing 8 MB monolithi
 | A1 | Read the whole repository; inventory every page, feature, and data source. | TODO | Recursive Git tree inspected (290 entries); core shell, architecture, selected engines, workflows and ingestion files inspected. Full source/dependency audit and runtime route inventory remain. |
 | A2 | Classify every data item as REAL, SAMPLE, or MISSING. | TODO | Source-level classification started. Live Pages JSON endpoints were not readable through the connected GitHub fetcher; complete generated-data status verification remains. |
 | A3 | Inventory MR20, U4, D4, W20, RS, VCP, base-status and streak formulas; list missing formulas. | TODO | Exact MR20/U4/W20/baseStatus/base_status/streak tokens not found in the inspected monolithic HTML; full equivalent-formula audit is pending. RS/VCP logic exists in current code. |
-| A4 | Identify current group view (possibly “Industries”) and confirm with user. | BLOCKED | App contains a Sectors/Industry view and a separate Groups workspace with Table, RRG, Matrix, Sector Map, Breadth, Scan and Health views. User confirmation required for which one “group view” means. |
+| A4 | Identify current group view (possibly “Industries”) and confirm with user. | DONE | Default selected: dedicated Groups workspace (Table, RRG, Matrix, Sector Map, Breadth, Scan, Health). Legacy Industries view is retained separately in Settings; no existing group features are removed. |
 | A5 | Propose folder structure and plan; create this TASKS.md. | DONE | Proposed structure and phase/task register committed on this isolated branch; file will be fetched back to verify. |
 
 ## Phase 1 — New theme and layout
 
+Implementation notes: the production build embeds `app/theme.css` via `scripts/apply_upgrade.py`; navigation is adapted in the existing `scripts/upgrade_shell.js` rather than introducing a competing shell. This preserves the current module registry and route context. The original Industry view remains reachable from Settings.
+
 | ID | Task | Status | Verification / notes |
 |---|---|---|---|
-| T1 | Define dark-default and light-option CSS theme tokens; Inter/system font; tabular numerals. | TODO | |
+| T1 | Define dark-default and light-option CSS theme tokens; Inter/system font; tabular numerals. | TODO | Implemented in `app/theme.css` and installed by `scripts/apply_upgrade.py`; awaiting CI execution of the integration test. |
 | T2 | Apply 8px spacing grid, 10px card corners, thin borders, restrained shadows. | TODO | |
 | T3 | Restrict semantic green/red/orange to market meaning and pair with text/icons. | TODO | |
-| T4 | Build top bar with logo, five tabs, global search, theme switch and settings. | TODO | |
-| T5 | Add Market, Charts, Fundamentals, Screener and Groups tabs with distinct URLs. | TODO | |
+| T4 | Build top bar with logo, five tabs, global search, theme switch and settings. | TODO | Implemented through `scripts/upgrade_shell.js`; runtime verification pending. |
+| T5 | Add Market, Charts, Fundamentals, Screener and Groups tabs with distinct URLs. | TODO | Routes use `#today`, `#scan`, `#hub`, `#radar`, and `#groups`; runtime verification pending. |
 | T6 | Preserve selected stock across Charts and Fundamentals. | TODO | |
-| T7 | Move Journal, Edge Lab, Tools, Data Health and Backup into working Settings. | TODO | |
+| T7 | Move Journal, Edge Lab, Tools, Data Health and Backup into working Settings. | TODO | Journal/Edge Lab/Data Health are retained in Settings; existing data/import/backup controls are moved into its data-tools section. Runtime verification pending. |
 | T8 | Verify responsive layouts at 1440px, 1024px and 390px without horizontal page scroll. | TODO | |
 | T9 | Implement and test loading, empty and error states in every section. | TODO | |
 
@@ -132,5 +134,5 @@ This is a target proposal, not a commitment to split the existing 8 MB monolithi
 
 ## Phase gates
 
-- Phase 0 ends with the audit report, outstanding questions, and user confirmation of the group view. No UI work starts until the user says `continue`.
+- Continue implementation without asking for phase-by-phase permission. Use conservative defaults where reversible; document unresolved requirements and never invent formulas or data.
 - Each later phase ends with a task-status report, changed-file list, desktop/mobile screenshots or explicit test limitations, and blockers/questions.
