@@ -252,11 +252,14 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         scan_symbols = scan_cov.get("symbolsEvaluated", 0)
         fundamental_coverage = scan_cov.get("fundamentalCoverage", 0)
         listing_coverage = scan_cov.get("listingDateCoverage", 0)
+        annual_eps_coverage = scan_cov.get("annualEpsGrowthCoverage", 0)
         ttm_eps_coverage = scan_cov.get("ttmEpsGrowthCoverage", 0)
         institutional_coverage = scan_cov.get("institutionalSponsorshipCoverage", 0)
         scan_notes = []
         if fundamental_coverage < scan_symbols:
             scan_notes.append(f"Quarterly XBRL is joined for {fundamental_coverage}/{scan_symbols} evaluated symbols; TTM EPS and FII+DII ownership-change proxies require eight quarters / two filed ownership quarters respectively.")
+        if annual_eps_coverage < scan_symbols:
+            scan_notes.append(f"Annual-report EPS growth is available for {annual_eps_coverage}/{scan_symbols} evaluated symbols; provider-flagged years and incomplete adjacent fiscal-year pairs are excluded.")
         if ttm_eps_coverage < scan_symbols:
             scan_notes.append(f"Four-quarter TTM EPS growth is available for {ttm_eps_coverage}/{scan_symbols} evaluated symbols; eight valid filed quarters are required.")
         if institutional_coverage < scan_symbols:
@@ -271,7 +274,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             rows=len(scan.get("rows") or []), screeners=len(scan.get("screeners") or {}),
             quarterly_fundamental_coverage=fundamental_coverage,
             quarterly_yoy_coverage=scan_cov.get("fundamentalYoYCoverage", 0),
-            ttm_eps_growth_coverage=ttm_eps_coverage,
+            annual_eps_growth_coverage=annual_eps_coverage,\n            ttm_eps_growth_coverage=ttm_eps_coverage,
             institutional_ownership_change_coverage=institutional_coverage,
             listing_date_coverage=listing_coverage,
             notes=scan_notes)
