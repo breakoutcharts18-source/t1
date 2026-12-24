@@ -54,6 +54,8 @@ class PublishedSourceTests(unittest.TestCase):
         self.assertIn("execFileSync('python3'", prices)
         self.assertIn("scripts/export_adjusted_eod.py", prices)
         self.assertNotIn("https://", prices)
+        self.assertIn("function sourceBehind(meta,through)", prices)
+        self.assertNotIn("assert.equal(meta.latest,through", prices)
         self.assertIn("unpublishedSpecialBridge", prices)
         self.assertIn("2026-02-01", prices)
         self.assertIn("2025-02-01", prices)
