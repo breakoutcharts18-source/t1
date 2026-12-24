@@ -110,7 +110,33 @@ def fetch_official(day):
     return None, None
 
 
-def build(repo, destination):
+def write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_dir, official_url, source):
+    """Write the validated latest EQ report in the exact schema consumed by ALPHA."""
+    picker_market_dir = pathlib.Path(picker_market_dir)
+    picker_bhav = picker_market_dir / "bhav"
+    picker_meta = picker_market_dir / "meta"
+    picker_bhav.mkdir(parents=True, exist_ok=True)
+    picker_meta.mkdir(parents=True, exist_ok=True)
+    picker_csv = picker_bhav / ("sec_bhavdata_full_" + latest[8:10] + latest[5:7] + latest[:4] + ".csv")
+    with picker_csv.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["SYMBOL","SERIES","DATE1","PREV_CLOSE","OPEN_PRICE","HIGH_PRICE","LOW_PRICE","LAST_PRICE","CLOSE_PRICE","AVG_PRICE","TTL_TRD_QNTY","TURNOVER_LACS"])
+        for symbol, row in sorted(latest_rows.items()):
+            previous_close = previous_closes.get(symbol)
+            if previous_close is None:
+                continue
+            day, opn, high, low, close, volume = row
+            date1 = dt.date.fromisoformat(day).strftime("%d-%b-%Y").upper()
+            writer.writerow([symbol,"EQ",date1,previous_close,opn,high,low,close,close,close,int(volume),""])
+    with picker_csv.open("r", encoding="utf-8") as fh:
+        coverage = sum(1 for _ in fh) - 1
+    if coverage < MIN_SYMBOLS:
+        raise ValueError("Official EOD picker bridge has insufficient prior-close coverage: " + str(coverage))
+    marker = {"latest_session":latest,"official_refresh":bool(official_url),"source":source,"official_url":official_url,"previous_close_basis":"previous available NSE cash-market session close"}
+    (picker_meta / "t1-latest-eod-provenance.json").write_text(json.dumps(marker, separators=(",", ":")), encoding="utf-8")
+    return {"path": str(picker_csv), "rows": coverage, "latest_session": latest}
+
+def build(repo, destination, picker_market_dir=None):
     repo = pathlib.Path(repo)
     bhav = repo / "bhav"
     index_path = bhav / "index.json"
@@ -195,6 +221,14 @@ def build(repo, destination):
             "archive_parity": reconciliation
         }
     }
+    if picker_market_dir:
+        previous_days = [day for day in files if day < latest]
+        previous_closes = {}
+        if previous_days:
+            previous_day = max(previous_days)
+            previous_closes = {symbol: row[4] for symbol, row in read_csv(files[previous_day], previous_day).items()}
+        write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_dir, official_url, source)
+
     destination_path = pathlib.Path(destination)
     destination_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination_path.with_suffix(destination_path.suffix + ".tmp")
@@ -206,5 +240,5 @@ def build(repo, destination):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        raise SystemExit("Usage: prepare_eod.py <public-market-checkout> <output.json>")
-    build(sys.argv[1], sys.argv[2])
+        raise SystemExit("Usage: prepare_eod.py <public-market-checkout> <output.json> [picker-market-dir]")
+    build(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
