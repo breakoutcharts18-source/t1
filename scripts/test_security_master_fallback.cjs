@@ -20,8 +20,10 @@ assert.ok(source.includes("securityMasterStatus = securityMasterAgeDays === 0 ? 
 assert.ok(source.includes('securityMasterWarning'), 'Fallback freshness warning must be published');
 const workflow = fs.readFileSync('.github/workflows/nse-pages.yml', 'utf8');
 assert.ok(workflow.includes('import_published_security_master.py'), 'Workflow must use the pinned GitHub security master');
-assert.ok(workflow.includes('--commit b0dc670a401aaa9469015a7a896a4de7b44b4b4c'), 'Workflow must pin the MIT source revision');
-assert.ok(workflow.includes('--as-of-date 2026-12-20'), 'Workflow must retain the true source date');
+assert.ok(workflow.includes('repository: prathmeshgupta/nse-security-master'), 'Workflow must use the MIT GitHub security-master provider');
+assert.ok(workflow.includes('ref: main'), 'Workflow must consume the latest published source revision');
+assert.ok(workflow.includes('git -C _sources/nse-security-master-current rev-parse HEAD'), 'Workflow must record the exact source commit');
+assert.ok(workflow.includes('git -C _sources/nse-security-master-current show -s --format=%cs HEAD'), 'Workflow must retain the actual source date');
 assert.ok(workflow.includes('SECURITY_MASTER_AGE') && workflow.includes('-gt 345600'), 'Workflow must reject security masters older than four days');
 assert.ok(workflow.includes('refusing to reset the historical archive'),
   'Missing prior PIT history must fail closed rather than reset the archive');
