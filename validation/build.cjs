@@ -56,32 +56,17 @@ async function prior(cache){
   return choose(local,remote);
 }
 function exchangeCalendar(repo,prior,now){
-  let fresh={};
-  try{fresh=source('calendar',repo,22)}catch{}
-  const years={...(prior?.calendar?.years||{})};
-  for(const [year,dates] of Object.entries(fresh)){
-    years[year]=[...new Set([...(years[year]||[]),...(dates||[])])].sort();
-  }
-  const special=new Set(prior?.calendar?.special||[]);
-  const today=new Date(now.getTime()+19800000).toISOString().slice(0,10);
-  const currentYear=today.slice(0,4)+'-01-01';
-  // Verify exceptional sessions against a dated EQ report before overriding
-  // the weekday calendar. Previously observed reports remain recognised.
-  Swing.setCalendar({years,special:[]});
-  const kit=require('../scripts/daily.js');
-  for(const name of fs.readdirSync(path.join(repo,'bhav'))){
-    const m=/^sec_bhavdata_full_(\d\d)(\d\d)(\d{4})\.csv$/.exec(name);
-    if(!m)continue;
-    const d=m[3]+'-'+m[2]+'-'+m[1];
-    if(d>today||d<currentYear||Swing.session(d))continue;
-    const file=path.join(repo,'bhav',name);
-    if(!fs.lstatSync(file).isFile())continue;
-    try{kit.parse(kit.csv(fs.readFileSync(file,'utf8'),d).rows,d);special.add(d)}catch{}
-  }
-  const cal={years,special:[...special].sort()};
-  Swing.setCalendar(cal);
-  console.log('Cash calendar',Object.keys(years),'confirmed additional sessions',cal.special.length);
-  return cal;
+  const fresh=source('calendar',repo,22);
+  const dates=Object.values(fresh).flat().sort();
+  assert(dates.length>=405,'Published GitHub calendar has fewer than 405 dated sessions');
+  const special=dates.filter(d=>{
+    const day=new Date(d+'T00:00:00Z').getUTCDay();
+    return day===0||day===6;
+  });
+  const calendar={years:fresh,special};
+  Swing.setCalendar(calendar);
+  console.log('GitHub-published exchange calendar',dates.length,'sessions',dates[0],dates.at(-1),'special weekend sessions',special.length);
+  return calendar;
 }
 function report(repo,old,health,now,revision){
   const calendar=exchangeCalendar(repo,old,now);
