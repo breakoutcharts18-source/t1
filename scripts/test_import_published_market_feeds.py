@@ -34,6 +34,7 @@ class PublishedMarketFeedTests(unittest.TestCase):
             self.assertEqual(clean["count"], 3, "Previously published history should be retained for continuity")
             self.assertEqual(clean["source_provenance"]["legacy_history_rows"], 1)
             self.assertEqual(clean["source_provenance"]["legacy_history_latest_date"], "2026-12-20")
+            self.assertEqual(clean["status"], "partial")
 
     def test_deals_are_normalized_and_bse_gap_is_disclosed(self):
         with tempfile.TemporaryDirectory() as tmp:
