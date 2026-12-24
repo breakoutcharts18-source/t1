@@ -29,6 +29,7 @@ function validate(data){
   }
   return data;
 }
+function sourceBehind(requestedEnd,availableEnd){return !availableEnd||availableEnd<requestedEnd;}
 function universeDisclosure(){
   return {
     mode:'legacy-provider-price-history',
@@ -73,6 +74,16 @@ async function build(){
   const health=fs.existsSync(healthFile)?json(healthFile):{};
   const {segments,files,sourceGaps}=loadPrices(repo,end,true,health.eq_digests||{},550);
   const dates=files.map(f=>f.d);
+  if(sourceBehind(end,dates.at(-1))){
+    const reason='GitHub-published EOD archive ends at '+(dates.at(-1)||'no dated session')+
+      ', before the forward study '+end+'; retaining the last verified performance report.';
+    if(old){
+      save(dest,{...old,retained:true,retainedReason:reason});
+      console.warn(reason);
+      return;
+    }
+    throw new Error(reason);
+  }
   assert.equal(dates.at(-1),end);
   const {signals,minRanked,deltaDays}=P.select(segments,dates);
   const days=signals.map(x=>x.d);
@@ -117,4 +128,4 @@ async function build(){
   }
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={validate,universeDisclosure,withUniverseDisclosure,published};
+module.exports={validate,universeDisclosure,withUniverseDisclosure,published,sourceBehind};
