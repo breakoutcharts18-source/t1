@@ -62,6 +62,27 @@ jobs:
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
       - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
+      - run: python3 -m py_compile scripts/import_annual_eps_history.py && python3 scripts/test_import_annual_eps_history.py
+      - name: Checkout pinned CC BY annual-report EPS dataset for validation
+        uses: actions/checkout@v4
+        with:
+          repository: PhdSatyam/Phddata
+          ref: 51a6909436220536e7aedf91bcf1d3624b80776c
+          path: _sources/phddata-test
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            data/f
+            README.md
+            about.html
+      - name: Validate actual pinned annual-report EPS dataset
+        run: |
+          python3 scripts/import_annual_eps_history.py \
+            --directory _sources/phddata-test/data/f \
+            --commit 51a6909436220536e7aedf91bcf1d3624b80776c \
+            --as-of-date 2026-12-23 \
+            --output /tmp/annual-eps-history.json
+          python3 -c 'import json; p=json.load(open("/tmp/annual-eps-history.json")); assert p["count"] >= 500 and p["source"]["license"] == "CC BY 4.0"; print("Verified actual annual EPS source", p["count"], p["basisCounts"])'
       - name: Checkout pinned CC0 PIT index membership for validation
         uses: actions/checkout@v4
         with:
@@ -139,6 +160,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout CC BY annual-report EPS dataset
+        uses: actions/checkout@v4
+        with:
+          repository: PhdSatyam/Phddata
+          ref: 51a6909436220536e7aedf91bcf1d3624b80776c
+          path: _sources/phddata
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            data/f
+            README.md
+            about.html
       - name: Checkout CC0 point-in-time NSE index membership
         uses: actions/checkout@v4
         with:
@@ -425,6 +458,11 @@ jobs:
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
           python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"
+          python3 scripts/import_annual_eps_history.py \
+            --directory _sources/phddata/data/f \
+            --commit 51a6909436220536e7aedf91bcf1d3624b80776c \
+            --as-of-date "$RADAR_LATEST" \
+            --output _site/data/annual-eps-history.json
           mkdir -p _site/eod/universe-history
           curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/eod/universe-history/index.json" --output /tmp/t1-universe-history-index.json || rm -f /tmp/t1-universe-history-index.json
           node scripts/build_universe_history.cjs _site/eod/radar.json /tmp/t1-universe-history-index.json _site/eod/universe-history
