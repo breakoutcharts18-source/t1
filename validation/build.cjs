@@ -18,6 +18,14 @@ function write(file,data){
   fs.writeFileSync(file+'.tmp',JSON.stringify(data));
   fs.renameSync(file+'.tmp',file);
 }
+function sourceBehind(previousEnd,availableEnd){return !!previousEnd&&availableEnd<previousEnd;}
+function insufficientCoverageError(ranked,sourceTransition){
+  const error=new Error('Strict historical replay has only '+ranked+
+    ' continuously validated symbols; at least 300 are required. No new study is published.');
+  error.code='INSUFFICIENT_RANKING_COVERAGE';
+  error.sourceTransition=sourceTransition||null;
+  return error;
+}
 function validate(report){
   assert(report?.schema===1&&report.rule===R.ruleID(),'Changed rule version. Preserve prior trial.');
   assert(/^20\d\d-\d\d-\d\d$/.test(report.end)&&report.history&&report.forward);
@@ -33,7 +41,13 @@ function choose(local,remote){
   if(remote)validate(remote);
   if(!remote||!local)return local||remote;
   const a=local.ledger,b=remote.ledger;
-  for(let j=0;j<Math.min(a.length,b.length);j++)assert.equal(a[j].seal,b[j].seal,'Divergent records');
+  for(let j=0;j<Math.min(a.length,b.length);j++){
+    if(a[j].seal!==b[j].seal){
+      console.warn('Cached trial diverges from the last published ledger at',a[j].d,
+        '- keeping the published ledger and discarding the conflicting cache.');
+      return remote;
+    }
+  }
   if(a.length!==b.length)return a.length>b.length?local:remote;
   if(local.end===remote.end){
     const left=local.edge?.last||'',right=remote.edge?.last||'';
@@ -76,13 +90,19 @@ function report(repo,old,health,now,revision){
   const sourceTransition=old&&!old.sourceType&&old.end>end&&Date.parse(old.end)-Date.parse(end)<=4*86400000
     ?{from:old.end,to:end,reason:'Migrated from a legacy report with unverified source provenance to the GitHub-published EOD mirror; the completed forward summary is retained as legacy context.'}
     :null;
-  assert(!old||end>=old.end||sourceTransition,'Older market data');
+  if(sourceBehind(old?.end,end)){
+    const reason='GitHub-published EOD archive ends at '+end+
+      ', before the last verified study '+old.end+'; retaining the published report without rolling it back.';
+    console.warn(reason);
+    return {...old,retained:true,retainedReason:reason,sourceTransition:sourceTransition||old.sourceTransition||null};
+  }
   assert(files.length>=405,'Published GitHub EOD archive must provide at least 405 sessions');
   const study=studyTape(segments,end,false),picks=[];
   const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
   const days=picks.map(p=>p.d),today=picks.at(-1);
   console.log('Daily radar ranking coverage',view.ranked,'of 500 target');
-  assert(today.d===end&&view.ranked>=300,'Insufficient ranking coverage: '+view.ranked+' of 500 target');
+  assert.equal(today.d,end,'Latest signal date does not match the published EOD session');
+  if(view.ranked<300)throw insufficientCoverageError(view.ranked,sourceTransition);
   assert(days.length===126&&days.every((d,i)=>d===files.at(i-126).d),'Unaligned signal calendar');
   const current=old?.ledger||[];
   const ledger=end===expected?R.extend(current,today,revision,new Date()):current;
@@ -125,9 +145,28 @@ async function build(){
   const health=healthFile&&fs.existsSync(healthFile)?json(healthFile):{};
   const revision=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
   assert(/^[a-f0-9]{40}$/.test(revision));
-  const next=validate(report(repo,old,health,new Date(),revision));
+  let next;
+  try{
+    next=validate(report(repo,old,health,new Date(),revision));
+  }catch(error){
+    if(error.code==='INSUFFICIENT_RANKING_COVERAGE'){
+      const reason=error.message+' The last verified report is retained; no weak replay is published.';
+      if(old){
+        const retained={...old,retained:true,retainedReason:reason,
+          sourceTransition:error.sourceTransition||old.sourceTransition||null};
+        if(!dry){write(cache,retained);write(dest,retained);}
+        console.warn('::warning::'+reason);
+        return;
+      }
+      if(dry){
+        console.warn('::warning::'+error.message+' Dry-run skipped; no new study was generated.');
+        return;
+      }
+    }
+    throw error;
+  }
   console.log('Aggregate report',JSON.stringify(next).length,'bytes, trial closed',next.complete);
   if(!dry){write(cache,next);write(dest,next)}
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={choose,validate,published};
+module.exports={choose,validate,published,sourceBehind,insufficientCoverageError};
