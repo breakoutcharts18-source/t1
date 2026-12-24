@@ -176,6 +176,7 @@
           <span class="symbol-code">${esc(sym)}</span>
           ${bundle.sector ? `<span class="badge badge-neutral">${esc([bundle.sector, bundle.group].filter(Boolean).join(' · '))}</span>` : ''}
           ${stats ? `
+            <span class="symbol-meta">EOD close</span>
             <span class="price-val tnum" style="font-size:18px;font-weight:600">₹${fmtNum(stats.close, 2)}</span>
             ${Number.isFinite(stats.changePct) ? statusBadge(stats.changePct > 0 ? 'up' : stats.changePct < 0 ? 'down' : 'neutral', `${stats.changePct > 0 ? '+' : ''}${fmtNum(stats.changePct, 2)}%`, stats.changePct > 0 ? '▲' : stats.changePct < 0 ? '▼' : '•') : ''}
             <span class="symbol-meta tnum">EOD as of ${esc(stats.date)}</span>
