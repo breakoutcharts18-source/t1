@@ -45,7 +45,7 @@ def import_csv(path: Path, *, commit: str, expected_months: int | None = None) -
     digest = hashlib.sha256(raw).hexdigest()
     snapshots: OrderedDict[str, dict] = OrderedDict()
     seen_months: list[str] = []
-    seen_by_date: dict[str, tuple[set[str], set[int]]] = {}
+    seen_by_date: dict[str, set[str]] = {}
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         if not reader.fieldnames:
@@ -83,17 +83,14 @@ def import_csv(path: Path, *, commit: str, expected_months: int | None = None) -
             if key not in snapshots:
                 snapshots[key] = {"asOfDate": key, "availableDate": available.isoformat(), "members": []}
                 seen_months.append(month)
-                seen_by_date[key] = (set(), set())
+                seen_by_date[key] = set()
             snapshot = snapshots[key]
             if snapshot["availableDate"] != available.isoformat():
                 raise ValueError(f"Inconsistent availability date within {key}")
-            seen_isins, seen_ranks = seen_by_date[key]
+            seen_isins = seen_by_date[key]
             if isin in seen_isins:
                 raise ValueError(f"Duplicate ISIN {isin} within {key}")
-            if rank in seen_ranks:
-                raise ValueError(f"Duplicate rank {rank} within {key}")
             seen_isins.add(isin)
-            seen_ranks.add(rank)
             snapshot["members"].append({
                 "isin": isin,
                 "companyName": company,
@@ -107,7 +104,7 @@ def import_csv(path: Path, *, commit: str, expected_months: int | None = None) -
     if dates != sorted(dates):
         raise ValueError("PIT snapshots are not in chronological order")
     for snapshot in snapshots.values():
-        snapshot["members"].sort(key=lambda item: item["rank"])
+        snapshot["members"].sort(key=lambda item: (item["rank"], item["isin"]))
         if len(snapshot["members"]) < 500 or len(snapshot["members"]) > 510:
             raise ValueError(f"Unexpected Nifty 500 constituent count on {snapshot['asOfDate']}: {len(snapshot['members'])}")
     months = [date.fromisoformat(key).strftime("%Y-%m") for key in dates]
