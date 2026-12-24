@@ -1,8 +1,8 @@
-"""Fetch official NSE corporate actions and back-adjust EOD OHLCV.
+"""Back-adjust EOD OHLCV using a pinned, pre-published GitHub corporate-action catalogue.
 
-Raw prices remain in raw_data. data is split/bonus/consolidation/dividend
-adjusted to the newest close. Rights, demergers, mergers and unparsed terms
-are reported as unresolved and are never guessed.
+No NSE endpoint or API is called. Raw prices remain in raw_data. The current
+upstream catalogue covers split, bonus and consolidation events only; missing
+cash-dividend and other event coverage is disclosed, never inferred as absent.
 """
 import csv
 import datetime as dt
