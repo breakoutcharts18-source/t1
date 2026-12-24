@@ -97,7 +97,7 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
     index_glob = str(index_path).replace("'", "''")
     query = f"""
         SELECT
-          regexp_extract(filename, '([^/]+)_NS\\.parquet
+          regexp_extract(filename, '([^/]+)_NS\\.parquet$', 1) AS symbol,
           CAST(Date AS DATE) AS d,
           TRY_CAST(Open AS DOUBLE) AS o,
           TRY_CAST(High AS DOUBLE) AS h,
