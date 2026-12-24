@@ -59,6 +59,8 @@ class PublishedSourceTests(unittest.TestCase):
         build = Path("validation/build.cjs").read_text(encoding="utf-8")
         self.assertIn("_sources/nifty500-benchmark/data/INDICES/NIFTY_500.parquet", build)
         self.assertIn("...extra", build)
+        self.assertIn("sourceTransition", build)
+        self.assertIn("github_published_eod", build)
         workflow = Path(".github/workflows/nse-pages.yml").read_text(encoding="utf-8")
         self.assertNotIn("refresh_fii_dii.py", workflow)
         self.assertNotIn("refresh_deals.py", workflow)
