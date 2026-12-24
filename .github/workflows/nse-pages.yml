@@ -174,6 +174,18 @@ jobs:
           python3 -c 'import json; p=json.load(open("/tmp/nse-symbol-history.json")); assert p["schema"] == "t1-nse-isin-symbol-history-v1"; assert p["source"]["license"] == "MIT"; assert p["coverage"]["securities"] == 400 and p["coverage"]["events"] == 401 and p["coverage"]["excludedIsinChains"] == 18; print("Verified pinned NSE symbol history", p["coverage"])'
       - name: Test dated NSE historical symbol resolver
         run: node --check scripts/nse_symbol_history.cjs && node scripts/test_nse_symbol_history.cjs
+      - name: Checkout latest published MIT NSE security master
+        uses: actions/checkout@v7
+        with:
+          repository: prathmeshgupta/nse-security-master
+          ref: main
+          path: _sources/nse-security-master-current
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            output/security_master.csv
+            LICENSE
+            README.md
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -319,9 +331,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          SOURCE_MASTER_REVISION="$(git -C _sources/nse-security-master-current rev-parse HEAD)"
+          SOURCE_MASTER_DATE="$(git -C _sources/nse-security-master-current show -s --format=%cs HEAD)"
           python3 scripts/import_published_listing_dates.py \
-            --input _sources/nse-security-master/output/security_master.csv \
-            --commit b0dc670a401aaa9469015a7a896a4de7b44b4b4c \
+            --input _sources/nse-security-master-current/output/security_master.csv \
+            --commit "$SOURCE_MASTER_REVISION" \
+            --as-of-date "$SOURCE_MASTER_DATE" \
             --output _site/data/listing-dates.json
 
       - name: Restore prior daily FII DII history
@@ -402,10 +417,12 @@ jobs:
           # If today's NSE CM MII file is published late, use the immediately
           # preceding exchange session's validated master. Keep its true asOf date;
           # build_suite_snapshots enforces a four-calendar-day maximum and discloses fallback.
+          SOURCE_MASTER_REVISION="$(git -C _sources/nse-security-master-current rev-parse HEAD)"
+          SOURCE_MASTER_DATE="$(git -C _sources/nse-security-master-current show -s --format=%cs HEAD)"
           python3 scripts/import_published_security_master.py \
-            --input _sources/nse-security-master/output/security_master.csv \
-            --commit b0dc670a401aaa9469015a7a896a4de7b44b4b4c \
-            --as-of-date 2026-12-20 \
+            --input _sources/nse-security-master-current/output/security_master.csv \
+            --commit "$SOURCE_MASTER_REVISION" \
+            --as-of-date "$SOURCE_MASTER_DATE" \
             --output _site/eod/nse-security-master.json
           SECURITY_MASTER_DATE="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/nse-security-master.json')).asOf)")"
           SECURITY_MASTER_AGE="$(( $(date -u -d "$RADAR_LATEST" +%s) - $(date -u -d "$SECURITY_MASTER_DATE" +%s) ))"
