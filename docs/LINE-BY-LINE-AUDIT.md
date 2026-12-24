@@ -174,3 +174,31 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The scanner excludes quarterly filings whose filed date is after its as-of date, preventing future-filing look-ahead. Annual EPS growth and institutional sponsorship remain unavailable; no full CANSLIM claim is made.
 - Concall summaries are external published links only. T1 does not generate AI summaries or copy third-party Markdown; provider/model claims and redistribution rights remain visibly unverified.
 - The live website itself could not be opened by the available web viewer. These checks are against the exact successful Pages artifact and successful deployment workflow, not a live browser interaction session.
+
+## Six-phase execution update — 2026-12-24
+
+### Phase 1 — point-in-time universe archive
+- The production job records a dated universe delta after each successful NSE EOD build and preserves the newest immutable archive when an upstream EOD session is stale.
+- Current published coverage is only two sessions. This is not enough for survivorship-safe historical claims. A multi-year backfill requires a source with reliable dated constituent membership and verified data rights; the historical price-report datasets used in the separate five-year study do not, by themselves, prove point-in-time membership. No current constituents are backfilled into earlier years.
+- Continue daily accumulation; do not label the archive historically complete until the 252-session threshold and dated membership provenance are met.
+
+### Phase 2 — corporate-action review
+- Existing safeguards continue to leave ambiguous/complex events unresolved and exclude affected symbols from adjusted-history analytics.
+- The 659-event backlog cannot be responsibly auto-resolved from summary subject strings alone. Each resolution needs an official issuer/exchange disclosure, effective date, ratio/terms, symbol/ISIN match and independent arithmetic validation. No factors are guessed and no unresolved event is cleared by this change.
+- A complete source-by-source review remains open; current production count remains 659 unresolved events and 66 excluded symbols.
+
+### Phase 3 — scanner fundamentals enhancement (this branch)
+- India Scan now derives four-quarter trailing EPS growth only when all eight exact quarter-end EPS observations are present, the denominator is positive, and the latest source filing date is no later than the scan as-of date. This is explicitly a TTM proxy from quarterly XBRL, not an audited annual-statement EPS value.
+- India Scan now joins canonical ownership rows and reports FII+DII ownership percentage and quarter-over-quarter percentage-point change only when both consecutive quarter rows have valid filing dates no later than the scan date. This is an ownership-change proxy, not a count of institutional holders or proof of new institutional investors.
+- Missing/incomplete quarters, missing ownership data and future filings remain null. The scan does not infer missing values or claim complete CANSLIM coverage.
+- Added regression cases for eight-quarter EPS, ownership change, future filing exclusion, compact serialization and coverage counts. Full CI is required before merge/deployment.
+
+### Phase 4 — licensing and provenance
+- Keep source code licences separate from underlying data rights. Existing CC BY/CC0 feeds retain attribution; NSE-derived listing, corporate-action, deal and mirror feeds remain NOT ASSESSED where redistribution rights are not established.
+- Public GitHub visibility is not a redistribution licence. No new unlicensed mirror data is copied or republished in this phase.
+
+### Phase 5 — NSE MCP / delayed live data
+- Not enabled. The official NSE MCP terms do not grant T1 a public redistribution, persistent caching or third-party display right. A server-side integration remains blocked until written permission covers automated access, refresh cadence, storage, derived analytics and public display. No browser-side MCP polling or public cache is added.
+
+### Phase 6 — regression and production release
+- The current production baseline is Pages workflow #750, successful on commit 64a0428447561ee687ad0aa1ea89e530687c8e77. The six-phase work on this branch is not production until its fresh CI passes, it is merged, and a subsequent Pages artifact is inspected.
