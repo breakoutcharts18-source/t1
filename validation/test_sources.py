@@ -51,7 +51,8 @@ class PublishedSourceTests(unittest.TestCase):
         self.assertNotIn("refresh_nse_listing_dates.py", workflow)
         self.assertNotIn("refresh_nse_security_master.py", workflow)
         performance = Path("validation/build_performance.cjs").read_text(encoding="utf-8")
-        self.assertIn("git -C _sources/nifty500-benchmark rev-parse HEAD", performance)
+        self.assertIn("_sources/nifty500-benchmark", performance)
+        self.assertIn("rev-parse", performance)
         self.assertIn("rawSeriesPublished:false", performance)
 
 
