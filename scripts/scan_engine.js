@@ -6,7 +6,7 @@ const sma=(a,n,end=a.length-1)=>end+1<n?null:mean(a.slice(end-n+1,end+1));
 const pct=(a,b)=>finite(a)&&finite(b)&&b>0?(a/b-1)*100:null;
 const max=a=>a.length?Math.max(...a):null,min=a=>a.length?Math.min(...a):null;
 function valid(b){return Array.isArray(b)&&b.length>=2&&b.every((r,i)=>Array.isArray(r)&&r.length>=6&&typeof r[0]==='string'&&(i===0||r[0]>b[i-1][0])&&[1,2,3,4,5].every(k=>typeof r[k]==='number'&&finite(r[k]))&&Number(r[4])>0&&Number(r[5])>=0);}
-function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listingMeta={},ownershipRows=[]){
+function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listingMeta={},ownershipRows=[],annualEpsMeta={}){
  if(!valid(bars)||!valid(raw)||bars.length<50||bars.at(-1)[0]!==latest||raw.at(-1)[0]!==latest)return null;
  const c=bars.map(x=>Number(x[4])),h=bars.map(x=>Number(x[2])),l=bars.map(x=>Number(x[3])),v=raw.map(x=>Number(x[5])),n=c.length,close=c[n-1];
  const s20=sma(c,20),s50=sma(c,50),s150=sma(c,150),s200=sma(c,200),s200prev=sma(c,200,n-21);
@@ -48,7 +48,17 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  const institutionPct=ownLatest?ownLatest[2]+ownLatest[3]:null;
  const priorInstitutionPct=ownPrior?ownPrior[2]+ownPrior[3]:null;
  const institutionChange=finite(institutionPct)&&finite(priorInstitutionPct)?Math.round((institutionPct-priorInstitutionPct)*100)/100:null;
+ const asOfFinancialYear=Number(latest.slice(0,4))-(Number(latest.slice(5,7))<4?1:0);
+ const annualYear=Number(annualEpsMeta?.year);
+ const annualPriorYear=Number(annualEpsMeta?.priorYear);
+ const annualEpsAvailable=Number.isInteger(annualYear)&&Number.isInteger(annualPriorYear)&&annualYear<=asOfFinancialYear&&annualPriorYear===annualYear-1&&finite(annualEpsMeta?.eps)&&finite(annualEpsMeta?.priorEps)&&finite(annualEpsMeta?.growthPct)&&annualEpsMeta.priorEps>0;
  const fundamentals={
+  annualEps:annualEpsAvailable?Math.round(annualEpsMeta.eps*100)/100:null,
+  priorAnnualEps:annualEpsAvailable?Math.round(annualEpsMeta.priorEps*100)/100:null,
+  annualEpsGrowth:annualEpsAvailable?annualEpsMeta.growthPct:null,
+  annualEpsYear:annualEpsAvailable?annualYear:null,
+  annualEpsPriorYear:annualEpsAvailable?annualPriorYear:null,
+  annualEpsBasis:annualEpsAvailable?String(annualEpsMeta.basis||'unknown'):null,
   latestQuarter:latestQuarter?.[0]||null,
   comparisonQuarter:priorQuarter?.[0]||null,
   revenueYoy:priorQuarter?yoy(latestQuarter?.[1],priorQuarter[1]):null,
@@ -67,7 +77,7 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  const fundamentalChecks={
   quarterlyEpsGrowth:finite(fundamentals.epsYoy)?fundamentals.epsYoy>=25:null,
   quarterlySalesGrowth:finite(fundamentals.revenueYoy)?fundamentals.revenueYoy>=25:null,
-  ttmEpsGrowth:finite(fundamentals.ttmEpsGrowth)?fundamentals.ttmEpsGrowth>=25:null,
+  annualEpsGrowth:finite(fundamentals.annualEpsGrowth)?fundamentals.annualEpsGrowth>=25:null,\n  ttmEpsGrowth:finite(fundamentals.ttmEpsGrowth)?fundamentals.ttmEpsGrowth>=25:null,
   institutionalSponsorship:finite(ownership.fiiDiiChangePp)?ownership.fiiDiiChangePp>0:null,
  };
  const fundamentalAvailable=Object.values(fundamentalChecks).filter(v=>v!==null).length;
@@ -99,6 +109,7 @@ function compactRow(r){
    fundamentalScore:r.canslim.fundamentalScore},
   fundamentals:{latestQuarter:r.fundamentals.latestQuarter,comparisonQuarter:r.fundamentals.comparisonQuarter,
    revenueYoy:r.fundamentals.revenueYoy,patYoy:r.fundamentals.patYoy,epsYoy:r.fundamentals.epsYoy,
+   annualEps:r.fundamentals.annualEps,priorAnnualEps:r.fundamentals.priorAnnualEps,annualEpsGrowth:r.fundamentals.annualEpsGrowth,annualEpsYear:r.fundamentals.annualEpsYear,annualEpsPriorYear:r.fundamentals.annualEpsPriorYear,annualEpsBasis:r.fundamentals.annualEpsBasis,
    ttmEps:r.fundamentals.ttmEps,priorTtmEps:r.fundamentals.priorTtmEps,ttmEpsGrowth:r.fundamentals.ttmEpsGrowth,ttmEpsPeriods:r.fundamentals.ttmEpsPeriods,
    filed:r.fundamentals.filed,basis:r.fundamentals.basis},
   ownership:{latestQuarter:r.ownership.latestQuarter,priorQuarter:r.ownership.priorQuarter,
@@ -113,13 +124,13 @@ function compactRow(r){
 function build({seriesBySymbol,rawBySymbol,stocks,latest,fundamentalsBySymbol={},fundamentalsMetaBySymbol={},listingDateBySymbol={},ownershipBySymbol={}}){
  if(!seriesBySymbol||!rawBySymbol||!Array.isArray(stocks)||!latest)throw new TypeError('T1 price histories, raw volume histories, stocks and latest date are required');
  const bySymbol=new Map(stocks.map(s=>[s.symbol,s])),rows=[];
- for(const symbol of Object.keys(seriesBySymbol).sort()){const row=evaluate(symbol,seriesBySymbol[symbol],rawBySymbol[symbol],bySymbol.get(symbol),latest,fundamentalsBySymbol?.[symbol]||[],fundamentalsMetaBySymbol?.[symbol]||{},listingDateBySymbol?.[symbol]||{},ownershipBySymbol?.[symbol]||[]);if(row)rows.push(row);}
+ for(const symbol of Object.keys(seriesBySymbol).sort()){const row=evaluate(symbol,seriesBySymbol[symbol],rawBySymbol[symbol],bySymbol.get(symbol),latest,fundamentalsBySymbol?.[symbol]||[],fundamentalsMetaBySymbol?.[symbol]||{},listingDateBySymbol?.[symbol]||{},ownershipBySymbol?.[symbol]||[],annualEpsBySymbol?.[symbol]||{});if(row)rows.push(row);}
  const fundamentalCoverage=rows.filter(r=>r.fundamentals.latestQuarter).length;
  const fundamentalYoYCoverage=rows.filter(r=>finite(r.fundamentals.epsYoy)||finite(r.fundamentals.revenueYoy)).length;
  const listingDateCoverage=rows.filter(r=>r.listing.available).length;
- const ttmEpsGrowthCoverage=rows.filter(r=>finite(r.fundamentals.ttmEpsGrowth)).length;
+ const annualEpsGrowthCoverage=rows.filter(r=>finite(r.fundamentals.annualEpsGrowth)).length;\n const ttmEpsGrowthCoverage=rows.filter(r=>finite(r.fundamentals.ttmEpsGrowth)).length;
  const institutionalSponsorshipCoverage=rows.filter(r=>finite(r.ownership.fiiDiiChangePp)).length;
- return {schema:'t1-india-scan-v1',revision:REVISION,latest,generatedAt:new Date().toISOString(),source:{price:'T1 NSE-backed adjusted EOD',volume:'T1 raw NSE-backed OHLCV',fundamentals:fundamentalCoverage?'NSE XBRL quarterly results (upstream redistribution terms unverified)':'not joined',listingDates:listingDateCoverage?'NSE India EQUITY_L.csv (NSE listing date; not original IPO date)':'not joined'},coverage:{symbolsEvaluated:rows.length,priceHistories:Object.keys(seriesBySymbol).length,rawVolumeHistories:Object.keys(rawBySymbol).length,fundamentalCoverage,fundamentalYoYCoverage,ttmEpsGrowthCoverage,institutionalSponsorshipCoverage,listingDateCoverage},methodology:{minervini:'RS≥70; close>SMA50>SMA150>SMA200; SMA200 rising versus 20 sessions earlier; ≥30% above 252-session low; within 25% of 252-session high.',canslim:'Technical L/N/S proxy plus partial quarterly XBRL EPS/sales growth; annual EPS is a four-quarter TTM proxy requiring eight filed quarters; institutional sponsorship is proxied by reported FII+DII ownership change between two filed quarters.',ipo:'Official NSE DATE OF LISTING is shown as NSE listing age only; it is not treated as original IPO age or first-exchange listing date.',volume:'252-session volume high in latest five sessions; not a 5-year or since-IPO claim.',setups:'Range-contraction/tightness/near-pivot proxies, not full pattern detectors.',custom:'Technical-only flags; unknown values are not coerced to zero.'},screeners:{recentNseListings:rows.filter(x=>x.listing.available&&x.listing.ageDays<=365).sort((a,b)=>a.listing.ageDays-b.listing.ageDays).map(x=>x.symbol),minervini:rows.filter(x=>x.minervini.pass).sort((a,b)=>b.rs-a.rs).map(x=>x.symbol),canslim:rows.filter(x=>x.canslim.technicalScore>=66.66).sort((a,b)=>b.canslim.technicalScore-a.canslim.technicalScore).map(x=>x.symbol),volume:rows.filter(x=>x.volumeBreakthrough).sort((a,b)=>(b.volumeBreakthrough.volumeMultiple||0)-(a.volumeBreakthrough.volumeMultiple||0)).map(x=>x.symbol),setups:rows.filter(x=>x.setups.signals.length).sort((a,b)=>b.setups.qualityScore-a.setups.qualityScore).map(x=>x.symbol)},rows};
+ return {schema:'t1-india-scan-v1',revision:REVISION,latest,generatedAt:new Date().toISOString(),source:{price:'T1 NSE-backed adjusted EOD',volume:'T1 raw NSE-backed OHLCV',fundamentals:fundamentalCoverage?'NSE XBRL quarterly results (upstream redistribution terms unverified)':'not joined',listingDates:listingDateCoverage?'NSE India EQUITY_L.csv (NSE listing date; not original IPO date)':'not joined'},coverage:{symbolsEvaluated:rows.length,priceHistories:Object.keys(seriesBySymbol).length,rawVolumeHistories:Object.keys(rawBySymbol).length,fundamentalCoverage,fundamentalYoYCoverage,annualEpsGrowthCoverage,ttmEpsGrowthCoverage,institutionalSponsorshipCoverage,listingDateCoverage},methodology:{minervini:'RS≥70; close>SMA50>SMA150>SMA200; SMA200 rising versus 20 sessions earlier; ≥30% above 252-session low; within 25% of 252-session high.',canslim:'Technical L/N/S proxy plus partial quarterly XBRL EPS/sales growth; annual EPS growth is sourced from CC BY 4.0 annual-report extracts with provider-flagged years excluded; TTM EPS is a separate four-quarter XBRL proxy; institutional sponsorship is proxied by reported FII+DII ownership change between two filed quarters.',ipo:'Official NSE DATE OF LISTING is shown as NSE listing age only; it is not treated as original IPO age or first-exchange listing date.',volume:'252-session volume high in latest five sessions; not a 5-year or since-IPO claim.',setups:'Range-contraction/tightness/near-pivot proxies, not full pattern detectors.',custom:'Technical-only flags; unknown values are not coerced to zero.'},screeners:{recentNseListings:rows.filter(x=>x.listing.available&&x.listing.ageDays<=365).sort((a,b)=>a.listing.ageDays-b.listing.ageDays).map(x=>x.symbol),minervini:rows.filter(x=>x.minervini.pass).sort((a,b)=>b.rs-a.rs).map(x=>x.symbol),canslim:rows.filter(x=>x.canslim.technicalScore>=66.66).sort((a,b)=>b.canslim.technicalScore-a.canslim.technicalScore).map(x=>x.symbol),volume:rows.filter(x=>x.volumeBreakthrough).sort((a,b)=>(b.volumeBreakthrough.volumeMultiple||0)-(a.volumeBreakthrough.volumeMultiple||0)).map(x=>x.symbol),setups:rows.filter(x=>x.setups.signals.length).sort((a,b)=>b.setups.qualityScore-a.setups.qualityScore).map(x=>x.symbol)},rows};
 }
 return {REVISION,valid,evaluate,compactRow,build};
 });
