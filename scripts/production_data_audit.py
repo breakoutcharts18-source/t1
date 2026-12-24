@@ -288,9 +288,12 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         study_notes = []
         if gaps:
             study_notes.append("One or more special sessions are absent from the GitHub EOD mirror; affected symbol histories are segmented and no direct data is fetched.")
+        if study.get("retained"):
+            study_notes.append(study.get("retainedReason") or "The last verified study was retained because the current published EOD source did not cover a newer session.")
         items["historical_study"] = dataset(
-            "partial" if gaps else "healthy", latest=study.get("end"),
-            sessions=study.get("sessions"), source_gaps=gaps, notes=study_notes)
+            "partial" if gaps or study.get("retained") else "healthy", latest=study.get("end"),
+            sessions=study.get("sessions"), retained=bool(study.get("retained")),
+            retained_reason=study.get("retainedReason"), source_gaps=gaps, notes=study_notes)
     else:
         items["historical_study"] = dataset("unavailable", notes=["Dated forward study report missing or invalid."])
 
@@ -303,9 +306,12 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             performance_notes.append("Special-session source gaps are segmented; returns are not bridged across missing dates.")
         if benchmark.get("license") and "Non-Commercial" in benchmark.get("license", ""):
             performance_notes.append("Benchmark source is licensed for non-commercial research/personal use; only aggregate results are published.")
+        if performance.get("retained"):
+            performance_notes.append(performance.get("retainedReason") or "The last verified performance report was retained because the current published EOD source did not cover the study date.")
         items["historical_performance"] = dataset(
-            "partial" if gaps or benchmark.get("license") else "healthy",
+            "partial" if gaps or benchmark.get("license") or performance.get("retained") else "healthy",
             latest=performance.get("end"), inputs=performance.get("inputs"),
+            retained=bool(performance.get("retained")), retained_reason=performance.get("retainedReason"),
             benchmark_repository=benchmark.get("repository"),
             benchmark_commit=benchmark.get("commit"),
             benchmark_license=benchmark.get("license"),
