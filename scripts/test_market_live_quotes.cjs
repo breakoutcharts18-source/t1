@@ -48,7 +48,7 @@ const chartQuote = chartContext.parseLiveQuote({
   } }] },
 }, 'SONACOMS.NS');
 assert.equal(chartQuote.price, 984.2);
-const chartAlias = chartContext.parseLiveQuote({ symbol: 'SONACOMS', price: 984.2 }, 'SONACOMS.NS');
+const chartAlias = chartContext.parseLiveQuote({ symbol: 'SONACOMS', price: 984.2, timestamp: Math.floor(Date.now()/1000) }, 'SONACOMS.NS');
 assert.equal(chartAlias.price, 984.2, 'Provider symbols without the exchange suffix are accepted safely');
 assert.throws(() => chartContext.parseLiveQuote({ symbol: 'SONACOMS', price: 984.2 }, 'SONACOMS.NS'), /timestamp unavailable/);
 assert.ok(chartView.includes('id="chLiveQuote"'), 'Chart header must show the separate live quote');
