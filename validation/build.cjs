@@ -103,7 +103,7 @@ function report(repo,old,health,now,revision){
     return {...old,...base,edge,revision:old.revision,verified:old.verified};
   }
   let index={};
-  try{index=source('index',days,140)}catch(e){console.log('Index unavailable',e.message.slice(0,70))}
+  try{index=source('index',days,140,['_sources/nifty500-benchmark/data/INDICES/NIFTY_500.parquet'])}catch(e){console.log('Index unavailable',e.message.slice(0,70))}
   console.log('Nifty 500 exact dates',Object.keys(index).length,'of',days.length);
   if(end>=Edge.cutoff){
     base.edge=Edge.advance(old?.edge,today,days,segments,index,revision,new Date(),end===expected);
