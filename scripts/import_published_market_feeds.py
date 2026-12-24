@@ -82,7 +82,7 @@ def merge_fii(previous: dict | None, rows: list[dict], checked: str, source_comm
     today = dt.datetime.now(IST).date()
     age = (today - dt.date.fromisoformat(source_latest)).days
     status = "available" if 0 <= age <= 7 else "stale"
-    if legacy_latest and legacy_latest > source_latest:
+    if legacy_count > 0:
         status = "partial"
     return {
         "schema": "t1-fii-dii-daily-v1", "checked_at_utc": checked,
