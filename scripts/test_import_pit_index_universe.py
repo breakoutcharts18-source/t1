@@ -48,7 +48,7 @@ class PitIndexUniverseTests(unittest.TestCase):
             self.assertEqual(result["methodology"]["identityKey"], "ISIN")
             self.assertIn("not the all-NSE", result["methodology"]["scopeWarning"])
 
-    def test_rejects_duplicate_isin_and_rank(self):
+    def test_rejects_duplicate_isin(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "pit.csv"
             rows = [row("2025-01", f"INE{n:09d}", n) for n in range(1, 501)]
@@ -56,6 +56,16 @@ class PitIndexUniverseTests(unittest.TestCase):
             write_csv(path, rows)
             with self.assertRaisesRegex(ValueError, "Duplicate ISIN"):
                 import_csv(path, commit=COMMIT)
+
+    def test_allows_tied_ranks_from_equal_source_weights(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pit.csv"
+            rows = [row("2025-01", f"INE{n:09d}", n) for n in range(1, 501)]
+            rows[1]["rank"] = rows[0]["rank"]
+            write_csv(path, rows)
+            result = import_csv(path, commit=COMMIT)
+            self.assertEqual(result["snapshots"][0]["members"][0]["rank"], 1)
+            self.assertEqual(result["snapshots"][0]["members"][1]["rank"], 1)
 
     def test_rejects_lookahead_and_future_data_leak(self):
         with tempfile.TemporaryDirectory() as tmp:
