@@ -115,7 +115,7 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 ## Current remaining production work (after Pages run #749)
 
 1. The CC0 41-index PIT membership feed is being integrated separately. The T1 all-common-equity archive still has only 2 sessions; continue daily accumulation before making all-market survivorship-safe claims.
-2. Expand scanner coverage for the eight-quarter TTM EPS and two-quarter FII+DII ownership-change proxies. These are not audited annual EPS statements or institutional-holder counts; missing observations remain null.
+2. Expand coverage for the pinned annual-report EPS feed, eight-quarter TTM EPS and two-quarter FII+DII ownership-change proxies. The annual-report extraction is not audited and institutional ownership change is not an institutional-holder count; missing observations remain null.
 3. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
 4. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible. NSE EQUITY_L.csv listing dates are published with `termsStatus=not_assessed`.
 5. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
@@ -190,11 +190,12 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - This makes the 659-event review actionable but does not claim the events are resolved. Each resolution still needs an official issuer/exchange disclosure, effective date, ratio/terms, symbol/ISIN match and independent arithmetic validation. No factors are guessed and no unresolved event is cleared by this change.
 
 ### Phase 3 — scanner fundamentals enhancement (this branch)
-- India Scan now derives four-quarter trailing EPS growth only when all eight exact quarter-end EPS observations are present, the denominator is positive, and the latest source filing date is no later than the scan as-of date. This is explicitly a TTM proxy from quarterly XBRL, not an audited annual-statement EPS value.
-- India Scan now joins canonical ownership rows and reports FII+DII ownership percentage and quarter-over-quarter percentage-point change only when both consecutive quarter rows have valid filing dates no later than the scan date. This is an ownership-change proxy, not a count of institutional holders or proof of new institutional investors.
-- Missing/incomplete quarters, missing ownership data and future filings remain null. The scan does not infer missing values or claim complete CANSLIM coverage.
-- Added regression cases for eight-quarter EPS, ownership change, future filing exclusion, compact serialization and coverage counts. Full CI is required before merge/deployment.
-
+- India Scan imports annual EPS from `PhdSatyam/Phddata`, pinned to commit `51a6909436220536e7aedf91bcf1d3624b80776c`. The source README declares CC BY 4.0 data. Only the latest consecutive fiscal-year EPS pair is published, consolidated first then standalone; source-flagged years are excluded, and every symbol retains a source-file link and basis.
+- Annual EPS growth is gated to the latest financial year available by the scan as-of date and requires a positive prior-year EPS denominator. The source is extracted from annual reports, not an audited feed; the provider warns that about 7% of company-year records are flagged and that passing plausibility checks do not guarantee correctness.
+- India Scan separately derives four-quarter TTM EPS growth only when all eight exact quarter-end EPS observations are present and the source filing date is no later than the scan as-of date.
+- India Scan joins canonical ownership rows and reports FII+DII ownership percentage and quarter-over-quarter percentage-point change only when both consecutive quarter rows have valid filing dates no later than the scan date. This is an ownership-change proxy, not a count of institutional holders or proof of new institutional investors.
+- Missing/incomplete annual pairs, quarterly observations, ownership data and future filings remain null. The scan does not infer missing values or claim complete CANSLIM coverage.
+- Added regression cases for annual EPS, flagged-year exclusion, fiscal as-of control, eight-quarter TTM EPS, ownership change, future filing exclusion, compact serialization and coverage counts. Full CI is required before merge/deployment.
 ### Phase 4 — licensing and provenance
 - Keep source code licences separate from underlying data rights. Existing CC BY/CC0 feeds retain attribution; NSE-derived listing, corporate-action, deal and mirror feeds remain NOT ASSESSED where redistribution rights are not established.
 - Public GitHub visibility is not a redistribution licence. No new unlicensed mirror data is copied or republished in this phase.
