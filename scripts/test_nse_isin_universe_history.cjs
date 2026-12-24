@@ -4,7 +4,7 @@ const H=require('./nse_isin_universe_history.cjs');
 const master=(asOf,rows)=>({schema:'t1-nse-security-master-v1',asOf,count:rows.length,source:{sha256:'fixture'},securities:rows});
 const row=(isin,symbol,series='EQ',instrumentType=0,name='Example Ltd')=>({isin,symbol,series,instrumentType,name});
 const A='INE000A01011',B='INE000B01012',ETF='INF000A01011';
-let out=H.build(master('2026-12-22',[row(A,'OLDCO'),row(B,'BETA'),row(ETF,'ETFCO'),row('INE000C01013','RIGHTS','BE',0,'Rights Entitlement')]),null);
+let out=H.build(master('2026-12-22',[row(A,'OLDCO'),row(B,'BETA'),row(ETF,'ETFCO'),row('INE000C01013','RIGHTS','BE',0,'Rights Entitlement'),row('INE000E01015','REITUNIT','EQ',0,'Example Real Estate Investment Trust')]),null);
 assert.equal(out.archive.base.length,2);
 assert.equal(out.archive.baseSource.sha256,'fixture');
 out=H.build(master('2026-12-23',[row(A,'NEWCO'),row(B,'BETA'),row('INE000D01014','GAMMA')]),out.archive);
