@@ -257,6 +257,10 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         scan_notes = []
         if fundamental_coverage < scan_symbols:
             scan_notes.append(f"Quarterly XBRL is joined for {fundamental_coverage}/{scan_symbols} evaluated symbols; TTM EPS and FII+DII ownership-change proxies require eight quarters / two filed ownership quarters respectively.")
+        if ttm_eps_coverage < scan_symbols:
+            scan_notes.append(f"Four-quarter TTM EPS growth is available for {ttm_eps_coverage}/{scan_symbols} evaluated symbols; eight valid filed quarters are required.")
+        if institutional_coverage < scan_symbols:
+            scan_notes.append(f"FII+DII ownership-change proxy is available for {institutional_coverage}/{scan_symbols} evaluated symbols; two consecutive filed ownership quarters are required.")
         if listing_coverage < scan_symbols:
             scan_notes.append(f"Verified listing dates are joined for {listing_coverage}/{scan_symbols} evaluated symbols; IPO-age screens remain unavailable.")
         if scan.get("latest") != (radar or {}).get("latest"):
