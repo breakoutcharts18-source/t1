@@ -190,6 +190,10 @@ def select_security_report(reports: dict[str, Any], expected_date: str) -> dict[
             display = str(item.get("displayName") or "")
             if not filename.startswith("NSE_CM_security_") or not filename.endswith(".csv.gz"):
                 continue
+            # The historical NSE universe must not silently include BSE-exclusive
+            # instruments from the broader optional MII master.
+            if "NSE Listed securities" not in display or "BSE Exclusive" in display:
+                continue
             date_match = re.search(r"_(\d{8})\.csv\.gz$", filename)
             try:
                 as_of = datetime.strptime(date_match.group(1), "%d%m%Y").date().isoformat() if date_match else parse_date(str(item.get("tradingDate") or ""))
@@ -200,14 +204,14 @@ def select_security_report(reports: dict[str, Any], expected_date: str) -> dict[
             candidates.append(item)
     if not candidates:
         raise ValueError(f"NSE CM MII security master for {expected_date} is not available")
-    # Prefer the broader NSE-listed + BSE-exclusive master when NSE publishes it.
+    # Only the NSE-listed MII file is eligible for an NSE universe snapshot.
     def size_value(item: dict[str, Any]) -> float:
         value = str(item.get("fileSize") or "0")
         match = re.search(r"[0-9]+(?:\.[0-9]+)?", value.replace(",", ""))
         return float(match.group(0)) if match else 0.0
 
     candidates.sort(key=lambda x: (
-        "NSE Listed and BSE Exclusive" in str(x.get("displayName") or ""),
+        "NSE Listed securities" in str(x.get("displayName") or ""),
         size_value(x),
     ), reverse=True)
     return candidates[0]

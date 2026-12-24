@@ -61,9 +61,10 @@ jobs:
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
-      - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
+      - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_nse_security_master.py && python3 scripts/test_adjust_eod.py
       - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
+      - run: node --check scripts/nse_isin_universe_history.cjs && node scripts/test_nse_isin_universe_history.cjs
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
       - run: python3 -m py_compile scripts/import_annual_eps_history.py && python3 scripts/test_import_annual_eps_history.py
       - name: Checkout pinned CC BY annual-report EPS dataset for validation
@@ -389,6 +390,9 @@ jobs:
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
           python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"
+          curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json || rm -f /tmp/t1-nse-isin-universe-history.json
+          node scripts/nse_isin_universe_history.cjs _site/eod/nse-security-master.json /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
+
           python3 scripts/import_annual_eps_history.py \
             --directory _sources/phddata-test/data/f \
             --commit 51a6909436220536e7aedf91bcf1d3624b80776c \
