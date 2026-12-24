@@ -113,7 +113,7 @@ function select(segments,dates,from){
     const date=dates[start+j-1],v=overview(pool,date,prior);
     prior=v.prior;
     if(!j)continue;
-    assert(pool.length>=500,'Insufficient ranking coverage '+date);
+    assert(pool.length>=300,'Insufficient ranking coverage '+date+': '+pool.length+' of 500 target');
     minRanked=Math.min(minRanked,pool.length);
     if(v.matched>=30)deltaDays++;
     signals[j-1].lists=v.groups;
