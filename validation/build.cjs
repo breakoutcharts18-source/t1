@@ -19,6 +19,12 @@ function write(file,data){
   fs.renameSync(file+'.tmp',file);
 }
 function sourceBehind(previousEnd,availableEnd){return !!previousEnd&&availableEnd<previousEnd;}
+function insufficientCoverageError(ranked){
+  const error=new Error('Strict historical replay has only '+ranked+
+    ' continuously validated symbols; at least 500 are required. No new study is published.');
+  error.code='INSUFFICIENT_RANKING_COVERAGE';
+  return error;
+}
 function validate(report){
   assert(report?.schema===1&&report.rule===R.ruleID(),'Changed rule version. Preserve prior trial.');
   assert(/^20\d\d-\d\d-\d\d$/.test(report.end)&&report.history&&report.forward);
@@ -94,7 +100,8 @@ function report(repo,old,health,now,revision){
   const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
   const days=picks.map(p=>p.d),today=picks.at(-1);
   console.log('Daily radar eligible symbols:',view.ranked,'as of',end);
-  assert(today.d===end&&view.ranked>=500,'Insufficient ranking coverage');
+  assert.equal(today.d,end,'Latest signal date does not match the published EOD session');
+  if(view.ranked<500)throw insufficientCoverageError(view.ranked);
   assert(days.length===126&&days.every((d,i)=>d===files.at(i-126).d),'Unaligned signal calendar');
   const current=old?.ledger||[];
   const ledger=end===expected?R.extend(current,today,revision,new Date()):current;
@@ -137,9 +144,18 @@ async function build(){
   const health=healthFile&&fs.existsSync(healthFile)?json(healthFile):{};
   const revision=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
   assert(/^[a-f0-9]{40}$/.test(revision));
-  const next=validate(report(repo,old,health,new Date(),revision));
+  let next;
+  try{
+    next=validate(report(repo,old,health,new Date(),revision));
+  }catch(error){
+    if(dry&&error.code==='INSUFFICIENT_RANKING_COVERAGE'){
+      console.warn('::warning::'+error.message+' Dry-run skipped; this is a source-coverage limitation, not a passing backtest.');
+      return;
+    }
+    throw error;
+  }
   console.log('Aggregate report',JSON.stringify(next).length,'bytes, trial closed',next.complete);
   if(!dry){write(cache,next);write(dest,next)}
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={choose,validate,published,sourceBehind};
+module.exports={choose,validate,published,sourceBehind,insufficientCoverageError};
