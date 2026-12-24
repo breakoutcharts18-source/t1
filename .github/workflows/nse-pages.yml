@@ -449,6 +449,9 @@ jobs:
             rm -f /tmp/t1-nse-isin-universe-history.json
             if [ -s _site/data/nse-isin-universe-history.json ]; then
               cp _site/data/nse-isin-universe-history.json /tmp/t1-nse-isin-universe-history.json
+            else
+              echo "::error::Prior NSE ISIN history could not be retrieved; refusing to reset the historical archive."
+              exit 1
             fi
           fi
           node scripts/nse_isin_universe_history.cjs _site/eod/nse-security-master.json /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
