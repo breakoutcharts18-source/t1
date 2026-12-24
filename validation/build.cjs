@@ -71,7 +71,7 @@ function exchangeCalendar(repo,prior,now){
 function report(repo,old,health,now,revision){
   const calendar=exchangeCalendar(repo,old,now);
   const expected=Swing.expected(now);
-  const {segments,files}=loadPrices(repo,expected,true,health.eq_digests||{});
+  const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{});
   const end=files.at(-1).d;
   assert(!old||end>=old.end,'Older market data');
   assert.equal(files.length,405);
@@ -84,7 +84,7 @@ function report(repo,old,health,now,revision){
   const ledger=end===expected?R.extend(current,today,revision,new Date()):current;
   console.log('Study through',end,'expected',expected,'ranked',view.ranked,'prospective closes',ledger.length);
   const base={schema:1,rule:R.ruleID(),breadth:today.state,calendar,end,ledger,checked:now.toISOString(),expected,
-    verified:!!health.eq_digests?.[end],revision,ranked:view.ranked,from:days[0],fee:R.fee};
+    verified:!!health.eq_digests?.[end],revision,ranked:view.ranked,from:days[0],fee:R.fee,sourceGaps};
   if(old?.end===end&&(old.edge?.last===end||end===Edge.cutoff)&&ledger.length===current.length&&old.bench===days.length&&!old.retained){
     const edge=old.edge||Edge.empty();
     console.log('Prospective baskets',edge.closes,'closes',edge.pending.length,'active dates',edge.closed.length,'settled');
