@@ -71,7 +71,7 @@ async function build(){
   }
   Swing.setCalendar(trial.calendar);
   const health=fs.existsSync(healthFile)?json(healthFile):{};
-  const {segments,files}=loadPrices(repo,end,true,health.eq_digests||{},405);
+  const {segments,files,sourceGaps}=loadPrices(repo,end,true,health.eq_digests||{},405);
   const dates=files.map(f=>f.d);
   assert.equal(dates.at(-1),end);
   const {signals,minRanked,deltaDays}=P.select(segments,dates);
@@ -106,7 +106,7 @@ async function build(){
     note:'Benchmark pairs are consumed in CI from a commit-pinned GitHub snapshot; only matched aggregate returns are published. Underlying dataset is provided for non-commercial personal research use; not exchange-certified.',
   };
   save(dest,{schema:1,rule,revision,end,fee:R.fee,minRanked,deltaDays,bench,inputs:dates.length,
-    first:dates[0],retained:!!trial.retained,benchmarkSource,windows});
+    first:dates[0],retained:!!trial.retained,sourceGaps,benchmarkSource,windows});
   for(const [window,w] of Object.entries(windows)){
     console.log('Published aggregate',window,w.from,end,w.sessions,'sessions');
     for(const h of R.horizons){
