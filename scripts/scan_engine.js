@@ -23,7 +23,8 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  const tight=finite(adr)&&adr<=4&&finite(ret5)&&Math.abs(ret5)<=3&&finite(fromHigh)&&fromHigh>=-15;
  const nearPivot=finite(recentHigh)&&pct(close,recentHigh)>=-5&&pct(close,recentHigh)<=1.5;
  const setups=[];if(vcp)setups.push('VCP (range-contraction proxy)');if(tight)setups.push('Three Weeks Tight proxy');if(nearPivot&&finite(stock?.rs)&&stock.rs>=80)setups.push('Near-pivot leader');if(finite(rvol)&&rvol>=1.5&&finite(ret5)&&ret5>0)setups.push('Volume thrust');
- const validIso=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d;\n const validQuarter=d=>validIso(d)&&[[3,31],[6,30],[9,30],[12,31]].some(([m,day])=>Number(d.slice(5,7))===m&&Number(d.slice(8,10))===day);\n const filed=validIso(fundMeta?.filed)?fundMeta.filed:null;
+ const validIso=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d;
+ const validQuarter=d=>validIso(d)&&[[3,31],[6,30],[9,30],[12,31]].some(([m,day])=>Number(d.slice(5,7))===m&&Number(d.slice(8,10))===day);\n const filed=validIso(fundMeta?.filed)?fundMeta.filed:null;
  // Never use a filing that was published after the scan's as-of date.
  const qRows=filed&&filed<=latest&&Array.isArray(quarterRows)?quarterRows.filter(r=>Array.isArray(r)&&validQuarter(r[0])&&r[0]<=latest):[];
  const latestQuarter=qRows[0]||null;
