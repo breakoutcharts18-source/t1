@@ -498,19 +498,24 @@
     if (embeddedPromise) return embeddedPromise;
     embeddedPromise = (async () => {
       try {
-        // Fast path: standalone JSON extracted during CI (avoids downloading 8 MB legacy HTML).
-        const [mcRes, capRes] = await Promise.all([
-          fetch('./data/mcfull-baseline.json', { cache: 'no-cache' }).catch(() => null),
-          fetch('./data/mcapital-baseline.json', { cache: 'no-cache' }).catch(() => null),
-        ]);
-        if (mcRes && mcRes.ok) {
-          const mcJson = await mcRes.json();
-          const capJson = capRes && capRes.ok ? await capRes.json().catch(() => null) : null;
-          const mcFull = mcJson?.mcFull && typeof mcJson.mcFull === 'object' ? mcJson.mcFull : mcJson;
-          const announcements = capJson?.announcements && typeof capJson.announcements === 'object' ? capJson.announcements : {};
-          const mcDate = String(mcJson?.mcDate || capJson?.mcDate || '2026-12-13');
-          embeddedCache = { ok: true, mcDate, mcFull, announcements, error: '' };
-          return embeddedCache;
+        // Fast path: reuse CI-published data/company-metrics-baseline.json (no 8 MB HTML download,
+        // and respects apply_live_fundamentals.py stripping raw mcapitalData from published pages).
+        const baseRes = await fetch('./data/company-metrics-baseline.json', { cache: 'no-cache' }).catch(() => null);
+        if (baseRes && baseRes.ok) {
+          const baseJson = await baseRes.json();
+          if (baseJson && typeof baseJson === 'object' && baseJson.m && typeof baseJson.m === 'object') {
+            const mcFull = {
+              m: baseJson.m || {},
+              q: baseJson.q || {},
+              h: baseJson.h || {},
+              p: baseJson.p || {},
+              s: baseJson.s || {},
+              i: Array.isArray(baseJson.i) ? baseJson.i : [],
+            };
+            const mcDate = String(baseJson.asOf || '2026-12-13');
+            embeddedCache = { ok: true, mcDate, mcFull, announcements: {}, error: '' };
+            return embeddedCache;
+          }
         }
 
         // Local/legacy fallback: parse embedded JSON from v1.html (or legacy index.html).
@@ -524,7 +529,7 @@
             break;
           }
         }
-        if (!html) throw new Error('Baseline dataset unavailable (mcfull-baseline.json / v1.html)');
+        if (!html) throw new Error('Baseline dataset unavailable (company-metrics-baseline.json / v1.html)');
         let mcFull = { m: {}, q: {}, h: {}, p: {}, s: {}, i: [] };
         let announcements = {};
         let mcDate = '2026-12-13';
