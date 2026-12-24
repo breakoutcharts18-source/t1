@@ -22,7 +22,7 @@ URLS = (
     "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv",
     "https://archives.nseindia.com/content/equities/EQUITY_L.csv",
 )
-ALLOWED_HOSTS = {"nsearchives.nseindia.com", "archives.nseindia.com"}
+ALLOWED_HOSTS = {"nsearchives.nseindia.com", "archives.nseindia.com", "www.nseindia.com"}
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
     "Accept": "text/csv,text/plain,application/octet-stream,*/*",
@@ -134,7 +134,7 @@ def download_listing_master(session: requests.Session | None = None) -> tuple[by
     s = session or requests.Session()
     s.headers.update(HEADERS)
     try:
-        s.get("https://www.nseindia.com/all-reports", timeout=20)
+        get_nse(s, "https://www.nseindia.com/all-reports")
     except requests.RequestException:
         pass
     errors = []
