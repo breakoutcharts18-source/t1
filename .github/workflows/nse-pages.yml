@@ -388,7 +388,7 @@ jobs:
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
           python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"
           python3 scripts/import_annual_eps_history.py \
-            --directory _sources/phddata/data/f \
+            --directory _sources/phddata-test/data/f \
             --commit 51a6909436220536e7aedf91bcf1d3624b80776c \
             --as-of-date "$RADAR_LATEST" \
             --output _site/data/annual-eps-history.json
