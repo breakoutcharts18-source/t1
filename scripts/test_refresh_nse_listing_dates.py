@@ -23,6 +23,32 @@ class ListingDateTests(unittest.TestCase):
         self.assertEqual(payload["source"]["provider"], "NSE India")
         self.assertEqual(payload["records"]["TEST0000"]["isin"], "INE144J01027")
 
+    def test_session_prime_failure_does_not_block_allowlisted_archive_download(self):
+        class Response:
+            status_code = 200
+            url = M.URLS[0]
+            content = b"verified-csv"
+            headers = {}
+            def raise_for_status(self):
+                return None
+
+        class Session:
+            def __init__(self):
+                self.headers = {}
+                self.calls = []
+            def get(self, url, **kwargs):
+                self.calls.append((url, kwargs))
+                if url == "https://www.nseindia.com/all-reports":
+                    raise M.requests.RequestException("landing page unavailable")
+                return Response()
+
+        session = Session()
+        raw, source = M.download_listing_master(session)
+        self.assertEqual(raw, b"verified-csv")
+        self.assertEqual(source, M.URLS[0])
+        self.assertEqual(session.calls[0][0], "https://www.nseindia.com/all-reports")
+        self.assertFalse(session.calls[0][1]["allow_redirects"])
+
     def test_rejects_missing_schema_and_future_dates(self):
         with self.assertRaisesRegex(ValueError, "missing columns"):
             M.parse_listing_master(b"SYMBOL,SERIES\nABC,EQ")

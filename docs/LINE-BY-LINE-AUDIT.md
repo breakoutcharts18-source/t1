@@ -155,3 +155,11 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The upstream repository has no declared content licence. Redistribution permission is therefore unverified; linking is used instead of copying. Other candidate GitHub projects found during discovery publish parsers, source PDFs or authenticated MCP APIs, not another verified, freely accessible corpus of pre-generated summaries. They are not copied into the site.
 - The index retains the prior known-good publication if upstream coverage drops materially, preventing a transient or malformed provider index from erasing coverage.
 - The listing-date importer validates the official NSE archive host and redirects, requires the `SYMBOL`, `SERIES`, `DATE OF LISTING` and `ISIN NUMBER` columns, rejects invalid/future dates, prefers EQ over BE, and refuses implausibly small files. A missing or blocked NSE feed leaves listing coverage unavailable rather than inferred.
+
+
+## India Scan publication size follow-up — 2026-12-24
+
+- Production deployment #733 successfully built the NSE-backed radar (2026-12-23, 1,853 EOD symbols), 2-session point-in-time universe archive, Groups snapshot, Breadth and Market Health.
+- The same run stopped at the explicit 4 MB `scan.json` size assertion after adding quarterly XBRL and official NSE listing-date coverage. No oversized or truncated scan file was published.
+- Follow-up branch `fix/compact-india-scan-snapshot` adds a compact serialization projection that retains symbol/date, technical signals, quarterly XBRL YoY values and filing metadata, NSE listing date/age, and price/volume date integrity fields while removing redundant per-row explanatory strings and duplicate source URLs.
+- A synthetic 1,853-symbol regression test enforces the 4 MB limit and checks that XBRL/listing coverage survives compaction. Full production CI and deployment remain required before declaring this fix live.
