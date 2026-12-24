@@ -10,6 +10,7 @@
 
   const FEEDS = [
     { id: 'companyMaster', label: 'Company master', url: './data/company-master.json', source: 'CI · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
+    { id: 'indexMembershipHistory', label: 'PIT NSE Index Membership (41 indices)', url: './data/index-membership-history.json', source: 'CI · aditya-jha/nse-historical-membership (CC0-1.0 data; interval history with index-specific coverage gaps)', group: 'Core' },
     { id: 'taxonomy', label: 'India Taxonomy', url: './data/india-taxonomy.json', source: 'Repo · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
     { id: 'dailyPicks', label: 'Daily Picks', url: './data/daily_picks.json', source: 'CI · alpha/daily_picker.py (EkDost EOD; data rights unverified)', group: 'Core' },
     { id: 'fiiDeals', label: 'FII Deals Seed', url: './data/fii-deals.json', source: 'Repo partial seed · mcapital.in/deals (terms not assessed)', group: 'Flows' },
