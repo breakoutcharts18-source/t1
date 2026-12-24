@@ -49,10 +49,14 @@
     const timestamp = Number.isFinite(Number(stamp))
       ? new Date(Number(stamp) < 1e12 ? Number(stamp) * 1000 : Number(stamp))
       : (typeof stamp === 'string' ? new Date(stamp) : null);
+    if (!timestamp || !Number.isFinite(timestamp.getTime())) throw Error('Quote timestamp unavailable');
+    const ageMs = Date.now() - timestamp.getTime();
+    if (ageMs < -5 * 60 * 1000) throw Error('Quote timestamp is in the future');
+    if (ageMs > 15 * 60 * 1000) throw Error('Quote is stale (older than 15 minutes)');
     return {
       price,
       changePct: Number.isFinite(previous) && previous > 0 ? (price / previous - 1) * 100 : null,
-      timestamp: timestamp && Number.isFinite(timestamp.getTime()) ? timestamp : null,
+      timestamp,
     };
   }
 
