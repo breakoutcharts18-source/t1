@@ -58,7 +58,10 @@ async function prior(cache){
 function exchangeCalendar(repo,prior,now){
   let fresh={};
   try{fresh=source('calendar',repo,22)}catch{}
-  const years={...prior?.calendar?.years,...fresh};
+  const years={...(prior?.calendar?.years||{})};
+  for(const [year,dates] of Object.entries(fresh)){
+    years[year]=[...new Set([...(years[year]||[]),...(dates||[])])].sort();
+  }
   const special=new Set(prior?.calendar?.special||[]);
   const today=new Date(now.getTime()+19800000).toISOString().slice(0,10);
   const currentYear=today.slice(0,4)+'-01-01';
