@@ -237,7 +237,7 @@ const securityMasterAgeDays = Math.round(
   (Date.parse(latest + 'T00:00:00Z') - Date.parse(String(securityMaster?.asOf || '') + 'T00:00:00Z')) / 86400000
 );
 assert(securityMaster?.schema === 't1-nse-security-master-v1' &&
-  /^\\d{4}-\\d{2}-\\d{2}$/.test(securityMaster.asOf) &&
+  /^\d{4}-\\d{2}-\\d{2}$/.test(securityMaster.asOf) &&
   Number.isFinite(securityMasterAgeDays) && securityMasterAgeDays >= 0 && securityMasterAgeDays <= 4,
   'NSE MII security master must be current or a validated recent prior-session master (maximum four calendar days)');
 const securityMasterStatus = securityMasterAgeDays === 0 ? 'current' : 'previous_session_fallback';
