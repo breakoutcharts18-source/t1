@@ -133,9 +133,14 @@ def parse_listing_master(raw: bytes, *, as_of: date | None = None) -> dict:
 def download_listing_master(session: requests.Session | None = None) -> tuple[bytes, str]:
     s = session or requests.Session()
     s.headers.update(HEADERS)
+    # Best-effort cookie priming only. Do not route this landing-page request
+    # through the archive-file allowlist or follow redirects; a blocked/redirected
+    # landing page must never prevent direct attempts to the allow-listed CSV hosts.
     try:
-        get_nse(s, "https://www.nseindia.com/all-reports")
-    except requests.RequestException:
+        prime = s.get("https://www.nseindia.com/all-reports", timeout=20, allow_redirects=False)
+        if not safe_url(prime.url):
+            raise ValueError("NSE session-prime response URL is not allow-listed")
+    except (requests.RequestException, ValueError):
         pass
     errors = []
     for url in URLS:
