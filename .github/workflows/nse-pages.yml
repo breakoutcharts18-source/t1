@@ -161,6 +161,11 @@ jobs:
             data/INDICES/NIFTY_500.parquet
             LICENSE
             README.md
+      - name: Preserve adjusted price source licence
+        run: |
+          mkdir -p _site/third-party-licenses/aswinv90-indian-market-historical-data
+          cp _sources/nifty500-benchmark/LICENSE _site/third-party-licenses/aswinv90-indian-market-historical-data/LICENSE
+          test -s _site/third-party-licenses/aswinv90-indian-market-historical-data/LICENSE
       - name: Checkout pinned MIT historical NSE ISIN symbol history
         uses: actions/checkout@v7
         with:
