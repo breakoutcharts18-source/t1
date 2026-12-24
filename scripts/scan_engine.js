@@ -61,6 +61,24 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  custom:{aboveSma20:finite(s20)&&close>s20,aboveSma50:finite(s50)&&close>s50,aboveSma200:finite(s200)&&close>s200,near52wHigh:finite(fromHigh)&&fromHigh>=-15,rs70:finite(stock?.rs)&&stock.rs>=70,rs80:finite(stock?.rs)&&stock.rs>=80,volume15:finite(rvol)&&rvol>=1.5},
  dataQuality:{bars:n,rawBars:raw.length,priceDate:bars.at(-1)[0],volumeDate:raw.at(-1)[0],fundamentals:latestQuarter?'quarterly_xbrl_joined':'unavailable',listingDate:listing.available?'nse_listing_date_joined':'unavailable'}};
 }
+function compactRows(rows){
+ return (Array.isArray(rows)?rows:[]).map(r=>({
+  symbol:r.symbol,date:r.date,name:r.name,sector:r.sector,group:r.group,close:r.close,rs:r.rs,
+  ret5:r.ret5,ret21:r.ret21,ret63:r.ret63,fromHigh:r.fromHigh,fromLow:r.fromLow,
+  minervini:{pass:r.minervini?.pass===true,score:r.minervini?.score??null,checks:r.minervini?.checks||{}},
+  canslim:{technicalScore:r.canslim?.technicalScore??null,checks:r.canslim?.checks||{},
+   fundamentalChecks:r.canslim?.fundamentalChecks||{},fundamentalAvailable:r.canslim?.fundamentalAvailable??0,
+   fundamentalScore:r.canslim?.fundamentalScore??null,status:r.canslim?.status||'unavailable'},
+  fundamentals:{latestQuarter:r.fundamentals?.latestQuarter||null,comparisonQuarter:r.fundamentals?.comparisonQuarter||null,
+   revenueYoy:r.fundamentals?.revenueYoy??null,patYoy:r.fundamentals?.patYoy??null,epsYoy:r.fundamentals?.epsYoy??null,
+   filed:r.fundamentals?.filed||null,basis:r.fundamentals?.basis||null,status:r.fundamentals?.status||'unavailable'},
+  listing:{available:r.listing?.available===true,listingDate:r.listing?.listingDate||null,
+   ageDays:r.listing?.ageDays??null,series:r.listing?.series||null,isin:r.listing?.isin||null},
+  setups:{signals:Array.isArray(r.setups?.signals)?r.setups.signals:[],qualityScore:r.setups?.qualityScore??0,nearPivot:r.setups?.nearPivot===true},
+  volumeBreakthrough:r.volumeBreakthrough||null,
+  custom:r.custom||{}
+ }));
+}
 function build({seriesBySymbol,rawBySymbol,stocks,latest,fundamentalsBySymbol={},fundamentalsMetaBySymbol={},listingDateBySymbol={}}){
  if(!seriesBySymbol||!rawBySymbol||!Array.isArray(stocks)||!latest)throw new TypeError('T1 price histories, raw volume histories, stocks and latest date are required');
  const bySymbol=new Map(stocks.map(s=>[s.symbol,s])),rows=[];
@@ -70,5 +88,5 @@ function build({seriesBySymbol,rawBySymbol,stocks,latest,fundamentalsBySymbol={}
  const listingDateCoverage=rows.filter(r=>r.listing.available).length;
  return {schema:'t1-india-scan-v1',revision:REVISION,latest,generatedAt:new Date().toISOString(),source:{price:'T1 NSE-backed adjusted EOD',volume:'T1 raw NSE-backed OHLCV',fundamentals:fundamentalCoverage?'NSE XBRL quarterly results (upstream redistribution terms unverified)':'not joined',listingDates:listingDateCoverage?'NSE India EQUITY_L.csv (NSE listing date; not original IPO date)':'not joined'},coverage:{symbolsEvaluated:rows.length,priceHistories:Object.keys(seriesBySymbol).length,rawVolumeHistories:Object.keys(rawBySymbol).length,fundamentalCoverage,fundamentalYoYCoverage,listingDateCoverage},methodology:{minervini:'RS≥70; close>SMA50>SMA150>SMA200; SMA200 rising versus 20 sessions earlier; ≥30% above 252-session low; within 25% of 252-session high.',canslim:'Technical L/N/S proxy plus partial quarterly XBRL EPS/sales growth; annual EPS growth and institutional sponsorship remain unavailable.',ipo:'Official NSE DATE OF LISTING is shown as NSE listing age only; it is not treated as original IPO age or first-exchange listing date.',volume:'252-session volume high in latest five sessions; not a 5-year or since-IPO claim.',setups:'Range-contraction/tightness/near-pivot proxies, not full pattern detectors.',custom:'Technical-only flags; unknown values are not coerced to zero.'},screeners:{recentNseListings:rows.filter(x=>x.listing.available&&x.listing.ageDays<=365).sort((a,b)=>a.listing.ageDays-b.listing.ageDays).map(x=>x.symbol),minervini:rows.filter(x=>x.minervini.pass).sort((a,b)=>b.rs-a.rs).map(x=>x.symbol),canslim:rows.filter(x=>x.canslim.technicalScore>=66.66).sort((a,b)=>b.canslim.technicalScore-a.canslim.technicalScore).map(x=>x.symbol),volume:rows.filter(x=>x.volumeBreakthrough).sort((a,b)=>(b.volumeBreakthrough.volumeMultiple||0)-(a.volumeBreakthrough.volumeMultiple||0)).map(x=>x.symbol),setups:rows.filter(x=>x.setups.signals.length).sort((a,b)=>b.setups.qualityScore-a.setups.qualityScore).map(x=>x.symbol)},rows};
 }
-return {REVISION,valid,evaluate,build};
+return {REVISION,valid,evaluate,compactRows,build};
 });
