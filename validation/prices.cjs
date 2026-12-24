@@ -14,69 +14,30 @@ const available=fs.readdirSync(path.join(repo,'bhav')).flatMap(name=>{
   const m=/^sec_bhavdata_full_(\d\d)(\d\d)(\d{4})\.csv$/.exec(name);
   return m?[{name,d:m[3]+'-'+m[2]+'-'+m[1]}]:[];
 }).filter(x=>x.d<=through).sort((a,b)=>a.d.localeCompare(b.d));
-// The annual replay also spans the Saturday budget session (NSE/CMTR/65729).
-// Check both prior-close links on any report added from the archives.
+// The production archive is a GitHub-published snapshot. Never fill holes
+// by requesting NSE endpoints: a missing exchange session invalidates replay.
 const {session}=require('../scripts/swing_engine.js');
-let supplied=0;
-const {execFileSync}=require('node:child_process');
+const availableDates=new Set(available.map(x=>x.d));
 const missing=[];
-if(depth>405&&available[0]?.d<'2025-02-01'&&through>='2025-02-01'&&
-    !available.some(x=>x.d==='2025-02-01'))missing.push('2025-02-01');
 for(let time=Math.max(Date.parse('2026-01-01'),Date.parse(available.at(-depth)?.d||'2026-01-01'));time<=Date.parse(through);time+=86400000){
   const d=new Date(time).toISOString().slice(0,10);
-  if(!session(d)||available.some(f=>f.d===d))continue;
-  if(++supplied>6)throw Error('Too many missing exchange dates');
-  missing.push(d);
+  if(session(d)&&!availableDates.has(d))missing.push(d);
 }
-// A rank change needs 21 sessions before the 252-session return.
-// Extend only the leading edge, backwards. Stop at the first unavailable
-// file so an optional warm-up cannot introduce a hole in the series.
-const extra=[];
-if(depth>405&&available[0]?.d==='2024-11-29'){
-  const cutoff=new Date(Date.parse(through)-364*86400000).toISOString().slice(0,10);
-  const need=274-available.filter(f=>f.d<cutoff).length-missing.filter(d=>d<cutoff).length;
-  for(const day of [28,27,26,25,22,21,19,18,14,13,12,11]){
-    if(extra.length>=need)break;
-    extra.push('2024-11-'+day);
-  }
-}
-for(const d of missing.concat(extra)){
-  const name=kit.file(d);
-  let raw;
-  for(const host of ['nsearchives.nseindia.com','archives.nseindia.com','nsearchives.nseindia.in']){
-    try{
-      const url='https://'+host+'/products/content/'+name;
-      const text=execFileSync('curl',['--http1.1','--fail','--silent','--show-error','--proto','=https',
-        '--max-time',extra.includes(d)?'5':'15','--max-filesize','3000000','--header','Accept: text/csv',url],
-        {encoding:'utf8',maxBuffer:3000000});
-      kit.parse(kit.csv(text,d).rows,d);
-      raw=text;
-      console.log('Validated source',host);
-      break;
-    }catch(e){console.log('Archive unavailable',host,e.status||'invalid response')}
-  }
-  if(!raw&&extra.includes(d)){console.log('Warm-up ends before',d);break}
-  if(!raw&&live&&d===through){console.log('Session pending',d);continue}
-  assert(raw,'No dated NSE input for '+d);
-  const {rows:parsed,canonical}=kit.csv(raw,d);
-  const fingerprint=require('node:crypto').createHash('sha256').update(canonical).digest('hex');
-  if(d==='2026-02-01')assert.equal(fingerprint,'882dbd95861cea6086e2fbc39a5b2104917f7a698fb400e65d360b379879238e');
-  console.log('NSE addition',d,kit.parse(parsed,d).size,fingerprint);
-  available.push({d,name,raw});
-}
+assert.equal(missing.length,0,'Published GitHub EOD archive is missing exchange sessions: '+missing.slice(0,12).join(', '));
 const files=available.sort((a,b)=>a.d.localeCompare(b.d)).slice(-depth);
 assert(files.length>=405);
 let resets=0,seen=0,previous='';
 const causes={},segments=[],strict=new Map();
 function stop(x){if(x?.bars.length>=50)segments.push(x)}
 function finish(x){if(x?.bars.length>=50)episodes.push(x)}
-for(const {d,name,raw} of files){
-  if(!raw)assert(fs.lstatSync(path.join(repo,'bhav',name)).isFile(),'Unexpected file type');
-  const day=kit.parse(kit.csv(raw||fs.readFileSync(path.join(repo,'bhav',name),'utf8'),d).rows,d);
+for(const {d,name} of files){
+  const file=path.join(repo,'bhav',name);
+  assert(fs.lstatSync(file).isFile(),'Unexpected file type');
+  const raw=fs.readFileSync(file,'utf8');
   if(live&&digests[d]){
-    const {canonical}=kit.csv(raw||fs.readFileSync(path.join(repo,'bhav',name),'utf8'),d);
-    assert.equal(require('node:crypto').createHash('sha256').update(canonical).digest('hex'),digests[d],'Exchange checksum '+d);
+    assert.equal(require('node:crypto').createHash('sha256').update(raw).digest('hex'),digests[d],'GitHub mirror file checksum '+d);
   }
+  const day=kit.parse(kit.csv(raw,d).rows,d);
   if(previous){
     let overlap=0,consistent=0;
     for(const [s,{prev}] of day){
