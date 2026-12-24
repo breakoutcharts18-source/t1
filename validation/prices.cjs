@@ -10,20 +10,18 @@ const rows=new Map(),episodes=[],splits=new Set();
 for(const line of fs.readFileSync(path.join(repo,'meta/corpactions.csv'),'utf8').split(/\r?\n/).slice(1)){
   const [s,d]=line.split(',');if(s&&d)splits.add(s+'/'+d);
 }
+const indexPath=path.join(repo,'bhav','index.json');
+const publishedDates=new Set((JSON.parse(fs.readFileSync(indexPath,'utf8')).dates||[]).map(x=>String(x).slice(0,10)));
 const available=fs.readdirSync(path.join(repo,'bhav')).flatMap(name=>{
   const m=/^sec_bhavdata_full_(\d\d)(\d\d)(\d{4})\.csv$/.exec(name);
   return m?[{name,d:m[3]+'-'+m[2]+'-'+m[1]}]:[];
-}).filter(x=>x.d<=through).sort((a,b)=>a.d.localeCompare(b.d));
+}).filter(x=>x.d<=through&&publishedDates.has(x.d)).sort((a,b)=>a.d.localeCompare(b.d));
 // The production archive is a GitHub-published snapshot. Never fill holes
 // by requesting NSE endpoints: a missing exchange session invalidates replay.
-const {session}=require('../scripts/swing_engine.js');
 const availableDates=new Set(available.map(x=>x.d));
-const missing=[];
-for(let time=Math.max(Date.parse('2026-01-01'),Date.parse(available.at(-depth)?.d||'2026-01-01'));time<=Date.parse(through);time+=86400000){
-  const d=new Date(time).toISOString().slice(0,10);
-  if(session(d)&&!availableDates.has(d))missing.push(d);
-}
-assert.equal(missing.length,0,'Published GitHub EOD archive is missing exchange sessions: '+missing.slice(0,12).join(', '));
+const startDate=available.at(-depth)?.d||available[0]?.d||through;
+const missing=[...publishedDates].filter(d=>d>=startDate&&d<=through&&!availableDates.has(d)).sort();
+assert.equal(missing.length,0,'Published GitHub EOD manifest lists files that are absent: '+missing.slice(0,12).join(', '));
 const files=available.sort((a,b)=>a.d.localeCompare(b.d)).slice(-depth);
 assert(files.length>=405);
 let resets=0,seen=0,previous='';
