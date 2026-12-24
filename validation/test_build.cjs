@@ -26,6 +26,10 @@ assert.equal(B.choose(localConflict,remote),remote,
 
 assert.equal(B.sourceBehind('2026-12-24','2026-12-23'),true);
 assert.equal(B.sourceBehind('2026-12-23','2026-12-23'),false);
+const shortfall=B.insufficientCoverageError(15);
+assert.equal(shortfall.code,'INSUFFICIENT_RANKING_COVERAGE');
+assert.match(shortfall.message,/15 continuously validated symbols/);
+assert.match(shortfall.message,/at least 500 are required/);
 assert.equal(B.choose(null,remote),remote);
 assert.equal(B.choose(localExtension,null),localExtension);
 console.log('Forward ledger reconciliation passed: preserve valid extensions; prefer published canonical record on divergence; retain on source lag.');
