@@ -7,4 +7,7 @@ assert.ok(view.includes("Data.fetchFeed('eodScan')"), 'Screener must fetch the p
 assert.ok(view.includes('liveQ?.[sym]'), 'Live quarterly rows must take precedence over embedded baseline rows');
 assert.ok(view.includes('scanFeed.data.rows'), 'EOD scan rows must populate technical signals');
 assert.ok(view.includes('fundamentalCount') && view.includes('quarterlyYoYCount'), 'Screener must expose joined fundamental coverage');
+assert.ok(view.includes('listingAgeDays'), 'Verified NSE listing age must be available in screener rows');
+assert.ok(view.includes('maxNseListingAge'), 'Screener must expose a bounded NSE listing-age filter');
+assert.ok(view.includes('NSE listing age ≤ days'), 'Listing-age filter must not be labelled as IPO age');
 console.log('v2 Screener live XBRL and EOD scan integration checks passed.');
