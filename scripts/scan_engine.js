@@ -123,7 +123,7 @@ function compactRow(r){
   dataQuality:{priceDate:r.dataQuality.priceDate,volumeDate:r.dataQuality.volumeDate}
  };
 }
-function build({seriesBySymbol,rawBySymbol,stocks,latest,fundamentalsBySymbol={},fundamentalsMetaBySymbol={},listingDateBySymbol={},ownershipBySymbol={}}){
+function build({seriesBySymbol,rawBySymbol,stocks,latest,fundamentalsBySymbol={},fundamentalsMetaBySymbol={},listingDateBySymbol={},ownershipBySymbol={},annualEpsBySymbol={}}){
  if(!seriesBySymbol||!rawBySymbol||!Array.isArray(stocks)||!latest)throw new TypeError('T1 price histories, raw volume histories, stocks and latest date are required');
  const bySymbol=new Map(stocks.map(s=>[s.symbol,s])),rows=[];
  for(const symbol of Object.keys(seriesBySymbol).sort()){const row=evaluate(symbol,seriesBySymbol[symbol],rawBySymbol[symbol],bySymbol.get(symbol),latest,fundamentalsBySymbol?.[symbol]||[],fundamentalsMetaBySymbol?.[symbol]||{},listingDateBySymbol?.[symbol]||{},ownershipBySymbol?.[symbol]||[],annualEpsBySymbol?.[symbol]||{});if(row)rows.push(row);}
