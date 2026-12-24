@@ -22,10 +22,12 @@ def make_csv(count=2001):
 
 class CompanyMasterTests(unittest.TestCase):
     def test_builds_provenance_and_company_rows(self):
-        payload = build_payload(make_csv(), source_revision="abc123")
+        payload = build_payload(make_csv(), source_revision="a" * 40)
         self.assertEqual(payload["schema"], "t1-company-master-v1")
         self.assertEqual(payload["count"], 2001)
-        self.assertEqual(payload["source"]["revision"], "abc123")
+        self.assertEqual(payload["source"]["revision"], "a" * 40)
+        self.assertIn("/blob/" + "a" * 40 + "/data/india-deep.csv", payload["source"]["url"])
+        self.assertIn("/blob/" + "a" * 40 + "/LICENSE", payload["source"]["license_url"])
         self.assertEqual(payload["source"]["data_rights_status"], "not_independently_verified")
         self.assertEqual(payload["companies"][0]["isin"], "INE123456789")
         self.assertEqual(payload["companies"][0]["sector"], "Technology")
