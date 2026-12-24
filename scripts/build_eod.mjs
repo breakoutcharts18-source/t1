@@ -92,6 +92,11 @@ const snapshot={schema:1,version,source:input.source,provenance:{
  status:adjustmentGuard.status,complete:adjustmentGuard.complete,events_received:adjustmentGuard.received,
  events_unique:adjustmentGuard.unique,events_applied:adjustmentGuard.applied,
  unresolved_events:adjustmentGuard.unresolvedCount,unresolved_symbols:adjustmentGuard.unresolvedSymbols,
+ source:adjustmentGuard.source,source_commit:adjustmentGuard.sourceCommit,
+ source_coverage_complete:adjustmentGuard.sourceCoverage.complete,
+ source_coverage_scope:adjustmentGuard.sourceCoverage.scope,
+ source_coverage_excluded_types:adjustmentGuard.sourceCoverage.excluded_types,
+ source_coverage_note:adjustmentGuard.sourceCoverage.note,
  excluded_symbols:excludedSymbols
 }:null,coverage:{totalSymbols:metrics.length,eligibleSymbols:eligibleMetrics.length,excludedCorporateActionSymbols:excludedSymbols.length},
  latest,generatedAt:new Date().toISOString(),count:metrics.length,eligibleCount:eligibleMetrics.length,metrics};
