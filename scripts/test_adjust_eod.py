@@ -119,6 +119,20 @@ class AdjustEodTests(unittest.TestCase):
         })
         self.assertEqual(out["samples"][0]["symbol"], "ABC")
         self.assertEqual(out["samples"][0]["subject"], "Rights issue")
+
+    def test_multi_component_and_typo_cash_dividends(self):
+        tcs = mod.classify({"symbol": "TCS", "subject": "Interim Dividend Rs 11 Per Share/ Special Dividend Rs 46 Per Share", "exDate": "2026-01-16"})
+        self.assertEqual(tcs["kind"], "dividend")
+        self.assertAlmostEqual(tcs["factor"], 57.0)
+        honda = mod.classify({"symbol": "HONDAPOWER", "subject": "Intereim Dividend - Rs 3.50 Per Share", "exDate": "2026-02-18"})
+        self.assertEqual(honda["kind"], "dividend")
+        self.assertAlmostEqual(honda["factor"], 3.5)
+
+    def test_mixed_dividend_and_ncrps_bonus_remain_unresolved(self):
+        mixed = mod.classify({"symbol": "ABC", "subject": "Dividend Rs 5 Per Share / Rights 1:1 @ Premium Rs 10", "exDate": "2026-01-16"})
+        self.assertEqual(mixed["kind"], "unadjusted")
+        ncrps = mod.classify({"symbol": "SIYSIL", "subject": "Scheme Of Arrangement - Bonus Ncrps 3:1", "exDate": "2026-08-21"})
+        self.assertEqual(ncrps["kind"], "unadjusted")
     def test_nse_dd_mon_yyyy_ex_date(self):
         self.assertEqual(mod.parse_date("18-Dec-2026"), "2026-12-18")
         c = mod.classify({"symbol":"CHOICEIN","subject":"Bonus 1:1","exDate":"18-Dec-2026","faceVal":"10"})

@@ -223,6 +223,23 @@
       </div>
     ` : '';
 
+    const internalsCard = bCur ? `
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Breadth Internals (StockBee-style · ${esc(bCur.date)})</h2>
+          <span class="card-meta">Composite: <strong>${Number.isFinite(bCur.breadthRegime) ? `${bCur.breadthRegime}/100` : '—'}</strong> · ${esc(bCur.breadthRegimeStance || '—')}</span>
+        </div>
+        <div class="stats-row">
+          <div class="stat-mini"><small>5D ±4% Ratio</small><strong class="tnum">${Number.isFinite(bCur.ratio5) ? `${fmtNum(bCur.ratio5, 2)}×` : '—'}</strong></div>
+          <div class="stat-mini"><small>10D ±4% Ratio</small><strong class="tnum">${Number.isFinite(bCur.ratio10) ? `${fmtNum(bCur.ratio10, 2)}×` : '—'}</strong></div>
+          <div class="stat-mini"><small>Adv / Dec</small><strong class="tnum">${fmtInt(bCur.advancing)} / ${fmtInt(bCur.declining)}</strong></div>
+          <div class="stat-mini"><small>52W H / L</small><strong class="tnum">${fmtInt(bCur.newHigh52)} / ${fmtInt(bCur.newLow52)}</strong></div>
+          <div class="stat-mini"><small>±25% Month</small><strong class="tnum">${fmtInt(bCur.up25Month)} / ${fmtInt(bCur.down25Month)}</strong></div>
+          <div class="stat-mini"><small>±13% (34D)</small><strong class="tnum">${fmtInt(bCur.up13_34)} / ${fmtInt(bCur.down13_34)}</strong></div>
+        </div>
+      </div>
+    ` : '';
+
     body.innerHTML = `
       ${sourceStrip([
         { label: 'Source', value: sourceName },
@@ -248,7 +265,7 @@
 
       ${pData?.stale_warning ? `<div class="callout" style="margin-top:16px"><div class="row">${statusBadge('caution', 'Stale snapshot', '!')}<strong>Data freshness warning</strong></div><p>${esc(pData.stale_warning)}</p></div>` : ''}
 
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:16px">
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:16px;margin-bottom:16px">
         ${cards.length ? cards.map(c => `
           <div class="kpi">
             <div class="kpi-label">${esc(c.label)}</div>
@@ -257,6 +274,7 @@
           </div>`).join('') : renderEmpty('No breadth metrics', 'No breadth or regime snapshot loaded.')}
       </div>
 
+      ${internalsCard}
       ${playbookHtml}
       ${threeDayHtml}
       ${picksCard}

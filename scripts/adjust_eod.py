@@ -34,8 +34,24 @@ BONUS = re.compile(r"bonus\s*(?:issue\s*)?(\d+)\s*:\s*(\d+)", re.I)
 SPLIT_FV = re.compile(r"face\s*value\s*split.*?from\s*(?:rs\.?|re\.?)?\s*(\d+(?:\.\d+)?).*?to\s*(?:rs\.?|re\.?)?\s*(\d+(?:\.\d+)?)", re.I)
 SPLIT_RATIO = re.compile(r"sub[\s-]*division.*?(\d+)\s*(?:for|:|/)\s*(\d+)", re.I)
 CONSOL = re.compile(r"consolidat\w*.*?(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?).*?to\s+(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?)", re.I)
-DIV = re.compile(r"^(?:special\s+)?(?:interim\s+)?div(?:idend)?\s*[-:]\s*(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?)\s*per\s*sh", re.I)
+DIV = re.compile(r"^(?:special\s+)?(?:intere?im\s+|final\s+)?div(?:idend|dend)?\s*(?:[-:]\s*)?(?:rs\.?|re\.?)\s*(\d+(?:\.\d+)?)\s*per\s*sh(?:are|\.?)\s*$", re.I)
 PCT_DIV = re.compile(r"div(?:idend)?\s*[-:]?\s*(\d+(?:\.\d+)?)\s*%", re.I)
+
+def _parse_rupee_dividend_sum(subject):
+    """Return total Rs/share only when every slash-separated part is an explicit cash dividend."""
+    parts = [p.strip() for p in re.split(r"\s*/\s*", subject) if p.strip()]
+    if not parts:
+        return None
+    total = 0.0
+    for part in parts:
+        m = DIV.match(part)
+        if not m:
+            return None
+        val = float(m.group(1))
+        if not (val > 0):
+            return None
+        total += val
+    return total if total > 0 else None
 
 def parse_date(value):
     text = str(value or "").strip().split("T")[0].split(" ")[0]
@@ -114,8 +130,7 @@ def classify(record):
         old, new = map(float, m.groups())
         if old and new: factor, kind = old / new, "consolidation"
     elif "dividend" in subject.lower() or re.search(r"\bdivdend\b", subject, re.I):
-        m = DIV.match(subject)
-        amount = float(m.group(1)) if m else None
+        amount = _parse_rupee_dividend_sum(subject)
         if amount is None and face and (m := PCT_DIV.search(subject)): amount = face * float(m.group(1)) / 100
         if amount and amount > 0: kind, factor = "dividend", amount
     elif re.search(r"rights|demerger|spin.?off|merger|buy.?back|capital reduction|redemption", subject, re.I):
