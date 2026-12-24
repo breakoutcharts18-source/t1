@@ -61,6 +61,12 @@ jobs:
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
+      - name: Test sync progress and live quote overlay
+        run: |
+          node --check scripts/eod_client.js
+          node --check ui/views/market.js
+          node scripts/test_eod_client_sync_level.cjs
+          node scripts/test_market_live_quotes.cjs
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_nse_security_master.py && python3 scripts/test_adjust_eod.py
       - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py && python3 -m py_compile scripts/import_nse_symbol_history.py && python3 scripts/test_import_nse_symbol_history.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
@@ -415,9 +421,26 @@ jobs:
           python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
-          python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"
-          curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json || rm -f /tmp/t1-nse-isin-universe-history.json
-          node scripts/nse_isin_universe_history.cjs _site/eod/nse-security-master.json /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
+          # A delayed NSE CM MII security-master publication must not block otherwise
+          # validated EOD radar, Market Picks, breadth, RRG or market-health deployment.
+          if python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"; then
+            if ! curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json; then
+              rm -f /tmp/t1-nse-isin-universe-history.json
+              if [ -s _site/data/nse-isin-universe-history.json ]; then
+                cp _site/data/nse-isin-universe-history.json /tmp/t1-nse-isin-universe-history.json
+              fi
+            fi
+            node scripts/nse_isin_universe_history.cjs _site/eod/nse-security-master.json /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
+          else
+            echo "::warning::NSE security master for $RADAR_LATEST is not yet published. Keeping the last validated ISIN history; no new identity session will be fabricated."
+            if curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json; then
+              cp /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
+            elif [ -s _site/data/nse-isin-universe-history.json ]; then
+              echo "Retaining repository-pinned ISIN history."
+            else
+              echo "::warning::No prior ISIN history available; PIT identity coverage remains unavailable for this publication."
+            fi
+          fi
 
           python3 scripts/import_annual_eps_history.py \
             --directory _sources/phddata-test/data/f \
