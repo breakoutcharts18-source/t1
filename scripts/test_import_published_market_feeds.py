@@ -31,7 +31,9 @@ class PublishedMarketFeedTests(unittest.TestCase):
             self.assertEqual(result["source_provenance"]["commit"], "a" * 40)
             foreign = {"rows": [{"date": "2026-12-20", "fii_net_cr": 9, "dii_net_cr": 9}], "source_provenance": {"repository": "untrusted/legacy"}}
             clean = mod.merge_fii(foreign, rows, "2026-12-24T00:00:00+00:00", "a" * 40)
-            self.assertEqual(clean["count"], 2, "Unproven legacy records must not be carried into the GitHub-only feed")
+            self.assertEqual(clean["count"], 3, "Previously published history should be retained for continuity")
+            self.assertEqual(clean["source_provenance"]["legacy_history_rows"], 1)
+            self.assertEqual(clean["source_provenance"]["legacy_history_latest_date"], "2026-12-20")
 
     def test_deals_are_normalized_and_bse_gap_is_disclosed(self):
         with tempfile.TemporaryDirectory() as tmp:
