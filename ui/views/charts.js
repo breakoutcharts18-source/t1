@@ -72,7 +72,7 @@
         const url = new URL(LIVE_QUOTE_WORKER);
         url.searchParams.set('symbol', ticker);
         const response = await fetch(url, {
-          cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(9000),
+          cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
         });
         if (!response.ok) throw Error('Quote HTTP ' + response.status);
         const quote = parseLiveQuote(await response.json(), ticker);
