@@ -389,13 +389,13 @@
 
   function validateServerEodChart(rows, metric) {
     if (!Array.isArray(rows) || !metric || !Number.isInteger(metric.n) ||
-        metric.n < 1 || metric.n > 3000 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(metric.date || '')) ||
+        metric.n < 1 || metric.n > 3000 || !/^\d{4}-\d{2}-\d{2}$/.test(String(metric.date || '')) ||
         !Number.isFinite(Number(metric.close)) || Number(metric.close) <= 0 ||
         rows.length !== metric.n || rows.at(-1)?.[0] !== metric.date ||
         Number(rows.at(-1)?.[4]) !== Number(metric.close)) return false;
     let previousDate = '';
     for (const row of rows) {
-      if (!Array.isArray(row) || row.length !== 6 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(row[0] || '')) ||
+      if (!Array.isArray(row) || row.length !== 6 || !/^\d{4}-\d{2}-\d{2}$/.test(String(row[0] || '')) ||
           row[0] <= previousDate || !row.slice(1).every(v => Number.isFinite(Number(v)))) return false;
       const [date, open, high, low, close, volume] = row;
       if (Number(open) <= 0 || Number(high) < Math.max(Number(open), Number(close), Number(low)) ||
@@ -415,7 +415,7 @@
       if (!response.ok) throw new Error('Server EOD radar HTTP ' + response.status);
       const radar = await response.json();
       if (!radar || radar.schema !== 1 || !/^[a-f0-9]{24}$/.test(radar.version || '') ||
-          !/^\\d{4}-\\d{2}-\\d{2}$/.test(radar.latest || '') ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(radar.latest || '') ||
           !Array.isArray(radar.metrics) || !radar.metrics.length || radar.count !== radar.metrics.length) {
         throw new Error('Invalid server EOD radar manifest');
       }
