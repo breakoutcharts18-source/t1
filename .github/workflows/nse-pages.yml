@@ -279,7 +279,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p _site/data
+          mkdir -p _site/data _site/third-party-licenses/xang1234-stock-screener
+          cp _sources/stock-screener/LICENSE _site/third-party-licenses/xang1234-stock-screener/LICENSE
+          test -s _site/third-party-licenses/xang1234-stock-screener/LICENSE
           SOURCE_REVISION="$(git -C _sources/stock-screener rev-parse HEAD)"
           test -n "$SOURCE_REVISION"
           python3 scripts/sync_stock_screener_company_master.py \
