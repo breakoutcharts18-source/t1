@@ -87,6 +87,8 @@ const snapshot={schema:1,version,source:input.source,provenance:{
  official_url:provenance.official_refresh?provenance.official_url:null,
  history_source:provenance.history_source,
  history_source_commit:provenance.history_source_commit||null,
+ history_source_terms_status:provenance.history_source_terms_status||'unknown',
+ history_source_terms_note:provenance.history_source_terms_note||null,
  history_sessions:provenance.history_sessions,
  symbols_with_274_sessions:provenance.symbols_with_274_sessions
 },adjusted:input.adjusted,adjustment_complete:adjustmentGuard?.complete??null,adjustment:adjustmentGuard?{
