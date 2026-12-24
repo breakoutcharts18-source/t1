@@ -1,14 +1,13 @@
 import csv
 import io
 import unittest
-from prepare_eod import read_csv, reconcile_rows, _safe_official_archive_url
+import prepare_eod
+from prepare_eod import read_csv
 
 class PrepareEodTests(unittest.TestCase):
-    def test_official_archive_url_allowlist(self):
-        self.assertTrue(_safe_official_archive_url("https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_18122026.csv"))
-        self.assertTrue(_safe_official_archive_url("https://archives.nseindia.com/products/content/sec_bhavdata_full_18122026.csv"))
-        self.assertFalse(_safe_official_archive_url("https://evil.example/products/content/sec_bhavdata_full_18122026.csv"))
-        self.assertFalse(_safe_official_archive_url("http://nsearchives.nseindia.com/products/content/sec_bhavdata_full_18122026.csv"))
+    def test_eod_preparation_has_no_exchange_http_fetcher(self):
+        self.assertFalse(hasattr(prepare_eod, "fetch_official"))
+        self.assertNotIn("urllib.request", prepare_eod.__doc__ or "")
 
     def test_parses_eq_and_ignores_other_series(self):
         out = io.StringIO()
@@ -31,21 +30,6 @@ class PrepareEodTests(unittest.TestCase):
             read_csv(out.getvalue(), "2026-12-18")
 
 
-    def test_official_mirror_parity_requires_exact_prices(self):
-        official = {"ABC":["2026-12-18",100,105,99,103,1000],
-                    "XYZ":["2026-12-18",50,52,49,51,2000]}
-        mirror = {k:list(v) for k,v in official.items()}
-        report = reconcile_rows(official, mirror)
-        self.assertEqual(report["status"], "exact_match")
-        self.assertEqual(report["symbols_compared"], 2)
-        mirror["XYZ"][4] = 50
-        with self.assertRaisesRegex(ValueError, "price mismatches"):
-            reconcile_rows(official, mirror)
-
-    def test_official_mirror_parity_requires_symbol_overlap(self):
-        with self.assertRaisesRegex(ValueError, "overlap"):
-            reconcile_rows({"A":["2026-12-18",1,1,1,1,1]},
-                           {"B":["2026-12-18",1,1,1,1,1]})
 
 if __name__ == "__main__":
     unittest.main()
