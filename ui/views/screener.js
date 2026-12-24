@@ -340,7 +340,7 @@
         filters: {
           search: state.search, sector: state.sector, minMcap: state.minMcap, maxPe: state.maxPe,
           minRoe: state.minRoe, minRoce: state.minRoce, maxDe: state.maxDe, minSalesYoy: state.minSalesYoy,
-          minPatYoy: state.minPatYoy, minPromoter: state.minPromoter, minRs: state.minRs, setupOnly: state.setupOnly,
+          minPatYoy: state.minPatYoy, minPromoter: state.minPromoter, minRs: state.minRs, maxNseListingAge: state.maxNseListingAge, setupOnly: state.setupOnly,
         },
       });
       State.safeWriteJSON(CUSTOM_KEY, list);
@@ -360,13 +360,13 @@
     });
     body.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
       const p = PRESETS.find(x => x.id === btn.dataset.preset);
-      Object.assign(state, { search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', setupOnly: '' }, p?.filters || {}, { preset: p?.id || 'all' });
+      Object.assign(state, { search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', maxNseListingAge: '', setupOnly: '' }, p?.filters || {}, { preset: p?.id || 'all' });
       paint(host, uni);
     }));
     body.querySelectorAll('[data-cscreen]').forEach(btn => btn.addEventListener('click', () => {
       const cs = loadCustomScreens()[Number(btn.dataset.cscreen)];
       if (!cs?.filters) return;
-      Object.assign(state, { search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', setupOnly: '' }, cs.filters, { preset: 'custom' });
+      Object.assign(state, { search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', maxNseListingAge: '', setupOnly: '' }, cs.filters, { preset: 'custom' });
       paint(host, uni);
     }));
     body.querySelectorAll('[data-sort]').forEach(th => th.addEventListener('click', () => {
