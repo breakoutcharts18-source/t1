@@ -67,6 +67,7 @@ jobs:
           node --check ui/views/market.js
           node --check ui/views/charts.js
           node --check scripts/build_suite_snapshots.mjs
+          node --check scripts/suite_snapshot_audit.cjs
           node scripts/test_eod_client_sync_level.cjs
           node scripts/test_market_live_quotes.cjs
           node scripts/test_security_master_fallback.cjs
