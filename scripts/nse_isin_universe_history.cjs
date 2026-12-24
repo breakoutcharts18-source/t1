@@ -20,21 +20,21 @@ function stateAt(archive){
   for(const s of archive.sessions||[]){for(const isin of s.removed||[])state.delete(isin);for(const row of s.added||[])state.set(row.isin,{...row});for(const row of s.changed||[])if(state.has(row.isin))state.set(row.isin,{...state.get(row.isin),...row});}
   return state;
 }
-function append(current,date,previous,oldState){
-  if(!previous)return {schema:'t1-nse-isin-universe-history-v1',market:'NSE',identityKey:'ISIN',source:'NSE CM MII security master',firstDate:date,latest:date,base:current,sessions:[],coverage:{sessions:1,latestSecurities:current.length}};
+function append(current,date,previous,oldState,source){
+  if(!previous)return {schema:'t1-nse-isin-universe-history-v1',market:'NSE',identityKey:'ISIN',source:'NSE CM MII security master',universeScope:source?.displayName||'NSE CM MII security master as published',firstDate:date,latest:date,baseSource:source||null,firstDate:date,latest:date,base:current,sessions:[],coverage:{sessions:1,latestSecurities:current.length}};
   const now=new Map(current.map(x=>[x.isin,x]));
   const added=current.filter(x=>!oldState.has(x.isin));
   const removed=[...oldState.keys()].filter(k=>!now.has(k)).sort();
   const changed=current.filter(x=>{const old=oldState.get(x.isin);return old&&(old.symbol!==x.symbol||old.series!==x.series||old.name!==x.name);}).map(x=>({...x,previousSymbol:oldState.get(x.isin).symbol}));
-  const sessions=[...(previous.sessions||[]),{date,added,removed,changed,count:current.length}];
+  const sessions=[...(previous.sessions||[]),{date,source:source||null,added,removed,changed,count:current.length}];
   return {...previous,latest:date,sessions,coverage:{sessions:1+sessions.length,latestSecurities:current.length}};
 }
 function build(master,previous){
   const current=normalize(master),date=master.asOf;
   if(previous&&previous.schema!=='t1-nse-isin-universe-history-v1')throw new Error('Unknown NSE ISIN history schema');
   if(previous?.latest&&date<previous.latest)return {archive:JSON.parse(JSON.stringify(previous)),preserved:true};
-  if(previous?.latest===date){if(!(previous.sessions||[]).length)return {archive:{...previous,base:current,coverage:{sessions:1,latestSecurities:current.length}},preserved:false};const prior={...previous,sessions:previous.sessions.slice(0,-1)};return {archive:append(current,date,prior,stateAt(prior)),preserved:false};}
-  return {archive:append(current,date,previous,previous?stateAt(previous):new Map()),preserved:false};
+  if(previous?.latest===date){if(!(previous.sessions||[]).length)return {archive:{...previous,base:current,coverage:{sessions:1,latestSecurities:current.length}},preserved:false};const prior={...previous,sessions:previous.sessions.slice(0,-1)};return {archive:append(current,date,prior,stateAt(prior),master.source),preserved:false};}
+  return {archive:append(current,date,previous,previous?stateAt(previous):new Map(),master.source),preserved:false};
 }
 function resolveAt(archive,isin,date){
   if(archive?.schema!=='t1-nse-isin-universe-history-v1'||!validDate(date)||!validDate(archive.firstDate)||date<archive.firstDate||date>archive.latest)return null;
