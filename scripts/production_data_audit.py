@@ -285,11 +285,16 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     study = read_json(data / "forward.json")
     if study:
         gaps = study.get("sourceGaps") or []
+        transition = study.get("sourceTransition")
         study_notes = []
         if gaps:
             study_notes.append("One or more special sessions are absent from the GitHub EOD mirror; affected symbol histories are segmented and no direct data is fetched.")
+        if transition:
+            study_notes.append(transition.get("reason") or "Legacy study provenance was retained during migration to GitHub-only EOD data.")
         items["historical_study"] = dataset(
-            "partial" if gaps else "healthy", latest=study.get("end"),
+            "partial" if gaps or transition else "healthy", latest=study.get("end"),
+            source_type=study.get("sourceType"), source_provider=study.get("sourceProvider"),
+            source_commit=study.get("sourceCommit"), source_transition=transition,
             sessions=study.get("sessions"), source_gaps=gaps, notes=study_notes)
     else:
         items["historical_study"] = dataset("unavailable", notes=["Dated forward study report missing or invalid."])
@@ -297,15 +302,19 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     performance = read_json(data / "performance.json")
     if performance:
         gaps = performance.get("sourceGaps") or []
+        transition = performance.get("sourceTransition")
         benchmark = performance.get("benchmarkSource") or {}
         performance_notes = []
         if gaps:
             performance_notes.append("Special-session source gaps are segmented; returns are not bridged across missing dates.")
+        if transition:
+            performance_notes.append(transition.get("reason") or "Legacy study provenance was retained during migration to GitHub-only EOD data.")
         if benchmark.get("license") and "Non-Commercial" in benchmark.get("license", ""):
             performance_notes.append("Benchmark source is licensed for non-commercial research/personal use; only aggregate results are published.")
         items["historical_performance"] = dataset(
-            "partial" if gaps or benchmark.get("license") else "healthy",
+            "partial" if gaps or transition or benchmark.get("license") else "healthy",
             latest=performance.get("end"), inputs=performance.get("inputs"),
+            source_type=performance.get("sourceType"), source_transition=transition,
             benchmark_repository=benchmark.get("repository"),
             benchmark_commit=benchmark.get("commit"),
             benchmark_license=benchmark.get("license"),
