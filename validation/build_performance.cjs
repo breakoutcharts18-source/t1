@@ -101,4 +101,4 @@ async function build(){
   }
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={validate,universeDisclosure,withUniverseDisclosure};
+module.exports={validate,universeDisclosure,withUniverseDisclosure,published};
