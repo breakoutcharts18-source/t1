@@ -84,7 +84,11 @@ async function build(){
       encoding:'utf8',input:JSON.stringify(days),timeout:30000,maxBuffer:1000000}));
   }catch(e){console.log('Nifty 500 unavailable',e.message.slice(0,120))}
   const bench=Object.keys(index).length;
-  console.log('Historical Nifty 500 dates',bench,'of',days.length);
+  const benchmarkLatest=Object.keys(index).sort().at(-1)||null;
+  console.log('Historical Nifty 500 dates',bench,'of',days.length,'latest',benchmarkLatest);
+  assert(bench>=days.length-5,'Pinned GitHub Nifty 500 benchmark coverage is below the five-session tolerance');
+  assert(benchmarkLatest && (Date.parse(end)-Date.parse(benchmarkLatest))/86400000<=4,
+    'Pinned GitHub Nifty 500 benchmark is more than four calendar days behind the study');
   if(old?.end===end&&old.rule===rule&&old.bench>bench){
     console.log('Keeping the more complete benchmark for this date');return;
   }
@@ -97,7 +101,7 @@ async function build(){
     file:'data/INDICES/NIFTY_500.parquet',symbol:'^CRSLDX',
     license:'Non-Commercial Research and Personal Use License',
     copyright:'Copyright (c) 2026 Aswin V',
-    latest:Object.keys(index).sort().at(-1)||null,
+    latest:benchmarkLatest,
     rawSeriesPublished:false,
     note:'Benchmark pairs are consumed in CI from a commit-pinned GitHub snapshot; only matched aggregate returns are published. Underlying dataset is provided for non-commercial personal research use; not exchange-certified.',
   };
