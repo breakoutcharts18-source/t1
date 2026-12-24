@@ -21,6 +21,8 @@ class ProductionDataAuditTests(unittest.TestCase):
         target.write_text(json.dumps(value), encoding="utf-8")
 
     def test_reports_all_major_domains_and_partial_gaps(self):
+        self.put("data/listing-dates.json", {"schema":"t1-nse-listing-dates-v1","asOfDate":"2026-12-23","count":1200,
+            "source":{"provider":"NSE India","sha256":"a"*64,"termsStatus":"not_assessed","dateMeaning":"NSE listing date"}})
         self.put("data/live-fundamentals.json", {
             "source":"NSE XBRL", "results_qe":"2026-09-30", "holdings_qe":"2026-09-30",
             "fund_count":2, "q":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]],"BBB":[["2026-09-30"]]}, "h":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]]}, "pledge":{"AAA":[]}, "errors":[]})
@@ -42,6 +44,9 @@ class ProductionDataAuditTests(unittest.TestCase):
         result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
         self.assertEqual(result["schema"],"t1-production-data-quality-v1")
         self.assertEqual(result["datasets"]["fundamentals"]["status"],"healthy")
+        self.assertEqual(result["datasets"]["nse_listing_dates"]["status"],"partial")
+        self.assertEqual(result["datasets"]["nse_listing_dates"]["securities"],1200)
+        self.assertTrue(any("not necessarily the original IPO date" in n for n in result["datasets"]["nse_listing_dates"]["notes"]))
         self.assertEqual(result["datasets"]["fundamentals"]["quarterly_periods"],4)
         self.assertEqual(result["datasets"]["fundamentals"]["ownership_periods"],4)
         self.assertEqual(result["datasets"]["concalls"]["ai_status"],"not_used")
@@ -63,6 +68,7 @@ class ProductionDataAuditTests(unittest.TestCase):
     def test_missing_files_are_explicit_not_zero_filled(self):
         result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
         self.assertEqual(result["datasets"]["fundamentals"]["status"],"unavailable")
+        self.assertEqual(result["datasets"]["nse_listing_dates"]["status"],"unavailable")
         self.assertIn("missing", result["datasets"]["fundamentals"]["notes"][0])
         self.assertEqual(result["datasets"]["scanner"]["status"],"unavailable")
 
