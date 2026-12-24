@@ -24,7 +24,7 @@ def calendar_from_mirror(repo):
             day = dt.date.fromisoformat(str(raw))
         except ValueError:
             continue
-        if day.year < 2026:
+        if day.year < dt.date.today().year:
             continue
         years.setdefault(str(day.year), set()).add(day.isoformat())
     return {year: sorted(days) for year, days in years.items() if len(days) >= 8}
