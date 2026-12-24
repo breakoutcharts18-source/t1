@@ -4,7 +4,7 @@ const Symbols = require('./nse_symbol_history.cjs');
 const Daily = require('./nse_isin_universe_history.cjs');
 
 function validDate(value) {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value || ''))) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
   const d = new Date(value + 'T00:00:00Z');
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
