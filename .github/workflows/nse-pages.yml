@@ -120,8 +120,8 @@ jobs:
         run: |
           python3 -m py_compile scripts/import_pit_index_universe.py
           python3 scripts/import_pit_index_universe.py \\
-            --csv _sources/nifty-pit-universe-test/output/pit_nifty_500.csv \\
-            --commit 2cb41455d07418748f9bfce2039ca6d241fab011 \\
+            --csv _sources/nifty-pit-universe-test/output/pit_nifty_500.csv \
+            --commit 2cb41455d07418748f9bfce2039ca6d241fab011 \
             --expected-months 261 \\
             --output /tmp/pit-nifty500-history.json
           python3 -c 'import json; p=json.load(open("/tmp/pit-nifty500-history.json")); assert p["coverage"]["months"] == 261 and p["coverage"]["rows"] >= 130000 and p["source"]["license"].startswith("MIT"); print("Verified PIT Nifty 500", p["coverage"])'
@@ -231,8 +231,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/import_pit_index_universe.py \\
-            --csv _sources/nifty-pit-universe/output/pit_nifty_500.csv \\
-            --commit 2cb41455d07418748f9bfce2039ca6d241fab011 \\
+            --csv _sources/nifty-pit-universe/output/pit_nifty_500.csv \
+            --commit 2cb41455d07418748f9bfce2039ca6d241fab011 \
             --expected-months 261 \\
             --output _site/data/pit-nifty500-history.json
       - uses: actions/setup-node@v4
