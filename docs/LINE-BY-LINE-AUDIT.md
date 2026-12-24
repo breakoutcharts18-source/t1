@@ -163,3 +163,10 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The same run stopped at the explicit 4 MB `scan.json` size assertion after adding quarterly XBRL and official NSE listing-date coverage. No oversized or truncated scan file was published.
 - Follow-up branch `fix/compact-india-scan-snapshot` adds a compact serialization projection that retains symbol/date, technical signals, quarterly XBRL YoY values and filing metadata, NSE listing date/age, and price/volume date integrity fields while removing redundant per-row explanatory strings and duplicate source URLs.
 - A synthetic 1,853-symbol regression test enforces the 4 MB limit and checks that XBRL/listing coverage survives compaction. Full production CI and deployment remain required before declaring this fix live.
+
+## Root v2 navigation production correction — 2026-12-24
+
+- Inspection of the successful Pages artifact from workflow #742 found that `v2.html` and `ui/` were published, but the root `index.html` did not contain the v2 entry link.
+- Root cause: the injector ran during initial site assembly, then `apply_eod.py` and `apply_theme.py` rewrote the legacy root page, removing the injected anchor.
+- The workflow now runs the idempotent v2 injector once, after EOD/theme/FII page mutations and before the data-quality manifest and Pages artifact publication.
+- Added a workflow-order regression test to prevent a future early injection from being overwritten.
