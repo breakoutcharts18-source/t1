@@ -11,92 +11,6 @@
 
   const getPicksList = v => Array.isArray(v) ? v : (Array.isArray(v?.picks) ? v.picks : []);
 
-  // Indicative live quote overlay only. All scanner, RS, breadth and setup
-  // calculations remain tied to the dated EOD snapshots.
-  const LIVE_QUOTE_WORKER = 'https://yahoo-proxy.breakoutcharts18.workers.dev/';
-  const liveQuoteStates = new WeakMap();
-  const rawValue = value => value && typeof value === 'object' && 'raw' in value ? value.raw : value;
-  function parseLiveQuote(payload, requestedSymbol) {
-    const quote = payload?.chart?.result?.[0] || payload?.quoteResponse?.result?.[0] ||
-      payload?.result?.[0] || payload?.data?.quote || payload?.data?.result?.[0] ||
-      payload?.quote || payload?.data || payload;
-    if (!quote || typeof quote !== 'object' || payload?.chart?.error) {
-      throw Error(payload?.chart?.error?.description || 'No quote returned');
-    }
-    const meta = quote.meta || quote;
-    const returned = String(quote.symbol || meta.symbol || requestedSymbol).toUpperCase();
-    if (returned !== requestedSymbol && returned !== requestedSymbol.replace(/\.(NS|BO)$/, '')) {
-      throw Error('Quote symbol mismatch');
-    }
-    const price = Number(rawValue(meta.regularMarketPrice ?? meta.price ?? meta.lastPrice ?? quote.price));
-    if (!Number.isFinite(price) || price <= 0) throw Error('Invalid quote price');
-    const previous = Number(rawValue(meta.chartPreviousClose ?? meta.previousClose ??
-      meta.regularMarketPreviousClose ?? quote.previousClose));
-    const timestampRaw = rawValue(meta.regularMarketTime ?? meta.timestamp ?? meta.time ??
-      quote.regularMarketTime ?? quote.timestamp);
-    const timestamp = Number.isFinite(Number(timestampRaw))
-      ? new Date(Number(timestampRaw) < 1e12 ? Number(timestampRaw) * 1000 : Number(timestampRaw))
-      : (typeof timestampRaw === 'string' ? new Date(timestampRaw) : null);
-    if (!timestamp || !Number.isFinite(timestamp.getTime())) throw Error('Quote timestamp unavailable');
-    const ageMs = Date.now() - timestamp.getTime();
-    if (ageMs < -5 * 60 * 1000) throw Error('Quote timestamp is in the future');
-    if (ageMs > 15 * 60 * 1000) throw Error('Quote is stale (older than 15 minutes)');
-    return {
-      price,
-      changePct: Number.isFinite(previous) && previous > 0 ? (price / previous - 1) * 100 : null,
-      timestamp,
-    };
-  }
-  function startLiveQuotes(body, symbols) {
-    const unique = [...new Set(symbols.filter(s => /^[A-Z0-9&_.-]{1,40}$/.test(s)))].slice(0, 8);
-    let state = liveQuoteStates.get(body);
-    if (!state) {
-      state = { symbols: unique, busy: false, timer: null };
-      liveQuoteStates.set(body, state);
-    } else state.symbols = unique;
-    const refresh = async () => {
-      if (state.busy || document.hidden || !body.isConnected) return;
-      state.busy = true;
-      try {
-        await Promise.all(state.symbols.map(async symbol => {
-          const node = body.querySelector('[data-live-quote="' + symbol + '"]');
-          if (!node) return;
-          node.textContent = 'Checking…';
-          try {
-            const ticker = symbol.endsWith('.NS') || symbol.endsWith('.BO') ? symbol : symbol + '.NS';
-            const url = new URL(LIVE_QUOTE_WORKER);
-            url.searchParams.set('symbol', ticker);
-            const response = await fetch(url, {
-              cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(9000),
-            });
-            if (!response.ok) throw Error('Quote HTTP ' + response.status);
-            const quote = parseLiveQuote(await response.json(), ticker);
-            if (!body.isConnected) return;
-            const price = '₹' + quote.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            const change = quote.changePct === null ? '' : ' · ' +
-              (quote.changePct > 0 ? '+' : '') + quote.changePct.toFixed(2) + '%';
-            const time = quote.timestamp
-              ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }).format(quote.timestamp) + ' IST'
-              : 'time unavailable';
-            node.textContent = price + change;
-            node.className = 'num tnum ' + (quote.changePct > 0 ? 'txt-up' : quote.changePct < 0 ? 'txt-down' : 'txt-muted');
-            node.title = 'Yahoo Finance indicative quote for ' + ticker + ' · ' + time +
-              ' · may be delayed. EOD signals are unchanged.';
-          } catch (error) {
-            if (body.isConnected) { node.textContent = 'Unavailable'; node.title = error.message; }
-          }
-        }));
-      } finally { state.busy = false; }
-    };
-    if (!state.timer) {
-      refresh();
-      state.timer = window.setInterval(() => {
-        if (!body.isConnected) { window.clearInterval(state.timer); state.timer = null; return; }
-        refresh();
-      }, 60000);
-    } else refresh();
-  }
-
   function deltaHtml(val, suffix = '', decimals = 0) {
     if (!Number.isFinite(val)) return 'Prev day delta: Not available';
     const sign = val > 0 ? '+' : '';
@@ -287,13 +201,13 @@
         </div>
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>Symbol</th><th>Setup</th><th class="num">EOD close (₹)</th><th class="num">Indicative live quote</th><th class="num">RS</th><th class="num">Sales YoY</th><th class="num">PAT YoY</th><th>Open</th></tr></thead>
+            <thead><tr><th>Symbol</th><th>Setup</th><th class="num">EOD close (₹)</th><th class="num">RS</th><th class="num">Sales YoY</th><th class="num">PAT YoY</th><th>Open</th></tr></thead>
             <tbody>
               ${samplePicks.map(row => `<tr>
                 <td><strong>${esc(row.symbol)}</strong></td>
                 <td class="txt-muted">${esc(row.primary_setup || row.lifecycle || 'Not available')}</td>
                 <td class="num">${fmtNum(row.close, 2)}</td>
-                <td class="num"><span data-live-quote="${esc(row.symbol)}">Waiting…</span></td>
+                
                 <td class="num">${fmtNum(row.rs_pct, 1)}</td>
                 <td class="num">${hasNum(row.sales_yoy_pct) ? `${fmtNum(row.sales_yoy_pct, 1)}%` : '—'}</td>
                 <td class="num">${hasNum(row.pat_yoy_pct) ? `${fmtNum(row.pat_yoy_pct, 1)}%` : '—'}</td>
@@ -307,7 +221,7 @@
             </tbody>
           </table>
         </div>
-        <p class="page-subtitle" style="margin-top:8px">Indicative Yahoo Finance quotes via the existing quote worker; refreshes about once a minute and may be delayed or unavailable. Setup, RS, scanner rankings and historical calculations remain based on the dated EOD close above.</p>
+        <p class="page-subtitle" style="margin-top:8px">Prices come from the latest validated GitHub-published EOD snapshot (${esc(pData?.session_date || "date unavailable")}). No live quote API is called; scanner rankings, RS and historical calculations use this dated close.</p>
       </div>
     ` : '';
 
@@ -422,7 +336,6 @@
       ${picksCard}
     `;
 
-    startLiveQuotes(body, listSyms);
     body.querySelectorAll('[data-open-chart]').forEach(btn => {
       btn.addEventListener('click', () => Router.navigate('charts', { symbol: btn.dataset.openChart, list: listSyms, listLabel: 'Market Picks' }));
     });
