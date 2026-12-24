@@ -10,7 +10,7 @@ mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
 class AdjustEodTests(unittest.TestCase):
     def test_published_github_actions_require_commit_and_disclose_scope(self):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", delete=False) as handle:
-            handle.write("symbol,exdate,subject,series\\nABC,2026-01-02,Bonus 1:1,EQ\\nXYZ,2026-01-03,Dividend Rs 2 Per Share,EQ\\nBAD,2026-01-04,Bonus 1:1,SM\\n")
+            handle.write("symbol,exdate,subject,series\nABC,2026-01-02,Bonus 1:1,EQ\nXYZ,2026-01-03,Dividend Rs 2 Per Share,EQ\nBAD,2026-01-04,Bonus 1:1,SM\n")
             path = handle.name
         try:
             with self.assertRaisesRegex(ValueError, "pinned GitHub source commit"):
