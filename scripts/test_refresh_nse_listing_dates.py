@@ -38,16 +38,20 @@ class ListingDateTests(unittest.TestCase):
                 self.calls = []
             def get(self, url, **kwargs):
                 self.calls.append((url, kwargs))
-                if url == "https://www.nseindia.com/all-reports":
-                    raise M.requests.RequestException("landing page unavailable")
+                if url in M.PRIME_URLS:
+                    raise M.requests.RequestException("cookie-prime page unavailable")
                 return Response()
 
         session = Session()
         raw, source = M.download_listing_master(session)
         self.assertEqual(raw, b"verified-csv")
         self.assertEqual(source, M.URLS[0])
-        self.assertEqual(session.calls[0][0], "https://www.nseindia.com/all-reports")
-        self.assertFalse(session.calls[0][1]["allow_redirects"])
+        self.assertEqual(session.calls[0][0], "https://nsewebsite-staging.nseindia.com")
+        self.assertTrue(session.calls[0][1]["allow_redirects"])
+        self.assertEqual(session.calls[1][0], "https://www.nseindia.com/")
+        self.assertTrue(session.calls[1][1]["allow_redirects"])
+        self.assertEqual(session.calls[2][0], M.URLS[0])
+        self.assertFalse(session.calls[2][1]["allow_redirects"])
 
     def test_rejects_missing_schema_and_future_dates(self):
         with self.assertRaisesRegex(ValueError, "missing columns"):
