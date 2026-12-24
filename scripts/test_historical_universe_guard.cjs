@@ -34,7 +34,7 @@ assert.equal(G.membershipAt(pit, isin, '2026-01-06').status, 'member');
 assert.equal(G.membershipAt(pit, isin, '2026-04-15').status, 'stale');
 assert.equal(G.membershipAt(pit, isin, '2026-01-06').snapshotAsOf, '2025-12-31');
 
-let verdict = G.assess({ symbol: 'OLD', date: '2026-01-06', bar, symbolHistory, pitUniverse: pit, evidence });
+let verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar, symbolHistory, pitUniverse: pit, evidence });
 assert.equal(verdict.eligible, true);
 assert.equal(verdict.identity.isin, isin);
 assert.equal(verdict.membership.status, 'member');
@@ -59,10 +59,10 @@ verdict = G.assess({ symbol: 'OLD', date: '2026-01-06', bar, symbolHistory, pitU
   evidence, requireMembership: false });
 assert.equal(verdict.eligible, true, 'holding-period evidence gate can omit membership re-checks');
 
-const bars = { OLD: [bar] };
-const audit = G.buildAudit({ dates: ['2026-01-06'], symbolsByDate: { '2026-01-06': ['OLD', 'UNKNOWN'] },
+const bars = { NEW: [bar] };
+const audit = G.buildAudit({ dates: ['2026-01-06'], symbolsByDate: { '2026-01-06': ['NEW', 'UNKNOWN'] },
   barsBySymbol: bars, symbolHistory, pitUniverse: pit,
-  evidenceBySymbol: { OLD: evidence, UNKNOWN: evidence } });
+  evidenceBySymbol: { NEW: evidence, UNKNOWN: evidence } });
 assert.equal(audit.schema, 't1-historical-universe-audit-v1');
 assert.equal(audit.coverage.candidates, 2);
 assert.equal(audit.coverage.identityResolved, 1);
