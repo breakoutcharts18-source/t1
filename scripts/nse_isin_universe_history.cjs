@@ -33,7 +33,7 @@ function build(master,previous){
   const current=normalize(master),date=master.asOf;
   if(previous&&previous.schema!=='t1-nse-isin-universe-history-v1')throw new Error('Unknown NSE ISIN history schema');
   if(previous?.latest&&date<previous.latest)return {archive:JSON.parse(JSON.stringify(previous)),preserved:true};
-  if(previous?.latest===date){const prior={...previous,sessions:(previous.sessions||[]).slice(0,-1)};return {archive:append(current,date,prior,stateAt(prior)),preserved:false};}
+  if(previous?.latest===date){if(!(previous.sessions||[]).length)return {archive:{...previous,base:current,coverage:{sessions:1,latestSecurities:current.length}},preserved:false};const prior={...previous,sessions:previous.sessions.slice(0,-1)};return {archive:append(current,date,prior,stateAt(prior)),preserved:false};}
   return {archive:append(current,date,previous,previous?stateAt(previous):new Map()),preserved:false};
 }
 function resolveAt(archive,isin,date){
