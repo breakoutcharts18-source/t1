@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     paths: ['validation/market.cjs', 'validation/sources.py', 'validation/build.cjs', 'validation/entries.cjs', 'validation/prices.cjs', '.github/workflows/validate-radar.yml']
+  pull_request:
+    branches: [main]
+    paths: ['validation/market.cjs', 'validation/sources.py', 'validation/build.cjs', 'validation/entries.cjs', 'validation/prices.cjs', '.github/workflows/validate-radar.yml']
 permissions:
   contents: read
 jobs:
