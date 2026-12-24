@@ -48,11 +48,11 @@ jobs:
       pages: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python3 -m pip install -r alpha/requirements.txt
@@ -86,7 +86,7 @@ jobs:
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
       - run: python3 -m py_compile scripts/import_annual_eps_history.py && python3 scripts/test_import_annual_eps_history.py
       - name: Checkout pinned CC BY annual-report EPS dataset for validation
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: PhdSatyam/Phddata
           ref: 51a6909436220536e7aedf91bcf1d3624b80776c
@@ -106,7 +106,7 @@ jobs:
             --output /tmp/annual-eps-history.json
           python3 -c 'import json; p=json.load(open("/tmp/annual-eps-history.json")); assert p["count"] >= 500 and p["source"]["license"] == "CC BY 4.0"; print("Verified actual annual EPS source", p["count"], p["basisCounts"])'
       - name: Checkout pinned CC0 PIT index membership for validation
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: aditya-jha/nse-historical-membership
           ref: 8f763c6efabb8e505d0b7464e516f15d4fe3b684
@@ -126,7 +126,7 @@ jobs:
             --output /tmp/index-membership-history.json
           python3 -c 'import json; p=json.load(open("/tmp/index-membership-history.json")); assert p["indexCount"] >= 30 and p["coverage"]["221"]["indexName"] == "Nifty 500"; print("Verified actual pinned PIT dataset", p["indexCount"], p["count"])'
       - name: Checkout pinned MIT PIT Nifty 500 dataset for validation
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: prathmeshgupta/nifty-pit-universe
           ref: 2cb41455d07418748f9bfce2039ca6d241fab011
@@ -142,7 +142,7 @@ jobs:
           python3 -m py_compile scripts/import_pit_index_universe.py
           python3 scripts/import_pit_index_universe.py --csv _sources/nifty-pit-universe-test/output/pit_nifty_500.csv --commit 2cb41455d07418748f9bfce2039ca6d241fab011 --expected-months 261 --output /tmp/pit-nifty500-history.json
       - name: Checkout pinned MIT historical NSE ISIN symbol history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: prathmeshgupta/nse-security-master
           ref: b0dc670a401aaa9469015a7a896a4de7b44b4b4c
@@ -161,10 +161,10 @@ jobs:
           python3 -c 'import json; p=json.load(open("/tmp/nse-symbol-history.json")); assert p["schema"] == "t1-nse-isin-symbol-history-v1"; assert p["source"]["license"] == "MIT"; assert p["coverage"]["securities"] == 400 and p["coverage"]["events"] == 401 and p["coverage"]["excludedIsinChains"] == 18; print("Verified pinned NSE symbol history", p["coverage"])'
       - name: Test dated NSE historical symbol resolver
         run: node --check scripts/nse_symbol_history.cjs && node scripts/test_nse_symbol_history.cjs
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - name: Refresh published third-party concall summaries
         run: |
           set -euo pipefail
@@ -285,7 +285,7 @@ jobs:
           PY
       # A separate aggregate experiment never publishes the market checkout.
       - name: Restore trial record
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         continue-on-error: true
         with:
           path: .trial/forward.json
@@ -293,7 +293,7 @@ jobs:
           restore-keys: |
             trial-v1-
       - name: Restore immutable daily selection history
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         continue-on-error: true
         with:
           path: .trial/selection_history.json
@@ -301,7 +301,7 @@ jobs:
           restore-keys: |
             alpha-picks-v1-
       - name: Fetch public cash-market reports for the entry comparison
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         continue-on-error: true
         with:
           repository: SandeepMandhan/ekdost-nse-data
@@ -386,7 +386,7 @@ jobs:
           fi
       - name: Save verified commitments and aggregate results
         if: steps.trial.outputs.validated == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         continue-on-error: true
         with:
           path: .trial/forward.json
@@ -481,13 +481,13 @@ jobs:
           fi
       - name: Save immutable daily selection history
         if: steps.picker.outputs.picked == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         continue-on-error: true
         with:
           path: .trial/selection_history.json
           key: alpha-picks-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload unresolved corporate-action evidence queue (outside Pages)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: corporate-action-review
           path: _review/corporate-action-review.json
@@ -535,7 +535,7 @@ jobs:
           HTML
           test -s _site/index.html
           test -s _site/v1.html
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       # Upload finalization can precede visibility to the artifact listing used by Pages.
@@ -544,4 +544,4 @@ jobs:
       - name: Publish only after successful build
         if: github.event_name != 'pull_request'
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
