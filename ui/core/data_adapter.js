@@ -383,12 +383,96 @@
     }
   }
 
+  let serverEodRadarCache = null;
+  let serverEodRadarAt = 0;
+  let serverEodRadarPromise = null;
+
+  function validateServerEodChart(rows, metric) {
+    if (!Array.isArray(rows) || !metric || !Number.isInteger(metric.n) ||
+        metric.n < 1 || metric.n > 3000 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(metric.date || '')) ||
+        !Number.isFinite(Number(metric.close)) || Number(metric.close) <= 0 ||
+        rows.length !== metric.n || rows.at(-1)?.[0] !== metric.date ||
+        Number(rows.at(-1)?.[4]) !== Number(metric.close)) return false;
+    let previousDate = '';
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length !== 6 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(row[0] || '')) ||
+          row[0] <= previousDate || !row.slice(1).every(v => Number.isFinite(Number(v)))) return false;
+      const [date, open, high, low, close, volume] = row;
+      if (Number(open) <= 0 || Number(high) < Math.max(Number(open), Number(close), Number(low)) ||
+          Number(low) > Math.min(Number(open), Number(close)) || Number(close) <= 0 || Number(volume) < 0) return false;
+      previousDate = date;
+    }
+    return true;
+  }
+
+  async function getServerEodRadar() {
+    if (serverEodRadarCache && Date.now() - serverEodRadarAt < 30000) return serverEodRadarCache;
+    if (serverEodRadarPromise) return serverEodRadarPromise;
+    serverEodRadarPromise = (async () => {
+      const response = await fetch('./eod/radar.json', {
+        cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) throw new Error('Server EOD radar HTTP ' + response.status);
+      const radar = await response.json();
+      if (!radar || radar.schema !== 1 || !/^[a-f0-9]{24}$/.test(radar.version || '') ||
+          !/^\\d{4}-\\d{2}-\\d{2}$/.test(radar.latest || '') ||
+          !Array.isArray(radar.metrics) || !radar.metrics.length || radar.count !== radar.metrics.length) {
+        throw new Error('Invalid server EOD radar manifest');
+      }
+      serverEodRadarCache = radar;
+      serverEodRadarAt = Date.now();
+      return radar;
+    })().finally(() => { serverEodRadarPromise = null; });
+    return serverEodRadarPromise;
+  }
+
+  async function writeServerEodSymbol(symbol, rows, radar) {
+    try {
+      const db = await openEodDB();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(['symbols', 'meta'], 'readwrite');
+        tx.objectStore('symbols').put({ symbol, rows });
+        tx.objectStore('meta').put({
+          adjusted: radar.adjusted ?? null,
+          source: 'CI-published NSE EOD chart · ' + radar.latest,
+          updated: new Date().toISOString(),
+          latest: radar.latest,
+          version: radar.version,
+        }, 'info');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('Failed to cache server EOD symbol'));
+      });
+      db.close();
+    } catch {
+      // Rendering the validated server bars still succeeds when local storage is unavailable.
+    }
+  }
+
+  async function fetchServerEodSymbol(symbol, localRow) {
+    const radar = await getServerEodRadar();
+    const metric = radar.metrics.find(x => x?.symbol === symbol);
+    if (!metric || metric.date > radar.latest) return null;
+    const localRows = Array.isArray(localRow?.rows) ? localRow.rows : Array.isArray(localRow?.bars) ? localRow.bars : [];
+    const localLatest = localRows.length ? String(localRows.at(-1)?.[0] || '') : '';
+    if (localLatest && localLatest >= metric.date) return null;
+    const url = './eod/' + radar.version + '/charts/' + encodeURIComponent(symbol) + '.json';
+    const response = await fetch(url, {
+      cache: 'no-cache', credentials: 'same-origin', signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw new Error('Server EOD chart HTTP ' + response.status);
+    const rows = await response.json();
+    if (!validateServerEodChart(rows, metric)) throw new Error('Server EOD chart failed validation for ' + symbol);
+    await writeServerEodSymbol(symbol, rows, radar);
+    return { symbol, rows, source: 'CI-published NSE EOD', latest: metric.date, version: radar.version };
+  }
+
   async function readEodSymbol(symbol) {
     const sym = String(symbol || '').trim().toUpperCase();
     if (!sym) return null;
+    let local = null;
     try {
       const db = await openEodDB();
-      return await new Promise((resolve) => {
+      local = await new Promise((resolve) => {
         const tx = db.transaction('symbols', 'readonly');
         const req = tx.objectStore('symbols').get(sym);
         req.onsuccess = () => resolve(req.result || null);
@@ -396,8 +480,15 @@
         tx.oncomplete = () => db.close();
       });
     } catch {
-      return null;
+      local = null;
     }
+    try {
+      const server = await fetchServerEodSymbol(sym, local);
+      if (server) return server;
+    } catch {
+      // Keep the last locally validated bars available when the server is offline.
+    }
+    return local;
   }
 
   async function readAllEodData(maxSymbols = 0) {
