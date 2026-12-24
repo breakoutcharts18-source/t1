@@ -3,6 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('scripts/suite_snapshot_audit.cjs', 'utf8');
+const builder = fs.readFileSync('scripts/build_suite_snapshots.mjs', 'utf8');
+assert.ok(builder.includes('securityMasterAgeDays,\\n    securityMasterStatus'),
+  'Groups snapshot must publish security-master age and status');
 const start = source.indexOf('function validateSecurityMasterFreshness(');
 const end = source.indexOf('\n}', start) + 2;
 assert.ok(start >= 0 && end > start, 'Suite freshness audit helper anchors changed');
