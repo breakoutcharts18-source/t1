@@ -246,13 +246,21 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
                                      corporate_actions_applied=adj.get("events_applied"),
                                      corporate_actions_unresolved=unresolved,
                                      notes=[] if age is not None and age <= 4 else ["EOD session is older than four calendar days."])
+        coverage_complete = adj.get("source_coverage_complete") is True
+        ca_notes = []
         if unresolved:
-            items["corporate_actions"] = dataset("partial", received=adj.get("events_received"),
-                unique=adj.get("events_unique"), applied=adj.get("events_applied"), unresolved=unresolved,
-                notes=["Unresolved corporate actions are excluded from adjusted-history certainty."])
-        else:
-            items["corporate_actions"] = dataset("healthy", received=adj.get("events_received"),
-                unique=adj.get("events_unique"), applied=adj.get("events_applied"), unresolved=0, notes=[])
+            ca_notes.append("Unresolved corporate actions are excluded from adjusted-history certainty.")
+        if not coverage_complete:
+            ca_notes.append(adj.get("source_coverage_note") or "Corporate-action source coverage is explicitly partial; missing event types are not assumed absent.")
+        items["corporate_actions"] = dataset(
+            "healthy" if not unresolved and coverage_complete else "partial",
+            received=adj.get("events_received"), unique=adj.get("events_unique"),
+            applied=adj.get("events_applied"), unresolved=unresolved,
+            source=adj.get("source"), source_commit=adj.get("source_commit"),
+            source_coverage_complete=coverage_complete,
+            source_coverage_scope=adj.get("source_coverage_scope", []),
+            source_coverage_excluded_types=adj.get("source_coverage_excluded_types", []),
+            notes=ca_notes)
     else:
         items["eod_radar"] = dataset("unavailable", notes=["eod/radar.json missing or invalid."])
         items["corporate_actions"] = dataset("unavailable", notes=["Corporate-action adjustment metadata missing."])
