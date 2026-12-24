@@ -63,7 +63,14 @@ async function build(){
   const old=await recover(dest);
   const trial=require('./build.cjs').validate(json(trialFile));
   const end=trial.end;
-  assert(!old||end>=old.end,'Refusing to roll back research');
+  if(sourceBehind(old?.end,end)){
+    const reason='Forward study ends at '+end+', before the last verified performance report '+old.end+
+      '; retaining the published performance report without rolling it back.';
+    save(dest,{...old,retained:true,retainedReason:reason,
+      sourceTransition:trial.sourceTransition||old.sourceTransition||null});
+    console.warn('::warning::'+reason);
+    return;
+  }
   const benchmarkRevision=execFileSync('git',['-C','_sources/nifty500-benchmark','rev-parse','HEAD'],{encoding:'utf8'}).trim();
   assert(/^[a-f0-9]{40}$/.test(benchmarkRevision));
   if(old?.rule===rule&&end===old.end&&old.bench===old.windows['365d'].sessions&&old.revision===trial.revision&&old.benchmarkSource?.commit===benchmarkRevision){
