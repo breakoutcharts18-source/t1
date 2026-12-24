@@ -494,7 +494,7 @@
           if (!text.trim() || text.length > 250000) throw new Error('Empty or oversized summary');
           const pre = document.createElement('pre');
           pre.className = 'fnConcallText';
-          pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 inherit;margin:0;padding:12px;background:var(--surface-2,rgba(0,0,0,.16));border:1px solid var(--border);border-radius:10px;max-height:680px;overflow:auto';
+          pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:12px;line-height:1.65;margin:0;padding:12px;background:var(--surface-2,rgba(0,0,0,.16));border:1px solid var(--border);border-radius:10px;max-height:680px;overflow:auto';
           pre.textContent = text;
           reader.replaceChildren(pre);
           reader.dataset.loaded = '1';
