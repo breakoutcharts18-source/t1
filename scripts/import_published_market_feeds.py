@@ -60,7 +60,10 @@ def read_fii(path: Path, source_commit: str) -> list[dict]:
 
 def merge_fii(previous: dict | None, rows: list[dict], checked: str, source_commit: str) -> dict:
     merged = {}
-    for row in (previous or {}).get("rows", []):
+    prior_source = (previous or {}).get("source_provenance") or {}
+    prior_is_same_provider = prior_source.get("repository") == SOURCE_REPO
+    prior_rows = (previous or {}).get("rows", []) if prior_is_same_provider else []
+    for row in prior_rows:
         if isinstance(row, dict):
             try:
                 merged[iso_date(row.get("date"))] = row
