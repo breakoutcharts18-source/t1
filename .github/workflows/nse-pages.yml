@@ -57,6 +57,7 @@ jobs:
           python-version: '3.12'
       - run: python3 -m pip install -r alpha/requirements.txt
       - run: |
+          python3 scripts/test_concalls.py
           python3 alpha/test_alpha.py
           python3 alpha/test_alpha_v2.py
           python3 alpha/test_data_health.py
