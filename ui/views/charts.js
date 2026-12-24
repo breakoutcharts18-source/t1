@@ -76,11 +76,15 @@
     const pf = State.getActivePortfolio();
     const hasList = listCtx.list.length > 1;
     const posText = hasList && listCtx.index >= 0 ? `${listCtx.index + 1} / ${listCtx.list.length}` : '';
-    const adjustmentNotice = bundle.eodAdjustmentStatus?.excluded
+    const unresolvedNotice = bundle.eodAdjustmentStatus?.excluded
       ? `<div class="card" style="padding:10px;margin:10px 0"><strong>Corporate action unresolved for ${esc(sym)}.</strong> This symbol is excluded from T1 RS, breadth, scan and Groups analytics. Its EOD history may remain unadjusted. As of ${esc(bundle.eodAdjustmentStatus.latest || 'unknown')}.</div>`
       : bundle.eodAdjustmentStatus && !bundle.eodAdjustmentStatus.complete
         ? `<div class="card" style="padding:10px;margin:10px 0">Some symbols have unresolved corporate actions and are excluded from derived analytics. This symbol is not on the unresolved list.</div>`
         : '';
+    const coverageNotice = bundle.eodAdjustmentStatus?.sourceCoverageComplete === false
+      ? `<div class="card" style="padding:10px;margin:10px 0"><strong>Corporate-action source coverage is partial.</strong> ${esc(bundle.eodAdjustmentStatus.sourceCoverageNote || 'Only the event types published by the current GitHub source are covered; missing event types are not assumed absent.')} <span class="symbol-meta">Source: ${esc(bundle.eodAdjustmentStatus.source || 'GitHub mirror')} · revision ${esc(bundle.eodAdjustmentStatus.sourceCommit || 'unavailable')}.</span></div>`
+      : '';
+    const adjustmentNotice = unresolvedNotice + coverageNotice;
 
     // C1 Header
     const headerHtml = `
