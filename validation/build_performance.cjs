@@ -6,7 +6,7 @@ const loadPrices=require('./prices.cjs');
 const published='https://breakoutcharts18-source.github.io/t1/data/performance.json';
 const json=path=>JSON.parse(fs.readFileSync(path,'utf8'));
 const rule=require('node:crypto').createHash('sha256').update(R.ruleID()+[
-  'validation/performance.cjs','validation/prices.cjs','scripts/screen.js','scripts/insights.js',
+  'validation/performance.cjs','validation/prices.cjs','validation/sources.py','scripts/screen.js','scripts/insights.js',
   'scripts/lab.js','scripts/swing_engine.js'].map(p=>fs.readFileSync(p,'utf8')).join('\n')).digest('hex');
 function validate(data){
   assert(data.schema===1&&data.fee===R.fee&&/^20\d\d-\d\d-\d\d$/.test(data.end));
@@ -78,8 +78,8 @@ async function build(){
               'minimum ranked',minRanked,'RS change available',deltaDays);
   let index={};
   try{
-    index=JSON.parse(execFileSync('python3',['validation/sources.py','index'],{
-      encoding:'utf8',input:JSON.stringify(days),timeout:140000,maxBuffer:1000000}));
+    index=JSON.parse(execFileSync('python3',['validation/sources.py','index','_sources/nifty500-benchmark/data/INDICES/NIFTY_500.parquet'],{
+      encoding:'utf8',input:JSON.stringify(days),timeout:30000,maxBuffer:1000000}));
   }catch(e){console.log('Nifty 500 unavailable',e.message.slice(0,120))}
   const bench=Object.keys(index).length;
   console.log('Historical Nifty 500 dates',bench,'of',days.length);
@@ -89,8 +89,18 @@ async function build(){
   const revision=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
   assert(/^[a-f0-9]{40}$/.test(revision));
   const windows=P.aggregate(signals,index);
+  const benchmarkSource={
+    provider:'aswinv90/indian-market-historical-data',
+    commit:'c9df03b57263497ff7125e2aa8f61a7a27e457fb',
+    file:'data/INDICES/NIFTY_500.parquet',symbol:'^CRSLDX',
+    license:'Non-Commercial Research and Personal Use License',
+    copyright:'Copyright (c) 2026 Aswin V',
+    latest:Object.keys(index).sort().at(-1)||null,
+    rawSeriesPublished:false,
+    note:'Benchmark pairs are consumed in CI from a pinned GitHub snapshot; only matched aggregate returns are published. Non-commercial personal research use only.',
+  };
   save(dest,{schema:1,rule,revision,end,fee:R.fee,minRanked,deltaDays,bench,inputs:dates.length,
-    first:dates[0],retained:!!trial.retained,windows});
+    first:dates[0],retained:!!trial.retained,benchmarkSource,windows});
   for(const [window,w] of Object.entries(windows)){
     console.log('Published aggregate',window,w.from,end,w.sessions,'sessions');
     for(const h of R.horizons){
