@@ -55,6 +55,7 @@ def build_index(directory,library,today,upstream_rev=''):
             row['note']=path
             if re.fullmatch(r'[0-9a-f]{40}',upstream_rev):
                 row['note_url']='https://github.com/'+UPSTREAM+'/blob/'+upstream_rev+'/'+urllib.parse.quote(path,safe='/')
+                row['note_raw_url']='https://raw.githubusercontent.com/'+UPSTREAM+'/'+upstream_rev+'/'+urllib.parse.quote(path,safe='/')
                 row['summary_provider']=UPSTREAM
             model=x.get('model')
             if isinstance(model,str) and re.fullmatch(r'[A-Za-z0-9._:/-]{1,100}',model):
@@ -109,6 +110,7 @@ def external_only_snapshot(prior):
             for legacy_key in ('report', 'retry', 'ai', 'generated_at'):
                 item.pop(legacy_key, None)
             item.pop('note_url', None)
+            item.pop('note_raw_url', None)
             item.pop('summary_provider', None)
             path = item.get('note') or ''
             period = item.get('period') or ''
@@ -117,8 +119,9 @@ def external_only_snapshot(prior):
                 path) and '..' not in path and path.endswith(' - '+period+'.md'))
             if valid_path and re.fullmatch(r'[0-9a-f]{40}', rev):
                 item['note_url'] = 'https://github.com/'+UPSTREAM+'/blob/'+rev+'/'+urllib.parse.quote(path, safe='/')
+                item['note_raw_url'] = 'https://raw.githubusercontent.com/'+UPSTREAM+'/'+rev+'/'+urllib.parse.quote(path, safe='/')
                 item['summary_provider'] = UPSTREAM
-            if valid_path and re.fullmatch(r'[0-9a-f]{40}', rev) and item.get('note_url'):
+            if valid_path and re.fullmatch(r'[0-9a-f]{40}', rev) and item.get('note_raw_url'):
                 linked += 1
             elif not (valid_path and re.fullmatch(r'[0-9a-f]{40}', rev)):
                 for source_key in ('note_model', 'note_unverified', 'note_metrics_unchecked'):
