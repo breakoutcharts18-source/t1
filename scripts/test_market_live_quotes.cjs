@@ -38,7 +38,7 @@ const chartEnd = chartView.indexOf('function startLiveQuote', chartStart);
 assert.ok(chartStart >= 0 && chartEnd > chartStart, 'Chart live quote parser anchors changed');
 const chartContext = {};
 vm.runInNewContext(chartView.slice(chartStart, chartEnd) +
-  '\\nglobalThis.parseLiveQuote=parseLiveQuote;', chartContext);
+  '\nglobalThis.parseLiveQuote=parseLiveQuote;', chartContext);
 const chartQuote = chartContext.parseLiveQuote({
   chart: { result: [{ meta: {
     symbol: 'SONACOMS.NS', regularMarketPrice: 984.2,
