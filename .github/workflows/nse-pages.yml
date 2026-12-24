@@ -243,26 +243,8 @@ jobs:
           assert payload['source']['sha256']
           print('Published source-labelled company master:', payload['count'], payload['exchange_counts'])
           PY
-      - name: Track latest Stock Screener India daily-price publication
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p _site/data
-          curl --fail --location --retry 3 --retry-delay 2 \
-            https://api.github.com/repos/xang1234/stock-screener/releases/tags/daily-price-data \
-            --output /tmp/stock-screener-daily-price-release.json
-          python3 scripts/stock_screener_release_manifest.py \
-            --input /tmp/stock-screener-daily-price-release.json \
-            --output _site/data/stock-screener-upstream.json
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          d=json.loads(Path('_site/data/stock-screener-upstream.json').read_text())
-          assert d['schema'] == 't1-stock-screener-upstream-v1'
-          assert d['india_daily_price']['sha256']
-          print('Upstream India price publication tracked:', d['india_daily_price']['as_of_date'])
-          PY
+      # Optional upstream release metadata is intentionally not fetched here:
+      # it returned HTTP 403 and does not supply a licensed T1 dataset.
       - name: Publish third-party concall summary links (no AI generation)
         shell: bash
         run: |
