@@ -41,7 +41,8 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  const priorTtmEps=ttmReady?ttmRows.slice(4,8).reduce((n,r)=>n+r[3],0):null;
  const ttmEpsGrowth=finite(ttmEps)&&finite(priorTtmEps)&&priorTtmEps>0?yoy(ttmEps,priorTtmEps):null;
  const ownByDate=new Map((Array.isArray(ownershipRows)?ownershipRows:[]).filter(r=>Array.isArray(r)&&validQuarter(r[0])&&r[0]<=latest&&validIso(r[8])&&r[8]<=latest&&finite(r[2])&&finite(r[3])).map(r=>[r[0],r]));
- const ownDates=latestQuarter?quarterEnds(latestQuarter[0],2):[];
+ const latestOwnershipDate=[...ownByDate.keys()].sort().at(-1)||null;
+ const ownDates=latestOwnershipDate?quarterEnds(latestOwnershipDate,2):[];
  const ownLatest=ownDates.length?ownByDate.get(ownDates[0]):null;
  const ownPrior=ownDates.length>1?ownByDate.get(ownDates[1]):null;
  const institutionPct=ownLatest?ownLatest[2]+ownLatest[3]:null;
