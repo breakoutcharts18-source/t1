@@ -18,7 +18,6 @@ from pathlib import Path
 
 SOURCE_REPOSITORY = "xang1234/stock-screener"
 SOURCE_PATH = "data/india-deep.csv"
-SOURCE_URL = "https://raw.githubusercontent.com/xang1234/stock-screener/main/data/india-deep.csv"
 REQUIRED = (
     "Symbol", "Exchange", "Industry (Sector)", "Subgroup (Theme)",
     "Sub-industry", "Source Symbol", "Match Type", "ISIN",
@@ -28,6 +27,8 @@ SYMBOL_RE = re.compile(r"^[A-Z0-9&_.-]{1,40}$")
 
 
 def build_payload(raw: bytes, *, source_revision: str = "main") -> dict:
+    if not re.fullmatch(r"[0-9a-f]{40}", source_revision):
+        raise ValueError("A full immutable upstream Git commit SHA is required")
     digest = hashlib.sha256(raw).hexdigest()
     text = raw.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text, newline=''))
@@ -71,7 +72,8 @@ def build_payload(raw: bytes, *, source_revision: str = "main") -> dict:
         "source": {
             "repository": SOURCE_REPOSITORY,
             "path": SOURCE_PATH,
-            "url": SOURCE_URL,
+            "url": f"https://github.com/{SOURCE_REPOSITORY}/blob/{source_revision}/{SOURCE_PATH}",
+            "license_url": f"https://github.com/{SOURCE_REPOSITORY}/blob/{source_revision}/LICENSE",
             "license": "Apache-2.0 (upstream repository)",
             "data_rights_status": "not_independently_verified",
             "data_rights_note": "Repository code licence is Apache-2.0; underlying source-data redistribution rights were not independently verified.",
