@@ -89,8 +89,8 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
     dates = [str(row[0]) for row in reversed(dates_rows)]
     if len(dates) < min(405, depth):
         raise RuntimeError(f"Adjusted benchmark calendar has only {len(dates)} sessions")
-    if dates[-1] != through:
-        raise RuntimeError(f"Adjusted GitHub source ends {dates[-1]}, expected {through}")
+    if dates[-1] > through:
+        raise RuntimeError(f"Adjusted GitHub source ends {dates[-1]}, after requested session {through}")
     start = dates[0]
 
     glob = str(nse_dir / "*_NS.parquet").replace("'", "''")
@@ -183,6 +183,12 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
                 "missingSession": special,
                 "reason": "Known special trading session is absent from the adjusted GitHub benchmark calendar; no direct fetch was attempted.",
             })
+    if dates[-1] < through:
+        source_gaps.append({
+            "requestedThrough": through,
+            "availableLatest": dates[-1],
+            "reason": "Adjusted GitHub price source has not published the requested latest session; the actual latest session is preserved without synthetic fill.",
+        })
     thin_sessions = [d for d, count in date_counts.items() if count < 300]
     for d in thin_sessions:
         source_gaps.append({
@@ -208,6 +214,8 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
         "rawPriceSeriesPublished": False,
         "start": start,
         "latest": dates[-1],
+        "requestedThrough": through,
+        "sourceLag": dates[-1] < through,
         "sessions": len(dates),
         "symbols": len(symbols),
         "rows": total_rows,
