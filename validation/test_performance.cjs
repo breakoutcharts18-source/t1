@@ -2,6 +2,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const P=require('./performance.cjs'),builder=require('./build_performance.cjs');
 const Swing=require('../scripts/swing_engine.js'),Lab=require('../scripts/lab.js');
+const disclosure=builder.universeDisclosure();
+assert.equal(disclosure.pointInTimeMembership,false);
+assert.equal(disclosure.survivorshipSafe,false);
+assert.equal(builder.withUniverseDisclosure({schema:1}).universeBasis.warning.includes('complete dated ISIN'),true);
+
 const dates=[];
 for(let t=Date.parse('2024-11-15');dates.length<510;t+=86400000){
   const d=new Date(t);
