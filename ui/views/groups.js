@@ -60,7 +60,7 @@
     const indexes = Object.entries(data.coverage || {}).sort((a,b) => String(a[1].indexName).localeCompare(String(b[1].indexName)));
     if (!indexes.some(([id]) => id === pitIndexId)) pitIndexId = indexes.some(([id]) => id === '221') ? '221' : (indexes[0]?.[0] || '');
     const selected = data.coverage?.[pitIndexId] || {};
-    const date = /^\\d{4}-\\d{2}-\\d{2}$/.test(pitDate) ? pitDate : new Date().toISOString().slice(0,10);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(pitDate) ? pitDate : new Date().toISOString().slice(0,10);
     const query = pitSearch.trim().toUpperCase();
     const members = (data.records || []).filter(r => String(r.indexId) === pitIndexId && r.validFrom <= date && (!r.validTo || r.validTo > date) && (!query || r.symbol.includes(query)))
       .sort((a,b) => a.symbol.localeCompare(b.symbol));
@@ -91,7 +91,7 @@
       </div>`;
     body.querySelector('#pitIndexSelect')?.addEventListener('change', e => { pitIndexId = e.target.value; paintIndexHistory(body); });
     body.querySelector('#pitDate')?.addEventListener('change', e => { pitDate = e.target.value; paintIndexHistory(body); });
-    body.querySelector('#pitSearch')?.addEventListener('input', e => { pitSearch = e.target.value; paintIndexHistory(body); });
+    body.querySelector('#pitSearch')?.addEventListener('change', e => { pitSearch = e.target.value; paintIndexHistory(body); });
   }
 
   async function paintBody(host) {
