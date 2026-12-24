@@ -62,6 +62,7 @@ def merge_fii(previous: dict | None, rows: list[dict], checked: str, source_comm
     merged = {}
     prior_source = (previous or {}).get("source_provenance") or {}
     same_provider = prior_source.get("repository") == SOURCE_REPO
+    new_dates = {row["date"] for row in rows}
     legacy_count = 0
     legacy_latest = None
     for row in (previous or {}).get("rows", []):
@@ -70,6 +71,8 @@ def merge_fii(previous: dict | None, rows: list[dict], checked: str, source_comm
         try:
             day = iso_date(row.get("date"))
         except (TypeError, ValueError):
+            continue
+        if day in new_dates:
             continue
         merged[day] = row
         if not same_provider:
@@ -94,7 +97,7 @@ def merge_fii(previous: dict | None, rows: list[dict], checked: str, source_comm
             "license_status": "not_assessed",
             "legacy_history_rows": legacy_count,
             "legacy_history_latest_date": legacy_latest,
-            "note": "New sessions come from the provider-published GitHub mirror. Older rows are retained from T1's prior published archive for continuity; no new direct exchange/API collection is performed. Legacy rows have not been revalidated against the new provider.",
+            "note": "New provider-published GitHub sessions replace overlapping dates. Non-overlapping older rows are retained from T1's prior published archive for continuity; no new direct exchange/API collection is performed. Legacy rows have not been revalidated against the current provider.",
         },
     }
 
