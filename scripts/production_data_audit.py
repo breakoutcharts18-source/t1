@@ -296,11 +296,14 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             study_notes.append(transition.get("reason") or "Legacy study provenance was retained during migration to GitHub-only EOD data.")
         if ranking_partial:
             study_notes.append(f"Historical ranking coverage is {ranked}/{ranking_target}; only stocks with sufficient continuous price history are ranked.")
+        if study.get("retained"):
+            study_notes.append(study.get("retainedReason") or "The last verified study was retained because current published data did not support a safe refresh.")
         items["historical_study"] = dataset(
-            "partial" if gaps or transition or ranking_partial else "healthy", latest=study.get("end"),
+            "partial" if gaps or transition or ranking_partial or study.get("retained") else "healthy", latest=study.get("end"),
             source_type=study.get("sourceType"), source_provider=study.get("sourceProvider"),
             source_commit=study.get("sourceCommit"), source_transition=transition,
             ranked=ranked, ranking_target=ranking_target, ranking_coverage_pct=study.get("rankingCoveragePct"),
+            retained=bool(study.get("retained")), retained_reason=study.get("retainedReason"),
             sessions=study.get("sessions"), source_gaps=gaps, notes=study_notes)
     else:
         items["historical_study"] = dataset("unavailable", notes=["Dated forward study report missing or invalid."])
@@ -320,12 +323,15 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             performance_notes.append(transition.get("reason") or "Legacy study provenance was retained during migration to GitHub-only EOD data.")
         if ranking_partial:
             performance_notes.append(f"Historical replay ranking coverage is {min_ranked}/{ranking_target}; only stocks with sufficient continuous price history are ranked.")
+        if performance.get("retained"):
+            performance_notes.append(performance.get("retainedReason") or "The last verified performance report was retained because current published data did not support a safe refresh.")
         if benchmark.get("license") and "Non-Commercial" in benchmark.get("license", ""):
             performance_notes.append("Benchmark source is licensed for non-commercial research/personal use; only aggregate results are published.")
         items["historical_performance"] = dataset(
-            "partial" if gaps or transition or ranking_partial or benchmark.get("license") else "healthy",
+            "partial" if gaps or transition or ranking_partial or performance.get("retained") or benchmark.get("license") else "healthy",
             latest=performance.get("end"), inputs=performance.get("inputs"),
             source_type=performance.get("sourceType"), source_transition=transition,
+            retained=bool(performance.get("retained")), retained_reason=performance.get("retainedReason"),
             min_ranked=min_ranked, ranking_target=ranking_target, ranking_coverage_pct=performance.get("rankingCoveragePct"),
             benchmark_repository=benchmark.get("repository"),
             benchmark_commit=benchmark.get("commit"),

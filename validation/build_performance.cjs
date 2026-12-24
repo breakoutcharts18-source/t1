@@ -29,6 +29,7 @@ function validate(data){
   }
   return data;
 }
+function sourceBehind(requestedEnd,availableEnd){return !availableEnd||availableEnd<requestedEnd;}
 function universeDisclosure(){
   return {
     mode:'legacy-provider-price-history',
@@ -62,19 +63,51 @@ async function build(){
   const old=await recover(dest);
   const trial=require('./build.cjs').validate(json(trialFile));
   const end=trial.end;
-  assert(!old||end>=old.end,'Refusing to roll back research');
+  if(sourceBehind(old?.end,end)){
+    const reason='Forward study ends at '+end+', before the last verified performance report '+old.end+
+      '; retaining the published performance report without rolling it back.';
+    save(dest,{...old,retained:true,retainedReason:reason,
+      sourceTransition:trial.sourceTransition||old.sourceTransition||null});
+    console.warn('::warning::'+reason);
+    return;
+  }
   const benchmarkRevision=execFileSync('git',['-C','_sources/nifty500-benchmark','rev-parse','HEAD'],{encoding:'utf8'}).trim();
   assert(/^[a-f0-9]{40}$/.test(benchmarkRevision));
   if(old?.rule===rule&&end===old.end&&old.bench===old.windows['365d'].sessions&&old.revision===trial.revision&&old.benchmarkSource?.commit===benchmarkRevision){
-    save(dest,{...old,retained:!!trial.retained});
+    save(dest,{...old,retained:!!trial.retained,retainedReason:trial.retained?trial.retainedReason:old.retainedReason,sourceTransition:trial.sourceTransition||old.sourceTransition||null});
     console.log('Historical study already current',end);return;
   }
   Swing.setCalendar(trial.calendar);
   const health=fs.existsSync(healthFile)?json(healthFile):{};
   const {segments,files,sourceGaps}=loadPrices(repo,end,true,health.eq_digests||{},550);
   const dates=files.map(f=>f.d);
+  if(sourceBehind(end,dates.at(-1))){
+    const reason='GitHub-published EOD archive ends at '+(dates.at(-1)||'no dated session')+
+      ', before the forward study '+end+'; retaining the last verified performance report.';
+    if(old){
+      save(dest,{...old,retained:true,retainedReason:reason,
+        sourceTransition:trial.sourceTransition||old.sourceTransition||null});
+      console.warn('::warning::'+reason);
+      return;
+    }
+    throw new Error(reason);
+  }
   assert.equal(dates.at(-1),end);
-  const {signals,minRanked,deltaDays}=P.select(segments,dates);
+  let selected;
+  try{
+    selected=P.select(segments,dates);
+  }catch(error){
+    if(old&&/Insufficient ranking coverage/.test(error.message)){
+      const reason='Historical replay skipped: '+error.message+
+        '; the strict price archive does not provide enough continuous symbols, so the last verified performance report is retained.';
+      save(dest,{...old,retained:true,retainedReason:reason,
+        sourceTransition:trial.sourceTransition||old.sourceTransition||null});
+      console.warn('::warning::'+reason);
+      return;
+    }
+    throw error;
+  }
+  const {signals,minRanked,deltaDays}=selected;
   const days=signals.map(x=>x.d);
   console.log('Historical study',dates.length,'input sessions',dates[0],end,'signals',days.length,days[0],
               'minimum ranked',minRanked,'RS change available',deltaDays);
@@ -117,4 +150,4 @@ async function build(){
   }
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={validate,universeDisclosure,withUniverseDisclosure,published};
+module.exports={validate,universeDisclosure,withUniverseDisclosure,published,sourceBehind};

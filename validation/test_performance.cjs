@@ -3,6 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const P=require('./performance.cjs'),builder=require('./build_performance.cjs');
 const Swing=require('../scripts/swing_engine.js'),Lab=require('../scripts/lab.js');
 assert.equal(builder.published,'https://breakoutcharts18-source.github.io/t1/data/performance.json');
+assert.equal(builder.sourceBehind('2026-12-24','2026-12-23'),true);
+assert.equal(builder.sourceBehind('2026-12-23','2026-12-23'),false);
 const disclosure=builder.universeDisclosure();
 assert.equal(disclosure.pointInTimeMembership,false);
 assert.equal(disclosure.survivorshipSafe,false);
