@@ -31,4 +31,23 @@ assert.throws(() => context.parseLiveQuote({ symbol: 'TCS.NS', price: 0 }, 'TCS.
 assert.ok(source.includes("}, 60000)"), 'Live quotes should refresh once per minute');
 assert.ok(source.includes('EOD signals are unchanged'), 'Live quote overlay must not rewrite EOD signals');
 assert.ok(source.includes('may be delayed'), 'Quote delay must be disclosed');
+
+const chartView = fs.readFileSync('ui/views/charts.js', 'utf8');
+const chartStart = chartView.indexOf('function parseLiveQuote(');
+const chartEnd = chartView.indexOf('function startLiveQuote', chartStart);
+assert.ok(chartStart >= 0 && chartEnd > chartStart, 'Chart live quote parser anchors changed');
+const chartContext = {};
+vm.runInNewContext(chartView.slice(chartStart, chartEnd) +
+  '\\nglobalThis.parseLiveQuote=parseLiveQuote;', chartContext);
+const chartQuote = chartContext.parseLiveQuote({
+  chart: { result: [{ meta: {
+    symbol: 'SONACOMS.NS', regularMarketPrice: 984.2,
+    chartPreviousClose: 978.8, regularMarketTime: 1797321600,
+  } }] },
+}, 'SONACOMS.NS');
+assert.equal(chartQuote.price, 984.2);
+assert.ok(chartView.includes('id="chLiveQuote"'), 'Chart header must show the separate live quote');
+assert.ok(chartView.includes('EOD as of'), 'Chart header must retain the EOD reference date');
+assert.ok(chartView.includes('EOD close, indicators, RS and scanner signals are unchanged'),
+  'Live quotes must not rewrite EOD analytics');
 console.log('Market live quote parser and disclosure checks passed.');
