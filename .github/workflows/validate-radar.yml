@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     paths: ['validation/market.cjs', 'validation/sources.py', 'validation/build.cjs', 'validation/entries.cjs', 'validation/prices.cjs', '.github/workflows/validate-radar.yml']
+  pull_request:
+    branches: [main]
+    paths: ['validation/market.cjs', 'validation/sources.py', 'validation/build.cjs', 'validation/entries.cjs', 'validation/prices.cjs', '.github/workflows/validate-radar.yml']
 permissions:
   contents: read
 jobs:
@@ -24,7 +27,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: SandeepMandhan/ekdost-nse-data
-          ref: 69314b24c2602104e435b85aa9ab609a3eb5798d
+          ref: d1e5f2e6f5d76c55bdfe75f38d5e7772ce873c0c
           path: public-market
           persist-credentials: false
           sparse-checkout: |
