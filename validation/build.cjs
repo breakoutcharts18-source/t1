@@ -8,6 +8,7 @@ const {studyTape}=require('../scripts/insights.js'),dailyRadar=require('../scrip
 const loadPrices=require('./prices.cjs');
 const Edge=require('./edge_forward.cjs');
 const published='https://breakoutcharts18-source.github.io/t1/data/forward.json';
+const adjustedRepo=process.env.T1_ADJUSTED_REPO||'_sources/nifty500-benchmark';
 const json=p=>JSON.parse(fs.readFileSync(p,'utf8'));
 function source(kind,input,seconds,extra=[]){
   return JSON.parse(execFileSync('python3',['validation/sources.py',kind,...extra],{encoding:'utf8',timeout:seconds*1000,
@@ -69,12 +70,12 @@ function exchangeCalendar(repo,prior,now){
   return calendar;
 }
 function report(repo,old,health,now,revision){
-  const calendar=exchangeCalendar(repo,old,now);
+  const calendar=exchangeCalendar(adjustedRepo,old,now);
   const expected=Swing.expected(now);
-  const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{},550);
+  const {segments,files,sourceGaps,source:priceSource}=loadPrices(repo,expected,true,health.eq_digests||{},550,adjustedRepo);
   const end=files.at(-1).d;
   const sourceTransition=old&&!old.sourceType&&old.end>end&&Date.parse(old.end)-Date.parse(end)<=4*86400000
-    ?{from:old.end,to:end,reason:'Migrated from a legacy report with unverified source provenance to the GitHub-published EOD mirror; the completed forward summary is retained as legacy context.'}
+    ?{from:old.end,to:end,reason:'Migrated from a legacy report with unverified source provenance to the adjusted GitHub-published price dataset; the completed forward summary is retained as legacy context.'}
     :null;
   assert(!old||end>=old.end||sourceTransition,'Older market data');
   assert(files.length>=405,'Published GitHub EOD archive must provide at least 405 sessions');
@@ -88,7 +89,7 @@ function report(repo,old,health,now,revision){
   const ledger=end===expected?R.extend(current,today,revision,new Date()):current;
   console.log('Study through',end,'expected',expected,'ranked',view.ranked,'prospective closes',ledger.length);
   const base={schema:1,rule:R.ruleID(),breadth:today.state,calendar,end,ledger,checked:now.toISOString(),expected,
-    verified:!!health.eq_digests?.[end],revision,ranked:view.ranked,rankingTarget:500,rankingCoveragePct:Math.round(100*view.ranked/500),from:days[0],fee:R.fee,sourceGaps,sourceType:'github_published_eod',sourceProvider:health.provider||health.daily_feed?.provider||'SandeepMandhan/ekdost-nse-data',sourceCommit:health.source_commit||null,sourceTransition};
+    verified:!!health.eq_digests?.[end],revision,ranked:view.ranked,rankingTarget:500,rankingCoveragePct:Math.round(100*view.ranked/500),from:days[0],fee:R.fee,sourceGaps,sourceType:'github_published_adjusted_prices',sourceProvider:priceSource.repository,sourceCommit:priceSource.commit,sourceLicense:priceSource.license,sourceLicenseUrl:priceSource.licenseUrl,rawPriceSeriesPublished:priceSource.rawPriceSeriesPublished,sourceTransition};
   if(old?.end===end&&(old.edge?.last===end||end===Edge.cutoff)&&ledger.length===current.length&&old.bench===days.length&&!old.retained){
     const edge=old.edge||Edge.empty();
     console.log('Prospective baskets',edge.closes,'closes',edge.pending.length,'active dates',edge.closed.length,'settled');
