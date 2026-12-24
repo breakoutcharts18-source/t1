@@ -286,15 +286,21 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     if study:
         gaps = study.get("sourceGaps") or []
         transition = study.get("sourceTransition")
+        ranked = study.get("ranked")
+        ranking_target = study.get("rankingTarget", 500)
+        ranking_partial = isinstance(ranked, int) and ranked < ranking_target
         study_notes = []
         if gaps:
             study_notes.append("One or more special sessions are absent from the GitHub EOD mirror; affected symbol histories are segmented and no direct data is fetched.")
         if transition:
             study_notes.append(transition.get("reason") or "Legacy study provenance was retained during migration to GitHub-only EOD data.")
+        if ranking_partial:
+            study_notes.append(f"Historical ranking coverage is {ranked}/{ranking_target}; only stocks with sufficient continuous price history are ranked.")
         items["historical_study"] = dataset(
-            "partial" if gaps or transition else "healthy", latest=study.get("end"),
+            "partial" if gaps or transition or ranking_partial else "healthy", latest=study.get("end"),
             source_type=study.get("sourceType"), source_provider=study.get("sourceProvider"),
             source_commit=study.get("sourceCommit"), source_transition=transition,
+            ranked=ranked, ranking_target=ranking_target, ranking_coverage_pct=study.get("rankingCoveragePct"),
             sessions=study.get("sessions"), source_gaps=gaps, notes=study_notes)
     else:
         items["historical_study"] = dataset("unavailable", notes=["Dated forward study report missing or invalid."])
@@ -304,17 +310,23 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         gaps = performance.get("sourceGaps") or []
         transition = performance.get("sourceTransition")
         benchmark = performance.get("benchmarkSource") or {}
+        min_ranked = performance.get("minRanked")
+        ranking_target = performance.get("rankingTarget", 500)
+        ranking_partial = isinstance(min_ranked, int) and min_ranked < ranking_target
         performance_notes = []
         if gaps:
             performance_notes.append("Special-session source gaps are segmented; returns are not bridged across missing dates.")
         if transition:
             performance_notes.append(transition.get("reason") or "Legacy study provenance was retained during migration to GitHub-only EOD data.")
+        if ranking_partial:
+            performance_notes.append(f"Historical replay ranking coverage is {min_ranked}/{ranking_target}; only stocks with sufficient continuous price history are ranked.")
         if benchmark.get("license") and "Non-Commercial" in benchmark.get("license", ""):
             performance_notes.append("Benchmark source is licensed for non-commercial research/personal use; only aggregate results are published.")
         items["historical_performance"] = dataset(
-            "partial" if gaps or transition or benchmark.get("license") else "healthy",
+            "partial" if gaps or transition or ranking_partial or benchmark.get("license") else "healthy",
             latest=performance.get("end"), inputs=performance.get("inputs"),
             source_type=performance.get("sourceType"), source_transition=transition,
+            min_ranked=min_ranked, ranking_target=ranking_target, ranking_coverage_pct=performance.get("rankingCoveragePct"),
             benchmark_repository=benchmark.get("repository"),
             benchmark_commit=benchmark.get("commit"),
             benchmark_license=benchmark.get("license"),
