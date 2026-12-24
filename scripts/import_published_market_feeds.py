@@ -61,32 +61,42 @@ def read_fii(path: Path, source_commit: str) -> list[dict]:
 def merge_fii(previous: dict | None, rows: list[dict], checked: str, source_commit: str) -> dict:
     merged = {}
     prior_source = (previous or {}).get("source_provenance") or {}
-    prior_is_same_provider = prior_source.get("repository") == SOURCE_REPO
-    prior_rows = (previous or {}).get("rows", []) if prior_is_same_provider else []
-    for row in prior_rows:
-        if isinstance(row, dict):
-            try:
-                merged[iso_date(row.get("date"))] = row
-            except (TypeError, ValueError):
-                continue
+    same_provider = prior_source.get("repository") == SOURCE_REPO
+    legacy_count = 0
+    legacy_latest = None
+    for row in (previous or {}).get("rows", []):
+        if not isinstance(row, dict):
+            continue
+        try:
+            day = iso_date(row.get("date"))
+        except (TypeError, ValueError):
+            continue
+        merged[day] = row
+        if not same_provider:
+            legacy_count += 1
+            legacy_latest = max(legacy_latest or day, day)
     for row in rows:
         merged[row["date"]] = row
     result_rows = sorted(merged.values(), key=lambda x: x["date"], reverse=True)[:500]
-    latest = result_rows[0]["date"]
+    source_latest = max(row["date"] for row in rows)
     today = dt.datetime.now(IST).date()
-    age = (today - dt.date.fromisoformat(latest)).days
+    age = (today - dt.date.fromisoformat(source_latest)).days
+    status = "available" if 0 <= age <= 7 else "stale"
+    if legacy_latest and legacy_latest > source_latest:
+        status = "partial"
     return {
         "schema": "t1-fii-dii-daily-v1", "checked_at_utc": checked,
-        "latest_date": latest, "status": "available" if 0 <= age <= 7 else "stale",
-        "count": len(result_rows), "rows": result_rows,
+        "latest_date": result_rows[0]["date"], "source_latest_date": source_latest,
+        "status": status, "count": len(result_rows), "rows": result_rows,
         "source": "EkDost published GitHub mirror",
         "source_provenance": {
             "repository": SOURCE_REPO, "commit": source_commit,
             "license_status": "not_assessed",
-            "note": "Published factual exchange-data mirror; no data licence was found during T1 source review. Values are displayed with provider attribution.",
+            "legacy_history_rows": legacy_count,
+            "legacy_history_latest_date": legacy_latest,
+            "note": "New sessions come from the provider-published GitHub mirror. Older rows are retained from T1's prior published archive for continuity; no new direct exchange/API collection is performed. Legacy rows have not been revalidated against the new provider.",
         },
     }
-
 
 def read_deals(path: Path, coverage_path: Path, source_commit: str) -> dict:
     rows = []
