@@ -7,7 +7,7 @@ const R=require('./entries.cjs'),Swing=require('../scripts/swing_engine.js');
 const {studyTape}=require('../scripts/insights.js'),dailyRadar=require('../scripts/daily_radar.js');
 const loadPrices=require('./prices.cjs');
 const Edge=require('./edge_forward.cjs');
-const published='https://breakoutcharts18-source.github.io/terminal/data/forward.json';
+const published='https://breakoutcharts18-source.github.io/t1/data/forward.json';
 const json=p=>JSON.parse(fs.readFileSync(p,'utf8'));
 function source(kind,input,seconds){
   return JSON.parse(execFileSync('python3',['validation/sources.py',kind],{encoding:'utf8',timeout:seconds*1000,
