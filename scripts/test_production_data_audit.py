@@ -35,7 +35,7 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.put("data/concall-index.json", {"checked":"2026-12-23","summary_mode":"external_published_only",
             "companies":{"AAA":[{"note":"x","note_url":"https://github.com/prasoonvj-del/concalls/blob/"+("a"*40)+"/summaries/AAA.md"},{"file":"b"*36+".pdf","code":"123456"}]},
             "ai_status":{"status":"not_used"}})
-        self.put("data/fii-dii-activity.json", {"status":"available","latest_date":"2026-12-22","count":2,"rows":[{"date":"2026-12-22","fii_net_cr":-999.5,"dii_net_cr":2000.0}]})
+        self.put("data/fii-dii-activity.json", {"status":"partial","latest_date":"2026-12-22","source_latest_date":"2026-12-23","count":2,"source_provenance":{"legacy_history_rows":100},"rows":[{"date":"2026-12-22","fii_net_cr":-999.5,"dii_net_cr":2000.0}]})
         self.put("data/live-deals.json", {"count":1,"window_start":"2025-12-23","window_end":"2026-12-23",
             "classification":"not inferred","sources":{"NSE":{"status":"verified","rows":1},"BSE":{"status":"unavailable","rows":0}}})
         self.put("eod/radar.json", {"latest":"2026-12-22","count":1000,"adjusted":True,
@@ -66,7 +66,9 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["concalls"]["unlinked_call_items"],1)
         self.assertEqual(result["datasets"]["concalls"]["summary_mode"],"external_published_only")
         self.assertEqual(result["datasets"]["deals"]["status"],"partial")
-        self.assertEqual(result["datasets"]["institutional_flows"]["status"],"healthy")
+        self.assertEqual(result["datasets"]["institutional_flows"]["status"],"partial")
+        self.assertEqual(result["datasets"]["institutional_flows"]["source_latest_date"],"2026-12-23")
+        self.assertTrue(any("retained from T1" in n for n in result["datasets"]["institutional_flows"]["notes"]))
         self.assertEqual(result["datasets"]["institutional_flows"]["fii_net_cr"],-999.5)
         self.assertEqual(result["datasets"]["corporate_actions"]["unresolved"],2)
         self.assertEqual(result["datasets"]["point_in_time_universe"]["status"],"partial")
