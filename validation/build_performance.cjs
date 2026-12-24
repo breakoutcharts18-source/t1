@@ -71,7 +71,7 @@ async function build(){
   }
   Swing.setCalendar(trial.calendar);
   const health=fs.existsSync(healthFile)?json(healthFile):{};
-  const {segments,files}=loadPrices(repo,end,true,health.eq_digests||{},550);
+  const {segments,files}=loadPrices(repo,end,true,health.eq_digests||{},405);
   const dates=files.map(f=>f.d);
   assert.equal(dates.at(-1),end);
   const {signals,minRanked,deltaDays}=P.select(segments,dates);
