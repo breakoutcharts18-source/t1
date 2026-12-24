@@ -422,26 +422,32 @@ jobs:
           python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
-          # A delayed NSE CM MII security-master publication must not block otherwise
-          # validated EOD radar, Market Picks, breadth, RRG or market-health deployment.
-          if python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"; then
-            if ! curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json; then
-              rm -f /tmp/t1-nse-isin-universe-history.json
-              if [ -s _site/data/nse-isin-universe-history.json ]; then
-                cp _site/data/nse-isin-universe-history.json /tmp/t1-nse-isin-universe-history.json
-              fi
+          # If today's NSE CM MII file is published late, use the immediately
+          # preceding exchange session's validated master. Keep its true asOf date;
+          # build_suite_snapshots enforces a four-calendar-day maximum and discloses fallback.
+          if ! python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"; then
+            PREVIOUS_SESSION="$(python3 - "$RADAR_LATEST" <<'PY'
+          import json, sys
+          from pathlib import Path
+          latest = sys.argv[1]
+          index = json.loads(Path('public-market/bhav/index.json').read_text(encoding='utf-8'))
+          dates = sorted({d for d in index.get('dates', []) if isinstance(d, str) and len(d) == 10 and d < latest})
+          print(dates[-1] if dates else '')
+          PY
+          )"
+            if [ -z "$PREVIOUS_SESSION" ] || ! python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$PREVIOUS_SESSION"; then
+              echo "::error::Neither the latest nor the immediately preceding NSE session security master could be validated."
+              exit 1
             fi
-            node scripts/nse_isin_universe_history.cjs _site/eod/nse-security-master.json /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
-          else
-            echo "::warning::NSE security master for $RADAR_LATEST is not yet published. Keeping the last validated ISIN history; no new identity session will be fabricated."
-            if curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json; then
-              cp /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
-            elif [ -s _site/data/nse-isin-universe-history.json ]; then
-              echo "Retaining repository-pinned ISIN history."
-            else
-              echo "::warning::No prior ISIN history available; PIT identity coverage remains unavailable for this publication."
+            echo "::warning::Using the validated NSE security master for $PREVIOUS_SESSION while EOD is $RADAR_LATEST. Its true source date is retained and surfaced in snapshot metadata."
+          fi
+          if ! curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json; then
+            rm -f /tmp/t1-nse-isin-universe-history.json
+            if [ -s _site/data/nse-isin-universe-history.json ]; then
+              cp _site/data/nse-isin-universe-history.json /tmp/t1-nse-isin-universe-history.json
             fi
           fi
+          node scripts/nse_isin_universe_history.cjs _site/eod/nse-security-master.json /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
 
           python3 scripts/import_annual_eps_history.py \
             --directory _sources/phddata-test/data/f \
