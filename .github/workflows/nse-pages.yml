@@ -200,7 +200,7 @@ jobs:
           mkdir -p _site/data
           timeout 60s python3 -u scripts/concalls.py _site/data/concall-index.next.json
           test -s _site/data/concall-index.next.json
-      - name: Build existing site and connection diagnostic
+      - name: Build site and offline GitHub source health
         shell: bash
         run: |
           mkdir -p _site
@@ -324,7 +324,7 @@ jobs:
             meta
             fiidii
             deals
-      - name: Refresh live corporate events and XBRL fundamentals
+      - name: Refresh GitHub-published corporate events and XBRL fundamentals
         shell: bash
         continue-on-error: true
         run: |
@@ -369,7 +369,7 @@ jobs:
           else
             echo "::warning::No live fundamentals snapshot available; ownership archive enrichment skipped."
           fi
-      - name: Replace embedded MCapital snapshots with live NSE XBRL
+      - name: Replace embedded snapshots with GitHub-published XBRL data
         run: |
           python3 scripts/apply_live_fundamentals.py _site/v1.html
           test -s _site/data/company-metrics-baseline.json
@@ -407,7 +407,7 @@ jobs:
           else
             echo "::warning::No validated performance report available."
           fi
-      - name: Prepare and build NSE-backed server EOD snapshot
+      - name: Prepare and build GitHub-backed server EOD snapshot
         env:
           EOD_MIN_SYMBOLS: ${{ vars.EOD_MIN_SYMBOLS || '1000' }}
         shell: bash
