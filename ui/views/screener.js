@@ -27,7 +27,8 @@
     { id: 'annualEpsGrowth', label: 'Annual EPS YoY %', num: true, default: true },
     { id: 'ttmEpsGrowth', label: 'TTM EPS YoY %', num: true, default: false },
     { id: 'fiiDiiChangePp', label: 'FII+DII QoQ Δ pp', num: true, default: false },
-    { id: 'annualEpsYear', label: 'EPS FY', num: true, default: false },\n    { id: 'annualEpsSourceUrl', label: 'Annual EPS source', default: false },
+    { id: 'annualEpsYear', label: 'EPS FY', num: true, default: false },
+    { id: 'annualEpsSourceUrl', label: 'Annual EPS source', default: false },
     { id: 'promoter', label: 'Promoter %', num: true, default: false },
     { id: 'rs', label: 'RS (picks)', num: true, default: true },
     { id: 'setup', label: 'Setup', default: true },
@@ -101,7 +102,8 @@
           annualEpsYear: hasNum(r.fundamentals?.annualEpsYear) ? Number(r.fundamentals.annualEpsYear) : NaN,
           ttmEpsGrowth: hasNum(r.fundamentals?.ttmEpsGrowth) ? Number(r.fundamentals.ttmEpsGrowth) : NaN,
           fiiDiiChangePp: hasNum(r.ownership?.fiiDiiChangePp) ? Number(r.ownership.fiiDiiChangePp) : NaN,
-          annualEpsBasis: r.fundamentals?.annualEpsBasis || '',\n          annualEpsSourceUrl: r.fundamentals?.annualEpsSourceUrl || '',
+          annualEpsBasis: r.fundamentals?.annualEpsBasis || '',
+          annualEpsSourceUrl: r.fundamentals?.annualEpsSourceUrl || '',
           scanDate: r.date || scanFeed.data.latest || '',
         });
       }
@@ -161,7 +163,8 @@
         annualEpsYear: Number.isFinite(tech.annualEpsYear) ? tech.annualEpsYear : NaN,
         ttmEpsGrowth: Number.isFinite(tech.ttmEpsGrowth) ? tech.ttmEpsGrowth : NaN,
         fiiDiiChangePp: Number.isFinite(tech.fiiDiiChangePp) ? tech.fiiDiiChangePp : NaN,
-        annualEpsBasis: tech.annualEpsBasis || '',\n        annualEpsSourceUrl: tech.annualEpsSourceUrl || '',
+        annualEpsBasis: tech.annualEpsBasis || '',
+        annualEpsSourceUrl: tech.annualEpsSourceUrl || '',
         quarterlySource: Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? 'NSE XBRL' : 'Embedded baseline',
         latestQuarter: q0?.[0] || '',
         fundamentalsFiled: liveMeta?.[sym]?.filed || '',
@@ -249,7 +252,8 @@
     const fmtCell = (r, c) => {
       const v = r[c.id];
       if (c.id === 'symbol') return `<strong>${esc(r.symbol)}</strong>`;
-      if (c.id === 'nseListingDate') return esc(v || '—');\n      if (c.id === 'annualEpsSourceUrl') return v ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : '—';
+      if (c.id === 'nseListingDate') return esc(v || '—');
+      if (c.id === 'annualEpsSourceUrl') return v ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : '—';
       if (c.id === 'sector') return `<span class="txt-muted">${esc(v || '—')}</span>`;
       if (c.id === 'setup') return v ? `<span class="badge badge-neutral">${esc(v)}</span>` : '<span class="txt-muted">—</span>';
       if (c.id === 'mcapCr') return Number.isFinite(v) ? fmtInt(v) : '—';
