@@ -393,7 +393,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/prepare_eod.py public-market _site/eod-raw-input.json public-market
-          python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json
+          CORPORATE_ACTIONS_REVISION="$(git -C public-market rev-parse HEAD)"
+          python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json public-market/meta/corpactions.csv "$CORPORATE_ACTIONS_REVISION"
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
           # If today's NSE CM MII file is published late, use the immediately
