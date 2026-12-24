@@ -201,12 +201,20 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     if daily_flows:
         flow_age = date_age(str(daily_flows.get("latest_date") or ""), today)
         flow_status = daily_flows.get("status")
-        status = "healthy" if flow_status == "available" and flow_age is not None and flow_age <= 7 else "stale" if flow_age is not None and flow_age > 7 else "partial" if flow_status == "stale" else "unavailable"
+        status = "healthy" if flow_status == "available" and flow_age is not None and flow_age <= 7 else "stale" if flow_age is not None and flow_age > 7 else "partial" if flow_status in ("stale", "partial") else "unavailable"
         latest_row = next((x for x in (daily_flows.get("rows") or []) if x.get("date") == daily_flows.get("latest_date")), {})
+        flow_notes = []
+        legacy_rows = ((daily_flows.get("source_provenance") or {}).get("legacy_history_rows") or 0)
+        if legacy_rows:
+            flow_notes.append(f"{legacy_rows} older FII/DII sessions were retained from T1's previous published archive and have not been revalidated against the current GitHub provider.")
+        if status != "healthy":
+            flow_notes.append("Current GitHub FII/DII source is partial, stale, or unavailable.")
         items["institutional_flows"] = dataset(status, latest_date=daily_flows.get("latest_date"),
+            source_latest_date=daily_flows.get("source_latest_date"),
             age_days=flow_age, sessions=daily_flows.get("count", 0),
             fii_net_cr=latest_row.get("fii_net_cr"), dii_net_cr=latest_row.get("dii_net_cr"),
-            source=daily_flows.get("source"), notes=[] if status == "healthy" else ["Daily NSE FII/DII cash activity is missing or stale."])
+            source=daily_flows.get("source"), source_provenance=daily_flows.get("source_provenance"),
+            notes=flow_notes)
     else:
         items["institutional_flows"] = dataset("unavailable", notes=["Daily NSE FII/DII cash activity file missing."])
 
