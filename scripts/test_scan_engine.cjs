@@ -16,7 +16,7 @@ assert.equal(withListing.listing.available,true);
 assert.equal(withListing.listing.ageDays,269);
 assert.equal(withListing.ipo.eligible,false,'NSE listing date must not be misrepresented as original IPO date');
 assert.equal(withListing.ipo.eligible,false,'NSE listing date is not treated as original IPO age');
-const joined=S.build({seriesBySymbol:{TEST:p},rawBySymbol:{TEST:raw},stocks:[stock],latest:dates.at(-1),fundamentalsBySymbol:{TEST:quarterRows},fundamentalsMetaBySymbol:{TEST:{filed:'2026-11-10',basis:'Consolidated'}}});
+const joined=S.build({seriesBySymbol:{TEST:p},rawBySymbol:{TEST:raw},stocks:[stock],latest:dates.at(-1),fundamentalsBySymbol:{TEST:quarterRows},fundamentalsMetaBySymbol:{TEST:{filed:'2025-08-10',basis:'Consolidated'}}});
 assert.equal(joined.coverage.fundamentalCoverage,1);
 assert.equal(joined.coverage.fundamentalYoYCoverage,1);
 assert.equal(joined.rows[0].fundamentals.latestQuarter,'2025-06-30');
