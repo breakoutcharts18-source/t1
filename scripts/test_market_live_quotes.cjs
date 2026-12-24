@@ -11,23 +11,25 @@ vm.runInNewContext(source.slice(start, end) + '\nglobalThis.parseLiveQuote=parse
 const chart = context.parseLiveQuote({
   chart: { result: [{ meta: {
     symbol: 'RELIANCE.NS', regularMarketPrice: 1250.5,
-    chartPreviousClose: 1250, regularMarketTime: 1797321600,
+    chartPreviousClose: 1250, regularMarketTime: Math.floor(Date.now() / 1000),
   } }] },
 }, 'RELIANCE.NS');
 assert.equal(chart.price, 1250.5);
 assert.ok(Math.abs(chart.changePct - 0.04) < 1e-9);
-assert.equal(chart.timestamp.toISOString(), '2026-12-15T08:00:00.000Z');
+assert.ok(Math.abs(Date.now() - chart.timestamp.getTime()) < 1000);
 const quote = context.parseLiveQuote({
   quoteResponse: { result: [{
     symbol: 'TCS.NS', regularMarketPrice: { raw: 400 },
     regularMarketPreviousClose: { raw: 500 },
-    regularMarketTime: { raw: 1797321600 },
+    regularMarketTime: { raw: Math.floor(Date.now() / 1000) },
   }] },
 }, 'TCS.NS');
 assert.equal(quote.price, 400);
 assert.ok(Math.abs(quote.changePct + 20) < 1e-9);
 assert.throws(() => context.parseLiveQuote({ symbol: 'INFY.NS', price: 10 }, 'TCS.NS'), /mismatch/);
 assert.throws(() => context.parseLiveQuote({ symbol: 'TCS.NS', price: 0 }, 'TCS.NS'), /Invalid quote price/);
+assert.throws(() => context.parseLiveQuote({ symbol: 'TCS.NS', price: 10, timestamp: Math.floor(Date.now()/1000)-3600 }, 'TCS.NS'), /stale/);
+assert.throws(() => context.parseLiveQuote({ symbol: 'TCS.NS', price: 10 }, 'TCS.NS'), /timestamp unavailable/);
 assert.ok(source.includes("}, 60000)"), 'Live quotes should refresh once per minute');
 assert.ok(source.includes('EOD signals are unchanged'), 'Live quote overlay must not rewrite EOD signals');
 assert.ok(source.includes('may be delayed'), 'Quote delay must be disclosed');
@@ -42,12 +44,13 @@ vm.runInNewContext(chartView.slice(chartStart, chartEnd) +
 const chartQuote = chartContext.parseLiveQuote({
   chart: { result: [{ meta: {
     symbol: 'SONACOMS.NS', regularMarketPrice: 984.2,
-    chartPreviousClose: 978.8, regularMarketTime: 1797321600,
+    chartPreviousClose: 978.8, regularMarketTime: Math.floor(Date.now() / 1000),
   } }] },
 }, 'SONACOMS.NS');
 assert.equal(chartQuote.price, 984.2);
 const chartAlias = chartContext.parseLiveQuote({ symbol: 'SONACOMS', price: 984.2 }, 'SONACOMS.NS');
 assert.equal(chartAlias.price, 984.2, 'Provider symbols without the exchange suffix are accepted safely');
+assert.throws(() => chartContext.parseLiveQuote({ symbol: 'SONACOMS', price: 984.2 }, 'SONACOMS.NS'), /timestamp unavailable/);
 assert.ok(chartView.includes('id="chLiveQuote"'), 'Chart header must show the separate live quote');
 assert.ok(chartView.includes('symbol-meta">EOD close</span>'), 'Historical price must be labelled as EOD close');
 assert.ok(chartView.includes('EOD as of'), 'Chart header must retain the EOD reference date');
