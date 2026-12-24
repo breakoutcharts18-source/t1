@@ -294,6 +294,8 @@ jobs:
           sparse-checkout: |
             bhav
             meta
+            fiidii
+            deals
       - name: Refresh live corporate events and XBRL fundamentals
         shell: bash
         continue-on-error: true
@@ -309,17 +311,6 @@ jobs:
           python3 -m pip install --disable-pip-version-check requests || echo "::warning::Python requests unavailable for NSE listing-date refresh."
           timeout 90s python3 -u scripts/refresh_nse_listing_dates.py --output _site/data/listing-dates.json || echo "::warning::Official NSE listing-date master unavailable; listing-age screens remain empty."
 
-      - name: Install public BSE deal adapter
-        run: |
-          python3 -m pip install --disable-pip-version-check bseindia==1.1 html5lib || echo '::warning::BSE adapter install unavailable.'
-          python3 - <<'PY' || echo '::warning::BSE adapter import smoke test failed; feed health will show unavailable.'
-          import importlib, bseindia
-          equity = importlib.import_module("bseindia.equity")
-          required = ("bulk_deal_as_on_today", "block_deal_as_on_today")
-          assert all(callable(getattr(equity, name, None)) for name in required)
-          print("BSE adapter import verified:", getattr(bseindia, "__version__", "unknown"))
-          PY
-          python3 -m pip install --disable-pip-version-check nselib || echo '::warning::nselib fallback unavailable; direct NSE endpoint remains active.'
       - name: Restore prior daily FII DII history
         shell: bash
         run: |
@@ -327,17 +318,14 @@ jobs:
           if curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/fii-dii-activity.json" --output /tmp/t1-fii-dii-activity.json; then
             cp /tmp/t1-fii-dii-activity.json _site/data/fii-dii-activity.json
           fi
-      - name: Refresh daily NSE FII DII cash activity
-        shell: bash
-        run: python3 -u scripts/refresh_fii_dii.py _site/data
-      - name: Refresh official NSE bulk and block deal history
+      - name: Import published GitHub FII/DII and NSE deal feeds
         shell: bash
         run: |
-          mkdir -p _site/data
-          timeout 180s python3 -u scripts/refresh_deals.py _site/data || {
-            echo "::warning::Official NSE deal refresh failed; retaining any previously published snapshot."
-            if [ -s data/live-deals.json ]; then cp data/live-deals.json _site/data/live-deals.json; fi
-          }
+          set -euo pipefail
+          SOURCE_REVISION="$(git -C public-market rev-parse HEAD)"
+          python3 scripts/import_published_market_feeds.py public-market _site/data "$SOURCE_REVISION"
+          test -s _site/data/fii-dii-activity.json
+          test -s _site/data/live-deals.json
 
       - name: Enrich ownership with validated historical XBRL archive
         shell: bash
