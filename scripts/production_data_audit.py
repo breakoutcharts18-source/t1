@@ -84,6 +84,22 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["index_membership_history"] = dataset(
             "unavailable", notes=["CC0 point-in-time index membership archive missing or invalid."])
 
+    annual_eps = read_json(data / "annual-eps-history.json")
+    if annual_eps and annual_eps.get("schema") == "t1-annual-eps-history-v1":
+        annual_source = annual_eps.get("source") or {}
+        items["annual_eps_history"] = dataset(
+            "partial",
+            provider=annual_source.get("provider"), commit=annual_source.get("commit"),
+            license=annual_source.get("license"), as_of=annual_eps.get("asOfDate"),
+            symbols=annual_eps.get("count", 0), source_files=annual_eps.get("sourceFiles", 0),
+            parse_errors=annual_eps.get("parseErrors", 0),
+            consolidated= (annual_eps.get("basisCounts") or {}).get("consolidated", 0),
+            standalone= (annual_eps.get("basisCounts") or {}).get("standalone", 0),
+            flagged_years_excluded=annual_source.get("flaggedYearsExcluded", 0),
+            notes=[annual_source.get("dataCaveat") or "Annual report extraction is not audited; verify material values against issuer filings."])
+    else:
+        items["annual_eps_history"] = dataset("unavailable", notes=["Annual EPS history feed missing or invalid."])
+
     fundamentals = read_json(data / "live-fundamentals.json")
     if fundamentals:
         q_data = fundamentals.get("q") or {}
