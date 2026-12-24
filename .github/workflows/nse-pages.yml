@@ -84,8 +84,9 @@ jobs:
           node scripts/test_data_adapter_server_eod_sync.cjs
           node scripts/test_eod_adjustment_guard.cjs
           node validation/test_build.cjs
+          node validation/test_prices.cjs
           node validation/test_performance.cjs index.html
-      - run: python3 -m py_compile validation/sources.py scripts/sync_stock_screener_company_master.py scripts/production_data_audit.py scripts/import_published_market_feeds.py scripts/import_published_listing_dates.py scripts/import_published_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py && python3 scripts/test_prepare_eod.py && python3 scripts/test_prepare_eod_picker_bridge.py && python3 scripts/test_import_published_market_feeds.py && python3 scripts/test_production_data_audit.py && python3 scripts/test_nse_health.py && python3 scripts/test_import_published_security_master.py && python3 scripts/test_stock_screener_company_master.py && python3 validation/test_sources.py
+      - run: python3 -m py_compile validation/sources.py scripts/sync_stock_screener_company_master.py scripts/export_adjusted_eod.py scripts/production_data_audit.py scripts/import_published_market_feeds.py scripts/import_published_listing_dates.py scripts/import_published_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py && python3 scripts/test_prepare_eod.py && python3 scripts/test_prepare_eod_picker_bridge.py && python3 scripts/test_import_published_market_feeds.py && python3 scripts/test_production_data_audit.py && python3 scripts/test_nse_health.py && python3 scripts/test_import_published_security_master.py && python3 scripts/test_stock_screener_company_master.py && python3 scripts/test_export_adjusted_eod.py && python3 validation/test_sources.py
       - run: python3 -m py_compile scripts/import_published_listing_dates.py && python3 scripts/test_import_published_listing_dates.py && python3 -m py_compile scripts/import_nse_symbol_history.py && python3 scripts/test_import_nse_symbol_history.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
       - run: node --check scripts/nse_isin_universe_history.cjs && node scripts/test_nse_isin_universe_history.cjs
@@ -157,6 +158,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            data/NSE
             data/INDICES/NIFTY_500.parquet
             LICENSE
             README.md
@@ -261,6 +263,11 @@ jobs:
           if [ -f nse-test.html ]; then cp nse-test.html _site/nse-test.html; fi
           python3 scripts/nse_health.py _site/nse-health.json public-market
           node scripts/inject_v2_entrypoint.cjs _site/v1.html
+      - name: Preserve adjusted price source licence
+        run: |
+          mkdir -p _site/third-party-licenses/aswinv90-indian-market-historical-data
+          cp _sources/nifty500-benchmark/LICENSE _site/third-party-licenses/aswinv90-indian-market-historical-data/LICENSE
+          test -s _site/third-party-licenses/aswinv90-indian-market-historical-data/LICENSE
       - name: Add v2 terminal entry point to legacy v1 page
         run: node scripts/inject_v2_entrypoint.cjs _site/v1.html
       - name: Checkout published Stock Screener India company reference
