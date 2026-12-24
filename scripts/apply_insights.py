@@ -96,7 +96,7 @@ def install(html,remote):
         <button id="tourOpen">Quick tour</button>
       </div></details><button hidden id="nseDiag-open" type="button">NSE feed diagnostics</button>""")
     swap('<button id="sectorBtn">Industries</button>','<button hidden id="sectorBtn">Industries</button>')
-    swap("$('importBtn').before(button);","$('utilityMenu').after(button);")
+    swap("$('importBtn').before(wrap);","$('utilityMenu').after(wrap);")
     section('<dialog id="importDialog">','<dialog id="dataDialog">','')
     section('<dialog id="earnDialog">','<script type="application/json" id="mcapitalData">','')
     section('async function doImport(){','function setMode(m){','')
