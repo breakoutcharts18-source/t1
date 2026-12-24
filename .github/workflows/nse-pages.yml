@@ -241,7 +241,7 @@ jobs:
             if [ -f "alpha/reports/$f" ]; then cp "alpha/reports/$f" "_site/alpha/reports/$f"; fi
           done
           if [ -f nse-test.html ]; then cp nse-test.html _site/nse-test.html; fi
-          python3 scripts/nse_health.py _site/nse-health.json
+          python3 scripts/nse_health.py _site/nse-health.json public-market
           node scripts/inject_v2_entrypoint.cjs _site/v1.html
       - name: Add v2 terminal entry point to legacy v1 page
         run: node scripts/inject_v2_entrypoint.cjs _site/v1.html
