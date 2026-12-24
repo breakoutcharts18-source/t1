@@ -25,7 +25,7 @@ class LocalGitHubEodHealthTests(unittest.TestCase):
                 lines = ["SYMBOL,SERIES,DATE1,OPEN_PRICE,HIGH_PRICE,LOW_PRICE,CLOSE_PRICE,TTL_TRD_QNTY"]
                 for i in range(1000):
                     lines.append(f"S{i:04d},EQ,{date1},10,11,9,10.5,1000")
-                (bhav / f"sec_bhavdata_full_{parsed:%d%m%Y}.csv").write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+                (bhav / f"sec_bhavdata_full_{parsed:%d%m%Y}.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
             report = mod.build_report(root, "a" * 40, now=dt.datetime(2026, 12, 24, tzinfo=mod.IST))
             self.assertEqual(report["status"], "available")
             self.assertEqual(report["source_commit"], "a" * 40)
