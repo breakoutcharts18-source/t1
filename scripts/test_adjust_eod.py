@@ -1,5 +1,6 @@
 import importlib.util
 import math
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -7,11 +8,27 @@ spec=importlib.util.spec_from_file_location("adjust_eod",Path(__file__).with_nam
 mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
 
 class AdjustEodTests(unittest.TestCase):
-    def test_nse_corporate_action_host_allowlist(self):
-        self.assertTrue(mod._safe_nse_api_url("https://www.nseindia.com/api/corporates-corporateActions"))
-        self.assertFalse(mod._safe_nse_api_url("https://evil.example/api/corporateActions"))
-        self.assertFalse(mod._safe_nse_api_url("http://www.nseindia.com/api/corporateActions"))
-        self.assertFalse(mod._safe_nse_api_url("https://www.nseindia.com/api/corporateActions#fragment"))
+    def test_published_github_actions_require_commit_and_disclose_scope(self):
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", delete=False) as handle:
+            handle.write("symbol,exdate,subject,series\\nABC,2026-01-02,Bonus 1:1,EQ\\nXYZ,2026-01-03,Dividend Rs 2 Per Share,EQ\\nBAD,2026-01-04,Bonus 1:1,SM\\n")
+            path = handle.name
+        try:
+            with self.assertRaisesRegex(ValueError, "pinned GitHub source commit"):
+                mod.load_published_actions(path, "not-a-commit")
+            records, info = mod.load_published_actions(path, "a" * 40)
+            self.assertEqual(len(records), 2)
+            self.assertEqual(info["source"], "EkDost NSE GitHub mirror")
+            self.assertEqual(info["source_commit"], "a" * 40)
+            self.assertFalse(info["coverage"]["complete"])
+            self.assertIn("bonus", info["coverage"]["scope"])
+            self.assertIn("cash_dividend", info["coverage"]["excluded_types"])
+            raw = {"data": {"ABC": [["2026-01-01", 100, 100, 100, 100, 10], ["2026-01-02", 50, 50, 50, 50, 20]]}}
+            out = mod.adjust(raw, records[:1], info)
+            self.assertEqual(out["adjustment_provenance"]["source_commit"], "a" * 40)
+            self.assertFalse(out["adjustment_provenance"]["source_coverage"]["complete"])
+            self.assertEqual(out["data"]["ABC"][0][4], 50)
+        finally:
+            Path(path).unlink(missing_ok=True)
     def test_unrecognized_event_is_reported_not_silently_dropped(self):
         raw={"data":{"ABC":[["2026-01-01",100,100,100,100,10],["2026-01-03",100,100,100,100,10]]}}
         out=mod.adjust(raw,[{"symbol":"ABC","subject":"Corporate action with unknown terms","exDate":"2026-01-02"}])
