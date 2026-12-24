@@ -23,7 +23,11 @@
     { id: 'de', label: 'D/E', num: true, default: false },
     { id: 'divYield', label: 'Div Yield %', num: true, default: false },
     { id: 'salesYoy', label: 'Sales YoY %', num: true, default: true },
-    { id: 'patYoy', label: 'PAT YoY %', num: true, default: true },\n    { id: 'annualEpsGrowth', label: 'Annual EPS YoY %', num: true, default: true },\n    { id: 'ttmEpsGrowth', label: 'TTM EPS YoY %', num: true, default: false },\n    { id: 'fiiDiiChangePp', label: 'FII+DII QoQ Δ pp', num: true, default: false },\n    { id: 'annualEpsYear', label: 'EPS FY', num: true, default: false },
+    { id: 'patYoy', label: 'PAT YoY %', num: true, default: true },
+    { id: 'annualEpsGrowth', label: 'Annual EPS YoY %', num: true, default: true },
+    { id: 'ttmEpsGrowth', label: 'TTM EPS YoY %', num: true, default: false },
+    { id: 'fiiDiiChangePp', label: 'FII+DII QoQ Δ pp', num: true, default: false },
+    { id: 'annualEpsYear', label: 'EPS FY', num: true, default: false },
     { id: 'promoter', label: 'Promoter %', num: true, default: false },
     { id: 'rs', label: 'RS (picks)', num: true, default: true },
     { id: 'setup', label: 'Setup', default: true },
@@ -174,7 +178,8 @@
     const num = v => v === null || v === undefined || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
     const minMcap = num(state.minMcap), maxPe = num(state.maxPe);
     const minRoe = num(state.minRoe), minRoce = num(state.minRoce), maxDe = num(state.maxDe);
-    const minSalesYoy = num(state.minSalesYoy), minPatYoy = num(state.minPatYoy);\n    const minAnnualEpsGrowth = num(state.minAnnualEpsGrowth), minInstOwnershipChange = num(state.minInstOwnershipChange);
+    const minSalesYoy = num(state.minSalesYoy), minPatYoy = num(state.minPatYoy);
+    const minAnnualEpsGrowth = num(state.minAnnualEpsGrowth), minInstOwnershipChange = num(state.minInstOwnershipChange);
     const minProm = num(state.minPromoter), minRs = num(state.minRs), maxNseListingAge = num(state.maxNseListingAge);
 
     return rows.filter(r => {
@@ -186,7 +191,9 @@
       if (minRoce !== null && !(Number.isFinite(r.roce) && r.roce >= minRoce)) return false;
       if (maxDe !== null && !(Number.isFinite(r.de) && r.de <= maxDe)) return false;
       if (minSalesYoy !== null && !(Number.isFinite(r.salesYoy) && r.salesYoy >= minSalesYoy)) return false;
-      if (minPatYoy !== null && !(Number.isFinite(r.patYoy) && r.patYoy >= minPatYoy)) return false;\n      if (minAnnualEpsGrowth !== null && !(Number.isFinite(r.annualEpsGrowth) && r.annualEpsGrowth >= minAnnualEpsGrowth)) return false;\n      if (minInstOwnershipChange !== null && !(Number.isFinite(r.fiiDiiChangePp) && r.fiiDiiChangePp >= minInstOwnershipChange)) return false;
+      if (minPatYoy !== null && !(Number.isFinite(r.patYoy) && r.patYoy >= minPatYoy)) return false;
+      if (minAnnualEpsGrowth !== null && !(Number.isFinite(r.annualEpsGrowth) && r.annualEpsGrowth >= minAnnualEpsGrowth)) return false;
+      if (minInstOwnershipChange !== null && !(Number.isFinite(r.fiiDiiChangePp) && r.fiiDiiChangePp >= minInstOwnershipChange)) return false;
       if (minProm !== null && !(Number.isFinite(r.promoter) && r.promoter >= minProm)) return false;
       if (minRs !== null && !(Number.isFinite(r.rs) && r.rs >= minRs)) return false;
       if (maxNseListingAge !== null && !(Number.isFinite(r.listingAgeDays) && r.listingAgeDays <= maxNseListingAge)) return false;
@@ -329,7 +336,9 @@
       state.minRoce = body.querySelector('#sfRoce')?.value || '';
       state.maxDe = body.querySelector('#sfDe')?.value || '';
       state.minSalesYoy = body.querySelector('#sfSales')?.value || '';
-      state.minPatYoy = body.querySelector('#sfPat')?.value || '';\n      state.minAnnualEpsGrowth = body.querySelector('#sfAnnualEps')?.value || '';\n      state.minInstOwnershipChange = body.querySelector('#sfInstChange')?.value || '';
+      state.minPatYoy = body.querySelector('#sfPat')?.value || '';
+      state.minAnnualEpsGrowth = body.querySelector('#sfAnnualEps')?.value || '';
+      state.minInstOwnershipChange = body.querySelector('#sfInstChange')?.value || '';
       state.minPromoter = body.querySelector('#sfProm')?.value || '';
       state.minRs = body.querySelector('#sfRs')?.value || '';
       state.maxNseListingAge = body.querySelector('#sfNseAge')?.value || '';
