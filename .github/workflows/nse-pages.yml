@@ -61,7 +61,7 @@ jobs:
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
-      - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_nse_security_master.py && python3 scripts/test_adjust_eod.py
+      - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py scripts/extract_baseline.py && python3 scripts/test_nse_security_master.py && python3 scripts/test_adjust_eod.py && python3 scripts/test_extract_baseline.py
       - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py && python3 -m py_compile scripts/import_nse_symbol_history.py && python3 scripts/test_import_nse_symbol_history.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
       - run: node --check scripts/nse_isin_universe_history.cjs && node scripts/test_nse_isin_universe_history.cjs
@@ -163,14 +163,14 @@ jobs:
           cp /tmp/pit-nifty500-history.json _site/data/pit-nifty500-history.json
           cp /tmp/nse-symbol-history.json _site/data/nse-symbol-history.json
           test -s _site/data/index-membership-history.json
-          cp index.html _site/index.html
+          cp index.html _site/v1.html
           # Install the complete application shell and register its route modules.
           python3 - <<'PY'
           import sys
           from pathlib import Path
           sys.path.insert(0, "scripts")
           import apply_upgrade
-          page = Path("_site/index.html")
+          page = Path("_site/v1.html")
           html = apply_upgrade.install(page.read_text(encoding="utf-8"))
           required = ('data-bc-mod="upgrade_core.js"', 'data-bc-mod="research_hub.js"', 'data-bc-mod="upgrade_shell.js"')
           missing = [marker for marker in required if marker not in html]
@@ -181,7 +181,7 @@ jobs:
           PY
           mkdir -p _site/scripts
           cp scripts/company_encyclopedia.js _site/scripts/company_encyclopedia.js
-          sed -i 's#</body>#<script src="./scripts/company_encyclopedia.js" defer></script></body>#' _site/index.html
+          sed -i 's#</body>#<script src="./scripts/company_encyclopedia.js" defer></script></body>#' _site/v1.html
           if [ -f v2.html ] && [ -d ui ]; then
             cp v2.html _site/v2.html
             cp -a ui _site/ui
@@ -199,9 +199,9 @@ jobs:
           done
           if [ -f nse-test.html ]; then cp nse-test.html _site/nse-test.html; fi
           python3 scripts/nse_health.py _site/nse-health.json
-          node scripts/inject_v2_entrypoint.cjs _site/index.html
-      - name: Add v2 terminal entry point to production root
-        run: node scripts/inject_v2_entrypoint.cjs _site/index.html
+          node scripts/inject_v2_entrypoint.cjs _site/v1.html
+      - name: Add v2 terminal entry point to legacy v1 page
+        run: node scripts/inject_v2_entrypoint.cjs _site/v1.html
       - name: Import Stock Screener India company reference
         shell: bash
         run: |
@@ -349,8 +349,12 @@ jobs:
           else
             echo "::warning::No live fundamentals snapshot available; ownership archive enrichment skipped."
           fi
-      - name: Replace embedded MCapital snapshots with live NSE XBRL
-        run: python3 scripts/apply_live_fundamentals.py _site/index.html
+      - name: Replace embedded MCapital snapshots with live NSE XBRL and extract standalone JSON baseline
+        run: |
+          python3 scripts/apply_live_fundamentals.py _site/v1.html
+          python3 scripts/extract_baseline.py _site/v1.html _site/data
+          test -s _site/data/mcfull-baseline.json
+          test -s _site/data/mcapital-baseline.json
       - name: Generate autonomous daily stock selections
         id: picker
         shell: bash
@@ -450,9 +454,9 @@ jobs:
       - name: Activate server sync only after validated EOD publication is built
         run: |
           test -s _site/eod/radar.json
-          python3 scripts/apply_eod.py _site/index.html
+          python3 scripts/apply_eod.py _site/v1.html
       - name: Preserve theme patch
-        run: python3 scripts/apply_theme.py _site/index.html
+        run: python3 scripts/apply_theme.py _site/v1.html
       - name: Add independent FII flows module
         run: |
           python3 - <<'PY'
@@ -462,17 +466,33 @@ jobs:
           data = json.loads(source.read_text()) if source.is_file() else {}
           names = {k: [v.get("name") or k] for k, v in data.get("meta", {}).items()}
           payload = json.dumps({"h": data.get("h", {}), "m": names, "date": data.get("holdings_qe", "")}, separators=(",", ":")).replace("<", "\\u003c")
-          p = Path("_site/index.html")
+          p = Path("_site/v1.html")
           s = p.read_text()
           assert s.count("</body></html>") == 1
           p.write_text(s.replace("</body></html>", '<script type="application/json" id="fiiOwnershipData">'+payload+'</script></body></html>'))
           PY
           cp scripts/fii_flows.js _site/fii_flows.js
-          python3 -c 'from pathlib import Path; p=Path("_site/index.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script src=\"./fii_flows.js\"></script></body></html>"))'
+          python3 -c 'from pathlib import Path; p=Path("_site/v1.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script src=\"./fii_flows.js\"></script></body></html>"))'
       - name: Publish production data-quality manifest
         run: python3 scripts/production_data_audit.py _site
-      - name: Finalize v2 navigation after all root-page mutations
-        run: node scripts/inject_v2_entrypoint.cjs _site/index.html
+      - name: Finalize legacy v1 link and promote unified terminal to root index.html
+        run: |
+          node scripts/inject_v2_entrypoint.cjs _site/v1.html
+          cp v2.html _site/index.html
+          cat > _site/v2.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <title>Redirecting to Breakout Charts…</title>
+            <meta http-equiv="refresh" content="0;url=./">
+            <script>location.replace('./' + location.search + location.hash);</script>
+          </head>
+          <body><p>Redirecting to <a href="./">Breakout Charts Terminal</a>…</p></body>
+          </html>
+          HTML
+          test -s _site/index.html
+          test -s _site/v1.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

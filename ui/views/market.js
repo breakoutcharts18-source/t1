@@ -240,6 +240,59 @@
       </div>
     ` : '';
 
+    // Real 5-component breadth regime breakdown & recent session trend (zero invented formulas)
+    const comps = Array.isArray(bCur?.breadthRegimeComponents) ? bCur.breadthRegimeComponents : [];
+    const regimeBreakdownHtml = comps.length ? `
+      <div class="kpi">
+        <div class="kpi-label">Regime Components (${esc(bCur.date)})</div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+          ${comps.map(c => {
+            const pct = Number.isFinite(c.value) ? Math.max(0, Math.min(100, c.value)) : 0;
+            const tone = pct >= 60 ? 'var(--up)' : pct >= 40 ? 'var(--caution)' : 'var(--down)';
+            return `<div>
+              <div class="row-between" style="font-size:12px;margin-bottom:3px">
+                <span>${esc(c.label)} <span class="txt-muted">(${Math.round((c.weight || 0) * 100)}%)</span></span>
+                <span class="tnum"><strong>${fmtNum(c.value, 1)}</strong> <span class="txt-muted">→ +${fmtNum(c.contribution, 1)}</span></span>
+              </div>
+              <div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">
+                <div style="height:100%;width:${pct.toFixed(1)}%;background:${tone}"></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    const trendSlice = bHist.slice(-30);
+    const trendSvg = trendSlice.length > 2 && window.T1SVG?.lineChart
+      ? window.T1SVG.lineChart({
+          title: `Breadth Trend (${trendSlice.length} sessions · %)`,
+          labels: trendSlice.map((r, i) => {
+            const step = Math.max(1, Math.floor(trendSlice.length / 4));
+            const show = i === 0 || i === trendSlice.length - 1 || (i % step === 0 && (trendSlice.length - 1 - i) >= 3);
+            return show ? String(r.date || '').slice(5) : '';
+          }),
+          series: [
+            { label: 'Regime Score', color: 'var(--accent)', values: trendSlice.map(r => Number.isFinite(r.breadthRegime) ? r.breadthRegime : null) },
+            { label: 'Above SMA40 (T2108)', color: 'var(--up)', values: trendSlice.map(r => Number.isFinite(r.t2108) ? r.t2108 : null) },
+          ],
+          unit: '',
+        })
+      : '';
+
+    const analyticsCard = (regimeBreakdownHtml || trendSvg) ? `
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Breadth Regime Diagnostics</h2>
+          <span class="card-meta">Source: <code>eod/breadth.json</code> (${esc(bCur?.calculationRevision || 'live')})</span>
+        </div>
+        <div class="grid ${regimeBreakdownHtml && trendSvg ? 'grid-2' : ''}">
+          ${trendSvg ? `<div class="kpi">${trendSvg}</div>` : ''}
+          ${regimeBreakdownHtml}
+        </div>
+      </div>
+    ` : '';
+
     body.innerHTML = `
       ${sourceStrip([
         { label: 'Source', value: sourceName },
@@ -275,6 +328,7 @@
       </div>
 
       ${internalsCard}
+      ${analyticsCard}
       ${playbookHtml}
       ${threeDayHtml}
       ${picksCard}

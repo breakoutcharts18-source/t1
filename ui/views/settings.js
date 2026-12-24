@@ -310,7 +310,7 @@
         'No local EOD price history loaded',
         'Edge Lab runs real causal backtests (scripts/trade_lab.js) against your browser IndexedDB breakouts-eod-v1 bars. Import a breakouts-eod-v1 JSON file in Backup or sync real history in the v1 terminal first.',
         `<a class="btn btn-sm btn-primary" href="#/settings/backup">Go to Backup / Import</a>
-         <a class="btn btn-sm" href="./index.html">Sync in v1 terminal</a>`
+         <a class="btn btn-sm" href="./v1.html">Sync in v1 terminal</a>`
       );
       return;
     }
