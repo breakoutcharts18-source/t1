@@ -194,9 +194,6 @@ jobs:
           assert payload['source']['sha256']
           print('Published source-labelled company master:', payload['count'], payload['exchange_counts'])
           PY
-      - name: Refresh official NSE listing dates
-        continue-on-error: true
-        run: python3 scripts/refresh_nse_listing_dates.py --output _site/data/listing-dates.json
       - name: Track latest Stock Screener India daily-price publication
         continue-on-error: true
         shell: bash
