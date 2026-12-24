@@ -19,7 +19,7 @@ def build(raw: bytes, *, commit: str, as_of: str) -> dict:
         raise ValueError("Pinned GitHub source commit is required")
     as_of_date = dt.date.fromisoformat(as_of)
     reader = csv.DictReader(raw.decode("utf-8-sig", errors="strict").splitlines())
-    required = {"current_symbol", "company_name", "series", "isin", "is_active"}
+    required = {"current_symbol", "company_name", "series", "isin", "is_active", "listing_date"}
     if not reader.fieldnames or not required.issubset(reader.fieldnames):
         raise ValueError("Published security master schema mismatch")
     by_symbol = {}
@@ -31,7 +31,13 @@ def build(raw: bytes, *, commit: str, as_of: str) -> dict:
             continue
         if series not in {"EQ", "BE"} or not ISIN_RE.fullmatch(isin):
             continue
-        item = {"symbol": symbol, "series": series, "instrumentType": 0,
+        try:
+            listing_date = dt.date.fromisoformat(str(row.get("listing_date") or "").strip())
+        except ValueError:
+            continue
+        if listing_date > as_of_date:
+            continue
+        item = {"symbol": symbol, "series": series, "instrumentType": 0, "listingDate": listing_date.isoformat(),
                 "name": str(row.get("company_name") or "").strip(), "isin": isin}
         previous = by_symbol.get(symbol)
         if previous is None or (series == "EQ" and previous["series"] != "EQ"):
