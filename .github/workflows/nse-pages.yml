@@ -200,6 +200,18 @@ jobs:
           mkdir -p _site/data
           timeout 60s python3 -u scripts/concalls.py _site/data/concall-index.next.json
           test -s _site/data/concall-index.next.json
+      - name: Fetch public cash-market reports for the entry comparison
+        uses: actions/checkout@v7
+        with:
+          repository: SandeepMandhan/ekdost-nse-data
+          ref: main
+          path: public-market
+          persist-credentials: false
+          sparse-checkout: |
+            bhav
+            meta
+            fiidii
+            deals
       - name: Build site and offline GitHub source health
         shell: bash
         run: |
@@ -311,19 +323,6 @@ jobs:
           key: alpha-picks-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             alpha-picks-v1-
-      - name: Fetch public cash-market reports for the entry comparison
-        uses: actions/checkout@v7
-        continue-on-error: true
-        with:
-          repository: SandeepMandhan/ekdost-nse-data
-          ref: main
-          path: public-market
-          persist-credentials: false
-          sparse-checkout: |
-            bhav
-            meta
-            fiidii
-            deals
       - name: Refresh GitHub-published corporate events and XBRL fundamentals
         shell: bash
         continue-on-error: true
