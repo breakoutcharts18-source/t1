@@ -38,9 +38,11 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.put("data/fii-dii-activity.json", {"status":"partial","latest_date":"2026-12-22","source_latest_date":"2026-12-23","count":2,"source_provenance":{"legacy_history_rows":100},"rows":[{"date":"2026-12-22","fii_net_cr":-999.5,"dii_net_cr":2000.0}]})
         self.put("data/live-deals.json", {"count":1,"window_start":"2025-12-23","window_end":"2026-12-23",
             "classification":"not inferred","sources":{"NSE":{"status":"verified","rows":1},"BSE":{"status":"unavailable","rows":0}}})
-        self.put("data/forward.json", {"end":"2026-12-22","sessions":405,"sourceGaps":[{"missingSession":"2026-02-01","nextPublishedSession":"2026-02-02"}],
+        self.put("data/forward.json", {"end":"2026-12-22","sessions":405,"retained":True,"retainedReason":"Strict historical coverage is insufficient.",
+            "sourceGaps":[{"missingSession":"2026-02-01","nextPublishedSession":"2026-02-02"}],
             "sourceTransition":{"from":"2026-12-24","to":"2026-12-23","reason":"Migrated to GitHub-only EOD."}})
-        self.put("data/performance.json", {"end":"2026-12-22","inputs":405,
+        self.put("data/performance.json", {"end":"2026-12-22","inputs":405,"retained":True,
+            "retainedReason":"Strict historical coverage is insufficient.",
             "sourceGaps":[{"missingSession":"2026-02-01","nextPublishedSession":"2026-02-02"}],
             "sourceTransition":{"from":"2026-12-24","to":"2026-12-23","reason":"Migrated to GitHub-only EOD."},
             "benchmarkSource":{"repository":"aswinv90/indian-market-historical-data","commit":"e"*40,
@@ -80,9 +82,13 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["eod_radar"]["status"],"partial")
         self.assertEqual(result["datasets"]["eod_radar"]["source_terms_status"],"not_assessed")
         self.assertEqual(result["datasets"]["historical_study"]["status"],"partial")
+        self.assertTrue(result["datasets"]["historical_study"]["retained"])
+        self.assertIn("coverage", result["datasets"]["historical_study"]["retained_reason"])
         self.assertEqual(len(result["datasets"]["historical_study"]["source_gaps"]),1)
         self.assertIsNotNone(result["datasets"]["historical_study"]["source_transition"])
         self.assertEqual(result["datasets"]["historical_performance"]["status"],"partial")
+        self.assertTrue(result["datasets"]["historical_performance"]["retained"])
+        self.assertIn("coverage", result["datasets"]["historical_performance"]["retained_reason"])
         self.assertFalse(result["datasets"]["historical_performance"]["raw_benchmark_series_published"])
         self.assertIsNotNone(result["datasets"]["historical_performance"]["source_transition"])
         self.assertIn("Non-Commercial",result["datasets"]["historical_performance"]["benchmark_license"])
