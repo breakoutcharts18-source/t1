@@ -13,11 +13,10 @@ class PointInTimeMembershipTests(unittest.TestCase):
             for idx in range(1, 35):
                 for n in range(31):
                     w.writerow({"index_id":idx,"index_name":f"Index {idx}","symbol":f"S{idx:02d}{n:03d}",
-                        "valid_from":"2014-01-01","valid_to":"","source":"snapshot_floor","source_url":"","notes":""})
-            # A subsequent, non-overlapping membership interval.
+                        "valid_from":"2014-01-01","valid_to":"2016-04-01" if idx==1 and n==0 else "",
+                        "source":"snapshot_floor","source_url":"","notes":""})
             w.writerow({"index_id":1,"index_name":"Index 1","symbol":"S01000","valid_from":"2016-04-01",
                 "valid_to":"","source":"press_release","source_url":"https://niftyindices.com/Press_Release/ind_prs01032016.pdf","notes":"replacement"})
-            # A second overlapping interval is preserved but surfaced as a warning.
             w.writerow({"index_id":1,"index_name":"Index 1","symbol":"S01001","valid_from":"2015-01-01",
                 "valid_to":"","source":"press_release","source_url":"https://niftyindices.com/Press_Release/ind_prs01032015.pdf","notes":"overlap check"})
 
@@ -34,16 +33,20 @@ class PointInTimeMembershipTests(unittest.TestCase):
             self.assertIn("Nifty 500 coverage",out["source"]["dataCaveat"])
             self.assertTrue(all(r["validFrom"] for r in out["records"]))
 
-    def test_rejects_unpinned_or_untrusted_input(self):
+    def test_rejects_untrusted_source_url_and_invalid_interval(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"membership.csv";self.fixture(p)
+            bad_text=p.read_text().replace("https://niftyindices.com/","https://evil.example/")
+            bad=Path(d)/"bad-source.csv";bad.write_text(bad_text)
             with self.assertRaisesRegex(ValueError,"untrusted source URL"):
-                text=p.read_text().replace("https://niftyindices.com/","https://evil.example/")
-                p.write_text(text)
-                M.build(p,"8f763c6efabb8e505d0b7464e516f15d4fe3b684")
+                M.build(bad,"8f763c6efabb8e505d0b7464e516f15d4fe3b684")
+            rows=list(csv.DictReader(p.open(encoding="utf-8")))
+            rows[0]["valid_to"]=rows[0]["valid_from"]
+            bad_interval=Path(d)/"bad-interval.csv"
+            with bad_interval.open("w",newline="",encoding="utf-8") as f:
+                w=csv.DictWriter(f,fieldnames=sorted(M.REQUIRED));w.writeheader();w.writerows(rows)
             with self.assertRaisesRegex(ValueError,"non-positive membership interval"):
-                text=p.read_text().replace("valid_to\n","valid_to\n")
-                p.write_text(text)
+                M.build(bad_interval,"8f763c6efabb8e505d0b7464e516f15d4fe3b684")
 
 if __name__=="__main__":
     unittest.main()
