@@ -120,14 +120,14 @@ def write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_
     picker_csv = picker_bhav / ("sec_bhavdata_full_" + latest[8:10] + latest[5:7] + latest[:4] + ".csv")
     with picker_csv.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(["SYMBOL","SERIES","DATE1","PREV_CLOSE","OPEN_PRICE","HIGH_PRICE","LOW_PRICE","LAST_PRICE","CLOSE_PRICE","AVG_PRICE","TTL_TRD_QNTY","TURNOVER_LACS","NO_OF_TRADES","DELIV_QTY","DELIV_PER"])
+        writer.writerow(["SYMBOL","SERIES","DATE1","PREV_CLOSE","OPEN_PRICE","HIGH_PRICE","LOW_PRICE","LAST_PRICE","CLOSE_PRICE","AVG_PRICE","TTL_TRD_QNTY","TURNOVER_LACS"])
         for symbol, row in sorted(latest_rows.items()):
             previous_close = previous_closes.get(symbol)
             if previous_close is None:
                 continue
             day, opn, high, low, close, volume = row
             date1 = dt.date.fromisoformat(day).strftime("%d-%b-%Y").upper()
-            writer.writerow([symbol,"EQ",date1,previous_close,opn,high,low,close,close,close,int(volume),"","","",""])
+            writer.writerow([symbol,"EQ",date1,previous_close,opn,high,low,close,close,close,int(volume),""])
     with picker_csv.open("r", encoding="utf-8") as fh:
         coverage = sum(1 for _ in fh) - 1
     if coverage < MIN_SYMBOLS:
