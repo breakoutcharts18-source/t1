@@ -36,7 +36,7 @@
     }
     const meta = quote.meta || quote;
     const returned = String(quote.symbol || meta.symbol || requestedSymbol).toUpperCase();
-    if (returned !== requestedSymbol && returned !== requestedSymbol.replace(/\\.(NS|BO)$/, '')) {
+    if (returned !== requestedSymbol && returned !== requestedSymbol.replace(/\.(NS|BO)$/, '')) {
       throw Error('Quote symbol mismatch');
     }
     const raw = value => value && typeof value === 'object' && 'raw' in value ? value.raw : value;
