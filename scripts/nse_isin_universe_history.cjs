@@ -21,7 +21,7 @@ function stateAt(archive){
   return state;
 }
 function append(current,date,previous,oldState,source){
-  if(!previous)return {schema:'t1-nse-isin-universe-history-v1',market:'NSE',identityKey:'ISIN',source:'NSE CM MII security master',universeScope:source?.displayName||'NSE CM MII security master as published',firstDate:date,latest:date,baseSource:source||null,firstDate:date,latest:date,base:current,sessions:[],coverage:{sessions:1,latestSecurities:current.length}};
+  if(!previous)return {schema:'t1-nse-isin-universe-history-v1',market:'NSE',identityKey:'ISIN',source:'NSE CM MII security master',universeScope:source?.displayName||'NSE CM MII security master as published',firstDate:date,latest:date,baseSource:source||null,latest:date,base:current,sessions:[],coverage:{sessions:1,latestSecurities:current.length}};
   const now=new Map(current.map(x=>[x.isin,x]));
   const added=current.filter(x=>!oldState.has(x.isin));
   const removed=[...oldState.keys()].filter(k=>!now.has(k)).sort();
@@ -33,7 +33,7 @@ function build(master,previous){
   const current=normalize(master),date=master.asOf;
   if(previous&&previous.schema!=='t1-nse-isin-universe-history-v1')throw new Error('Unknown NSE ISIN history schema');
   if(previous?.latest&&date<previous.latest)return {archive:JSON.parse(JSON.stringify(previous)),preserved:true};
-  if(previous?.latest===date){if(!(previous.sessions||[]).length)return {archive:{...previous,base:current,coverage:{sessions:1,latestSecurities:current.length}},preserved:false};const prior={...previous,sessions:previous.sessions.slice(0,-1)};return {archive:append(current,date,prior,stateAt(prior),master.source),preserved:false};}
+  if(previous?.latest===date){if(!(previous.sessions||[]).length)return {archive:{...previous,base:current,baseSource:master.source||null,universeScope:master.source?.displayName||previous.universeScope,coverage:{sessions:1,latestSecurities:current.length}},preserved:false};const prior={...previous,sessions:previous.sessions.slice(0,-1)};return {archive:append(current,date,prior,stateAt(prior),master.source),preserved:false};}
   return {archive:append(current,date,previous,previous?stateAt(previous):new Map(),master.source),preserved:false};
 }
 function resolveAt(archive,isin,date){
