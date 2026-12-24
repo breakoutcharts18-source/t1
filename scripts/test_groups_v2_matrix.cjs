@@ -8,4 +8,9 @@ assert.ok(view.includes('data-mchart='), 'Matrix rows must expose chart navigati
 for (const id of ['mxQ', 'mxSector', 'mxGroup', 'mxTier']) assert.ok(view.includes('id="' + id + '"'), 'Missing Matrix filter ' + id);
 for (const label of ['1D', '1W', '1M', '3M', '6M', 'RS']) assert.ok(view.includes('>' + label + '<'), 'Missing Matrix metric ' + label);
 assert.ok(view.includes('matrix.mappedCount'), 'Matrix coverage must be displayed');
+assert.ok(view.includes('data-gsub="indexHistory"'), 'Groups must expose the point-in-time Index History tab');
+assert.ok(view.includes("Data.fetchFeed('indexMembershipHistory')"), 'Index History must load the licensed PIT membership feed');
+assert.ok(view.includes("r.validFrom <= date && (!r.validTo || r.validTo > date)"), 'PIT membership must use half-open effective-date intervals');
+assert.ok(view.includes('dataCaveat'), 'Index History must show upstream coverage caveats');
+assert.ok(view.includes('NSE release'), 'Index History must expose source disclosure links');
 console.log('v2 Groups Matrix integration checks passed.');

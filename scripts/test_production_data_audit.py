@@ -23,6 +23,11 @@ class ProductionDataAuditTests(unittest.TestCase):
     def test_reports_all_major_domains_and_partial_gaps(self):
         self.put("data/listing-dates.json", {"schema":"t1-nse-listing-dates-v1","asOfDate":"2026-12-23","count":1200,
             "source":{"provider":"NSE India","sha256":"a"*64,"termsStatus":"not_assessed","dateMeaning":"NSE listing date"}})
+        self.put("data/index-membership-history.json", {"schema":"t1-index-membership-pit-v1","count":7100,"indexCount":41,"overlapWarnings":0,
+            "source":{"provider":"aditya-jha/nse-historical-membership","commit":"b"*40,"license":"CC0-1.0","sha256":"c"*64,"dataCaveat":"Nifty 500 interval history has documented gaps."},
+            "coverage":{"221":{"indexName":"Nifty 500","intervals":900,"symbols":600,"firstEffectiveDate":"2014-01-01","lastEffectiveDate":"2026-12-31"}}})
+        self.put("data/annual-eps-history.json", {"schema":"t1-annual-eps-history-v1","asOfDate":"2026-12-22","count":1100,"sourceFiles":1270,"parseErrors":0,
+            "basisCounts":{"consolidated":900,"standalone":200},"source":{"provider":"PhdSatyam/Phddata","commit":"d"*40,"license":"CC BY 4.0","flaggedYearsExcluded":300,"dataCaveat":"Annual report extraction is not audited."},"records":{}})
         self.put("data/live-fundamentals.json", {
             "source":"NSE XBRL", "results_qe":"2026-09-30", "holdings_qe":"2026-09-30",
             "fund_count":2, "q":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]],"BBB":[["2026-09-30"]]}, "h":{"AAA":[["2026-09-30"],["2026-06-30"],["2026-03-31"],["2025-12-31"]]}, "pledge":{"AAA":[]}, "errors":[]})
@@ -39,13 +44,20 @@ class ProductionDataAuditTests(unittest.TestCase):
             "matrix":{"stockCount":10,"mappedCount":10},"historicalUniverse":{"archivedSessionCount":1},
             "coverage":{"archivedUniverseCoveragePct":2.3}})
         self.put("eod/breadth.json", {"latest":"2026-12-22","history":[1,2],"coverage":{"universeCount":10}})
-        self.put("eod/scan.json", {"latest":"2026-12-22","rows":[1,2],"coverage":{"symbolsEvaluated":2,"fundamentalCoverage":1,"fundamentalYoYCoverage":1,"listingDateCoverage":0},"screeners":{"a":[]}})
+        self.put("eod/scan.json", {"latest":"2026-12-22","rows":[1,2],"coverage":{"symbolsEvaluated":2,"fundamentalCoverage":1,"fundamentalYoYCoverage":1,"annualEpsGrowthCoverage":1,"ttmEpsGrowthCoverage":1,"institutionalSponsorshipCoverage":1,"listingDateCoverage":0},"screeners":{"a":[]}})
         self.put("eod/market-health.json", {"latest":"2026-12-22","healthScore":31,"exposurePosture":"Defensive","coverage":{"availableWeight":1}})
         result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
         self.assertEqual(result["schema"],"t1-production-data-quality-v1")
         self.assertEqual(result["datasets"]["fundamentals"]["status"],"healthy")
         self.assertEqual(result["datasets"]["nse_listing_dates"]["status"],"partial")
         self.assertEqual(result["datasets"]["nse_listing_dates"]["securities"],1200)
+        self.assertEqual(result["datasets"]["index_membership_history"]["status"],"partial")
+        self.assertEqual(result["datasets"]["index_membership_history"]["license"],"CC0-1.0")
+        self.assertEqual(result["datasets"]["index_membership_history"]["nifty500_symbols"],600)
+        self.assertEqual(result["datasets"]["annual_eps_history"]["status"],"partial")
+        self.assertEqual(result["datasets"]["annual_eps_history"]["license"],"CC BY 4.0")
+        self.assertEqual(result["datasets"]["annual_eps_history"]["symbols"],1100)
+        self.assertEqual(result["datasets"]["annual_eps_history"]["flagged_years_excluded"],300)
         self.assertTrue(any("not necessarily the original IPO date" in n for n in result["datasets"]["nse_listing_dates"]["notes"]))
         self.assertEqual(result["datasets"]["fundamentals"]["quarterly_periods"],4)
         self.assertEqual(result["datasets"]["fundamentals"]["ownership_periods"],4)
@@ -62,6 +74,9 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["scanner"]["status"],"partial")
         self.assertEqual(result["datasets"]["scanner"]["quarterly_fundamental_coverage"],1)
         self.assertEqual(result["datasets"]["scanner"]["listing_date_coverage"],0)
+        self.assertEqual(result["datasets"]["scanner"]["annual_eps_growth_coverage"],1)
+        self.assertEqual(result["datasets"]["scanner"]["ttm_eps_growth_coverage"],1)
+        self.assertEqual(result["datasets"]["scanner"]["institutional_ownership_change_coverage"],1)
         self.assertTrue(any("Verified listing dates" in n for n in result["datasets"]["scanner"]["notes"]))
         self.assertEqual(result["overall_status"],"attention")
 
@@ -69,6 +84,8 @@ class ProductionDataAuditTests(unittest.TestCase):
         result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
         self.assertEqual(result["datasets"]["fundamentals"]["status"],"unavailable")
         self.assertEqual(result["datasets"]["nse_listing_dates"]["status"],"unavailable")
+        self.assertEqual(result["datasets"]["index_membership_history"]["status"],"unavailable")
+        self.assertEqual(result["datasets"]["annual_eps_history"]["status"],"unavailable")
         self.assertIn("missing", result["datasets"]["fundamentals"]["notes"][0])
         self.assertEqual(result["datasets"]["scanner"]["status"],"unavailable")
 

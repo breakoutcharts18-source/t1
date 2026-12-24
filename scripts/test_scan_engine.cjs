@@ -8,7 +8,46 @@ assert.equal(withFund.fundamentals.revenueYoy,20);
 assert.equal(withFund.fundamentals.patYoy,100);
 assert.equal(withFund.fundamentals.epsYoy,33.3);
 assert.equal(withFund.canslim.fundamentalChecks.quarterlyEpsGrowth,true);
-assert.equal(withFund.canslim.fundamentalChecks.annualEpsGrowth,null,'Unavailable annual growth must remain null');
+assert.equal(withFund.canslim.fundamentalChecks.ttmEpsGrowth,null,'Unavailable annual growth must remain null');
+const eightQuarters=[
+ ['2025-06-30',120,20,2,10,8],['2025-03-31',118,18,1.8,9,8],
+ ['2024-12-31',115,17,1.7,9,8],['2024-09-30',112,16,1.6,9,8],
+ ['2024-06-30',100,10,1,9,9],['2024-03-31',98,9,.9,9,9],
+ ['2023-12-31',95,8,.8,9,9],['2023-09-30',90,7,.7,9,9],
+];
+const ownershipRows=[
+ ['2025-06-30',50,12,5,33,null,null,null,'2025-08-10',null,'https://www.nseindia.com/xbrl/ownership.xml'],
+ ['2025-03-31',50,10,5,35,null,null,null,'2025-05-10',null,'https://www.nseindia.com/xbrl/ownership-q1.xml'],
+ ['2024-12-31',50,9,5,36,null,null,null,'2025-02-10',null,'https://www.nseindia.com/xbrl/ownership-q4.xml'],
+];
+const withDeepFund=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10',basis:'Consolidated'}, {},ownershipRows);
+assert.equal(withDeepFund.fundamentals.ttmEps,7.1);
+assert.equal(withDeepFund.fundamentals.priorTtmEps,3.4);
+assert.ok(withDeepFund.fundamentals.ttmEpsGrowth>100);
+assert.equal(withDeepFund.canslim.fundamentalChecks.ttmEpsGrowth,true,'Eight filed quarters enable a four-quarter TTM EPS growth proxy');
+assert.equal(withDeepFund.ownership.fiiDiiChangePp,2);
+assert.equal(withDeepFund.canslim.fundamentalChecks.institutionalSponsorship,true);
+const annualEpsRecord={year:2025,priorYear:2024,eps:14,priorEps:10,growthPct:40,basis:'consolidated',sourceUrl:'https://github.com/PhdSatyam/Phddata/blob/pinned/data/f/TEST.json'};
+const withAnnualEps=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},ownershipRows,annualEpsRecord);
+assert.equal(withAnnualEps.fundamentals.annualEpsGrowth,40);
+assert.equal(withAnnualEps.fundamentals.annualEpsYear,2025);
+assert.ok(withAnnualEps.fundamentals.annualEpsSourceUrl.includes('PhdSatyam/Phddata'));
+assert.equal(withAnnualEps.canslim.fundamentalChecks.annualEpsGrowth,true);
+const futureAnnualEps=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},ownershipRows,{...annualEpsRecord,year:2026,priorYear:2025});
+assert.equal(futureAnnualEps.fundamentals.annualEpsGrowth,null,'Annual EPS periods after the scan financial year must be excluded');
+
+const futureOwnership=ownershipRows.map(r=>r.slice());futureOwnership[0][8]='2025-10-10';
+const futureOwnershipRow=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},futureOwnership);
+assert.equal(futureOwnershipRow.ownership.latestQuarter,'2025-03-31','Ownership filings after the scan date must be excluded');
+const deepJoined=S.build({seriesBySymbol:{TEST:p},rawBySymbol:{TEST:raw},stocks:[stock],latest:dates.at(-1),fundamentalsBySymbol:{TEST:eightQuarters},fundamentalsMetaBySymbol:{TEST:{filed:'2025-08-10'}},ownershipBySymbol:{TEST:ownershipRows},annualEpsBySymbol:{TEST:annualEpsRecord}});
+assert.equal(deepJoined.coverage.annualEpsGrowthCoverage,1);
+assert.equal(deepJoined.coverage.ttmEpsGrowthCoverage,1);
+assert.equal(deepJoined.coverage.institutionalSponsorshipCoverage,1);
+const deepCompact=S.compactRow(deepJoined.rows[0]);
+assert.equal(deepCompact.fundamentals.annualEpsGrowth,40);
+assert.equal(deepCompact.fundamentals.ttmEpsGrowth,withDeepFund.fundamentals.ttmEpsGrowth);
+assert.equal(deepCompact.ownership.fiiDiiChangePp,2);
+
 const listingMeta={listingDate:'2025-01-01',series:'EQ',isin:'INE144J01027'};
 const withListing=S.evaluate('TEST',p,raw,stock,dates.at(-1),quarterRows,{filed:'2025-08-10',basis:'Consolidated'},listingMeta);
 assert.equal(withListing.listing.available,true);

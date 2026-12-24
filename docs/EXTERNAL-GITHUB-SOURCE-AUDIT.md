@@ -1,15 +1,16 @@
 # External GitHub source audit
 
-Checked: 2026-12-23  
+Checked: 2026-12-24  
 Scope: annual fundamentals, ownership history, company reference data, concall transcripts and AI summaries.
 
 ## Integrated / usable with attribution
 
 | Provider | Contribution | Licence / caveat | T1 decision |
 |---|---|---|---|
-| [PhdSatyam/Phddata](https://github.com/PhdSatyam/Phddata) | Annual statements for 1,270 companies, FY2008-09 to FY2025-26; core metrics and detailed P&L, balance sheet and cash flow; consolidated and standalone. | Data CC BY 4.0; code MIT. Underlying issuer annual reports remain issuer property. Provider reports about 7% of company-years flagged and warns of bank/unit quality issues. | Integrated in v2 Fundamentals. Fetches per-symbol raw JSON from GitHub; does not bulk-copy the corpus into T1. Shows basis, source URL, licence, flagged-year count and quality caveat. |
+| [PhdSatyam/Phddata](https://github.com/PhdSatyam/Phddata) | Annual statements for 1,270 companies, FY2008-09 to FY2025-26; EPS, core metrics and detailed P&L, balance sheet and cash flow. | Data CC BY 4.0; code MIT. Underlying issuer annual reports remain issuer property. Provider reports about 7% of company-years flagged and warns of bank/unit quality issues. | Existing per-symbol Fundamentals lookup remains. A separate pinned CI import now extracts only annual EPS values and the latest consecutive unflagged FY pair into `data/annual-eps-history.json`, with attribution, source links and quality caveat; the full source corpus is not published. |
 | [xang1234/stock-screener](https://github.com/xang1234/stock-screener) | Company master/taxonomy and daily-price publication metadata. | Apache-2.0 repository licence. | Existing CI import uses company reference data; not treated as a financial statement source. |
 | [aditya-jha/nse-historical-membership](https://github.com/aditya-jha/nse-historical-membership) | Historical index membership and shareholding archives. | Code MIT; data CC0 per repository README. | Existing ownership history integration remains source-labelled. |
+| [aditya-jha/nse-historical-membership](https://github.com/aditya-jha/nse-historical-membership) — index history | Point-in-time membership intervals for 41 NSE equity indices, including Nifty 500, derived from dated NSE Indices press releases and snapshot floors. | Data CC0-1.0 in `LICENSE-DATA`; code MIT. Upstream documents index-specific independent-list coverage and gaps. | Integrated as a separate, pinned `data/index-membership-history.json` feed; never substituted for the all-common-equity universe. Nifty 500 source coverage is 20/21 independent list matches with a documented 42-month longest gap (2015-03 to 2018-10); historical results must retain this caveat.
 | [tietiy/nse-fii-dii-daily](https://huggingface.co/datasets/tietiy/nse-fii-dii-daily) | Historical daily FII/FPI and DII cash activity. | CC BY 4.0. | Existing FII/DII backfill uses this licensed dataset; latest session is fetched separately from NSE via nselib and takes precedence. |
 
 ## Licensed code, not a licensed transcript corpus

@@ -114,8 +114,8 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 
 ## Current remaining production work (after Pages run #749)
 
-1. Build a longer point-in-time constituent archive before making survivorship-safe historical claims. The current archive still has only 2 sessions.
-2. Complete annual EPS growth and institutional-sponsorship coverage in the scanner. Quarterly XBRL checks are joined where the filed-date as-of check passes, but these inputs remain unavailable.
+1. The CC0 41-index PIT membership feed is being integrated separately. The T1 all-common-equity archive still has only 2 sessions; continue daily accumulation before making all-market survivorship-safe claims.
+2. Expand coverage for the pinned annual-report EPS feed, eight-quarter TTM EPS and two-quarter FII+DII ownership-change proxies. The annual-report extraction is not audited and institutional ownership change is not an institutional-holder count; missing observations remain null.
 3. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
 4. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible. NSE EQUITY_L.csv listing dates are published with `termsStatus=not_assessed`.
 5. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
@@ -174,3 +174,34 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The scanner excludes quarterly filings whose filed date is after its as-of date, preventing future-filing look-ahead. Annual EPS growth and institutional sponsorship remain unavailable; no full CANSLIM claim is made.
 - Concall summaries are external published links only. T1 does not generate AI summaries or copy third-party Markdown; provider/model claims and redistribution rights remain visibly unverified.
 - The live website itself could not be opened by the available web viewer. These checks are against the exact successful Pages artifact and successful deployment workflow, not a live browser interaction session.
+
+## Six-phase execution update — 2026-12-24
+
+### Phase 1 — point-in-time index membership and all-market universe
+- Added a pinned import of `aditya-jha/nse-historical-membership` at commit `8f763c6efabb8e505d0b7464e516f15d4fe3b684`. Its `index_history/data/index_membership_history.csv` is explicitly dedicated to CC0-1.0 in `LICENSE-DATA`; the build validates schema, symbols, interval dates, source URL hosts and duplicate/overlap diagnostics.
+- CI validated the pinned upstream file: 6,994 membership intervals across 41 indices, with zero overlapping-interval warnings. Production publishes a separate `data/index-membership-history.json` and retains per-interval source URLs, CC0 attribution, pinned revision, SHA-256 and index-level coverage metadata. It is not substituted for the all-common-equity universe.
+- The upstream documents 20/21 independent Nifty 500 list matches and a 42-month longest gap (2015-03 to 2018-10). The dataset is reconstructed from releases and snapshot floors, not daily official constituent snapshots; all historical Nifty 500 studies must show this limitation.
+- The separate T1 all-common-equity archive still has only two sessions and continues to accumulate daily. Do not claim all-market survivorship-safe backtests until that archive or another properly licensed, complete point-in-time source supports the entire tested universe.
+
+### Phase 2 — corporate-action review
+- Existing safeguards continue to leave ambiguous/complex events unresolved and exclude affected symbols from adjusted-history analytics.
+- Added `scripts/build_corporate_action_review.py` to convert the exact NSE adjustment run's unresolved events into a deterministic evidence queue, grouped by reason/kind and carrying symbol, ex-date, source subject and required issuer/exchange evidence.
+- The queue is uploaded as a 30-day GitHub Actions artifact named `corporate-action-review`; it is not copied into the public Pages site. It contains no raw OHLCV bars. Regression tests cover complex events, duplicate events, empty queues and the no-guessed-factor policy.
+- This makes the 659-event review actionable but does not claim the events are resolved. Each resolution still needs an official issuer/exchange disclosure, effective date, ratio/terms, symbol/ISIN match and independent arithmetic validation. No factors are guessed and no unresolved event is cleared by this change.
+
+### Phase 3 — scanner fundamentals enhancement (this branch)
+- India Scan imports annual EPS from `PhdSatyam/Phddata`, pinned to commit `51a6909436220536e7aedf91bcf1d3624b80776c`. The source README declares CC BY 4.0 data. Only the latest consecutive fiscal-year EPS pair is published, consolidated first then standalone; source-flagged years are excluded, and every symbol retains a source-file link and basis.
+- CI validated 1,270 upstream company files: 1,184 symbols have a latest consecutive, unflagged annual EPS pair (1,015 consolidated and 169 standalone); parse errors: zero. Annual EPS growth is gated to the latest financial year available by the scan as-of date and requires a positive prior-year EPS denominator. The source is extracted from annual reports, not an audited feed; the provider warns that about 7% of company-year records are flagged and that passing plausibility checks do not guarantee correctness.
+- India Scan separately derives four-quarter TTM EPS growth only when all eight exact quarter-end EPS observations are present and the source filing date is no later than the scan as-of date.
+- India Scan joins canonical ownership rows and reports FII+DII ownership percentage and quarter-over-quarter percentage-point change only when both consecutive quarter rows have valid filing dates no later than the scan date. This is an ownership-change proxy, not a count of institutional holders or proof of new institutional investors.
+- Missing/incomplete annual pairs, quarterly observations, ownership data and future filings remain null. The scan does not infer missing values or claim complete CANSLIM coverage.
+- Added regression cases for annual EPS, flagged-year exclusion, fiscal as-of control, eight-quarter TTM EPS, ownership change, future filing exclusion, compact serialization and coverage counts. Full CI is required before merge/deployment.
+### Phase 4 — licensing and provenance
+- Keep source code licences separate from underlying data rights. Existing CC BY/CC0 feeds retain attribution; NSE-derived listing, corporate-action, deal and mirror feeds remain NOT ASSESSED where redistribution rights are not established.
+- Public GitHub visibility is not a redistribution licence. No new unlicensed mirror data is copied or republished in this phase.
+
+### Phase 5 — NSE MCP / delayed live data
+- Not enabled. The official NSE MCP terms do not grant T1 a public redistribution, persistent caching or third-party display right. A server-side integration remains blocked until written permission covers automated access, refresh cadence, storage, derived analytics and public display. No browser-side MCP polling or public cache is added.
+
+### Phase 6 — regression and production release
+- The current production baseline is Pages workflow #750, successful on commit 64a0428447561ee687ad0aa1ea89e530687c8e77. The six-phase work on this branch is not production until its fresh CI passes, it is merged, and a subsequent Pages artifact is inspected.

@@ -61,6 +61,45 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     else:
         items["nse_listing_dates"] = dataset("unavailable", notes=["Official NSE EQUITY_L.csv listing-date feed missing or invalid."])
 
+    pit_membership = read_json(data / "index-membership-history.json")
+    if pit_membership and pit_membership.get("schema") == "t1-index-membership-pit-v1":
+        pit_source = pit_membership.get("source") or {}
+        pit_coverage = pit_membership.get("coverage") or {}
+        nifty500 = pit_coverage.get("221") or {}
+        items["index_membership_history"] = dataset(
+            "partial",
+            provider=pit_source.get("provider"),
+            commit=pit_source.get("commit"),
+            license=pit_source.get("license"),
+            sha256=pit_source.get("sha256"),
+            intervals=pit_membership.get("count", 0),
+            indices=pit_membership.get("indexCount", 0),
+            overlap_warnings=pit_membership.get("overlapWarnings", 0),
+            nifty500_symbols=nifty500.get("symbols", 0),
+            nifty500_intervals=nifty500.get("intervals", 0),
+            nifty500_first=nifty500.get("firstEffectiveDate"),
+            nifty500_last=nifty500.get("lastEffectiveDate"),
+            notes=[pit_source.get("dataCaveat") or "Historical membership intervals require index-specific coverage review."])
+    else:
+        items["index_membership_history"] = dataset(
+            "unavailable", notes=["CC0 point-in-time index membership archive missing or invalid."])
+
+    annual_eps = read_json(data / "annual-eps-history.json")
+    if annual_eps and annual_eps.get("schema") == "t1-annual-eps-history-v1":
+        annual_source = annual_eps.get("source") or {}
+        items["annual_eps_history"] = dataset(
+            "partial",
+            provider=annual_source.get("provider"), commit=annual_source.get("commit"),
+            license=annual_source.get("license"), as_of=annual_eps.get("asOfDate"),
+            symbols=annual_eps.get("count", 0), source_files=annual_eps.get("sourceFiles", 0),
+            parse_errors=annual_eps.get("parseErrors", 0),
+            consolidated= (annual_eps.get("basisCounts") or {}).get("consolidated", 0),
+            standalone= (annual_eps.get("basisCounts") or {}).get("standalone", 0),
+            flagged_years_excluded=annual_source.get("flaggedYearsExcluded", 0),
+            notes=[annual_source.get("dataCaveat") or "Annual report extraction is not audited; verify material values against issuer filings."])
+    else:
+        items["annual_eps_history"] = dataset("unavailable", notes=["Annual EPS history feed missing or invalid."])
+
     fundamentals = read_json(data / "live-fundamentals.json")
     if fundamentals:
         q_data = fundamentals.get("q") or {}
@@ -229,9 +268,18 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         scan_symbols = scan_cov.get("symbolsEvaluated", 0)
         fundamental_coverage = scan_cov.get("fundamentalCoverage", 0)
         listing_coverage = scan_cov.get("listingDateCoverage", 0)
+        annual_eps_coverage = scan_cov.get("annualEpsGrowthCoverage", 0)
+        ttm_eps_coverage = scan_cov.get("ttmEpsGrowthCoverage", 0)
+        institutional_coverage = scan_cov.get("institutionalSponsorshipCoverage", 0)
         scan_notes = []
         if fundamental_coverage < scan_symbols:
-            scan_notes.append(f"Quarterly XBRL is joined for {fundamental_coverage}/{scan_symbols} evaluated symbols; annual EPS and institutional sponsorship remain incomplete.")
+            scan_notes.append(f"Quarterly XBRL is joined for {fundamental_coverage}/{scan_symbols} evaluated symbols; TTM EPS and FII+DII ownership-change proxies require eight quarters / two filed ownership quarters respectively.")
+        if annual_eps_coverage < scan_symbols:
+            scan_notes.append(f"Annual-report EPS growth is available for {annual_eps_coverage}/{scan_symbols} evaluated symbols; provider-flagged years and incomplete adjacent fiscal-year pairs are excluded.")
+        if ttm_eps_coverage < scan_symbols:
+            scan_notes.append(f"Four-quarter TTM EPS growth is available for {ttm_eps_coverage}/{scan_symbols} evaluated symbols; eight valid filed quarters are required.")
+        if institutional_coverage < scan_symbols:
+            scan_notes.append(f"FII+DII ownership-change proxy is available for {institutional_coverage}/{scan_symbols} evaluated symbols; two consecutive filed ownership quarters are required.")
         if listing_coverage < scan_symbols:
             scan_notes.append(f"Verified listing dates are joined for {listing_coverage}/{scan_symbols} evaluated symbols; IPO-age screens remain unavailable.")
         if scan.get("latest") != (radar or {}).get("latest"):
@@ -242,6 +290,9 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             rows=len(scan.get("rows") or []), screeners=len(scan.get("screeners") or {}),
             quarterly_fundamental_coverage=fundamental_coverage,
             quarterly_yoy_coverage=scan_cov.get("fundamentalYoYCoverage", 0),
+            annual_eps_growth_coverage=annual_eps_coverage,
+            ttm_eps_growth_coverage=ttm_eps_coverage,
+            institutional_ownership_change_coverage=institutional_coverage,
             listing_date_coverage=listing_coverage,
             notes=scan_notes)
     else:

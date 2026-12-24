@@ -12,4 +12,13 @@ assert.ok(view.includes('maxNseListingAge'), 'Screener must expose a bounded NSE
 assert.ok(view.includes('NSE listing age ≤ days'), 'Listing-age filter must not be labelled as IPO age');
 assert.ok(view.includes('maxNseListingAge: state.maxNseListingAge'), 'Saved custom screens must preserve the NSE listing-age filter');
 assert.ok(view.includes("minRs: '', maxNseListingAge: '', setupOnly: ''"), 'Preset and saved-screen loads must clear stale NSE listing-age filters');
+assert.ok(view.includes("id: 'annualEpsGrowth'"), 'Screener must expose annual-report EPS growth');
+assert.ok(view.includes("id: 'ttmEpsGrowth'"), 'Screener must distinguish quarterly-derived TTM EPS growth');
+assert.ok(view.includes("id: 'fiiDiiChangePp'"), 'Screener must expose FII+DII ownership change');
+assert.ok(view.includes('minAnnualEpsGrowth'), 'Annual EPS growth must be filterable');
+assert.ok(view.includes('minInstOwnershipChange'), 'FII+DII ownership change must be filterable');
+assert.ok(view.includes('annualEpsBasis'), 'Annual EPS accounting basis must be retained');
+assert.ok(view.includes('annualEpsSourceUrl') && view.includes('Source ↗'), 'Per-symbol annual EPS provenance must be clickable');
+assert.ok(view.includes('Annual EPS growth'), 'Screener must disclose annual EPS coverage');
+assert.ok(view.includes('CC BY 4.0 extracts'), 'Screener must identify the annual EPS source licence');
 console.log('v2 Screener live XBRL and EOD scan integration checks passed.');
