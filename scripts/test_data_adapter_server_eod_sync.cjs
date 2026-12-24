@@ -41,6 +41,7 @@ const serverRadar = {
 const chartRows = rows;
 const mock = {
   getServerEodRadar: async () => serverRadar,
+  validateServerEodChart: validate,
   writeServerEodSymbol: async (symbol, data, radar) => { saved = { symbol, data, radar }; },
   fetch: async url => ({
     ok: true,
@@ -50,7 +51,7 @@ const mock = {
   encodeURIComponent,
 };
 vm.runInNewContext(source.slice(fetchStart, fetchEnd) +
-  '\\nglobalThis.fetchServerEodSymbol=fetchServerEodSymbol;', mock);
+  '\nglobalThis.fetchServerEodSymbol=fetchServerEodSymbol;', mock);
 (async () => {
   const refreshed = await mock.fetchServerEodSymbol('SONACOMS', {
     symbol: 'SONACOMS', rows: [['2026-12-18', 9, 10, 8, 9.5, 50]],
