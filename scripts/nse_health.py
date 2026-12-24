@@ -104,6 +104,8 @@ def main(argv: list[str]) -> int:
     output, repo = Path(argv[1]), Path(argv[2])
     commit = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, timeout=10).strip()
     report = build_report(repo, commit)
+    if report["status"] != "available":
+        raise ValueError("Published GitHub EOD archive is stale or has incomplete recent-session coverage")
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_suffix(output.suffix + ".tmp")
     tmp.write_text(json.dumps(report, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
