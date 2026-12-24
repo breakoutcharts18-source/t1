@@ -155,3 +155,12 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The upstream repository has no declared content licence. Redistribution permission is therefore unverified; linking is used instead of copying. Other candidate GitHub projects found during discovery publish parsers, source PDFs or authenticated MCP APIs, not another verified, freely accessible corpus of pre-generated summaries. They are not copied into the site.
 - The index retains the prior known-good publication if upstream coverage drops materially, preventing a transient or malformed provider index from erasing coverage.
 - The listing-date importer validates the official NSE archive host and redirects, requires the `SYMBOL`, `SERIES`, `DATE OF LISTING` and `ISIN NUMBER` columns, rejects invalid/future dates, prefers EQ over BE, and refuses implausibly small files. A missing or blocked NSE feed leaves listing coverage unavailable rather than inferred.
+
+## Compact scanner publication fix — 2026-12-24
+
+- Production workflow #733 passed its full test job, refreshed the published concall index (1,388 companies, 2,777 call items, 2,012 pinned provider summaries), and refreshed official NSE listing dates.
+- The EOD build then stopped at `build_suite_snapshots.mjs` because the detailed 1,853-symbol scan payload exceeded the existing 4 MB static JSON budget after XBRL and listing-age fields were added.
+- The publication now serializes a compact row contract for v2 Screener: symbol/date/name/sector/group, core price/RS returns, Minervini pass/score, CANSLIM scores, setup signals, NSE listing date/age and latest-quarter YoY values.
+- Full scan calculations, detailed checks, data-quality diagnostics and screen membership calculations remain in memory during the build; the compact serializer does not mutate the engine result. Top-level coverage, methodology, source provenance and screener symbol lists are preserved.
+- Added a 1,853-symbol synthetic regression test that asserts the public scan payload remains below 4 MB and that all v2 Screener-required fields survive compaction.
+- Production deployment remains pending until the hotfix PR passes CI, merges and a new Pages run publishes the compact snapshot.
