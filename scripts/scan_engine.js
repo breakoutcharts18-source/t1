@@ -1,6 +1,6 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.BCScan=api;})(typeof globalThis!=='undefined'?globalThis:window,function(){
 'use strict';
-const finite=Number.isFinite,REVISION='t1-india-scan-r4';
+const finite=Number.isFinite,REVISION='t1-india-scan-r5';
 const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
 const sma=(a,n,end=a.length-1)=>end+1<n?null:mean(a.slice(end-n+1,end+1));
 const pct=(a,b)=>finite(a)&&finite(b)&&b>0?(a/b-1)*100:null;
@@ -77,6 +77,7 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  minervini:{pass:Object.values(checks).every(Boolean),score:Math.round(Object.values(checks).filter(Boolean).length/6*100),checks,available:6},
  canslim:{technicalScore:Object.values(canslimChecks).filter(Boolean).length/3*100,checks:canslimChecks,available:3,fundamentalChecks,fundamentalAvailable,fundamentalMissingCount:Object.values(fundamentalChecks).filter(v=>v===null).length,fundamentalScore:fundamentalAvailable?Math.round(Object.values(fundamentalChecks).filter(v=>v===true).length/fundamentalAvailable*100):null,status:fundamentalsStatus},
  fundamentals,
+ ownership,
  listing,
  ipo:{eligible:false},
  setups:{signals:setups,vcpRanges:ranges,nearPivot,qualityScore:Math.round((vcp?40:0)+(tight?25:0)+(nearPivot?20:0)+(finite(stock?.rs)&&stock.rs>=80?15:0))},
@@ -95,7 +96,10 @@ function compactRow(r){
    fundamentalScore:r.canslim.fundamentalScore},
   fundamentals:{latestQuarter:r.fundamentals.latestQuarter,comparisonQuarter:r.fundamentals.comparisonQuarter,
    revenueYoy:r.fundamentals.revenueYoy,patYoy:r.fundamentals.patYoy,epsYoy:r.fundamentals.epsYoy,
+   ttmEps:r.fundamentals.ttmEps,priorTtmEps:r.fundamentals.priorTtmEps,ttmEpsGrowth:r.fundamentals.ttmEpsGrowth,ttmEpsPeriods:r.fundamentals.ttmEpsPeriods,
    filed:r.fundamentals.filed,basis:r.fundamentals.basis},
+  ownership:{latestQuarter:r.ownership.latestQuarter,priorQuarter:r.ownership.priorQuarter,
+   fiiDiiPct:r.ownership.fiiDiiPct,priorFiiDiiPct:r.ownership.priorFiiDiiPct,fiiDiiChangePp:r.ownership.fiiDiiChangePp},
   listing:{available:r.listing.available,listingDate:r.listing.listingDate,ageDays:r.listing.ageDays,
    series:r.listing.series,isin:r.listing.isin},
   setups:{signals:r.setups.signals,qualityScore:r.setups.qualityScore},
