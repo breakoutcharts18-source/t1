@@ -75,6 +75,7 @@ jobs:
           node scripts/test_eod_client_sync_level.cjs
           node scripts/test_apply_insights_sync_anchor.cjs
           node scripts/test_market_live_quotes.cjs
+          node scripts/test_fundamentals_sources.cjs
           node scripts/test_security_master_fallback.cjs
           node scripts/test_suite_snapshot_security_master.cjs
           node scripts/test_data_adapter_server_eod_sync.cjs
