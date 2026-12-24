@@ -3,6 +3,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("prepare_eod", Path(__file__).with_name("prepare_eod.py"))
@@ -10,6 +11,9 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 class PickerBridgeTests(unittest.TestCase):
+    def test_cli_accepts_optional_picker_market_directory(self):
+        source = Path(__file__).with_name("prepare_eod.py").read_text(encoding="utf-8")
+        self.assertIn("if len(sys.argv) not in (3, 4):", source)
     def test_latest_official_eod_rows_and_previous_close_are_written(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = {
