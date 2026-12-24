@@ -201,7 +201,7 @@ def build(repo, destination, picker_market_dir=None):
             histories.setdefault(symbol, []).append(row[:6])
     if latest not in selected:
         for symbol, row in latest_rows.items():
-            histories.setdefault(symbol, []).append(row)
+            histories.setdefault(symbol, []).append(row[:6])
 
     histories = {s: rows[-HISTORY:] for s, rows in histories.items()
                  if len(rows) >= 274 and rows[-1][0] == latest}
