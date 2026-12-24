@@ -233,8 +233,14 @@ assert(radarActive.length > 0 && version && latest, 'Radar metrics/version/lates
 const securityMasterPath = path.join(outDir, 'nse-security-master.json');
 assert(fs.existsSync(securityMasterPath), 'Validated NSE MII security master is required for stock analytics');
 const securityMaster = JSON.parse(fs.readFileSync(securityMasterPath, 'utf8'));
-assert(securityMaster?.schema === 't1-nse-security-master-v1' && securityMaster.asOf === latest,
-  'NSE MII security master must match the exact EOD session');
+const securityMasterAgeDays = Math.round(
+  (Date.parse(latest + 'T00:00:00Z') - Date.parse(String(securityMaster?.asOf || '') + 'T00:00:00Z')) / 86400000
+);
+assert(securityMaster?.schema === 't1-nse-security-master-v1' &&
+  /^\\d{4}-\\d{2}-\\d{2}$/.test(securityMaster.asOf) &&
+  Number.isFinite(securityMasterAgeDays) && securityMasterAgeDays >= 0 && securityMasterAgeDays <= 4,
+  'NSE MII security master must be current or a validated recent prior-session master (maximum four calendar days)');
+const securityMasterStatus = securityMasterAgeDays === 0 ? 'current' : 'previous_session_fallback';
 const assetUniverse = SU.classifyCommonEquity(radarActive, securityMaster);
 const active = assetUniverse.common;
 assert(active.length > 0, 'NSE common-equity universe is empty');
@@ -245,6 +251,9 @@ console.log('Classified NSE EOD stock universe:', {
   otherInstrumentsExcluded: assetUniverse.otherExcluded.length,
   unverifiedRetained: assetUniverse.unverified.length,
   securityMasterAsOf: assetUniverse.securityMasterAsOf,
+  securityMasterAgeDays,
+  securityMasterStatus,
+  securityMasterWarning: securityMasterAgeDays ? 'Latest NSE CM MII master was not yet published; using the most recent validated prior-session master. Newly listed or renamed instruments may be absent.' : null,
   securityMasterSha256: assetUniverse.securityMasterSha256,
 });
 
@@ -455,7 +464,7 @@ breadthPayload.source = {
   asOf: latest,
   adjustment: input.adjustment_provenance ? 'NSE-corporate-actions-adjusted' : 'unknown',
   rawBarsUsedForEligibility: true,
-  assetUniverse: { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 },
+  assetUniverse: { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterAgeDays, securityMasterStatus, securityMasterSha256: assetUniverse.securityMasterSha256 },
   historicalMembership: { archivedSessionsAvailable: breadthArchivedSessions, sampledSessions: breadthDates.length, archiveFirstDate: universeHistory?.firstDate || null, archiveLatestDate: universeHistory?.latest || null, strictPitAudit: strictAuditSummary },
 };
 const breadthJson = JSON.stringify(breadthPayload);
@@ -489,7 +498,7 @@ scanPayload.fundamentalSource = { source: liveFundamentals.source || 'unavailabl
 scanPayload.annualEpsSource = annualEpsUsable.source ? { provider: annualEpsUsable.source.provider, commit: annualEpsUsable.source.commit, license: annualEpsUsable.source.license, asOfDate: annualEpsUsable.asOfDate, coverage: annualEpsUsable.count || 0, flaggedYearsExcluded: annualEpsUsable.source.flaggedYearsExcluded || 0, dataCaveat: annualEpsUsable.source.dataCaveat || '', termsStatus: 'CC BY 4.0' } : { provider: 'unavailable', coverage: 0 };
 scanPayload.listingDateSource = { source: listingDates.source?.provider || 'unavailable', asOfDate: listingDates.asOfDate || null, count: listingDates.count || 0, sha256: listingDates.source?.sha256 || null, termsStatus: listingDates.source?.termsStatus || 'not_assessed', dateMeaning: listingDates.source?.dateMeaning || 'NSE listing date unavailable; IPO age not inferred' };
 scanPayload.version = version;
-scanPayload.assetUniverse = { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 };
+scanPayload.assetUniverse = { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterAgeDays, securityMasterStatus, securityMasterSha256: assetUniverse.securityMasterSha256 };
 assert(scanPayload.coverage.symbolsEvaluated > 0, 'Scan has no aligned stock histories');
 const scanOutput = { ...scanPayload, rows: scanPayload.rows.map(SCAN.compactRow) };
 const scanJson = JSON.stringify(scanOutput);
