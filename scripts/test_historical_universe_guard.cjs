@@ -39,7 +39,7 @@ assert.equal(verdict.eligible, true);
 assert.equal(verdict.identity.isin, isin);
 assert.equal(verdict.membership.status, 'member');
 
-verdict = G.assess({ symbol: 'OLD', date: '2026-01-06', bar, dailyArchive, symbolHistory, pitUniverse: pit, evidence });
+verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar, dailyArchive, symbolHistory, pitUniverse: pit, evidence });
 assert.equal(verdict.eligible, true, 'date before daily archive uses the dated symbol-history source');
 
 verdict = G.assess({ symbol: 'OLD', date: '2026-02-06', bar: ['2026-02-06', 100, 105, 99, 104, 10000],
@@ -47,15 +47,15 @@ verdict = G.assess({ symbol: 'OLD', date: '2026-02-06', bar: ['2026-02-06', 100,
 assert.equal(verdict.eligible, false, 'daily official archive takes precedence and must not fall back to an older alias');
 assert.ok(verdict.reasons.includes('identity_unresolved'));
 
-verdict = G.assess({ symbol: 'OLD', date: '2026-01-06', bar: null, symbolHistory, pitUniverse: pit, evidence });
+verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar: null, symbolHistory, pitUniverse: pit, evidence });
 assert.ok(verdict.reasons.includes('price_missing_or_invalid'));
-verdict = G.assess({ symbol: 'OLD', date: '2026-01-06', bar, symbolHistory, pitUniverse: pit,
+verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar, symbolHistory, pitUniverse: pit,
   evidence: { corporateActionStatus: 'unresolved', adjustmentStatus: 'verified' } });
 assert.ok(verdict.reasons.includes('corporate_action_unresolved'));
-verdict = G.assess({ symbol: 'OLD', date: '2026-01-06', bar, symbolHistory, pitUniverse: pit,
+verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar, symbolHistory, pitUniverse: pit,
   evidence: { corporateActionStatus: 'resolved', adjustmentStatus: 'unverified' } });
 assert.ok(verdict.reasons.includes('adjustment_unverified'));
-verdict = G.assess({ symbol: 'OLD', date: '2026-01-06', bar, symbolHistory, pitUniverse: pit,
+verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar, symbolHistory, pitUniverse: pit,
   evidence, requireMembership: false });
 assert.equal(verdict.eligible, true, 'holding-period evidence gate can omit membership re-checks');
 
