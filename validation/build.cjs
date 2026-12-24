@@ -71,7 +71,7 @@ function exchangeCalendar(repo,prior,now){
 function report(repo,old,health,now,revision){
   const calendar=exchangeCalendar(repo,old,now);
   const expected=Swing.expected(now);
-  const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{});
+  const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{},550);
   const end=files.at(-1).d;
   assert(!old||end>=old.end,'Older market data');
   assert.equal(files.length,405);
