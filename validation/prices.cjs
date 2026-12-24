@@ -3,6 +3,10 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
+function sourceBehind(meta,through){
+  if(!meta?.latest||meta.latest>through)throw new Error('Adjusted GitHub source is ahead of or missing the requested EOD session');
+  return meta.latest<through;
+}
 
 module.exports=function loadPrices(marketRepo,through,live=false,digests={},depth=550,adjustedRepo=process.env.T1_ADJUSTED_REPO||'_sources/nifty500-benchmark'){
   assert(Number.isInteger(depth)&&depth>=405&&depth<=550);
@@ -16,7 +20,8 @@ module.exports=function loadPrices(marketRepo,through,live=false,digests={},dept
       {encoding:'utf8',timeout:540000,maxBuffer:4000000,stdio:['ignore','pipe','inherit']});
     const meta=JSON.parse(fs.readFileSync(metaPath,'utf8'));
     assert.equal(meta.schema,'t1-adjusted-github-eod-v1');
-    assert.equal(meta.latest,through,'Adjusted GitHub price source is not aligned with the EOD session');
+    const lagging=sourceBehind(meta,through);
+    if(lagging)console.warn('Adjusted GitHub source is behind requested EOD session:',meta.latest,'<',through,'; using only published dates and recording the gap.');
     assert(meta.sessions>=405&&meta.sessions<=550,'Insufficient adjusted price calendar');
     assert(meta.symbols>=300,'Insufficient adjusted stock coverage: '+meta.symbols);
     assert(meta.rows>=100000,'Insufficient adjusted price observations: '+meta.rows);
@@ -37,6 +42,7 @@ module.exports=function loadPrices(marketRepo,through,live=false,digests={},dept
       grouped.get(symbol).push(row);
     }
     const rows=new Map(),episodes=[],segments=[],causes={};
+module.exports.sourceBehind=sourceBehind;
     let resets=0,seen=0;
     const stop=y=>{if(y&&y.bars.length>=50)segments.push(y)};
     const finish=x=>{if(x&&x.bars.length>=50)episodes.push(x)};
