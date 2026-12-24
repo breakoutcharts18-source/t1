@@ -64,7 +64,12 @@ def index_series(days, parquet_path):
             day = dt.date.fromisoformat(str(raw_day)[:10]).isoformat()
         if day not in wanted:
             continue
-        pair = [float(raw_open), float(raw_close)]
+        if raw_open is None or raw_close is None:
+            continue
+        try:
+            pair = [float(raw_open), float(raw_close)]
+        except (TypeError, ValueError):
+            continue
         if not all(math.isfinite(value) and value > 0 for value in pair):
             continue
         if day in output and output[day] != pair:
