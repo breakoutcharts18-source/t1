@@ -1,0 +1,14 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const workflow = fs.readFileSync('.github/workflows/nse-pages.yml','utf8');
+const eod = workflow.indexOf('python3 scripts/apply_eod.py _site/index.html');
+const theme = workflow.indexOf('python3 scripts/apply_theme.py _site/index.html');
+const fii = workflow.indexOf('cp scripts/fii_flows.js _site/fii_flows.js');
+const inject = workflow.indexOf('node scripts/inject_v2_entrypoint.cjs _site/index.html');
+const manifest = workflow.indexOf('name: Publish production data-quality manifest');
+assert.ok(eod >= 0 && theme > eod, 'EOD and theme page patches must remain in the workflow');
+assert.ok(fii > theme, 'FII module must be installed after the theme patch');
+assert.ok(inject > fii && inject < manifest, 'v2 link injection must run after every root-page mutation and before artifact publication');
+assert.equal(workflow.split('node scripts/inject_v2_entrypoint.cjs _site/index.html').length - 1, 1, 'exactly one final v2 link injection must run');
+console.log('Production workflow v2 entrypoint ordering test passed.');
