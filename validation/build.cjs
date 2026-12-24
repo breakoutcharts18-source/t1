@@ -18,6 +18,7 @@ function write(file,data){
   fs.writeFileSync(file+'.tmp',JSON.stringify(data));
   fs.renameSync(file+'.tmp',file);
 }
+function sourceBehind(previousEnd,availableEnd){return !!previousEnd&&availableEnd<previousEnd;}
 function validate(report){
   assert(report?.schema===1&&report.rule===R.ruleID(),'Changed rule version. Preserve prior trial.');
   assert(/^20\d\d-\d\d-\d\d$/.test(report.end)&&report.history&&report.forward);
@@ -33,7 +34,16 @@ function choose(local,remote){
   if(remote)validate(remote);
   if(!remote||!local)return local||remote;
   const a=local.ledger,b=remote.ledger;
-  for(let j=0;j<Math.min(a.length,b.length);j++)assert.equal(a[j].seal,b[j].seal,'Divergent records');
+  for(let j=0;j<Math.min(a.length,b.length);j++){
+    if(a[j].seal!==b[j].seal){
+      // A restored cache may come from a run that never deployed. The public
+      // report is the last successfully published canonical commitment ledger.
+      // Never splice divergent commitments or let an unpublished cache replace it.
+      console.warn('Cached trial diverges from the last published ledger at',a[j].d,
+        '- keeping the published ledger and discarding the conflicting cache.');
+      return remote;
+    }
+  }
   if(a.length!==b.length)return a.length>b.length?local:remote;
   if(local.end===remote.end){
     const left=local.edge?.last||'',right=remote.edge?.last||'';
@@ -73,7 +83,12 @@ function report(repo,old,health,now,revision){
   const expected=Swing.expected(now);
   const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{},550);
   const end=files.at(-1).d;
-  assert(!old||end>=old.end,'Older market data');
+  if(sourceBehind(old?.end,end)){
+    const reason='GitHub-published EOD archive ends at '+end+
+      ', before the last verified study '+old.end+'; retaining the published study without rolling it back.';
+    console.warn(reason);
+    return {...old,retained:true,retainedReason:reason};
+  }
   assert(files.length>=405,'Published GitHub EOD archive must provide at least 405 sessions');
   const study=studyTape(segments,end,false),picks=[];
   const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
@@ -126,4 +141,4 @@ async function build(){
   if(!dry){write(cache,next);write(dest,next)}
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={choose,validate,published};
+module.exports={choose,validate,published,sourceBehind};
