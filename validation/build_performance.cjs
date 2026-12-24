@@ -63,7 +63,9 @@ async function build(){
   const trial=require('./build.cjs').validate(json(trialFile));
   const end=trial.end;
   assert(!old||end>=old.end,'Refusing to roll back research');
-  if(old?.rule===rule&&end===old.end&&old.bench===old.windows['365d'].sessions&&old.revision===trial.revision){
+  const benchmarkRevision=execFileSync('git',['-C','_sources/nifty500-benchmark','rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  assert(/^[a-f0-9]{40}$/.test(benchmarkRevision));
+  if(old?.rule===rule&&end===old.end&&old.bench===old.windows['365d'].sessions&&old.revision===trial.revision&&old.benchmarkSource?.commit===benchmarkRevision){
     save(dest,{...old,retained:!!trial.retained});
     console.log('Historical study already current',end);return;
   }
@@ -89,8 +91,6 @@ async function build(){
   const revision=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
   assert(/^[a-f0-9]{40}$/.test(revision));
   const windows=P.aggregate(signals,index);
-  const benchmarkRevision=execFileSync('git',['-C','_sources/nifty500-benchmark','rev-parse','HEAD'],{encoding:'utf8'}).trim();
-  assert(/^[a-f0-9]{40}$/.test(benchmarkRevision));
   const benchmarkSource={
     provider:'aswinv90/indian-market-historical-data',
     commit:benchmarkRevision,
