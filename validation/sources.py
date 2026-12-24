@@ -13,17 +13,35 @@ IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
 
 def calendar_from_mirror(repo):
-    index_path = Path(repo) / "bhav" / "index.json"
-    doc = json.loads(index_path.read_text(encoding="utf-8"))
-    dates = doc.get("dates")
-    if not isinstance(dates, list) or not dates:
-        raise ValueError("Published market mirror has no dated sessions")
-    years = {}
-    for raw in dates:
+    root = Path(repo)
+    adjusted_index = root / "data" / "INDICES" / "NIFTY_500.parquet"
+    if adjusted_index.is_file():
+        import duckdb
+        con = duckdb.connect(database=":memory:")
         try:
-            day = dt.date.fromisoformat(str(raw))
-        except ValueError:
-            continue
+            rows = con.execute(
+                "SELECT CAST(Date AS DATE) AS d FROM read_parquet(?) GROUP BY 1 ORDER BY 1",
+                [str(adjusted_index)],
+            ).fetchall()
+        finally:
+            con.close()
+        dates = [dt.date.fromisoformat(str(row[0])) for row in rows]
+    else:
+        index_path = root / "bhav" / "index.json"
+        if not index_path.is_file():
+            raise ValueError("Published adjusted or market mirror calendar missing")
+        doc = json.loads(index_path.read_text(encoding="utf-8"))
+        raw_dates = doc.get("dates")
+        if not isinstance(raw_dates, list) or not raw_dates:
+            raise ValueError("Published market mirror has no dated sessions")
+        dates = []
+        for raw in raw_dates:
+            try:
+                dates.append(dt.date.fromisoformat(str(raw)[:10]))
+            except ValueError:
+                continue
+    years = {}
+    for day in dates:
         years.setdefault(str(day.year), set()).add(day.isoformat())
     return {year: sorted(days) for year, days in years.items() if len(days) >= 8}
 
