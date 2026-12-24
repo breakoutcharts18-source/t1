@@ -433,6 +433,10 @@ scanPayload.listingDateSource = { source: listingDates.source?.provider || 'unav
 scanPayload.version = version;
 scanPayload.assetUniverse = { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 };
 assert(scanPayload.coverage.symbolsEvaluated > 0, 'Scan has no aligned stock histories');
+// Keep the public feed complete for scanner consumers without repeating verbose internal diagnostics per symbol.
+scanPayload.rowSchema = 't1-india-scan-row-compact-v1';
+scanPayload.rows = SCAN.compactRows(scanPayload.rows);
+assert(scanPayload.rows.length === scanPayload.coverage.symbolsEvaluated, 'Compact scan projection changed evaluated-symbol coverage');
 const scanJson = JSON.stringify(scanPayload);
 assert(Buffer.byteLength(scanJson) <= 4_000_000, 'scan.json exceeds size budget');
 fs.writeFileSync(path.join(outDir, 'scan.json'), scanJson);
