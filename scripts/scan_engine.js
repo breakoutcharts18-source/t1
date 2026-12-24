@@ -1,6 +1,6 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.BCScan=api;})(typeof globalThis!=='undefined'?globalThis:window,function(){
 'use strict';
-const finite=Number.isFinite,REVISION='t1-india-scan-r3';
+const finite=Number.isFinite,REVISION='t1-india-scan-r4';
 const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
 const sma=(a,n,end=a.length-1)=>end+1<n?null:mean(a.slice(end-n+1,end+1));
 const pct=(a,b)=>finite(a)&&finite(b)&&b>0?(a/b-1)*100:null;
@@ -23,7 +23,9 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  const tight=finite(adr)&&adr<=4&&finite(ret5)&&Math.abs(ret5)<=3&&finite(fromHigh)&&fromHigh>=-15;
  const nearPivot=finite(recentHigh)&&pct(close,recentHigh)>=-5&&pct(close,recentHigh)<=1.5;
  const setups=[];if(vcp)setups.push('VCP (range-contraction proxy)');if(tight)setups.push('Three Weeks Tight proxy');if(nearPivot&&finite(stock?.rs)&&stock.rs>=80)setups.push('Near-pivot leader');if(finite(rvol)&&rvol>=1.5&&finite(ret5)&&ret5>0)setups.push('Volume thrust');
- const qRows=Array.isArray(quarterRows)?quarterRows.filter(r=>Array.isArray(r)&&typeof r[0]==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r[0])):[];
+ const filed=typeof fundMeta?.filed==='string'&&fundMeta.filed.length===10&&Number.isFinite(Date.parse(fundMeta.filed))&&new Date(Date.parse(fundMeta.filed)).toISOString().slice(0,10)===fundMeta.filed?fundMeta.filed:null;
+ // Never use a filing that was published after the scan's as-of date.
+ const qRows=filed&&filed<=latest&&Array.isArray(quarterRows)?quarterRows.filter(r=>Array.isArray(r)&&typeof r[0]==='string'&&r[0].length===10&&r[0]<=latest):[];
  const latestQuarter=qRows[0]||null;
  let priorQuarter=null;
  if(latestQuarter){const priorDate=String(Number(latestQuarter[0].slice(0,4))-1)+latestQuarter[0].slice(4);priorQuarter=qRows.find(r=>r[0]===priorDate)||null;}
@@ -34,10 +36,6 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
   revenueYoy:priorQuarter?yoy(latestQuarter?.[1],priorQuarter[1]):null,
   patYoy:priorQuarter?yoy(latestQuarter?.[2],priorQuarter[2]):null,
   epsYoy:priorQuarter?yoy(latestQuarter?.[3],priorQuarter[3]):null,
-  filed:fundMeta?.filed||null,
-  basis:fundMeta?.basis||null,
-  sourceUrl:fundMeta?.url||null,
-  status:latestQuarter?(priorQuarter?'quarterly XBRL and same-quarter YoY joined':'quarterly XBRL joined; same-quarter YoY comparison unavailable'):'quarterly XBRL unavailable for this symbol',
  };
  const canslimChecks={leader:finite(stock?.rs)&&stock.rs>=80,newHigh:finite(fromHigh)&&fromHigh>=-15,supplyDemand:finite(upDown)&&upDown>=1.3};
  const fundamentalChecks={
@@ -47,21 +45,21 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
   institutionalSponsorship:null,
  };
  const fundamentalAvailable=Object.values(fundamentalChecks).filter(v=>v!==null).length;
- const fundamentalsStatus=latestQuarter?'Partial: quarterly EPS/sales YoY is joined where comparable; annual EPS growth and institutional sponsorship remain unavailable':'unavailable: no dated quarterly XBRL row is joined for this symbol';
+ const fundamentalsStatus=latestQuarter?'partial quarterly XBRL joined':'quarterly XBRL unavailable';
  const listingDate=typeof listingMeta==='string'?listingMeta:listingMeta?.listingDate;
  const validListing=typeof listingDate==='string'&&listingDate.length===10&&listingDate[4]==='-'&&listingDate[7]==='-'&&Number.isFinite(Date.parse(listingDate))&&new Date(Date.parse(listingDate)).toISOString().slice(0,10)===listingDate&&listingDate<=latest;
  const listingAgeDays=validListing?Math.floor((Date.parse(latest+'T00:00:00Z')-Date.parse(listingDate+'T00:00:00Z'))/86400000):null;
- const listing={available:validListing,listingDate:validListing?listingDate:null,ageDays:listingAgeDays,series:validListing?(listingMeta?.series||null):null,isin:validListing?(listingMeta?.isin||null):null,status:validListing?'Verified NSE listing date; not necessarily original IPO or first-exchange listing date':'unavailable: verified NSE listing-date record not present for this symbol'};
+ const listing={available:validListing,listingDate:validListing?listingDate:null,ageDays:listingAgeDays};
  return {symbol,date:latest,name:stock?.name||'',sector:stock?.sector||'',group:stock?.group||'',close,rs:finite(stock?.rs)?stock.rs:null,ret5,ret21,ret63,s20,s50,s150,s200,fromHigh,fromLow,adr20:adr,rvol50:rvol,upDownVolumeRatio:upDown,
  minervini:{pass:Object.values(checks).every(Boolean),score:Math.round(Object.values(checks).filter(Boolean).length/6*100),checks,available:6},
- canslim:{technicalScore:Object.values(canslimChecks).filter(Boolean).length/3*100,checks:canslimChecks,available:3,fundamentalChecks,fundamentalAvailable,fundamentalMissing:Object.entries(fundamentalChecks).filter(([,v])=>v===null).map(([k])=>k),fundamentalScore:fundamentalAvailable?Math.round(Object.values(fundamentalChecks).filter(v=>v===true).length/fundamentalAvailable*100):null,status:fundamentalsStatus},
+ canslim:{technicalScore:Object.values(canslimChecks).filter(Boolean).length/3*100,checks:canslimChecks,available:3,fundamentalChecks,fundamentalAvailable,fundamentalMissingCount:Object.values(fundamentalChecks).filter(v=>v===null).length,fundamentalScore:fundamentalAvailable?Math.round(Object.values(fundamentalChecks).filter(v=>v===true).length/fundamentalAvailable*100):null,status:fundamentalsStatus},
  fundamentals,
  listing,
- ipo:{eligible:false,listingDate:listing.listingDate,ageDays:listing.ageDays,status:listing.available?'NSE listing age is available; original IPO age is not inferred':'unavailable: verified NSE listing-date record is not present'},
+ ipo:{eligible:false},
  setups:{signals:setups,vcpRanges:ranges,nearPivot,qualityScore:Math.round((vcp?40:0)+(tight?25:0)+(nearPivot?20:0)+(finite(stock?.rs)&&stock.rs>=80?15:0))},
  volumeBreakthrough:volumeBreak?{lookback:'252-session history',recentDays:5,volumeMultiple:finite(avgVol)&&avgVol>0?v[n-1]/avgVol:null}:null,
  custom:{aboveSma20:finite(s20)&&close>s20,aboveSma50:finite(s50)&&close>s50,aboveSma200:finite(s200)&&close>s200,near52wHigh:finite(fromHigh)&&fromHigh>=-15,rs70:finite(stock?.rs)&&stock.rs>=70,rs80:finite(stock?.rs)&&stock.rs>=80,volume15:finite(rvol)&&rvol>=1.5},
- dataQuality:{bars:n,rawBars:raw.length,priceDate:bars.at(-1)[0],volumeDate:raw.at(-1)[0],fundamentals:fundamentals.status,listingDate:listing.status}};
+ dataQuality:{bars:n,rawBars:raw.length,priceDate:bars.at(-1)[0],volumeDate:raw.at(-1)[0],fundamentals:latestQuarter?'quarterly_xbrl_joined':'unavailable',listingDate:listing.available?'nse_listing_date_joined':'unavailable'}};
 }
 function build({seriesBySymbol,rawBySymbol,stocks,latest,fundamentalsBySymbol={},fundamentalsMetaBySymbol={},listingDateBySymbol={}}){
  if(!seriesBySymbol||!rawBySymbol||!Array.isArray(stocks)||!latest)throw new TypeError('T1 price histories, raw volume histories, stocks and latest date are required');
