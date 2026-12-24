@@ -13,7 +13,7 @@ class PickerBridgeTests(unittest.TestCase):
     def test_latest_official_eod_rows_and_previous_close_are_written(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = {
-                "ABC": ["2026-12-24", 101.0, 105.0, 99.0, 104.0, 1200],
+                "ABC": ["2026-12-24", 101.0, 105.0, 99.0, 104.0, 1200, 100.25],
                 "XYZ": ["2026-12-24", 50.0, 52.0, 49.0, 51.0, 900],
             }
             for index in range(998):
@@ -29,7 +29,7 @@ class PickerBridgeTests(unittest.TestCase):
             with Path(result["path"]).open(newline="", encoding="utf-8") as fh:
                 parsed = list(csv.DictReader(fh))
             self.assertEqual(parsed[0]["DATE1"], "24-DEC-2026")
-            self.assertEqual(parsed[0]["PREV_CLOSE"], "100.0")
+            self.assertEqual(parsed[0]["PREV_CLOSE"], "100.25", "Official PREV_CLOSE must take precedence over derived prior-session close")
             self.assertEqual(parsed[0]["CLOSE_PRICE"], "104.0")
             self.assertEqual(parsed[0]["TTL_TRD_QNTY"], "1200")
             self.assertNotIn("DELIV_PER", parsed[0], "Official bhavcopy bridge must not claim unavailable delivery data")
