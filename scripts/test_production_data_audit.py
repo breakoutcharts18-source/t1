@@ -42,7 +42,7 @@ class ProductionDataAuditTests(unittest.TestCase):
             "matrix":{"stockCount":10,"mappedCount":10},"historicalUniverse":{"archivedSessionCount":1},
             "coverage":{"archivedUniverseCoveragePct":2.3}})
         self.put("eod/breadth.json", {"latest":"2026-12-22","history":[1,2],"coverage":{"universeCount":10}})
-        self.put("eod/scan.json", {"latest":"2026-12-22","rows":[1,2],"coverage":{"symbolsEvaluated":2,"fundamentalCoverage":1,"fundamentalYoYCoverage":1,"ttmEpsGrowthCoverage":1,"institutionalSponsorshipCoverage":1,"listingDateCoverage":0},"screeners":{"a":[]}})
+        self.put("eod/scan.json", {"latest":"2026-12-22","rows":[1,2],"coverage":{"symbolsEvaluated":2,"fundamentalCoverage":1,"fundamentalYoYCoverage":1,"annualEpsGrowthCoverage":1,"ttmEpsGrowthCoverage":1,"institutionalSponsorshipCoverage":1,"listingDateCoverage":0},"screeners":{"a":[]}})
         self.put("eod/market-health.json", {"latest":"2026-12-22","healthScore":31,"exposurePosture":"Defensive","coverage":{"availableWeight":1}})
         result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
         self.assertEqual(result["schema"],"t1-production-data-quality-v1")
@@ -68,7 +68,7 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["scanner"]["status"],"partial")
         self.assertEqual(result["datasets"]["scanner"]["quarterly_fundamental_coverage"],1)
         self.assertEqual(result["datasets"]["scanner"]["listing_date_coverage"],0)
-        self.assertEqual(result["datasets"]["scanner"]["ttm_eps_growth_coverage"],1)
+        self.assertEqual(result["datasets"]["scanner"]["annual_eps_growth_coverage"],1)\n        self.assertEqual(result["datasets"]["scanner"]["ttm_eps_growth_coverage"],1)
         self.assertEqual(result["datasets"]["scanner"]["institutional_ownership_change_coverage"],1)
         self.assertTrue(any("Verified listing dates" in n for n in result["datasets"]["scanner"]["notes"]))
         self.assertEqual(result["overall_status"],"attention")
