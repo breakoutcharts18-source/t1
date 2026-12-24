@@ -62,6 +62,7 @@ jobs:
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
       - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
+      - run: python3 -m py_compile scripts/build_corporate_action_review.py && python3 scripts/test_build_corporate_action_review.py
       - name: Test Stock Screener company master and release manifest importers
         run: python3 -m unittest discover -s scripts -p 'test_stock_screener_*.py'
       - run: python3 scripts/test_production_data_audit.py && python3 scripts/test_refresh_fii_dii.py && python3 -m py_compile scripts/refresh_fii_dii.py && python3 scripts/test_nse_ingest.py
@@ -410,6 +411,7 @@ jobs:
           node scripts/build_suite_snapshots.mjs index.html _site/eod-input.json _site/eod
           rm -f _site/eod/nse-security-master.json
           node scripts/suite_snapshot_audit.cjs _site/eod
+          python3 scripts/build_corporate_action_review.py --input _site/eod-input.json --output _review/corporate-action-review.json
           test -s _site/eod/radar.json
           test -s _site/eod/groups.json
           node -e "const p=JSON.parse(require('fs').readFileSync('_site/eod/groups.json')); if(p.formulaRevision!=='t1-groups-balanced-rs-r2'||p.latest!==JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest||!p.coverage?.exactSessionHistoricalRs) process.exit(1); console.log('Validated Groups snapshot',p.latest,p.coverage)"
@@ -421,6 +423,13 @@ jobs:
           test -s _site/eod/swinglab.json
           test -s _site/eod/smarttape.json
           rm -f _site/eod-raw-input.json _site/eod-input.json
+      - name: Upload unresolved corporate-action evidence queue (outside Pages)
+        uses: actions/upload-artifact@v4
+        with:
+          name: corporate-action-review
+          path: _review/corporate-action-review.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Activate server sync only after validated EOD publication is built
         run: |
           test -s _site/eod/radar.json
