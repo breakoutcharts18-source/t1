@@ -58,7 +58,7 @@ def read_csv(raw, expected_date, include_previous_close=False):
     return result
 
 
-def write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_dir, official_url, source):
+def write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_dir, official_url, source, source_commit=None):
     """Write the validated latest EQ report in the exact schema consumed by ALPHA."""
     picker_market_dir = pathlib.Path(picker_market_dir)
     picker_bhav = picker_market_dir / "bhav"
@@ -80,7 +80,7 @@ def write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_
         coverage = sum(1 for _ in fh) - 1
     if coverage < MIN_SYMBOLS:
         raise ValueError("Official EOD picker bridge has insufficient prior-close coverage: " + str(coverage))
-    marker = {"latest_session":latest,"official_refresh":bool(official_url),"source":source,"official_url":official_url,"previous_close_basis":"previous available NSE cash-market session close"}
+    marker = {"latest_session":latest,"official_refresh":False,"source":source,"source_type":"github_published_snapshot","source_commit":source_commit,"official_url":None,"previous_close_basis":"previous available NSE cash-market session close"}
     (picker_meta / "t1-latest-eod-provenance.json").write_text(json.dumps(marker, separators=(",", ":")), encoding="utf-8")
     return {"path": str(picker_csv), "rows": coverage, "latest_session": latest}
 
