@@ -27,14 +27,22 @@ assert.ok(withDeepFund.fundamentals.ttmEpsGrowth>100);
 assert.equal(withDeepFund.canslim.fundamentalChecks.ttmEpsGrowth,true,'Eight filed quarters enable a four-quarter TTM EPS growth proxy');
 assert.equal(withDeepFund.ownership.fiiDiiChangePp,2);
 assert.equal(withDeepFund.canslim.fundamentalChecks.institutionalSponsorship,true);
+const annualEpsRecord={year:2025,priorYear:2024,eps:14,priorEps:10,growthPct:40,basis:'consolidated'};
+const withAnnualEps=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},ownershipRows,annualEpsRecord);
+assert.equal(withAnnualEps.fundamentals.annualEpsGrowth,40);
+assert.equal(withAnnualEps.fundamentals.annualEpsYear,2025);
+assert.equal(withAnnualEps.canslim.fundamentalChecks.annualEpsGrowth,true);
+const futureAnnualEps=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},ownershipRows,{...annualEpsRecord,year:2026,priorYear:2025});
+assert.equal(futureAnnualEps.fundamentals.annualEpsGrowth,null,'Annual EPS periods after the scan financial year must be excluded');
+
 const futureOwnership=ownershipRows.map(r=>r.slice());futureOwnership[0][8]='2025-10-10';
 const futureOwnershipRow=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},futureOwnership);
 assert.equal(futureOwnershipRow.ownership.latestQuarter,'2025-03-31','Ownership filings after the scan date must be excluded');
-const deepJoined=S.build({seriesBySymbol:{TEST:p},rawBySymbol:{TEST:raw},stocks:[stock],latest:dates.at(-1),fundamentalsBySymbol:{TEST:eightQuarters},fundamentalsMetaBySymbol:{TEST:{filed:'2025-08-10'}},ownershipBySymbol:{TEST:ownershipRows}});
-assert.equal(deepJoined.coverage.ttmEpsGrowthCoverage,1);
+const deepJoined=S.build({seriesBySymbol:{TEST:p},rawBySymbol:{TEST:raw},stocks:[stock],latest:dates.at(-1),fundamentalsBySymbol:{TEST:eightQuarters},fundamentalsMetaBySymbol:{TEST:{filed:'2025-08-10'}},ownershipBySymbol:{TEST:ownershipRows},annualEpsBySymbol:{TEST:annualEpsRecord}});
+assert.equal(deepJoined.coverage.annualEpsGrowthCoverage,1);\nassert.equal(deepJoined.coverage.ttmEpsGrowthCoverage,1);
 assert.equal(deepJoined.coverage.institutionalSponsorshipCoverage,1);
 const deepCompact=S.compactRow(deepJoined.rows[0]);
-assert.equal(deepCompact.fundamentals.ttmEpsGrowth,withDeepFund.fundamentals.ttmEpsGrowth);
+assert.equal(deepCompact.fundamentals.annualEpsGrowth,40);\nassert.equal(deepCompact.fundamentals.ttmEpsGrowth,withDeepFund.fundamentals.ttmEpsGrowth);
 assert.equal(deepCompact.ownership.fiiDiiChangePp,2);
 
 const listingMeta={listingDate:'2025-01-01',series:'EQ',isin:'INE144J01027'};
