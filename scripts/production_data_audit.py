@@ -282,6 +282,38 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["eod_radar"] = dataset("unavailable", notes=["eod/radar.json missing or invalid."])
         items["corporate_actions"] = dataset("unavailable", notes=["Corporate-action adjustment metadata missing."])
 
+    study = read_json(data / "forward.json")
+    if study:
+        gaps = study.get("sourceGaps") or []
+        study_notes = []
+        if gaps:
+            study_notes.append("One or more special sessions are absent from the GitHub EOD mirror; affected symbol histories are segmented and no direct data is fetched.")
+        items["historical_study"] = dataset(
+            "partial" if gaps else "healthy", latest=study.get("end"),
+            sessions=study.get("sessions"), source_gaps=gaps, notes=study_notes)
+    else:
+        items["historical_study"] = dataset("unavailable", notes=["Dated forward study report missing or invalid."])
+
+    performance = read_json(data / "performance.json")
+    if performance:
+        gaps = performance.get("sourceGaps") or []
+        benchmark = performance.get("benchmarkSource") or {}
+        performance_notes = []
+        if gaps:
+            performance_notes.append("Special-session source gaps are segmented; returns are not bridged across missing dates.")
+        if benchmark.get("license") and "Non-Commercial" in benchmark.get("license", ""):
+            performance_notes.append("Benchmark source is licensed for non-commercial research/personal use; only aggregate results are published.")
+        items["historical_performance"] = dataset(
+            "partial" if gaps or benchmark.get("license") else "healthy",
+            latest=performance.get("end"), inputs=performance.get("inputs"),
+            benchmark_repository=benchmark.get("repository"),
+            benchmark_commit=benchmark.get("commit"),
+            benchmark_license=benchmark.get("license"),
+            raw_benchmark_series_published=benchmark.get("rawSeriesPublished", False),
+            source_gaps=gaps, notes=performance_notes)
+    else:
+        items["historical_performance"] = dataset("unavailable", notes=["Historical performance report missing or invalid."])
+
     if groups:
         hist = groups.get("historicalUniverse") or {}
         cov = groups.get("coverage") or {}
