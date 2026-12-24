@@ -42,7 +42,6 @@ module.exports=function loadPrices(marketRepo,through,live=false,digests={},dept
       grouped.get(symbol).push(row);
     }
     const rows=new Map(),episodes=[],segments=[],causes={};
-module.exports.sourceBehind=sourceBehind;
     let resets=0,seen=0;
     const stop=y=>{if(y&&y.bars.length>=50)segments.push(y)};
     const finish=x=>{if(x&&x.bars.length>=50)episodes.push(x)};
@@ -79,3 +78,4 @@ module.exports.sourceBehind=sourceBehind;
     for(const file of [tmp,metaPath])try{fs.unlinkSync(file)}catch{}
   }
 };
+module.exports.sourceBehind=sourceBehind;
