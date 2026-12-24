@@ -82,7 +82,12 @@ function report(repo,old,health,now,revision){
   const expected=Swing.expected(now);
   const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{},550);
   const end=files.at(-1).d;
-  assert(!old||end>=old.end,'Older market data');
+  if(old&&end<old.end){
+    const reason='GitHub-published EOD archive ends at '+end+
+      ', before the last verified study '+old.end+'; retaining the published study without rolling it back.';
+    console.warn(reason);
+    return {...old,retained:true,retainedReason:reason};
+  }
   assert.equal(files.length,405);
   const study=studyTape(segments,end,false),picks=[];
   const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
