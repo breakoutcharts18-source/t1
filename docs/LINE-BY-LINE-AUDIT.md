@@ -112,16 +112,14 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The manifest's corporate-action `received` field was null because the radar omitted received/unique event counters. Follow-up PR #34 adds those counters and preserves per-symbol exclusions in the browser adapter.
 - The live website could not be loaded by the available web viewer; checks above are against the exact successful Pages artifact, not a real-browser interaction session.
 
-## Current remaining production work
+## Current remaining production work (after the 2026-12-24 integration)
 
-1. Complete and merge PR #34 after CI verifies that the browser adapter cannot override unresolved corporate-action exclusions and that received/unique counters are published.
-2. Wire the published Groups Matrix snapshot into the v2 Groups UI, and expose a clear route from the root page to v2 (or make an explicit product decision about the default route).
-3. Join validated fundamentals and listing-date coverage into the scanner; currently both coverage counts are zero.
-4. Build a point-in-time constituent archive over a meaningful history window before making survivorship-safe historical claims.
-5. Configure and validate grounded AI concall synthesis; until then label AI as not configured and do not imply automatic AI summaries are running.
-6. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
-7. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible.
-8. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
+1. Verify and merge PR #35 only after its latest CI run passes; then verify the production Pages deployment and data manifest.
+2. Build a point-in-time constituent archive over a meaningful history window before making survivorship-safe historical claims. The current archive still has only 2 sessions.
+3. Complete annual EPS growth and institutional-sponsorship coverage in the scanner. Quarterly XBRL checks and official NSE listing-age data are being integrated, but these do not supply those missing CANSLIM inputs.
+4. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
+5. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible.
+6. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
 
 ## Follow-up production integration — 2026-12-24
 
