@@ -46,7 +46,10 @@ const chartQuote = chartContext.parseLiveQuote({
   } }] },
 }, 'SONACOMS.NS');
 assert.equal(chartQuote.price, 984.2);
+const chartAlias = chartContext.parseLiveQuote({ symbol: 'SONACOMS', price: 984.2 }, 'SONACOMS.NS');
+assert.equal(chartAlias.price, 984.2, 'Provider symbols without the exchange suffix are accepted safely');
 assert.ok(chartView.includes('id="chLiveQuote"'), 'Chart header must show the separate live quote');
+assert.ok(chartView.includes('symbol-meta">EOD close</span>'), 'Historical price must be labelled as EOD close');
 assert.ok(chartView.includes('EOD as of'), 'Chart header must retain the EOD reference date');
 assert.ok(chartView.includes('EOD close, indicators, RS and scanner signals are unchanged'),
   'Live quotes must not rewrite EOD analytics');
