@@ -70,6 +70,8 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["institutional_flows"]["source_latest_date"],"2026-12-23")
         self.assertTrue(any("retained from T1" in n for n in result["datasets"]["institutional_flows"]["notes"]))
         self.assertEqual(result["datasets"]["institutional_flows"]["fii_net_cr"],-999.5)
+        self.assertEqual(result["datasets"]["eod_radar"]["status"],"partial")
+        self.assertEqual(result["datasets"]["eod_radar"]["source_terms_status"],"not_assessed")
         self.assertEqual(result["datasets"]["corporate_actions"]["unresolved"],2)
         self.assertEqual(result["datasets"]["point_in_time_universe"]["status"],"partial")
         self.assertEqual(result["datasets"]["breadth"]["sessions"],2)
