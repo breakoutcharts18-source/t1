@@ -54,6 +54,7 @@ class PublishedSourceTests(unittest.TestCase):
         self.assertNotIn("execFileSync", prices)
         self.assertIn("unpublishedSpecialBridge", prices)
         self.assertIn("2026-02-01", prices)
+        self.assertIn("2025-02-01", prices)
         self.assertIn("sourceGaps", prices)
         build = Path("validation/build.cjs").read_text(encoding="utf-8")
         self.assertIn("_sources/nifty500-benchmark/data/INDICES/NIFTY_500.parquet", build)
