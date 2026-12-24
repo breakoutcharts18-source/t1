@@ -18,6 +18,7 @@ assert.ok(view.includes("id: 'fiiDiiChangePp'"), 'Screener must expose FII+DII o
 assert.ok(view.includes('minAnnualEpsGrowth'), 'Annual EPS growth must be filterable');
 assert.ok(view.includes('minInstOwnershipChange'), 'FII+DII ownership change must be filterable');
 assert.ok(view.includes('annualEpsBasis'), 'Annual EPS accounting basis must be retained');
+assert.ok(view.includes('annualEpsSourceUrl') && view.includes('Source ↗'), 'Per-symbol annual EPS provenance must be clickable');
 assert.ok(view.includes('Annual EPS growth'), 'Screener must disclose annual EPS coverage');
 assert.ok(view.includes('CC BY 4.0 extracts'), 'Screener must identify the annual EPS source licence');
 console.log('v2 Screener live XBRL and EOD scan integration checks passed.');
