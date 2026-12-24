@@ -18,6 +18,7 @@ function write(file,data){
   fs.writeFileSync(file+'.tmp',JSON.stringify(data));
   fs.renameSync(file+'.tmp',file);
 }
+function sourceBehind(previousEnd,availableEnd){return !!previousEnd&&availableEnd<previousEnd;}
 function validate(report){
   assert(report?.schema===1&&report.rule===R.ruleID(),'Changed rule version. Preserve prior trial.');
   assert(/^20\d\d-\d\d-\d\d$/.test(report.end)&&report.history&&report.forward);
@@ -82,7 +83,7 @@ function report(repo,old,health,now,revision){
   const expected=Swing.expected(now);
   const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{},550);
   const end=files.at(-1).d;
-  if(old&&end<old.end){
+  if(sourceBehind(old?.end,end)){
     const reason='GitHub-published EOD archive ends at '+end+
       ', before the last verified study '+old.end+'; retaining the published study without rolling it back.';
     console.warn(reason);
@@ -140,4 +141,4 @@ async function build(){
   if(!dry){write(cache,next);write(dest,next)}
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={choose,validate,published};
+module.exports={choose,validate,published,sourceBehind};
