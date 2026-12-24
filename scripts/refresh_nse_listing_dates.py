@@ -23,9 +23,19 @@ URLS = (
     "https://archives.nseindia.com/content/equities/EQUITY_L.csv",
 )
 ALLOWED_HOSTS = {"nsearchives.nseindia.com", "archives.nseindia.com", "www.nseindia.com"}
+PRIME_URLS = ("https://nsewebsite-staging.nseindia.com", "https://www.nseindia.com/")
+PRIME_HOSTS = {"nsewebsite-staging.nseindia.com", "www.nseindia.com"}
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
     "Accept": "text/csv,text/plain,application/octet-stream,*/*",
+    "Accept-Language": "en-US,en;q=0.9,hi;q=0.8",
+    "Connection": "keep-alive",
+    "Cache-Control": "max-age=0",
+    "DNT": "1",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-User": "?1",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-Mode": "navigate",
     "Referer": "https://www.nseindia.com/",
 }
 SYMBOL_RE = re.compile(r"^[A-Z0-9&_.-]{1,40}$")
@@ -133,15 +143,18 @@ def parse_listing_master(raw: bytes, *, as_of: date | None = None) -> dict:
 def download_listing_master(session: requests.Session | None = None) -> tuple[bytes, str]:
     s = session or requests.Session()
     s.headers.update(HEADERS)
-    # Best-effort cookie priming only. Do not route this landing-page request
-    # through the archive-file allowlist or follow redirects; a blocked/redirected
-    # landing page must never prevent direct attempts to the allow-listed CSV hosts.
-    try:
-        prime = s.get("https://www.nseindia.com/all-reports", timeout=20, allow_redirects=False)
-        if not safe_url(prime.url):
-            raise ValueError("NSE session-prime response URL is not allow-listed")
-    except (requests.RequestException, ValueError):
-        pass
+    # NSE's own nselib equity_list() primes cookies from the staging host before
+    # requesting EQUITY_L.csv. Mirror that established flow, then try the public
+    # homepage as a secondary origin. Prime failures never block archive attempts.
+    for prime_url in PRIME_URLS:
+        try:
+            prime = s.get(prime_url, timeout=20, allow_redirects=True)
+            if urlsplit(prime.url).hostname not in PRIME_HOSTS:
+                raise ValueError("NSE session-prime response host is not allow-listed")
+            if prime.status_code < 400:
+                break
+        except (requests.RequestException, ValueError):
+            continue
     errors = []
     for url in URLS:
         try:
