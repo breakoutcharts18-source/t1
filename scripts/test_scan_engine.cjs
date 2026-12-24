@@ -30,7 +30,8 @@ assert.equal(withDeepFund.canslim.fundamentalChecks.institutionalSponsorship,tru
 const annualEpsRecord={year:2025,priorYear:2024,eps:14,priorEps:10,growthPct:40,basis:'consolidated',sourceUrl:'https://github.com/PhdSatyam/Phddata/blob/pinned/data/f/TEST.json'};
 const withAnnualEps=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},ownershipRows,annualEpsRecord);
 assert.equal(withAnnualEps.fundamentals.annualEpsGrowth,40);
-assert.equal(withAnnualEps.fundamentals.annualEpsYear,2025);\nassert.ok(withAnnualEps.fundamentals.annualEpsSourceUrl.includes('PhdSatyam/Phddata'));
+assert.equal(withAnnualEps.fundamentals.annualEpsYear,2025);
+assert.ok(withAnnualEps.fundamentals.annualEpsSourceUrl.includes('PhdSatyam/Phddata'));
 assert.equal(withAnnualEps.canslim.fundamentalChecks.annualEpsGrowth,true);
 const futureAnnualEps=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},ownershipRows,{...annualEpsRecord,year:2026,priorYear:2025});
 assert.equal(futureAnnualEps.fundamentals.annualEpsGrowth,null,'Annual EPS periods after the scan financial year must be excluded');
