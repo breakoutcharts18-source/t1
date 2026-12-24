@@ -21,7 +21,7 @@ function stateAt(archive){
   return state;
 }
 function append(current,date,previous,oldState,source){
-  if(!previous)return {schema:'t1-nse-isin-universe-history-v1',market:'NSE',identityKey:'ISIN',source:'NSE CM MII security master',universeScope:source?.displayName||'NSE CM MII security master as published',firstDate:date,latest:date,baseSource:source||null,latest:date,base:current,sessions:[],coverage:{sessions:1,latestSecurities:current.length}};
+  if(!previous)return {schema:'t1-nse-isin-universe-history-v1',market:'NSE',identityKey:'ISIN',source:'NSE CM MII security master',universeScope:source?.displayName||'NSE CM MII security master as published',firstDate:date,latest:date,baseSource:source||null,base:current,sessions:[],coverage:{sessions:1,latestSecurities:current.length}};
   const now=new Map(current.map(x=>[x.isin,x]));
   const added=current.filter(x=>!oldState.has(x.isin));
   const removed=[...oldState.keys()].filter(k=>!now.has(k)).sort();
