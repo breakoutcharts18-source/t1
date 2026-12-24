@@ -112,14 +112,13 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - The manifest's corporate-action `received` field was null because the radar omitted received/unique event counters. Follow-up PR #34 adds those counters and preserves per-symbol exclusions in the browser adapter.
 - The live website could not be loaded by the available web viewer; checks above are against the exact successful Pages artifact, not a real-browser interaction session.
 
-## Current remaining production work (after the 2026-12-24 integration)
+## Current remaining production work (after Pages run #749)
 
-1. Verify and merge PR #35 only after its latest CI run passes; then verify the production Pages deployment and data manifest.
-2. Build a point-in-time constituent archive over a meaningful history window before making survivorship-safe historical claims. The current archive still has only 2 sessions.
-3. Complete annual EPS growth and institutional-sponsorship coverage in the scanner. Quarterly XBRL checks and official NSE listing-age data are being integrated, but these do not supply those missing CANSLIM inputs.
-4. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
-5. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible.
-6. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
+1. Build a longer point-in-time constituent archive before making survivorship-safe historical claims. The current archive still has only 2 sessions.
+2. Complete annual EPS growth and institutional-sponsorship coverage in the scanner. Quarterly XBRL checks are joined where the filed-date as-of check passes, but these inputs remain unavailable.
+3. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
+4. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible. NSE EQUITY_L.csv listing dates are published with `termsStatus=not_assessed`.
+5. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
 
 ## Follow-up production integration — 2026-12-24
 
@@ -161,5 +160,17 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 
 - Production deployment #733 successfully built the NSE-backed radar (2026-12-23, 1,853 EOD symbols), 2-session point-in-time universe archive, Groups snapshot, Breadth and Market Health.
 - The same run stopped at the explicit 4 MB `scan.json` size assertion after adding quarterly XBRL and official NSE listing-date coverage. No oversized or truncated scan file was published.
-- Follow-up branch `fix/compact-india-scan-snapshot` adds a compact serialization projection that retains symbol/date, technical signals, quarterly XBRL YoY values and filing metadata, NSE listing date/age, and price/volume date integrity fields while removing redundant per-row explanatory strings and duplicate source URLs.
-- A synthetic 1,853-symbol regression test enforces the 4 MB limit and checks that XBRL/listing coverage survives compaction. Full production CI and deployment remain required before declaring this fix live.
+- The compact serialization projection is merged to main and deployed in Pages run #749. It retains technical signals, quarterly XBRL YoY values, NSE listing date/age and price/volume date integrity while removing redundant per-row explanatory strings and duplicate source URLs.
+- The synthetic 1,853-symbol regression test enforces the 4 MB limit and checks that XBRL/listing coverage survives compaction. The exact production artifact is 2,247,799 bytes for `eod/scan.json`; the size gate passed.
+
+## Production artifact verification — Pages run #749 (2026-12-24)
+
+- GitHub Actions run #749 completed successfully: all 40 test steps passed, the deploy job completed successfully, and the final Pages artifact was published from commit `9cec26353f342d1906645097532b442fddd54f03`.
+- The exact artifact was downloaded and inspected. `index.html` contains the visible “Open v2 Terminal” link after all generated-page mutations; `v2.html` and the updated Groups Matrix view are included.
+- `eod/groups.json` is dated 2026-12-23 and contains 1,541 Matrix stocks, all 1,541 mapped.
+- `eod/scan.json` is 2,247,799 bytes (below the 4 MB gate), evaluates 1,853 symbols, and reports quarterly XBRL coverage 1,598, YoY-comparable coverage 1,514, and verified NSE listing-date coverage 1,609.
+- `data/listing-dates.json` contains 2,630 NSE securities, as of 2026-12-24. The feed is from NSE India `EQUITY_L.csv`; `DATE OF LISTING` is NSE listing date, not necessarily original IPO date or first listing on another exchange. Redistribution terms remain `not_assessed`.
+- Data Health reports overall `attention`, with scanner, NSE listing dates and corporate actions partial. Corporate-action status remains 1,691 applied events, 659 unresolved events and 66 excluded symbols. No unresolved adjustment factor is guessed.
+- The scanner excludes quarterly filings whose filed date is after its as-of date, preventing future-filing look-ahead. Annual EPS growth and institutional sponsorship remain unavailable; no full CANSLIM claim is made.
+- Concall summaries are external published links only. T1 does not generate AI summaries or copy third-party Markdown; provider/model claims and redistribution rights remain visibly unverified.
+- The live website itself could not be opened by the available web viewer. These checks are against the exact successful Pages artifact and successful deployment workflow, not a live browser interaction session.
