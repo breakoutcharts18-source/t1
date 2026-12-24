@@ -19,7 +19,6 @@ class SymbolHistoryImportTests(unittest.TestCase):
         self.assertNotIn("terminal_salvage_rate",p["securities"][0])
     def test_rejects_entire_chain_when_event_predates_nse_listing(self):
         rows=[event("INE000A01011","OLD","MID","1999-01-01"),event("INE000A01011","MID","NEW","2015-01-01")]
-        p=self.build(rows,[master("INE000A01011",listing="2000-01-01")])
         with self.assertRaisesRegex(ValueError,"No validated"):
             self.build(rows,[master("INE000A01011",listing="2000-01-01")])
     def test_ignores_delisting_master_rows_without_verified_listing_date(self):
@@ -29,8 +28,8 @@ class SymbolHistoryImportTests(unittest.TestCase):
             self.build(rows,[m])
     def test_rejects_chain_discontinuity(self):
         rows=[event("INE000A01011","OLD","MID","2010-01-01"),event("INE000A01011","WRONG","NEW","2015-01-01")]
-        p=build_payload(rows,[master("INE000A01011")],commit="a"*40,as_of_date="2026-12-20",symbol_history_sha256="b"*64,security_master_sha256="c"*64)
-        self.assertEqual(p["coverage"]["excludedIsinChains"],1)
+        with self.assertRaisesRegex(ValueError,"No validated"):
+            build_payload(rows,[master("INE000A01011")],commit="a"*40,as_of_date="2026-12-20",symbol_history_sha256="b"*64,security_master_sha256="c"*64)
     def test_rejects_final_symbol_mismatch(self):
         rows=[event("INE000A01011","OLD","NOTNEW","2010-01-01")]
         p=build_payload(rows,[master("INE000A01011")],commit="a"*40,as_of_date="2026-12-20",symbol_history_sha256="b"*64,security_master_sha256="c"*64)
