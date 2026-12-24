@@ -11,25 +11,10 @@ import math
 import re
 from pathlib import Path
 import sys
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
-import http.cookiejar
 
-HOME = "https://www.nseindia.com/"
-API = "https://www.nseindia.com/api/corporates-corporateActions"
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
-ALLOWED_NSE_HOSTS = {"www.nseindia.com", "nseindia.com"}
-
-
-def _safe_nse_api_url(url):
-    try:
-        p = urllib.parse.urlparse(url)
-        return (p.scheme == "https" and p.hostname in ALLOWED_NSE_HOSTS
-                and not p.username and not p.password and not p.port and not p.fragment)
-    except (TypeError, ValueError):
-        return False
+SOURCE_NAME = "EkDost NSE GitHub mirror"
+SOURCE_SCOPE = ["bonus", "split", "consolidation"]
+SOURCE_EXCLUDED = ["cash_dividend", "rights", "demerger", "merger", "buyback"]
 BONUS = re.compile(r"bonus\s*(?:issue\s*)?(\d+)\s*:\s*(\d+)", re.I)
 SPLIT_FV = re.compile(r"face\s*value\s*split.*?from\s*(?:rs\.?|re\.?)?\s*(\d+(?:\.\d+)?).*?to\s*(?:rs\.?|re\.?)?\s*(\d+(?:\.\d+)?)", re.I)
 SPLIT_RATIO = re.compile(r"sub[\s-]*division.*?(\d+)\s*(?:for|:|/)\s*(\d+)", re.I)
@@ -62,53 +47,44 @@ def parse_date(value):
         except ValueError: pass
     return None
 
-def fetch_actions(start, end):
-    jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    def get(url, accept):
-        if not _safe_nse_api_url(url):
-            raise ValueError("NSE corporate-actions URL is not allow-listed")
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept, "Referer": HOME})
-        with opener.open(req, timeout=25) as response:
-            if not _safe_nse_api_url(response.geturl()):
-                raise ValueError("NSE corporate-actions response redirected outside approved hosts")
-            raw = response.read(20_000_001)
-        if len(raw) > 20_000_000:
-            raise ValueError("NSE corporate-action response too large")
-        return raw
-    get(HOME, "text/html,application/xhtml+xml")
+def load_published_actions(path, source_commit):
+    """Read the upstream-published, prebuilt corporate-action catalogue; never call NSE endpoints."""
+    if not re.fullmatch(r"[0-9a-f]{40}", str(source_commit or "")):
+        raise ValueError("A pinned GitHub source commit is required for corporate actions")
     records = []
-    cursor = dt.date.fromisoformat(start)
-    last = dt.date.fromisoformat(end)
-    while cursor <= last:
-        chunk_end = min(cursor + dt.timedelta(days=29), last)
-        params = urllib.parse.urlencode({"index":"equities","from_date":cursor.strftime("%d-%m-%Y"),"to_date":chunk_end.strftime("%d-%m-%Y")})
-        raw = get(API + "?" + params, "application/json, text/plain, */*")
-        if len(raw) > 20_000_000: raise ValueError("NSE corporate-action response too large")
-        batch = json.loads(raw.decode("utf-8-sig"))
-        if not isinstance(batch, list): raise ValueError("Unexpected NSE corporate-action response shape")
-        records.extend(x for x in batch if isinstance(x, dict))
-        cursor = chunk_end + dt.timedelta(days=1)
-        time.sleep(.4)
-    return records
+    with open(path, newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        required = {"symbol", "exdate", "subject", "series"}
+        if not reader.fieldnames or not required.issubset({x.strip().lower() for x in reader.fieldnames}):
+            raise ValueError("Published corporate-action CSV has an unexpected schema")
+        for row in reader:
+            normalized = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
+            symbol = str(normalized.get("symbol") or "").strip().upper()
+            series = str(normalized.get("series") or "").strip().upper()
+            ex_date = parse_date(normalized.get("exdate"))
+            subject = str(normalized.get("subject") or "").strip()
+            if not symbol or not re.fullmatch(r"[A-Z0-9&_.-]{1,40}", symbol):
+                continue
+            if series not in {"EQ", "BE"} or not ex_date or not subject:
+                continue
+            records.append({
+                "symbol": symbol, "exdate": ex_date, "subject": subject,
+                "source": SOURCE_NAME, "source_commit": source_commit,
+            })
+    if not records:
+        raise ValueError("Published corporate-action CSV contains no usable EQ/BE records")
+    dates = [x["exdate"] for x in records]
+    coverage = {
+        "complete": False,
+        "scope": SOURCE_SCOPE,
+        "excluded_types": SOURCE_EXCLUDED,
+        "first_date": min(dates),
+        "last_date": max(dates),
+        "records": len(records),
+        "note": "Upstream catalogue publishes split, bonus and consolidation events; it does not claim complete cash-dividend, rights, demerger, merger or buyback coverage.",
+    }
+    return records, {"source": SOURCE_NAME, "source_commit": source_commit, "coverage": coverage}
 
-def fetch_actions_via_nselib(start, end):
-    """Fallback adapter using nselib's public NSE corporate-actions client (matches refresh_deals.py)."""
-    from nselib import capital_market
-    records = []
-    cursor = dt.date.fromisoformat(start)
-    last = dt.date.fromisoformat(end)
-    while cursor <= last:
-        chunk_end = min(cursor + dt.timedelta(days=29), last)
-        frame = capital_market.corporate_actions_for_equity(
-            from_date=cursor.strftime("%d-%m-%Y"),
-            to_date=chunk_end.strftime("%d-%m-%Y"),
-        )
-        if frame is not None and hasattr(frame, "to_dict") and not getattr(frame, "empty", False):
-            records.extend(x for x in frame.to_dict(orient="records") if isinstance(x, dict))
-        cursor = chunk_end + dt.timedelta(days=1)
-        time.sleep(.4)
-    return records
 
 def classify(record):
     subject = str(record.get("subject") or record.get("SUBJECT") or "").strip()
@@ -137,9 +113,9 @@ def classify(record):
         if amount and amount > 0: kind, factor = "dividend", amount
     elif re.search(r"rights|demerger|spin.?off|merger|buy.?back|capital reduction|redemption", subject, re.I):
         kind = "complex_unadjusted"
-    return {"symbol":symbol,"ex_date":exdate,"subject":subject,"kind":kind,"factor":factor,"source":"NSE corporate-actions API"}
+    return {"symbol":symbol,"ex_date":exdate,"subject":subject,"kind":kind,"factor":factor,"source":str(record.get("source") or SOURCE_NAME)}
 
-def adjust(payload, records):
+def adjust(payload, records, source_info=None):
     raw_data = payload.get("data")
     if not isinstance(raw_data, dict) or not raw_data:
         raise ValueError("canonical EOD data missing")
@@ -250,6 +226,7 @@ def adjust(payload, records):
         str(event.get("ex_date") or ""), str(event.get("symbol") or ""),
         str(event.get("kind") or ""), str(event.get("subject") or ""),
     ))
+    source_info = source_info or {"source": SOURCE_NAME, "source_commit": None, "coverage": None}
     result = dict(payload)
     result["raw_data"] = raw_data
     result["data"] = adjusted
@@ -260,7 +237,9 @@ def adjust(payload, records):
                                    "raw_unadjusted" if unresolved else "no_applicable_actions")
     result["adjustment_provenance"] = {
         "method": "backward-adjusted OHLCV for validated events only; unresolved events remain unadjusted and raw bars are preserved in raw_data",
-        "source": "NSE corporate-actions API",
+        "source": source_info.get("source", SOURCE_NAME),
+        "source_commit": source_info.get("source_commit"),
+        "source_coverage": source_info.get("coverage"),
         "events_received": len(records),
         "events_unique": len(unique_events),
         "duplicate_conflicts": len(duplicate_conflicts),
@@ -291,8 +270,9 @@ def unresolved_diagnostics(events):
     return {"summary": summary, "samples": samples}
 
 def main():
-    if len(sys.argv) != 3: raise SystemExit("Usage: adjust_eod.py <canonical-eod.json> <output.json>")
-    source, target = sys.argv[1:]
+    if len(sys.argv) != 5:
+        raise SystemExit("Usage: adjust_eod.py <canonical-eod.json> <output.json> <published-corpactions.csv> <source-commit-sha>")
+    source, target, actions_csv, source_commit = sys.argv[1:]
     with open(source, encoding="utf-8") as handle:
         payload = json.load(handle)
     if payload.get("adjusted") is True:
@@ -300,28 +280,20 @@ def main():
     rows = [r for bars in payload.get("data", {}).values() for r in bars]
     if not rows:
         raise ValueError("Input EOD file has no price rows")
-    start = min(r[0] for r in rows)
-    end = max(r[0] for r in rows)
-    transport = "direct"
-    try:
-        actions = fetch_actions(start, end)
-    except Exception as exc:
-        print(f"Direct NSE corporate-actions fetch unavailable ({type(exc).__name__}); falling back to nselib.")
-        actions = fetch_actions_via_nselib(start, end)
-        transport = "nselib"
-    # An empty, successfully fetched action set is a valid no-applicable-actions state.
-    result = adjust(payload, actions)
-    result["adjustment_provenance"]["transport"] = transport
+    actions, source_info = load_published_actions(actions_csv, source_commit)
+    result = adjust(payload, actions, source_info)
+    result["adjustment_provenance"]["transport"] = "github_published_snapshot"
     target_path = Path(target)
     target_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = target_path.with_suffix(target_path.suffix + ".tmp")
     with temporary.open("w", encoding="utf-8") as handle:
         json.dump(result, handle, separators=(",", ":"))
     temporary.replace(target_path)
-    print("Corporate actions:", result["adjustment_provenance"]["events_received"], "received;",
+    print("Corporate actions:", result["adjustment_provenance"]["events_received"], "published;",
           result["adjustment_provenance"]["events_applied"], "applied;",
           len(result["adjustment_provenance"]["unresolved_events"]), "unresolved;",
-          "transport=" + transport)
+          "source_commit=" + source_commit)
+    print("Corporate-action source coverage:", json.dumps(source_info["coverage"], ensure_ascii=False, sort_keys=True))
     diagnostics = unresolved_diagnostics(result["adjustment_provenance"]["unresolved_events"])
     print("Corporate-action unresolved breakdown:", json.dumps(diagnostics["summary"], ensure_ascii=False, sort_keys=True))
     print("Corporate-action unresolved samples:", json.dumps(diagnostics["samples"], ensure_ascii=False, sort_keys=True))
