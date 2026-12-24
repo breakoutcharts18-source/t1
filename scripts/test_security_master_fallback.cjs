@@ -19,9 +19,10 @@ assert.equal(age('bad-date', '2026-12-23'), Infinity);
 assert.ok(source.includes("securityMasterStatus = securityMasterAgeDays === 0 ? 'current' : 'previous_session_fallback'"));
 assert.ok(source.includes('securityMasterWarning'), 'Fallback freshness warning must be published');
 const workflow = fs.readFileSync('.github/workflows/nse-pages.yml', 'utf8');
-assert.ok(workflow.includes('PREVIOUS_SESSION='), 'Workflow must locate the preceding exchange session');
-assert.ok(workflow.includes('--expected-date "$PREVIOUS_SESSION"'), 'Workflow must try the prior session master');
-assert.ok(workflow.includes('Its true source date is retained'), 'Workflow must not relabel the prior master as current');
+assert.ok(workflow.includes('import_published_security_master.py'), 'Workflow must use the pinned GitHub security master');
+assert.ok(workflow.includes('--commit b0dc670a401aaa9469015a7a896a4de7b44b4b4c'), 'Workflow must pin the MIT source revision');
+assert.ok(workflow.includes('--as-of-date 2026-12-20'), 'Workflow must retain the true source date');
+assert.ok(workflow.includes('SECURITY_MASTER_AGE') && workflow.includes('-gt 345600'), 'Workflow must reject security masters older than four days');
 assert.ok(workflow.includes('refusing to reset the historical archive'),
   'Missing prior PIT history must fail closed rather than reset the archive');
-console.log('NSE security-master freshness fallback checks passed.');
+console.log('Pinned GitHub security-master freshness checks passed.');
