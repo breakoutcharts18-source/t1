@@ -513,12 +513,58 @@
     const totalBytes = storageKeys.reduce((s, k) => s + k.bytes, 0);
     const okCount = feedResults.filter(r => r.ok).length;
 
+    const dqEntry = feedResults.find(r => r.id === 'dataQuality');
+    const dq = dqEntry?.ok && dqEntry.data?.datasets && typeof dqEntry.data.datasets === 'object' ? dqEntry.data : null;
+    const dqBadge = st => {
+      const s = String(st || '').toLowerCase();
+      if (s === 'healthy') return statusBadge('up', 'Healthy', '✓');
+      if (s === 'partial' || s === 'attention') return statusBadge('caution', st, '!');
+      if (s === 'stale' || s === 'unavailable' || s === 'error') return statusBadge('down', st, '✕');
+      return statusBadge('neutral', st || 'Unknown', '•');
+    };
+    const dqCard = dq ? `
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Production Data Quality Audit</h2>
+          <div class="row">
+            ${dqBadge(dq.overall_status)}
+            <span class="card-meta tnum">${esc(String(dq.checked_at_utc || '').slice(0, 19).replace('T', ' '))} UTC</span>
+          </div>
+        </div>
+        <div class="grid grid-4" style="margin-bottom:16px">
+          <div class="kpi"><div class="kpi-label">Healthy</div><div class="kpi-value tnum txt-up">${fmtInt(dq.healthy ?? 0)}</div></div>
+          <div class="kpi"><div class="kpi-label">Partial</div><div class="kpi-value tnum txt-caution">${fmtInt(dq.partial ?? 0)}</div></div>
+          <div class="kpi"><div class="kpi-label">Stale</div><div class="kpi-value tnum">${fmtInt(dq.stale ?? 0)}</div></div>
+          <div class="kpi"><div class="kpi-label">Unavailable</div><div class="kpi-value tnum ${dq.unavailable > 0 ? 'txt-down' : ''}">${fmtInt(dq.unavailable ?? 0)}</div></div>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Dataset</th><th>Status</th><th>As of</th><th>Notes</th></tr></thead>
+            <tbody>
+              ${Object.entries(dq.datasets).map(([k, v]) => {
+                const asOf = v?.as_of || v?.latest || v?.latest_date || v?.results_as_of || v?.window_end || '—';
+                const note = Array.isArray(v?.notes) && v.notes.length ? v.notes.join(' ') : (v?.source || '—');
+                return `<tr>
+                  <td><strong>${esc(k.replace(/_/g, ' '))}</strong></td>
+                  <td>${dqBadge(v?.status)}</td>
+                  <td class="tnum" style="white-space:nowrap">${esc(asOf)}</td>
+                  <td class="txt-muted">${esc(note)}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : '';
+
     body.innerHTML = `
       <div class="grid grid-3" style="margin-bottom:16px">
         <div class="kpi"><div class="kpi-label">Available Feeds</div><div class="kpi-value tnum">${okCount} / ${feedResults.length}</div><div class="kpi-foot">CI-only feeds show HTTP 404 locally</div></div>
         <div class="kpi"><div class="kpi-label">Local EOD Database</div><div class="kpi-value tnum">${eodSummary.available ? fmtInt(eodSummary.count) : 'Error'}</div><div class="kpi-foot">breakouts-eod-v1 symbols</div></div>
         <div class="kpi"><div class="kpi-label">Saved Browser Keys</div><div class="kpi-value tnum">${storageKeys.length}</div><div class="kpi-foot">${fmtNum(totalBytes / 1024, 1)} KB in localStorage</div></div>
       </div>
+
+      ${dqCard}
 
       <div class="card">
         <div class="card-head">

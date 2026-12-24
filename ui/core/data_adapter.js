@@ -10,7 +10,12 @@
 
   const FEEDS = [
     { id: 'companyMaster', label: 'Company master', url: './data/company-master.json', source: 'CI · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
+    { id: 'dataQuality', label: 'Production Data Quality Audit', url: './data/data-quality.json', source: 'CI · scripts/production_data_audit.py', group: 'Core' },
+    { id: 'listingDates', label: 'NSE Listing Dates', url: './data/listing-dates.json', source: 'CI · NSE EQUITY_L.csv (terms not assessed)', group: 'Core' },
     { id: 'indexMembershipHistory', label: 'PIT NSE Index Membership (41 indices)', url: './data/index-membership-history.json', source: 'CI · aditya-jha/nse-historical-membership (CC0-1.0 data; interval history with index-specific coverage gaps)', group: 'Core' },
+    { id: 'pitNifty500', label: 'PIT Nifty 500 Universe', url: './data/pit-nifty500-history.json', source: 'CI · prathmeshgupta/nifty-pit-universe (MIT declared; reconstructed monthly)', group: 'Core' },
+    { id: 'nseSymbolHistory', label: 'NSE ISIN Symbol History', url: './data/nse-symbol-history.json', source: 'CI · prathmeshgupta/nse-security-master (MIT; 400 validated chains)', group: 'Core' },
+    { id: 'nseIsinUniverseHistory', label: 'Daily NSE ISIN Universe', url: './data/nse-isin-universe-history.json', source: 'CI · NSE CM MII daily security master', group: 'Core' },
     { id: 'annualEpsHistory', label: 'Annual EPS History', url: './data/annual-eps-history.json', source: 'CI · PhdSatyam/Phddata (CC BY 4.0 annual-report extracts; flagged years excluded; not audited)', group: 'Live CI' },
     { id: 'taxonomy', label: 'India Taxonomy', url: './data/india-taxonomy.json', source: 'Repo · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
     { id: 'dailyPicks', label: 'Daily Picks', url: './data/daily_picks.json', source: 'CI · alpha/daily_picker.py (EkDost EOD; data rights unverified)', group: 'Core' },
@@ -229,7 +234,11 @@
       data.session_date ||
       data.end ||
       data.checked ||
+      data.checked_at_utc ||
+      data.as_of_date ||
+      data.asOf ||
       data.coverage?.last_verified_session ||
+      data.coverage?.asOf ||
       data.updated_at ||
       data.updated ||
       data.generated_at_utc ||
@@ -241,6 +250,13 @@
 
   function extractCount(id, data) {
     if (!data || typeof data !== 'object') return '';
+    if (id === 'dataQuality') return `${data.healthy ?? 0} healthy / ${data.partial ?? 0} partial / ${data.unavailable ?? 0} unavailable`;
+    if (id === 'listingDates') return `${data.count ?? Object.keys(data.dates || data.symbols || {}).length} securities`;
+    if (id === 'indexMembershipHistory') return `${data.indexCount ?? '—'} indices / ${data.count ?? '—'} intervals`;
+    if (id === 'pitNifty500') return `${data.coverage?.months ?? (Array.isArray(data.snapshots) ? data.snapshots.length : '—')} monthly snapshots`;
+    if (id === 'nseSymbolHistory') return `${data.coverage?.securities ?? '—'} ISINs / ${data.coverage?.events ?? '—'} renames`;
+    if (id === 'nseIsinUniverseHistory') return `${Array.isArray(data.dates) ? data.dates.length : Object.keys(data.snapshots || data.dates || {}).length} sessions`;
+    if (id === 'annualEpsHistory') return `${data.count ?? '—'} symbols`;
     if (id === 'taxonomy') return `${Object.keys(data.map || {}).length} symbols`;
     if (id === 'dailyPicks') return `${data.eq_symbols_latest ?? '—'} symbols`;
     if (id === 'fiiDeals') return `${(data.rows || []).length} rows (partial seed)`;
