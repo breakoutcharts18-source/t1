@@ -73,7 +73,10 @@ function report(repo,old,health,now,revision){
   const expected=Swing.expected(now);
   const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{},550);
   const end=files.at(-1).d;
-  assert(!old||end>=old.end,'Older market data');
+  const sourceTransition=old&&!old.sourceType&&old.end>end&&Date.parse(old.end)-Date.parse(end)<=4*86400000
+    ?{from:old.end,to:end,reason:'Migrated from a legacy report with unverified source provenance to the GitHub-published EOD mirror; the completed forward summary is retained as legacy context.'}
+    :null;
+  assert(!old||end>=old.end||sourceTransition,'Older market data');
   assert(files.length>=405,'Published GitHub EOD archive must provide at least 405 sessions');
   const study=studyTape(segments,end,false),picks=[];
   const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
@@ -84,7 +87,7 @@ function report(repo,old,health,now,revision){
   const ledger=end===expected?R.extend(current,today,revision,new Date()):current;
   console.log('Study through',end,'expected',expected,'ranked',view.ranked,'prospective closes',ledger.length);
   const base={schema:1,rule:R.ruleID(),breadth:today.state,calendar,end,ledger,checked:now.toISOString(),expected,
-    verified:!!health.eq_digests?.[end],revision,ranked:view.ranked,from:days[0],fee:R.fee,sourceGaps};
+    verified:!!health.eq_digests?.[end],revision,ranked:view.ranked,from:days[0],fee:R.fee,sourceGaps,sourceType:'github_published_eod',sourceProvider:health.provider||health.daily_feed?.provider||'SandeepMandhan/ekdost-nse-data',sourceCommit:health.source_commit||null,sourceTransition};
   if(old?.end===end&&(old.edge?.last===end||end===Edge.cutoff)&&ledger.length===current.length&&old.bench===days.length&&!old.retained){
     const edge=old.edge||Edge.empty();
     console.log('Prospective baskets',edge.closes,'closes',edge.pending.length,'active dates',edge.closed.length,'settled');
