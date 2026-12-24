@@ -159,8 +159,10 @@ jobs:
         run: |
           mkdir -p _site
           mkdir -p _site/data
+          cp /tmp/index-membership-history.json _site/data/index-membership-history.json
           cp /tmp/pit-nifty500-history.json _site/data/pit-nifty500-history.json
           cp /tmp/nse-symbol-history.json _site/data/nse-symbol-history.json
+          test -s _site/data/index-membership-history.json
           cp index.html _site/index.html
           # Install the complete application shell and register its route modules.
           python3 - <<'PY'
