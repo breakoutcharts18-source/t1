@@ -9,5 +9,7 @@ assert.ok(source.includes("setSyncLevel(1,'1 / 3 · Fetching'"), 'Fetch stage mu
 assert.ok(source.includes("setSyncLevel(2,'2 / 3 · Validating'"), 'Validation stage must be reported');
 assert.ok(source.includes("setSyncLevel(3,'3 / 3 · Activating'"), 'Activation stage must be reported');
 assert.ok(source.includes('Chart histories load individually when opened'), 'Must disclose chart-history lazy loading');
+assert.ok(source.includes('Fundamentals, events, deals and FII/DII refresh on their own schedules'),
+  'Sync panel must disclose the EOD-only scope');
 assert.ok(source.includes('Previously validated data is retained'), 'Failure must disclose retained validated data');
 console.log('EOD sync progress UI checks passed.');
