@@ -228,14 +228,20 @@ const latest = radar.latest;
 const radarActive = (radar.metrics || []).filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
 assert(radarActive.length > 0 && version && latest, 'Radar metrics/version/latest required');
 
+function securityMasterAgeDaysFor(latestDate, masterDate) {
+  const iso = /^\\d{4}-\\d{2}-\\d{2}$/;
+  if (!iso.test(String(latestDate || '')) || !iso.test(String(masterDate || ''))) return Infinity;
+  const age = Math.round((Date.parse(latestDate + 'T00:00:00Z') -
+    Date.parse(masterDate + 'T00:00:00Z')) / 86400000);
+  return Number.isFinite(age) ? age : Infinity;
+}
+
 // NSE MII ISINs distinguish listed ETF/fund units from ordinary EQ shares.
 // Keep unverified symbols rather than silently deleting possible BSE-only stocks.
 const securityMasterPath = path.join(outDir, 'nse-security-master.json');
 assert(fs.existsSync(securityMasterPath), 'Validated NSE MII security master is required for stock analytics');
 const securityMaster = JSON.parse(fs.readFileSync(securityMasterPath, 'utf8'));
-const securityMasterAgeDays = Math.round(
-  (Date.parse(latest + 'T00:00:00Z') - Date.parse(String(securityMaster?.asOf || '') + 'T00:00:00Z')) / 86400000
-);
+const securityMasterAgeDays = securityMasterAgeDaysFor(latest, securityMaster?.asOf);
 assert(securityMaster?.schema === 't1-nse-security-master-v1' &&
   /^\d{4}-\d{2}-\d{2}$/.test(securityMaster.asOf) &&
   Number.isFinite(securityMasterAgeDays) && securityMasterAgeDays >= 0 && securityMasterAgeDays <= 4,
