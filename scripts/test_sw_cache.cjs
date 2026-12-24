@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const sw = fs.readFileSync(path.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'bc-shell-v15'"), 'service worker cache version must be bumped');
+assert.ok(sw.includes("const CACHE = 'bc-shell-v16'"), 'service worker cache version must be bumped');
 assert.ok(sw.includes("'./v2.html'"), 'v2 shell should be precached');
 assert.ok(sw.includes("const isAppCode = /\\.(?:js|mjs|css)$/"), 'JS, MJS and CSS must be network-first');
 assert.ok(sw.includes('if (isHtmlOrNav || isData || isAppCode)'), 'app code must use network-first path');

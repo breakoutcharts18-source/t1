@@ -1,0 +1,11 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const view = fs.readFileSync('ui/views/groups.js', 'utf8');
+assert.ok(view.includes('data-gsub="matrix"'), 'Groups must expose the Matrix tab');
+assert.ok(view.includes("const matrix = grp.data?.matrix || {}"), 'Matrix must consume the published EOD Matrix payload');
+assert.ok(view.includes('data-mchart='), 'Matrix rows must expose chart navigation');
+for (const id of ['mxQ', 'mxSector', 'mxGroup', 'mxTier']) assert.ok(view.includes('id="' + id + '"'), 'Missing Matrix filter ' + id);
+for (const label of ['1D', '1W', '1M', '3M', '6M', 'RS']) assert.ok(view.includes('>' + label + '<'), 'Missing Matrix metric ' + label);
+assert.ok(view.includes('matrix.mappedCount'), 'Matrix coverage must be displayed');
+console.log('v2 Groups Matrix integration checks passed.');

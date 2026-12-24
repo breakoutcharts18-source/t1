@@ -3,55 +3,30 @@ page references go to Pages. No source PDFs, broker records or API tokens.
 """
 import datetime as dt
 import hashlib
-import html
 import json
 from pathlib import Path
 import re
-import shutil
-import time
 import urllib.parse
 import urllib.request
-import urllib.error
-import urllib.robotparser
-from call_reader import read_pdf,interpret,period_end
+from call_reader import period_end
 from research import IST,NoRedirect
 
 ORIGIN='https://breakoutcharts18-source.github.io/t1/data/'
 UPSTREAM='prasoonvj-del/concalls'
 RAW='https://raw.githubusercontent.com/'+UPSTREAM+'/'
 BSE='https://www.bseindia.com/xml-data/corpfiling/'
-PAGES={
- 'DIVISLAB':('https://www.divislabs.com/investor-relations/statutory-communication/',
-   {'Q2 FY27':'https://www.divislabs.com/wp-content/uploads/2026/11/Transcript-of-Q2FY27-Earnings-Conference-Call-held-on-07.11.2026.pdf'}),
- 'ROSSARI':('https://www.rossari.com/announcement-2/',
-   {'Q2 FY27':'https://www.rossari.com/wp-content/uploads/2026/10/Q2-FY27-Earnings-Conference-call-Transcript-19th-October-2026.pdf'})
-}
-VER=2
-# The Pages workflow gives this stage 185 seconds; keep a safety margin.
-MAX_PROCESS_SECONDS=140
-MAX_ATTEMPTS_PER_RUN=64
+VER=3
 UA='BreakoutChartsResearch/1.0 (+https://breakoutcharts18-source.github.io/terminal/)'
 opener=urllib.request.build_opener(NoRedirect())
-rules={}
+
 def get(url,limit=9_000_000,timeout=8):
-    with opener.open(urllib.request.Request(url,headers={'User-Agent':UA}),timeout=timeout) as res:
-        data=res.read(limit+1)
+    request=urllib.request.Request(url,headers={'User-Agent':UA})
+    with opener.open(request,timeout=timeout) as response:
+        data=response.read(limit+1)
     if len(data)>limit:raise ValueError('Oversize response')
     return data
 
-def allowed(url):
-    host=urllib.parse.urlsplit(url).netloc
-    if host not in rules:
-        parser=urllib.robotparser.RobotFileParser()
-        try:parser.parse(get('https://'+host+'/robots.txt',500000,5).decode('utf-8','replace').splitlines())
-        except urllib.error.HTTPError as e:
-            if e.code==404:parser.parse([])
-            else:parser.disallow_all=True
-        except Exception:parser.disallow_all=True
-        rules[host]=parser
-    return rules[host].can_fetch(UA,url)
-
-def build_index(directory,library,today):
+def build_index(directory,library,today,upstream_rev=''):
     mapped={};ids={}
     for code,company in directory.items():
         if not re.fullmatch(r'\d{6}',code) or not isinstance(company,dict):continue
@@ -74,59 +49,38 @@ def build_index(directory,library,today):
         if path and (not re.fullmatch(r'summaries/[^/\\\x00-\x1f]{1,120}/[^/\\\x00-\x1f]{1,210}\.md',path) or '..' in path or not path.endswith(' - '+period+'.md')):path=''
         pdf=x.get('pdf_url') or BSE+'AttachHis/'+fn
         if pdf not in (BSE+'AttachHis/'+fn,BSE+'AttachLive/'+fn):continue
-        row={'date':day.isoformat(),'period':period,'file':fn,'bucket':'Live' if 'AttachLive' in pdf else 'His','code':code}
-        if path:row['note']=path
+        row={'date':day.isoformat(),'period':period,'file':fn,'bucket':'Live' if 'AttachLive' in pdf else 'His','code':code,
+             'pdf':pdf,'company':x.get('company') or directory.get(code,{}).get('n') or sym}
+        if path:
+            row['note']=path
+            if re.fullmatch(r'[0-9a-f]{40}',upstream_rev):
+                row['note_url']='https://github.com/'+UPSTREAM+'/blob/'+upstream_rev+'/'+urllib.parse.quote(path,safe='/')
+                row['summary_provider']=UPSTREAM
+            model=x.get('model')
+            if isinstance(model,str) and re.fullmatch(r'[A-Za-z0-9._:/-]{1,100}',model):
+                row['note_model']=model
+            for source_key,target_key in (('unverified','note_unverified'),('metrics_unchecked','note_metrics_unchecked')):
+                values=x.get(source_key)
+                if isinstance(values,list):
+                    row[target_key]=[str(v)[:80] for v in values[:30] if isinstance(v,(str,int,float))]
         by_period=mapped.setdefault(sym,{})
         old=by_period.get(period)
         if not old or old['date']<row['date'] or (old['date']==row['date'] and path):by_period[period]=row
     return {s:sorted(groups.values(),key=lambda r:r['date'],reverse=True)[:12] for s,groups in mapped.items()}
-
-def issuer_docs(sym):
-    url,fallback=PAGES[sym]
-    found=dict(fallback)
-    try:
-        if not allowed(url):return found
-        doc=html.unescape(get(url,4_000_000).decode('utf-8','replace'))
-        for link,label in re.findall(r'<a\b[^>]*?href=["\x27]([^"\x27]+)["\x27][^>]*>(.{0,600}?)</a>',doc,re.I|re.S):
-            loc=urllib.parse.urljoin(url,link)
-            if not loc.startswith(url.split('/')[0]+'//'+url.split('/')[2]+'/wp-content/uploads/') or not loc.lower().endswith('.pdf'):continue
-            title=re.sub(r'[^a-z0-9]','',(link+' '+label).lower())
-            if 'transcript' not in title or 'agm' in title:continue
-            m=re.search(r'q([1-4])fy(?:20)?(\d\d)',title)
-            if m:found.setdefault('Q'+m[1]+' FY'+m[2],loc)
-    except Exception as e:print('Issuer index',sym,type(e).__name__)
-    return found
 
 def get_catalog(today):
     sha=json.loads(get('https://api.github.com/repos/'+UPSTREAM+'/branches/data',4_000_000))['commit']['sha']
     if not re.fullmatch('[0-9a-f]{40}',sha):raise ValueError('Unexpected revision')
     root=RAW+sha+'/data/'
     directory=json.loads(get(root+'directory.json'))
-    items=build_index(directory,json.loads(get(root+'library.json',18_000_000,20)),today)
+    items=build_index(directory,json.loads(get(root+'library.json',18_000_000,20)),today,sha)
     if len(items)<500:raise ValueError('Short source')
     return sha,items
-
-def evidence(sym,item,pdf):
-    raw=get(pdf)
-    text=read_pdf(raw)
-    intro=re.sub('[^a-z0-9]','',text[:12000].lower())
-    # Do not join a PDF to a ticker merely on filename or a text keyword.
-    if (item['code'] not in intro and re.sub('[^a-z0-9]','',sym.lower()) not in intro) or 'transcript' not in intro:
-        raise ValueError('Issuer or transcript mismatch')
-    p=item['period']
-    fy=int(p[-2:])
-    pattern=p[:2].lower()+r'(?:and)?(?:h[12]|9m|fy)?(?:fy)?(?:20)?(?:'+str(fy-1)+r')?'+p[-2:]
-    if not re.search(pattern,intro):
-        raise ValueError('Call period mismatch')
-    result=interpret(text,item['date'])
-    if not result['evidence']:raise ValueError('No attributable evidence')
-    result.update({'file':item['file'],'date':item['date'],'pdf':pdf,'sha':hashlib.sha256(raw).hexdigest(),'version':VER})
-    return result
 
 def previous():
     try:
         data=json.loads(get(ORIGIN+'concall-index.json',12_000_000,12))
-        if data.get('schema')==1 and isinstance(data.get('companies'),dict):return data
+        if data.get('schema') in (1,2) and isinstance(data.get('companies'),dict):return data
     except Exception as e:print('Previous call index',type(e).__name__)
     return {}
 
@@ -136,71 +90,77 @@ def write_json_atomic(dest,data):
     temporary.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
     temporary.replace(dest)
 
+def external_only_snapshot(prior):
+    """Keep published provider links only; remove any legacy T1-generated report payloads."""
+    prior = dict(prior or {})
+    rev = prior.get('rev') or ''
+    companies = prior.get('companies') or {}
+    if not isinstance(companies, dict):
+        companies = {}
+    rows = 0
+    linked = 0
+    for calls in companies.values():
+        if not isinstance(calls, list):
+            continue
+        for item in calls:
+            if not isinstance(item, dict):
+                continue
+            rows += 1
+            for legacy_key in ('report', 'retry', 'ai', 'generated_at'):
+                item.pop(legacy_key, None)
+            item.pop('note_url', None)
+            item.pop('summary_provider', None)
+            path = item.get('note') or ''
+            period = item.get('period') or ''
+            valid_path = bool(path and re.fullmatch(
+                r'summaries/[^/\\\x00-\x1f]{1,120}/[^/\\\x00-\x1f]{1,210}\.md',
+                path) and '..' not in path and path.endswith(' - '+period+'.md'))
+            if valid_path and re.fullmatch(r'[0-9a-f]{40}', rev):
+                item['note_url'] = 'https://github.com/'+UPSTREAM+'/blob/'+rev+'/'+urllib.parse.quote(path, safe='/')
+                item['summary_provider'] = UPSTREAM
+            if valid_path and re.fullmatch(r'[0-9a-f]{40}', rev) and item.get('note_url'):
+                linked += 1
+            elif not (valid_path and re.fullmatch(r'[0-9a-f]{40}', rev)):
+                for source_key in ('note_model', 'note_unverified', 'note_metrics_unchecked'):
+                    item.pop(source_key, None)
+    prior['schema'] = 2
+    prior['summary_mode'] = 'external_published_only'
+    prior['summary_providers'] = [UPSTREAM]
+    prior['upstream'] = UPSTREAM
+    prior['source_url'] = 'https://github.com/'+UPSTREAM+'/tree/data'
+    prior['note_license_status'] = 'unverified'
+    prior['ai_status'] = {'status': 'not_used', 'reason': 'T1 indexes provider-published summaries only; no AI generation'}
+    prior['summary_count'] = linked
+    prior['company_count'] = sum(bool(calls) for calls in companies.values())
+    prior['coverage'] = {'companies': len(companies), 'call_items': rows,
+                         'published_summary_links': linked, 'unlinked_call_items': rows-linked}
+    prior['companies'] = companies
+    return prior
+
+
 def build(dest):
     today=dt.datetime.now(IST).date()
     previous_data=previous()
     try:rev,companies=get_catalog(today)
     except Exception as e:
-        print('Call directory unavailable',type(e).__name__)
+        print('Published concall catalogue unavailable',type(e).__name__)
         if not previous_data:return
-        previous_data['retained']=True
-        write_json_atomic(dest,previous_data)
+        write_json_atomic(dest,external_only_snapshot(previous_data))
         return
     if len(companies)<len(previous_data.get('companies',{}))*.75:
-        previous_data['retained']=True
-        write_json_atomic(dest,previous_data)
+        write_json_atomic(dest,external_only_snapshot(previous_data))
         return
-    old={(s,x['file']):x for s,calls in previous_data.get('companies',{}).items() for x in calls}
-    queue=[]
-    for sym,calls in companies.items():
-        for i,item in enumerate(calls):
-            last=old.get((sym,item['file']),{})
-            if last.get('period')!=item['period']:last={}
-            if last.get('bucket')=='His':item['bucket']='His'
-            prior=last.get('report',{})
-            if prior.get('version')==VER and prior.get('file')==item['file'] and prior.get('date')==item['date']:
-                item['report']=prior
-            elif last.get('retry','')>today.isoformat() and last.get('version')==VER:
-                item.update({k:last[k] for k in ('retry','version')})
-            else:queue.append((sym,i,item))
-    queue.sort(key=lambda t:(t[0] in PAGES,-t[1],t[2]['date']),reverse=True)
-    print('Call directory',len(companies),'companies',sum('note' in x for a in companies.values() for x in a),'AI note links, pending',len(queue))
-    deadline=time.monotonic()+MAX_PROCESS_SECONDS
-    tried=0;complete=0;blocked=False;issuer={};last=0;failures={}
-    if not shutil.which('pdftotext'):print('Call reader unavailable: pdftotext missing')
-    for sym,i,row in queue:
-        if time.monotonic()>deadline or tried>=MAX_ATTEMPTS_PER_RUN or not shutil.which('pdftotext'):break
-        if sym in PAGES and sym not in issuer:issuer[sym]=issuer_docs(sym)
-        direct=issuer.get(sym,{}).get(row['period'])
-        sources=[direct] if direct else []
-        if not blocked:sources.append(BSE+'Attach'+row['bucket']+'/'+row['file'])
-        if not sources:continue
-        tried+=1
-        for url in sources:
-            if not allowed(url):
-                if url.startswith(BSE):blocked=True
-                failures['robots or unavailable']=failures.get('robots or unavailable',0)+1
-                continue
-            time.sleep(max(0,1.25-(time.monotonic()-last)));last=time.monotonic()
-            try:
-                report=evidence(sym,row,url)
-                row['report']=report
-                if url.startswith(BSE+'AttachHis/'):row['bucket']='His'
-                print('Attributed transcript',sym,row['period'],[a['topic'] for a in report['evidence']],len(report['goals']),'comparable targets')
-                complete+=1;break
-            except Exception as exc:
-                code=getattr(exc,'code',0)
-                if code==404 and url.startswith(BSE+'AttachLive/'):
-                    sources.append(BSE+'AttachHis/'+row['file'])
-                if url.startswith(BSE) and code in (401,403,429):blocked=True
-                reason=type(exc).__name__+' '+str(code or (str(exc)[:44] if isinstance(exc,ValueError) else ''))
-                failures[reason]=failures.get(reason,0)+1
-                if sym in PAGES:print('Call source',sym,row['period'],url.split('/')[2],reason)
-        if 'report' not in row:
-            row['retry']=(today+dt.timedelta(days=2)).isoformat()
-            row['version']=VER
-    print('Concall processing',complete,'new,',tried,'attempts,',failures)
-    data={'schema':1,'rev':rev,'upstream':UPSTREAM,'note_license_status':'unverified','checked':dt.datetime.now(IST).isoformat(timespec='minutes'),'companies':companies}
+    note_count=sum(bool(item.get('note')) for calls in companies.values() for item in calls)
+    company_count=sum(bool(calls) for calls in companies.values())
+    call_count=sum(map(len,companies.values()))
+    prior_count=int(previous_data.get('summary_count') or sum(bool(item.get('note') or item.get('note_url')) for calls in previous_data.get('companies',{}).values() for item in calls))
+    if prior_count and note_count<prior_count*.65:
+        print('Published summary coverage collapsed; retaining previous index',note_count,'vs',prior_count)
+        write_json_atomic(dest,external_only_snapshot(previous_data))
+        return
+    print('Published concall index',company_count,'companies,',call_count,'calls,',note_count,'pre-published GitHub summaries; no local AI generation')
+    data=external_only_snapshot({'schema':2,'rev':rev,'companies':companies})
+    data['checked']=dt.datetime.now(IST).isoformat(timespec='minutes')
     write_json_atomic(dest,data)
 
 if __name__=='__main__':

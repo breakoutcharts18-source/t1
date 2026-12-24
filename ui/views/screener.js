@@ -27,6 +27,8 @@
     { id: 'promoter', label: 'Promoter %', num: true, default: false },
     { id: 'rs', label: 'RS (picks)', num: true, default: true },
     { id: 'setup', label: 'Setup', default: true },
+    { id: 'listingAgeDays', label: 'NSE listing age (days)', num: true, default: false },
+    { id: 'nseListingDate', label: 'NSE listing date', default: false },
   ];
 
   const PRESETS = [
@@ -51,6 +53,7 @@
     minPatYoy: '',
     minPromoter: '',
     minRs: '',
+    maxNseListingAge: '',
     setupOnly: '',
     sortBy: 'mcapCr',
     sortDir: -1,
@@ -66,17 +69,34 @@
 
   async function buildUniverseRows() {
     if (cachedRows) return cachedRows;
-    const [base, taxFeed, picksFeed] = await Promise.all([
+    const [base, taxFeed, picksFeed, liveFundamentals, scanFeed] = await Promise.all([
       Data.loadEmbeddedBaseline(),
       Data.fetchFeed('taxonomy'),
       Data.fetchFeed('dailyPicks'),
+      Data.fetchFeed('liveFundamentals'),
+      Data.fetchFeed('eodScan'),
     ]);
     const mc = base.mcFull || { m: {}, q: {}, h: {} };
     const taxMap = taxFeed.ok ? (taxFeed.data.map || {}) : {};
     const secs = taxFeed.ok ? (taxFeed.data.sectors || []) : [];
+    const liveQ = liveFundamentals.ok && liveFundamentals.data?.q ? liveFundamentals.data.q : {};
+    const liveMeta = liveFundamentals.ok && liveFundamentals.data?.meta ? liveFundamentals.data.meta : {};
 
-    // Index technical info from daily_picks.json (only real published picks carry RS/setup here without local EOD DB)
+    // Prefer the dated NSE XBRL quarterly feed; retain the embedded baseline only as fallback.
     const techMap = new Map();
+    if (scanFeed.ok && Array.isArray(scanFeed.data?.rows)) {
+      for (const r of scanFeed.data.rows) {
+        if (!r?.symbol) continue;
+        techMap.set(r.symbol, {
+          rs: hasNum(r.rs) ? Number(r.rs) : NaN,
+          setup: Array.isArray(r.setups?.signals) ? r.setups.signals.join(', ') : '',
+          minervini: !!r.minervini?.pass,
+          listingAgeDays: hasNum(r.listing?.ageDays) ? Number(r.listing.ageDays) : NaN,
+          nseListingDate: r.listing?.listingDate || '',
+          scanDate: r.date || scanFeed.data.latest || '',
+        });
+      }
+    }
     if (picksFeed.ok && picksFeed.data) {
       const addList = v => {
         const arr = Array.isArray(v) ? v : (Array.isArray(v?.picks) ? v.picks : []);
@@ -84,6 +104,7 @@
           if (!r?.symbol) continue;
           const prev = techMap.get(r.symbol) || {};
           techMap.set(r.symbol, {
+            ...prev,
             rs: hasNum(r.rs_pct) ? Number(r.rs_pct) : prev.rs,
             setup: r.primary_setup || r.lifecycle || prev.setup || '',
           });
@@ -95,11 +116,11 @@
       addList(picksFeed.data.fundamental_alpha);
     }
 
-    const syms = new Set([...Object.keys(mc.m || {}), ...techMap.keys()]);
+    const syms = new Set([...Object.keys(mc.m || {}), ...Object.keys(liveQ), ...techMap.keys()]);
     const rows = [];
     for (const sym of syms) {
       const m = mc.m?.[sym] || null;
-      const qArr = Array.isArray(mc.q?.[sym]) ? mc.q[sym] : [];
+      const qArr = Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? liveQ[sym] : (Array.isArray(mc.q?.[sym]) ? mc.q[sym] : []);
       const q0 = qArr[0] || null;
       const qYoy = q0 && q0[0]
         ? qArr.find(x => x && typeof x[0] === 'string' && x[0].slice(0, 7) === `${Number(q0[0].slice(0, 4)) - 1}${q0[0].slice(4, 7)}`)
@@ -124,9 +145,17 @@
         patYoy: q0 && qYoy ? yoyPct(q0[2], qYoy[2]) : NaN,
         rs: Number.isFinite(tech.rs) ? tech.rs : NaN,
         setup: tech.setup || '',
+        minervini: tech.minervini === true,
+        listingAgeDays: Number.isFinite(tech.listingAgeDays) ? tech.listingAgeDays : NaN,
+        nseListingDate: tech.nseListingDate || '',
+        quarterlySource: Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? 'NSE XBRL' : 'Embedded baseline',
+        latestQuarter: q0?.[0] || '',
+        fundamentalsFiled: liveMeta?.[sym]?.filed || '',
       });
     }
-    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size };
+    const fundamentalCount = rows.filter(r => r.quarterlySource === 'NSE XBRL').length;
+    const quarterlyYoYCount = rows.filter(r => Number.isFinite(r.salesYoy) || Number.isFinite(r.patYoy)).length;
+    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size, scanCount: scanFeed.ok ? (scanFeed.data?.coverage?.symbolsEvaluated || techMap.size) : 0, listingDateCount: scanFeed.ok ? (scanFeed.data?.coverage?.listingDateCoverage || 0) : 0, listingDateAsOf: scanFeed.ok ? (scanFeed.data?.listingDateSource?.asOfDate || '') : '', fundamentalCount, quarterlyYoYCount, fundamentalsFiled: liveFundamentals.ok ? (liveFundamentals.data?.latest_filed || '') : '', scanDate: scanFeed.ok ? (scanFeed.data?.latest || '') : '' };
     return cachedRows;
   }
 
@@ -136,7 +165,7 @@
     const minMcap = num(state.minMcap), maxPe = num(state.maxPe);
     const minRoe = num(state.minRoe), minRoce = num(state.minRoce), maxDe = num(state.maxDe);
     const minSalesYoy = num(state.minSalesYoy), minPatYoy = num(state.minPatYoy);
-    const minProm = num(state.minPromoter), minRs = num(state.minRs);
+    const minProm = num(state.minPromoter), minRs = num(state.minRs), maxNseListingAge = num(state.maxNseListingAge);
 
     return rows.filter(r => {
       if (q && !r.symbol.includes(q) && !r.name.toUpperCase().includes(q) && !r.sector.toUpperCase().includes(q)) return false;
@@ -150,6 +179,7 @@
       if (minPatYoy !== null && !(Number.isFinite(r.patYoy) && r.patYoy >= minPatYoy)) return false;
       if (minProm !== null && !(Number.isFinite(r.promoter) && r.promoter >= minProm)) return false;
       if (minRs !== null && !(Number.isFinite(r.rs) && r.rs >= minRs)) return false;
+      if (maxNseListingAge !== null && !(Number.isFinite(r.listingAgeDays) && r.listingAgeDays <= maxNseListingAge)) return false;
       if (state.setupOnly === 'vcp' && !/vcp/i.test(r.setup)) return false;
       if (state.setupOnly === 'breakout' && !/breakout|tight|vcp|ready|early_leader/i.test(r.setup)) return false;
       return true;
@@ -199,6 +229,7 @@
     const fmtCell = (r, c) => {
       const v = r[c.id];
       if (c.id === 'symbol') return `<strong>${esc(r.symbol)}</strong>`;
+      if (c.id === 'nseListingDate') return esc(v || '—');
       if (c.id === 'sector') return `<span class="txt-muted">${esc(v || '—')}</span>`;
       if (c.id === 'setup') return v ? `<span class="badge badge-neutral">${esc(v)}</span>` : '<span class="txt-muted">—</span>';
       if (c.id === 'mcapCr') return Number.isFinite(v) ? fmtInt(v) : '—';
@@ -213,9 +244,11 @@
 
     body.innerHTML = `
       ${sourceStrip([
-        { label: 'Fundamentals', value: `mcFull (${uni.mcDate})` },
-        { label: 'Universe', value: `${fmtInt(uni.rows.length)} companies` },
-        { label: 'Technical picks joined', value: `${uni.techCount} symbols (daily_picks.json)` },
+        { label: 'Quarterly XBRL', value: `${fmtInt(uni.fundamentalCount)} symbols · ${uni.fundamentalsFiled || 'latest filing unavailable'}` },
+        { label: 'YoY comparable', value: `${fmtInt(uni.quarterlyYoYCount)} symbols` },
+        { label: 'Scan snapshot', value: `${fmtInt(uni.scanCount)} symbols · ${uni.scanDate || 'unavailable'}` },
+        { label: 'NSE listing dates', value: `${fmtInt(uni.listingDateCount)} symbols · ${uni.listingDateAsOf || 'unavailable'}` },
+        { label: 'Embedded baseline', value: `MCapital ${uni.mcDate} · fallback only` },
       ])}
 
       <div class="subtabs">
@@ -236,6 +269,7 @@
           <div class="field"><label for="sfPat">Min PAT YoY %</label><input id="sfPat" class="input" type="number" step="any" value="${esc(state.minPatYoy)}" placeholder="Any"></div>
           <div class="field"><label for="sfProm">Min Promoter %</label><input id="sfProm" class="input" type="number" step="any" value="${esc(state.minPromoter)}" placeholder="Any"></div>
           <div class="field"><label for="sfRs">Min RS (picks)</label><input id="sfRs" class="input" type="number" step="any" value="${esc(state.minRs)}" placeholder="Any"></div>
+          <div class="field"><label for="sfNseAge">NSE listing age ≤ days</label><input id="sfNseAge" class="input" type="number" min="0" step="1" value="${esc(state.maxNseListingAge)}" placeholder="Any"></div>
           <div class="field"><label for="sfSetup">Setup</label><select id="sfSetup" class="select"><option value="">Any</option><option value="vcp" ${state.setupOnly === 'vcp' ? 'selected' : ''}>VCP candidate</option><option value="breakout" ${state.setupOnly === 'breakout' ? 'selected' : ''}>Breakout / Tight / Early</option></select></div>
         </div>
         <div class="row-between" style="margin-top:16px">
@@ -286,12 +320,13 @@
       state.minPatYoy = body.querySelector('#sfPat')?.value || '';
       state.minPromoter = body.querySelector('#sfProm')?.value || '';
       state.minRs = body.querySelector('#sfRs')?.value || '';
+      state.maxNseListingAge = body.querySelector('#sfNseAge')?.value || '';
       state.setupOnly = body.querySelector('#sfSetup')?.value || '';
     };
 
     body.querySelector('#sfApply')?.addEventListener('click', () => { syncInputs(); state.preset = 'custom'; paint(host, uni); });
     body.querySelector('#sfReset')?.addEventListener('click', () => {
-      Object.assign(state, { preset: 'all', search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', setupOnly: '' });
+      Object.assign(state, { preset: 'all', search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', maxNseListingAge: '', setupOnly: '' });
       paint(host, uni);
     });
     body.querySelector('#sfSave')?.addEventListener('click', () => {
@@ -305,7 +340,7 @@
         filters: {
           search: state.search, sector: state.sector, minMcap: state.minMcap, maxPe: state.maxPe,
           minRoe: state.minRoe, minRoce: state.minRoce, maxDe: state.maxDe, minSalesYoy: state.minSalesYoy,
-          minPatYoy: state.minPatYoy, minPromoter: state.minPromoter, minRs: state.minRs, setupOnly: state.setupOnly,
+          minPatYoy: state.minPatYoy, minPromoter: state.minPromoter, minRs: state.minRs, maxNseListingAge: state.maxNseListingAge, setupOnly: state.setupOnly,
         },
       });
       State.safeWriteJSON(CUSTOM_KEY, list);
@@ -325,13 +360,13 @@
     });
     body.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
       const p = PRESETS.find(x => x.id === btn.dataset.preset);
-      Object.assign(state, { search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', setupOnly: '' }, p?.filters || {}, { preset: p?.id || 'all' });
+      Object.assign(state, { search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', maxNseListingAge: '', setupOnly: '' }, p?.filters || {}, { preset: p?.id || 'all' });
       paint(host, uni);
     }));
     body.querySelectorAll('[data-cscreen]').forEach(btn => btn.addEventListener('click', () => {
       const cs = loadCustomScreens()[Number(btn.dataset.cscreen)];
       if (!cs?.filters) return;
-      Object.assign(state, { search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', setupOnly: '' }, cs.filters, { preset: 'custom' });
+      Object.assign(state, { search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', maxNseListingAge: '', setupOnly: '' }, cs.filters, { preset: 'custom' });
       paint(host, uni);
     }));
     body.querySelectorAll('[data-sort]').forEach(th => th.addEventListener('click', () => {

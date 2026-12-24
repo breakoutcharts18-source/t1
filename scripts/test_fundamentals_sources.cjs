@@ -101,8 +101,13 @@ assert.ok(!groups.includes('Number.isFinite(Number(r.medianPe))'), 'missing grou
 assert.ok(!groups.includes('Number(av) || -Infinity'), 'zero-valued Groups metrics must remain sortable');
 assert.ok(!screener.includes('Number.isFinite(Number(r.rs_pct))'), 'missing Screener RS must not become zero');
 assert.ok(screener.includes("String(v).trim() === '' || !Number.isFinite(Number(v))"), 'blank or invalid Screener filters must remain unset');
-assert.ok(ui.includes('External GitHub AI note (unverified)'), 'external concall note must be labelled unverified');
-assert.ok(charts.includes('External GitHub AI note (unverified)'), 'chart panel must expose the same external note label');
+assert.ok(ui.includes('Open published GitHub summary'), 'pre-published external concall summary must be linked');
+assert.ok(ui.includes('T1 does not generate concall summaries or call an AI model'), 'the UI must explicitly state that T1 only links to provider-published summaries');
+assert.ok(ui.includes('Externally published summary'), 'external concall source must be labelled');
+assert.ok(ui.includes('Published concall source'), 'concall upstream provenance must be visible');
+assert.ok(ui.includes('Concall summary redistribution terms'), 'concall redistribution status must be visible');
+assert.ok(!ui.includes('OPENAI_API_KEY secret'), 'Fundamentals must not claim to generate concall AI notes locally');
+assert.ok(charts.includes('External GitHub summary (licence unverified)'), 'chart panel must expose the same external note label');
 assert.ok(adapter.includes('concallMeta:'), 'pinned external note metadata must reach the UI');
 assert.ok(adapter.includes("id: 'companyMaster'"), 'company master provenance must appear in Data Health');
 assert.ok(adapter.includes("id: 'eodAdjustmentStatus'"), 'corporate-action adjustment status feed must be loaded');
@@ -110,7 +115,7 @@ assert.ok(adapter.includes("id === 'eodAdjustmentStatus'"), 'Data Health must sh
 assert.ok(ui.includes('Adjusted EOD eligibility'), 'Fundamentals must show per-symbol adjustment eligibility');
 assert.ok(charts.includes('const savedRisk = r.riskAmount !== null'), 'saved zero risk must not be overwritten by the default');
 assert.ok(charts.includes('Corporate action unresolved for'), 'Charts must warn for symbols with unresolved corporate actions');
-assert.ok(concalls.includes("'note_license_status':'unverified'"), 'external note rights status must be explicit');
+assert.ok(concalls.includes('note_license_status') && concalls.includes("'unverified'"), 'external note rights status must be explicit');
 assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
 assert.ok(ui.includes('meta.sourceUrl'), 'annual source URL must be displayed');
 assert.ok(ui.includes('qAsc.map(x => numOrNaN(x[1]))'), 'missing quarterly sales must not be charted as zero');

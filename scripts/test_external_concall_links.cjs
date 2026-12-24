@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const hub = fs.readFileSync('scripts/research_hub.js', 'utf8');
+assert.ok(hub.includes("const safeGithubSummaryUrl = u => (typeof u === 'string' && /^https:\\/\\/github\\.com\\/prasoonvj-del\\/concalls\\/blob\\/[0-9a-f]{40}\\/summaries\\//.test(u) ? u : '')"), 'Summary URLs must be pinned to the approved GitHub provider and commit');
+assert.ok(hub.includes('External published summary · not independently verified'), 'Third-party summary provenance must be explicit');
+assert.ok(hub.includes('Provider summary ↗'), 'External summary link must be visible');
+assert.ok(hub.includes('Official filing ↗'), 'Official BSE filing must remain available alongside summary');
+assert.ok(hub.includes('rel="noopener noreferrer"'), 'External links must be isolated from the opener');
+console.log('External concall summary provenance and official filing links verified.');

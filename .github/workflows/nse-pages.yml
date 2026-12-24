@@ -60,6 +60,7 @@ jobs:
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
+      - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
       - name: Test Stock Screener company master and release manifest importers
         run: python3 -m unittest discover -s scripts -p 'test_stock_screener_*.py'
       - run: python3 scripts/test_production_data_audit.py && python3 scripts/test_refresh_fii_dii.py && python3 -m py_compile scripts/refresh_fii_dii.py && python3 scripts/test_nse_ingest.py
@@ -69,11 +70,13 @@ jobs:
       - run: python3 scripts/test_prepare_eod.py
       - run: node --check scripts/build_eod.mjs && node --check scripts/eod_adjustment_guard.cjs && node scripts/test_eod_adjustment_guard.cjs
       - run: node --check sw.js && node scripts/test_sw_cache.cjs
-      - run: python3 -m py_compile scripts/concalls.py scripts/call_reader.py scripts/ai_research.py && python3 scripts/test_concalls.py && python3 scripts/test_ai_research.py
+      - run: python3 -m py_compile scripts/concalls.py scripts/call_reader.py && python3 scripts/test_concalls.py
       - run: node --check scripts/fii_flows.js && node --check scripts/flows_desk.js && node scripts/test_fii_flows.cjs && node scripts/test_minimal_research_flows_ui.cjs
-      - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/research_hub.js && node --check scripts/upgrade_core.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js && node scripts/test_minimal_ui.cjs && node scripts/test_minimal_markets_alerts_ui.cjs && node --check scripts/intel_desks.js
-      - run: node --check scripts/build_universe_history.cjs && node --check scripts/security_universe.cjs && node --check scripts/test_security_universe.cjs && node --check scripts/test_build_universe_history.cjs && node --check scripts/build_suite_snapshots.mjs && node --check scripts/market_health_engine.js && node --check scripts/scan_engine.js && node --check scripts/breadth_engine.js && node --check scripts/market_lab_data.js && node --check scripts/groups_engine.js && node --check scripts/groups_suite.js && node --check scripts/swing_lab_engine.js && node --check scripts/swing_lab_view.js && node --check scripts/smart_tape_view.js && node --check scripts/research_note.js && node --check scripts/brokers_view.js
+      - run: node --check scripts/alpha_view.js && node --check scripts/genesis_2x.js && node --check scripts/today_desk.js && node --check scripts/alerts_briefing.js && node --check scripts/research_hub.js && node --check scripts/upgrade_core.js && node --check scripts/upgrade_shell.js && node --check scripts/company_encyclopedia.js && node scripts/test_minimal_ui.cjs && node scripts/test_minimal_markets_alerts_ui.cjs && node scripts/test_external_concall_links.cjs && node --check scripts/intel_desks.js
+      - run: node --check scripts/inject_v2_entrypoint.cjs && node scripts/test_inject_v2_entrypoint.cjs && node --check scripts/build_universe_history.cjs && node --check scripts/security_universe.cjs && node --check scripts/test_security_universe.cjs && node --check scripts/test_build_universe_history.cjs && node --check scripts/build_suite_snapshots.mjs && node --check scripts/market_health_engine.js && node --check scripts/scan_engine.js && node --check scripts/breadth_engine.js && node --check scripts/market_lab_data.js && node --check scripts/groups_engine.js && node --check scripts/groups_suite.js && node --check scripts/swing_lab_engine.js && node --check scripts/swing_lab_view.js && node --check scripts/smart_tape_view.js && node --check scripts/research_note.js && node --check scripts/brokers_view.js
       - run: for f in ui/core/*.js ui/components/*.js ui/views/*.js ui/app.js; do node --check "$f"; done
+      - run: node scripts/test_groups_v2_matrix.cjs
+      - run: node scripts/test_screener_live_feeds.cjs
       - run: node scripts/test_fundamentals_sources.cjs
       - run: node scripts/test_upgrade.cjs
       - run: node scripts/test_genesis.cjs
@@ -118,16 +121,11 @@ jobs:
         with:
           node-version: '22'
       - uses: actions/configure-pages@v5
-      - name: Enable transcript text extraction
-        run: |
-          if ! command -v pdftotext >/dev/null; then
-            sudo apt-get -qq update && sudo apt-get -qq install -y --no-install-recommends poppler-utils || echo "PDF reader unavailable. Keep the call directory."
-          fi
-      - name: Refresh public concall evidence
+      - name: Refresh published third-party concall summaries
         run: |
           set -euo pipefail
           mkdir -p _site/data
-          timeout 185s python3 -u scripts/concalls.py _site/data/concall-index.next.json
+          timeout 60s python3 -u scripts/concalls.py _site/data/concall-index.next.json
           test -s _site/data/concall-index.next.json
       - name: Build existing site and connection diagnostic
         shell: bash
@@ -169,6 +167,9 @@ jobs:
           done
           if [ -f nse-test.html ]; then cp nse-test.html _site/nse-test.html; fi
           python3 scripts/nse_health.py _site/nse-health.json
+          node scripts/inject_v2_entrypoint.cjs _site/index.html
+      - name: Add v2 terminal entry point to production root
+        run: node scripts/inject_v2_entrypoint.cjs _site/index.html
       - name: Import Stock Screener India company reference
         shell: bash
         run: |
@@ -213,24 +214,25 @@ jobs:
           assert d['india_daily_price']['sha256']
           print('Upstream India price publication tracked:', d['india_daily_price']['as_of_date'])
           PY
-      - name: Publish transcript index and generate grounded AI updates
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          T1_AI_MODEL: ${{ vars.T1_AI_MODEL || 'gpt-4.1-mini' }}
-          T1_AI_MAX_CALLS: '8'
+      - name: Publish third-party concall summary links (no AI generation)
         shell: bash
         run: |
           set -euo pipefail
           test -s _site/data/concall-index.next.json
           mv _site/data/concall-index.next.json _site/data/concall-index.json
-          python3 -u scripts/ai_research.py _site/data/concall-index.json
           python3 - <<'PY'
           import json
           from pathlib import Path
           d=json.loads(Path('_site/data/concall-index.json').read_text())
-          assert d.get('schema') == 1 and isinstance(d.get('companies'), dict)
-          assert isinstance(d.get('ai_status'), dict)
-          print('Transcript index verified:', len(d['companies']), 'companies; AI:', d['ai_status'].get('status'))
+          assert d.get('schema') == 2 and isinstance(d.get('companies'), dict)
+          assert d.get('summary_mode') == 'external_published_only'
+          assert d.get('ai_status', {}).get('status') == 'not_used'
+          rows=[x for calls in d['companies'].values() for x in calls]
+          links=[x.get('note_url') for x in rows if x.get('note_url')]
+          assert all(u.startswith('https://github.com/prasoonvj-del/concalls/blob/') and len(u.split('/blob/')[1].split('/')[0]) == 40 for u in links)
+          assert len(links) == d.get('summary_count')
+          assert not any('report' in x or 'retry' in x for x in rows), 'Legacy locally generated AI reports must not be published.'
+          print('Third-party summaries indexed:', len(d['companies']), 'companies;', len(rows), 'calls;', len(links), 'published summary links; AI generation disabled.')
           PY
       # A separate aggregate experiment never publishes the market checkout.
       - name: Restore trial record
@@ -266,6 +268,14 @@ jobs:
         run: |
           mkdir -p _site/data
           timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
+
+      - name: Refresh official NSE listing dates
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p _site/data
+          python3 -m pip install --disable-pip-version-check requests || echo "::warning::Python requests unavailable for NSE listing-date refresh."
+          timeout 90s python3 -u scripts/refresh_nse_listing_dates.py --output _site/data/listing-dates.json || echo "::warning::Official NSE listing-date master unavailable; listing-age screens remain empty."
 
       - name: Install public BSE deal adapter
         run: |

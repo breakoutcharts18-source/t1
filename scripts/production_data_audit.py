@@ -46,6 +46,21 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     eod = site / "eod"
     items: dict[str, Any] = {}
 
+    listing_dates = read_json(data / "listing-dates.json")
+    if listing_dates:
+        listing_source = listing_dates.get("source") or {}
+        listing_terms = listing_source.get("termsStatus") or "not_assessed"
+        items["nse_listing_dates"] = dataset(
+            "healthy" if listing_terms == "verified" else "partial",
+            as_of=listing_dates.get("asOfDate"), securities=listing_dates.get("count", 0),
+            source=listing_source.get("provider", "NSE India"),
+            sha256=listing_source.get("sha256"),
+            terms_status=listing_terms,
+            notes=["DATE OF LISTING is the NSE listing date; it is not necessarily the original IPO date.",
+                   "Redistribution terms have not been independently assessed."])
+    else:
+        items["nse_listing_dates"] = dataset("unavailable", notes=["Official NSE EQUITY_L.csv listing-date feed missing or invalid."])
+
     fundamentals = read_json(data / "live-fundamentals.json")
     if fundamentals:
         q_data = fundamentals.get("q") or {}
@@ -100,17 +115,22 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         companies = calls.get("companies") or {}
         rows = [call for company_calls in companies.values() if isinstance(company_calls, list)
                 for call in company_calls if isinstance(call, dict)]
-        notes_count = sum(bool(x.get("note")) for x in rows)
-        pending = sum(not bool(x.get("report")) for x in rows)
-        ai_status = (calls.get("ai_status") or {}).get("status", "unknown")
-        status = "healthy" if companies and pending == 0 and ai_status == "ready" else "partial"
+        summary_links = sum(bool(x.get("note_url")) for x in rows)
+        official_filing_links = sum(bool(x.get("file") and x.get("code")) for x in rows)
+        unlinked = max(0, len(rows) - summary_links)
+        ai_status = (calls.get("ai_status") or {}).get("status", "not_used")
+        mode = calls.get("summary_mode", "unknown")
+        status = "healthy" if companies and summary_links > 0 and unlinked == 0 and mode == "external_published_only" else "partial"
         notes = []
-        if pending:
-            notes.append(f"{pending} transcript item(s) still pending attribution/processing.")
-        if ai_status != "ready":
-            notes.append(f"Grounded AI status: {ai_status}.")
+        if unlinked:
+            notes.append(f"{unlinked} call item(s) have no published provider-summary link yet; official filing links remain available.")
+        if mode != "external_published_only":
+            notes.append("Concall feed is not confirmed as external-provider-only.")
         items["concalls"] = dataset(status, companies=len(companies), call_items=len(rows),
-                                    ai_note_links=notes_count, pending=pending,
+                                    published_summary_links=summary_links,
+                                    official_filing_links=official_filing_links,
+                                    unlinked_call_items=unlinked,
+                                    summary_mode=mode, summary_providers=calls.get("summary_providers", []),
                                     ai_status=ai_status, checked_at=calls.get("checked"), notes=notes)
     else:
         items["concalls"] = dataset("unavailable", notes=["concall-index.json missing or invalid."])
@@ -205,10 +225,25 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["breadth"] = dataset("unavailable", notes=["eod/breadth.json missing or invalid."])
 
     if scan:
-        items["scanner"] = dataset("healthy" if scan.get("latest") == (radar or {}).get("latest") else "partial",
-            latest=scan.get("latest"), symbols=(scan.get("coverage") or {}).get("symbolsEvaluated", 0),
+        scan_cov = scan.get("coverage") or {}
+        scan_symbols = scan_cov.get("symbolsEvaluated", 0)
+        fundamental_coverage = scan_cov.get("fundamentalCoverage", 0)
+        listing_coverage = scan_cov.get("listingDateCoverage", 0)
+        scan_notes = []
+        if fundamental_coverage < scan_symbols:
+            scan_notes.append(f"Quarterly XBRL is joined for {fundamental_coverage}/{scan_symbols} evaluated symbols; annual EPS and institutional sponsorship remain incomplete.")
+        if listing_coverage < scan_symbols:
+            scan_notes.append(f"Verified listing dates are joined for {listing_coverage}/{scan_symbols} evaluated symbols; IPO-age screens remain unavailable.")
+        if scan.get("latest") != (radar or {}).get("latest"):
+            scan_notes.append("Scanner and EOD radar dates do not match.")
+        scanner_status = "healthy" if not scan_notes else "partial"
+        items["scanner"] = dataset(scanner_status,
+            latest=scan.get("latest"), symbols=scan_symbols,
             rows=len(scan.get("rows") or []), screeners=len(scan.get("screeners") or {}),
-            notes=[])
+            quarterly_fundamental_coverage=fundamental_coverage,
+            quarterly_yoy_coverage=scan_cov.get("fundamentalYoYCoverage", 0),
+            listing_date_coverage=listing_coverage,
+            notes=scan_notes)
     else:
         items["scanner"] = dataset("unavailable", notes=["eod/scan.json missing or invalid."])
 

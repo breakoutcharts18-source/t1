@@ -36,15 +36,16 @@ Scope: new fundamentals integration and high-risk market-data / concall ingestio
 - Retained the maximum response-size bound.
 - Added machine-readable `source_terms_status=unverified` metadata to events and fundamentals snapshots because the two mirror repositories did not expose a data licence in this audit.
 
-### `scripts/concalls.py` and `scripts/call_reader.py`
-- Reviewed GitHub catalogue revision pinning, filename/path validation, BSE/issuer source selection, robots.txt checks, redirect blocking, issuer/period matching, PDF page extraction and SHA-256 recording.
-- The GitHub concall repository is used as discovery metadata and its Markdown note is linked at a pinned commit with an “external/unverified” label. The original BSE/issuer PDF is fetched and validated; no third-party AI summary or bulk PDF corpus is copied. Both the transcript index and AI enrichment index now write atomically.
-- PDF extraction is bounded by page count, CPU, memory and subprocess timeout.
+### `scripts/concalls.py` (current external-provider-only pipeline)
+- Pins the public GitHub provider's `data` branch to an exact 40-character commit SHA before reading its company directory and call library.
+- Validates exchange code, unique symbol mapping, quarter/date window, PDF filename, and official BSE URL shape.
+- Validates provider Markdown paths against traversal and filename rules, then creates a GitHub blob URL pinned to the same upstream commit.
+- Publishes metadata, external summary links and official filing links only. It does not fetch PDFs, extract transcript text, generate summaries, or call an LLM.
+- The upstream repository has no declared content licence; T1 links to the provider rather than copying its Markdown. The feed records `summary_mode=external_published_only` and `ai_status=not_used`.
 
-### `scripts/ai_research.py`
-- Reviewed secret handling, cost estimate, processed-file skipping, source SHA verification, page citations and numeric cross-checking.
-- Disabled redirects for transcript PDF downloads and revalidated the final URL against the host allowlist.
-- OpenAI credentials remain in GitHub Actions secrets and are not written to published JSON. AI index writes are atomic, including the no-key status path.
+### `scripts/ai_research.py` (legacy, not part of the production pipeline)
+- The module remains in the repository for historical reference but is no longer compiled, tested, invoked, or supplied with an API key by the Pages workflow.
+- No OpenAI credential or AI enrichment step is used in concall publication.
 
 ### UI views: Fundamentals, Screener and Charts
 - Fundamentals quarterly charts pass missing values as `NaN` so SVG chart helpers omit them rather than drawing zero bars; tables keep unavailable values as dashes.
@@ -103,21 +104,54 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 - EOD radar is dated 2026-12-23 with 1,855 symbols and an official NSE archive latest-session refresh. Corporate-action adjustment remains partial: 1,691 applied events, 659 unresolved events and 66 symbols excluded by the build. No unresolved factor is guessed.
 - Groups/RRG/Matrix snapshot is dated 2026-12-23 and includes 1,543 mapped Matrix symbols. The point-in-time membership archive contains only 2 sessions (2.3% coverage); historical replay before that archive is not survivorship-bias-safe.
 - Market Health is 32 / Defensive with limited confidence. The published model is breadth and sector rotation only; benchmark-index trend, distribution-day history and India VIX are not joined.
-- Scanner snapshot evaluates 1,855 symbols, but its published coverage reports 0 fundamental rows and 0 listing-date rows. Treat current scan results as technical-only until those inputs are joined.
+- Historical production artifact #641 (before PR #35) evaluated 1,855 symbols with 0 quarterly-fundamental and 0 listing-date rows. PR #35 adds dated XBRL and official NSE EQUITY_L.csv listing-date joins; the next Pages artifact will report refreshed coverage. Annual EPS growth and institutional sponsorship remain unavailable.
 - Fundamentals snapshot contains 2,417 quarterly-result symbols and 3,005 ownership symbols through 2026-09-30; latest filed date is 2026-12-18. Corporate events contain 4,500 rows through 2026-12-23.
-- Concall index contains 1,388 companies and 2,773 call items, but AI status is `not_configured`; 1,256 items are pending in the production quality manifest. AI synthesis is not active without the required Actions secret.
+- Historical artifact observation before the 2026-12-24 source-model correction: the old index labelled 1,256 transcript items as AI-pending. This was a misleading status for the requested product. PR #35 replaces it with published third-party summary-link coverage and explicitly sets `ai_status=not_used`; T1 does not generate summaries.
 - FII/DII activity is available through 2026-12-23 (325 sessions). Deal snapshot contains 32,878 rows, but source redistribution terms remain not assessed and the NSE direct endpoint reported a ValueError while the nselib adapter supplied the verified feed.
 - NSE MCP diagnostic connected and discovered 25 tools, but `market_data_published=false`. This is connectivity/schema verification only, not a live market-data integration.
 - The manifest's corporate-action `received` field was null because the radar omitted received/unique event counters. Follow-up PR #34 adds those counters and preserves per-symbol exclusions in the browser adapter.
 - The live website could not be loaded by the available web viewer; checks above are against the exact successful Pages artifact, not a real-browser interaction session.
 
-## Current remaining production work
+## Current remaining production work (after the 2026-12-24 integration)
 
-1. Complete and merge PR #34 after CI verifies that the browser adapter cannot override unresolved corporate-action exclusions and that received/unique counters are published.
-2. Wire the published Groups Matrix snapshot into the v2 Groups UI, and expose a clear route from the root page to v2 (or make an explicit product decision about the default route).
-3. Join validated fundamentals and listing-date coverage into the scanner; currently both coverage counts are zero.
-4. Build a point-in-time constituent archive over a meaningful history window before making survivorship-safe historical claims.
-5. Configure and validate grounded AI concall synthesis; until then label AI as not configured and do not imply automatic AI summaries are running.
-6. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
-7. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible.
-8. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
+1. Verify and merge PR #35 only after its latest CI run passes; then verify the production Pages deployment and data manifest.
+2. Build a point-in-time constituent archive over a meaningful history window before making survivorship-safe historical claims. The current archive still has only 2 sessions.
+3. Complete annual EPS growth and institutional-sponsorship coverage in the scanner. Quarterly XBRL checks and official NSE listing-age data are being integrated, but these do not supply those missing CANSLIM inputs.
+4. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
+5. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible.
+6. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
+
+## Follow-up production integration — 2026-12-24
+
+- Workflow #643 failed in the deploy job, not in tests. The exact failing step was `Prepare and build NSE-backed server EOD snapshot`; the EOD feed was 2026-12-22 while the previously published universe archive already contained a later session. `build_universe_history.cjs` correctly refused to append an older date, but the workflow treated that expected feed lag as fatal.
+- The CLI now preserves the existing newer universe archive when the incoming radar session is older. The pure `updateHistory` function continues to reject older sessions; the new `chooseHistory` path is explicitly tested for both stale-feed preservation and normal forward appends. No archive rollback or fabricated membership is permitted.
+- v2 Groups now renders the published `matrix.stocks` payload. It supports symbol/company/sector/group search, sector and group filters, cap-tier filters, 1D/1W/1M/3M/6M returns, RS heat cells, progressive loading and chart navigation. The displayed mapping coverage and as-of date come from the snapshot.
+- The production Pages build injects an idempotent “Open v2 Terminal” link into the legacy root header after the root page has been assembled. This avoids rewriting the 8 MB source HTML merely to add a navigation link. The injector has a test for successful insertion, idempotence and missing-anchor failure.
+- The India Scan builder now joins `_site/data/live-fundamentals.json` quarterly XBRL rows and metadata by symbol. It calculates same-quarter YoY revenue, PAT and EPS only when the exact prior-year quarter is present and the comparison denominator is positive. CANSLIM exposes partial quarterly checks separately from the technical score; annual EPS growth and institutional sponsorship remain explicitly missing.
+- The production data-quality manifest now reports scanner quarterly-fundamental coverage, YoY-comparable coverage and listing-date coverage, and marks incomplete scanner coverage as partial rather than healthy.
+- The v2 Screener now consumes the EOD scan snapshot for RS/setup signals and prefers the dated live XBRL quarterly feed over the embedded MCapital quarterly fallback. It displays scan and XBRL coverage metadata.
+- Official NSE EQUITY_L.csv is now fetched and validated into `data/listing-dates.json`; the scan joins its NSE listing date, series and ISIN by symbol, reports coverage, and offers a recent-NSE-listing age filter. The UI labels this NSE listing age, not original IPO age; `ipo.eligible` remains false and no IPO date is inferred.
+- PR #35 CI run #719 passed all 41 test steps. Later commits adding NSE listing-age integration and the corresponding Screener filter are under fresh CI; production completion still requires a successful main-branch Pages deploy and artifact verification.
+ 
+## Third-party concall summary procurement — 2026-12-24
+
+- Corrected the product requirement: T1 does not generate concall summaries with AI and does not require an OpenAI API key for concall ingestion.
+- Verified `prasoonvj-del/concalls` publishes company/quarter Markdown summaries in its public GitHub repository. Its repository metadata reports no licence; T1 therefore links to each summary at the exact pinned upstream commit and does not copy the Markdown into the T1 Pages artifact.
+- `pritam-patil/concall-intelligence` provides a curated NSE transcript source list and ingestion implementation, but its repository has no declared licence and does not expose a clearly licensed ready-to-republish summary corpus. It is not treated as a content redistribution source.
+- `harshul1404/marketdocs-india` is MIT-licensed software for a source/provenance metadata index, not a published summary corpus; its own README says it does not store or republish source documents and warns that exchange collection is disabled. It is not represented as a summary provider.
+- `stocksense-in/stocksense-web` reports 334 generated summaries in a dated QA report, but explicitly says summary export is switched off and none are in `backend/data/concalls.json`; its repository also has no declared licence. It is not a currently consumable published-summary feed. `Hrudai-Nirmal/MajorProject-new` contains an individual transcript fixture, not a maintained published-summary corpus, and has no declared licence.
+- Concall pipeline now indexes external provider summary URLs and official filing references only. It does not download PDFs, extract transcripts, call an LLM, or generate summary text.
+- The GitHub Actions workflow no longer calls `scripts/ai_research.py` and explicitly publishes `ai_status=not_used` / `summary_mode=external_published_only`.
+- The v2 Fundamentals → Docs & Concalls section and Charts research panel expose clearly labelled external provider-summary links to pinned upstream GitHub Markdown files and keep official BSE filing links beside them for cross-checking. Where no provider summary is published, the official filing link remains available.
+- Coverage reports published-summary links and unlinked call items separately; absence of an external summary is not described as AI work pending.
+
+## Published GitHub concall summaries — external-only sourcing
+
+- Upstream provider: [prasoonvj-del/concalls](https://github.com/prasoonvj-del/concalls/tree/data), pinned per publication to the exact `data` branch commit SHA.
+- At the checked upstream revision `1581a03b2f156e60fa761aefb426978bc920443e`, the library contained 2,907 calls and 2,037 published Markdown summaries across 1,348 BSE company codes.
+- T1 publishes only validated metadata, company/period mapping, official transcript PDF URL, summary path, upstream model label and provider-supplied quality flags. The summary itself opens on GitHub at the pinned revision; T1 does not download, rewrite, or host the Markdown.
+- T1's concall publication workflow no longer runs local PDF interpretation or any AI provider. The source pipeline imports no model client and requires no OpenAI/Gemini API key.
+- Provider model labels and `unverified` / `metrics_unchecked` flags are passed through as upstream claims, not independently validated by T1. The UI shows these warnings beside the external summary link.
+- The upstream repository has no declared content licence. Redistribution permission is therefore unverified; linking is used instead of copying. Other candidate GitHub projects found during discovery publish parsers, source PDFs or authenticated MCP APIs, not another verified, freely accessible corpus of pre-generated summaries. They are not copied into the site.
+- The index retains the prior known-good publication if upstream coverage drops materially, preventing a transient or malformed provider index from erasing coverage.
+- The listing-date importer validates the official NSE archive host and redirects, requires the `SYMBOL`, `SERIES`, `DATE OF LISTING` and `ISIN NUMBER` columns, rejects invalid/future dates, prefers EQ over BE, and refuses implausibly small files. A missing or blocked NSE feed leaves listing coverage unavailable rather than inferred.

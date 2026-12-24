@@ -1,0 +1,13 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { inject, ANCHOR, LINK } = require('./inject_v2_entrypoint.cjs');
+const input = '<html><body><header><button id="importBtn">Import</button></div></header></body></html>';
+const output = inject(input);
+assert.ok(output.includes(LINK), 'v2 entry point must be added to the legacy header');
+assert.equal(inject(output), output, 'injector must be idempotent');
+assert.throws(() => inject('<html><body></body></html>'), /Expected one legacy header anchor/);
+const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/nse-pages.yml'), 'utf8');
+assert.ok(workflow.includes('node scripts/inject_v2_entrypoint.cjs _site/index.html'), 'production Pages workflow must execute the v2 entry-point injector');
+console.log('v2 entry point injection tests passed.');
