@@ -39,6 +39,20 @@ class PublishedSourceTests(unittest.TestCase):
         self.assertNotIn("urllib.request", source)
         self.assertNotIn("requests.get", source)
         self.assertNotIn("nseindia.com/api", source)
+        prepare = Path("scripts/prepare_eod.py").read_text(encoding="utf-8")
+        adjust = Path("scripts/adjust_eod.py").read_text(encoding="utf-8")
+        self.assertNotIn("urllib.request", prepare)
+        self.assertNotIn("nseindia.com/api", prepare)
+        self.assertNotIn("urllib.request", adjust)
+        self.assertNotIn("nseindia.com/api", adjust)
+        workflow = Path(".github/workflows/nse-pages.yml").read_text(encoding="utf-8")
+        self.assertNotIn("refresh_fii_dii.py", workflow)
+        self.assertNotIn("refresh_deals.py", workflow)
+        self.assertNotIn("refresh_nse_listing_dates.py", workflow)
+        self.assertNotIn("refresh_nse_security_master.py", workflow)
+        performance = Path("validation/build_performance.cjs").read_text(encoding="utf-8")
+        self.assertIn("git -C _sources/nifty500-benchmark rev-parse HEAD", performance)
+        self.assertIn("rawSeriesPublished:false", performance)
 
 
 if __name__ == "__main__":
