@@ -1,6 +1,6 @@
 # External GitHub source audit
 
-Checked: 2026-12-23  
+Checked: 2026-12-24  
 Scope: annual fundamentals, ownership history, company reference data, concall transcripts and AI summaries.
 
 ## Integrated / usable with attribution
