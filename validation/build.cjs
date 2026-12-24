@@ -61,6 +61,7 @@ function exchangeCalendar(repo,prior,now){
   const years={...prior?.calendar?.years,...fresh};
   const special=new Set(prior?.calendar?.special||[]);
   const today=new Date(now.getTime()+19800000).toISOString().slice(0,10);
+  const currentYear=today.slice(0,4)+'-01-01';
   // Verify exceptional sessions against a dated EQ report before overriding
   // the weekday calendar. Previously observed reports remain recognised.
   Swing.setCalendar({years,special:[]});
@@ -69,7 +70,7 @@ function exchangeCalendar(repo,prior,now){
     const m=/^sec_bhavdata_full_(\d\d)(\d\d)(\d{4})\.csv$/.exec(name);
     if(!m)continue;
     const d=m[3]+'-'+m[2]+'-'+m[1];
-    if(d>today||d<'2026-01-01'||Swing.session(d))continue;
+    if(d>today||d<currentYear||Swing.session(d))continue;
     const file=path.join(repo,'bhav',name);
     if(!fs.lstatSync(file).isFile())continue;
     try{kit.parse(kit.csv(fs.readFileSync(file,'utf8'),d).rows,d);special.add(d)}catch{}
