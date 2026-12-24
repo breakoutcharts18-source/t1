@@ -70,5 +70,26 @@ function build({seriesBySymbol,rawBySymbol,stocks,latest,fundamentalsBySymbol={}
  const listingDateCoverage=rows.filter(r=>r.listing.available).length;
  return {schema:'t1-india-scan-v1',revision:REVISION,latest,generatedAt:new Date().toISOString(),source:{price:'T1 NSE-backed adjusted EOD',volume:'T1 raw NSE-backed OHLCV',fundamentals:fundamentalCoverage?'NSE XBRL quarterly results (upstream redistribution terms unverified)':'not joined',listingDates:listingDateCoverage?'NSE India EQUITY_L.csv (NSE listing date; not original IPO date)':'not joined'},coverage:{symbolsEvaluated:rows.length,priceHistories:Object.keys(seriesBySymbol).length,rawVolumeHistories:Object.keys(rawBySymbol).length,fundamentalCoverage,fundamentalYoYCoverage,listingDateCoverage},methodology:{minervini:'RS≥70; close>SMA50>SMA150>SMA200; SMA200 rising versus 20 sessions earlier; ≥30% above 252-session low; within 25% of 252-session high.',canslim:'Technical L/N/S proxy plus partial quarterly XBRL EPS/sales growth; annual EPS growth and institutional sponsorship remain unavailable.',ipo:'Official NSE DATE OF LISTING is shown as NSE listing age only; it is not treated as original IPO age or first-exchange listing date.',volume:'252-session volume high in latest five sessions; not a 5-year or since-IPO claim.',setups:'Range-contraction/tightness/near-pivot proxies, not full pattern detectors.',custom:'Technical-only flags; unknown values are not coerced to zero.'},screeners:{recentNseListings:rows.filter(x=>x.listing.available&&x.listing.ageDays<=365).sort((a,b)=>a.listing.ageDays-b.listing.ageDays).map(x=>x.symbol),minervini:rows.filter(x=>x.minervini.pass).sort((a,b)=>b.rs-a.rs).map(x=>x.symbol),canslim:rows.filter(x=>x.canslim.technicalScore>=66.66).sort((a,b)=>b.canslim.technicalScore-a.canslim.technicalScore).map(x=>x.symbol),volume:rows.filter(x=>x.volumeBreakthrough).sort((a,b)=>(b.volumeBreakthrough.volumeMultiple||0)-(a.volumeBreakthrough.volumeMultiple||0)).map(x=>x.symbol),setups:rows.filter(x=>x.setups.signals.length).sort((a,b)=>b.setups.qualityScore-a.setups.qualityScore).map(x=>x.symbol)},rows};
 }
+function compactForPublication(payload){
+ const rows=(payload?.rows||[]).map(row=>{
+  const out={...row};
+  delete out.ipo;
+  delete out.dataQuality;
+  if(out.fundamentals){
+   const {sourceUrl,status,...fundamentals}=out.fundamentals;
+   out.fundamentals=fundamentals;
+  }
+  if(out.listing){
+   const {status,...listing}=out.listing;
+   out.listing=listing;
+  }
+  if(out.canslim){
+   const {status,...canslim}=out.canslim;
+   out.canslim=canslim;
+  }
+  return out;
+ });
+ return {...payload,rows};
+}
 return {REVISION,valid,evaluate,build};
 });
