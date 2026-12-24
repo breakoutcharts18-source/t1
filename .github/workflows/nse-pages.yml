@@ -274,6 +274,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p _site/data
+          python3 -m pip install --disable-pip-version-check requests || echo "::warning::Python requests unavailable for NSE listing-date refresh."
           timeout 90s python3 -u scripts/refresh_nse_listing_dates.py --output _site/data/listing-dates.json || echo "::warning::Official NSE listing-date master unavailable; listing-age screens remain empty."
 
       - name: Install public BSE deal adapter
