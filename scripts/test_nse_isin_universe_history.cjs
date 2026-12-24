@@ -13,6 +13,8 @@ assert.deepEqual(out.archive.sessions[0].changed.map(x=>[x.isin,x.previousSymbol
 assert.deepEqual(out.archive.sessions[0].added.map(x=>x.symbol),['GAMMA']);
 assert.equal(H.resolveAt(out.archive,A,'2026-12-22').symbol,'OLDCO');
 assert.equal(H.resolveAt(out.archive,A,'2026-12-23').symbol,'NEWCO');
+assert.equal(H.resolveSymbolAt(out.archive,'OLDCO','2026-12-22').isin,A);
+assert.equal(H.resolveSymbolAt(out.archive,'NEWCO','2026-12-22'),null,'future symbol alias must not resolve historically');
 assert.equal(H.resolveAt(out.archive,'INE999Z01010','2026-12-23'),null);
 assert.equal(H.resolveAt(out.archive,A,'2026-12-21'),null);
 const same=H.build(master('2026-12-23',[row(A,'RENAME'),row(B,'BETA')]),out.archive);
