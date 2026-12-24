@@ -15,13 +15,11 @@ class PublishedSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "bhav").mkdir()
-            (root / "bhav" / "index.json").write_text(json.dumps({
-                "dates": ["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06",
-                          "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-12",
-                          "2026-01-13", "2026-01-14"]
-            }))
+            year = __import__("datetime").date.today().year
+            dates = [f"{year}-01-{day:02d}" for day in range(1, 11)]
+            (root / "bhav" / "index.json").write_text(json.dumps({"dates": dates}))
             result = mod.calendar_from_mirror(root)
-            self.assertEqual(len(result["2026"]), 10)
+            self.assertEqual(len(result[str(year)]), 10)
 
     def test_benchmark_reads_exact_dates_from_parquet(self):
         with tempfile.TemporaryDirectory() as tmp:
