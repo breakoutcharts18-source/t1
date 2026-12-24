@@ -11,13 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: SandeepMandhan/ekdost-nse-data
           ref: 69314b24c2602104e435b85aa9ab609a3eb5798d
