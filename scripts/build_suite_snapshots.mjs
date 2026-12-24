@@ -16,6 +16,7 @@ const ML = require('./market_lab_data.js');
 const MH = require('./market_health_engine.js');
 const UH = require('./build_universe_history.cjs');
 const SU = require('./security_universe.cjs');
+const COMPACT_SCAN = require('./compact_scan_snapshot.cjs');
 
 const [htmlPath, inputPath, outDir] = process.argv.slice(2);
 if (!htmlPath || !inputPath || !outDir) {
@@ -433,10 +434,13 @@ scanPayload.listingDateSource = { source: listingDates.source?.provider || 'unav
 scanPayload.version = version;
 scanPayload.assetUniverse = { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 };
 assert(scanPayload.coverage.symbolsEvaluated > 0, 'Scan has no aligned stock histories');
-const scanJson = JSON.stringify(scanPayload);
-assert(Buffer.byteLength(scanJson) <= 4_000_000, 'scan.json exceeds size budget');
+const compactScanPayload = COMPACT_SCAN.compactScanPayload(scanPayload);
+const scanJson = JSON.stringify(compactScanPayload);
+const scanBytes = Buffer.byteLength(scanJson);
+assert(scanBytes <= 4_000_000, 'compact scan.json exceeds size budget');
+assert(compactScanPayload.rows.every(r => r.symbol && r.listing && r.setups && r.minervini), 'Compact scan rows are missing required v2 Screener fields');
 fs.writeFileSync(path.join(outDir, 'scan.json'), scanJson);
-console.log(`Built scan.json: ${scanPayload.coverage.symbolsEvaluated} symbols, ${scanPayload.screeners.minervini.length} Minervini leaders, ${scanPayload.screeners.setups.length} setup candidates; ${Buffer.byteLength(scanJson)} bytes`);
+console.log(`Built compact scan.json: ${scanPayload.coverage.symbolsEvaluated} symbols, ${scanPayload.screeners.minervini.length} Minervini leaders, ${scanPayload.screeners.setups.length} setup candidates; ${scanBytes} bytes (full engine rows compacted for publication)`);
 
 // 2. Swing Lab (top 260 liquid NSE symbols ranked by 20D median turnover)
 const liqRanked = active
