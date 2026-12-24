@@ -114,8 +114,8 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 
 ## Current remaining production work (after Pages run #749)
 
-1. Build a longer point-in-time constituent archive before making survivorship-safe historical claims. The current archive still has only 2 sessions.
-2. Complete annual EPS growth and institutional-sponsorship coverage in the scanner. Quarterly XBRL checks are joined where the filed-date as-of check passes, but these inputs remain unavailable.
+1. The CC0 41-index PIT membership feed is being integrated separately. The T1 all-common-equity archive still has only 2 sessions; continue daily accumulation before making all-market survivorship-safe claims.
+2. Expand scanner coverage for the eight-quarter TTM EPS and two-quarter FII+DII ownership-change proxies. These are not audited annual EPS statements or institutional-holder counts; missing observations remain null.
 3. Keep NSE MCP market-data publication disabled until redistribution/caching terms are explicitly cleared; connectivity alone is not permission.
 4. Resolve data redistribution terms for unlicensed mirror sources and exchange deal feeds; keep provenance visible. NSE EQUITY_L.csv listing dates are published with `termsStatus=not_assessed`.
 5. Continue source-by-source corporate-action review against official disclosures. The 659 unresolved events remain unresolved until evidence supports a factor.
