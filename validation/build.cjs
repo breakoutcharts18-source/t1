@@ -9,9 +9,9 @@ const loadPrices=require('./prices.cjs');
 const Edge=require('./edge_forward.cjs');
 const published='https://breakoutcharts18-source.github.io/t1/data/forward.json';
 const json=p=>JSON.parse(fs.readFileSync(p,'utf8'));
-function source(kind,input,seconds){
-  return JSON.parse(execFileSync('python3',['validation/sources.py',kind],{encoding:'utf8',timeout:seconds*1000,
-    input:JSON.stringify(input),maxBuffer:1000000}));
+function source(kind,input,seconds,extra=[]){
+  return JSON.parse(execFileSync('python3',['validation/sources.py',kind,...extra],{encoding:'utf8',timeout:seconds*1000,
+    input:JSON.stringify(input),maxBuffer:12000000}));
 }
 function write(file,data){
   fs.mkdirSync(path.dirname(file),{recursive:true});
