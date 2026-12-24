@@ -20,6 +20,8 @@ class ListingDateTests(unittest.TestCase):
         self.assertEqual(payload["records"]["TEST0000"]["listingDate"], "2008-10-06")
         self.assertEqual(payload["records"]["TEST0000"]["series"], "EQ")
         self.assertIn("not necessarily original IPO date", payload["source"]["dateMeaning"])
+        self.assertEqual(payload["source"]["provider"], "NSE India")
+        self.assertEqual(payload["records"]["TEST0000"]["isin"], "INE144J01027")
 
     def test_rejects_missing_schema_and_future_dates(self):
         with self.assertRaisesRegex(ValueError, "missing columns"):
