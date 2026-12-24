@@ -142,6 +142,18 @@ jobs:
         run: |
           python3 -m py_compile scripts/import_pit_index_universe.py
           python3 scripts/import_pit_index_universe.py --csv _sources/nifty-pit-universe-test/output/pit_nifty_500.csv --commit 2cb41455d07418748f9bfce2039ca6d241fab011 --expected-months 261 --output /tmp/pit-nifty500-history.json
+      - name: Checkout pinned Nifty 500 benchmark series
+        uses: actions/checkout@v7
+        with:
+          repository: aswinv90/indian-market-historical-data
+          ref: c9df03b57263497ff7125e2aa8f61a7a27e457fb
+          path: _sources/nifty500-benchmark
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            data/INDICES/NIFTY_500.parquet
+            LICENSE
+            README.md
       - name: Checkout pinned MIT historical NSE ISIN symbol history
         uses: actions/checkout@v7
         with:
