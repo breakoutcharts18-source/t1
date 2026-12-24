@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),R=require('./entries.cjs');
-const {choose}=require('./build.cjs'),swing=require('../scripts/swing_engine.js');
+const {choose,published}=require('./build.cjs'),swing=require('../scripts/swing_engine.js');
+assert.equal(published,'https://breakoutcharts18-source.github.io/t1/data/forward.json');
 const days=Array.from({length:60},(_,i)=>new Date(Date.parse('2026-12-17')+86400000*i).toISOString().slice(0,10));
 const i=24,s='SYNA',revision='f'.repeat(40);
 const a=Array.from({length:84},(_,j)=>[new Date(Date.parse('2026-12-17')+86400000*(j-i)).toISOString().slice(0,10),98,100,97,99,50000]);
