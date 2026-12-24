@@ -177,10 +177,11 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 
 ## Six-phase execution update — 2026-12-24
 
-### Phase 1 — point-in-time universe archive
-- The production job records a dated universe delta after each successful NSE EOD build and preserves the newest immutable archive when an upstream EOD session is stale.
-- Current published coverage is only two sessions. This is not enough for survivorship-safe historical claims. A multi-year backfill requires a source with reliable dated constituent membership and verified data rights; the historical price-report datasets used in the separate five-year study do not, by themselves, prove point-in-time membership. No current constituents are backfilled into earlier years.
-- Continue daily accumulation; do not label the archive historically complete until the 252-session threshold and dated membership provenance are met.
+### Phase 1 — point-in-time index membership and all-market universe
+- Added a pinned import of `aditya-jha/nse-historical-membership` at commit `8f763c6efabb8e505d0b7464e516f15d4fe3b684`. Its `index_history/data/index_membership_history.csv` is explicitly dedicated to CC0-1.0 in `LICENSE-DATA`; the build validates schema, symbols, interval dates, source URL hosts and duplicate/overlap diagnostics.
+- Production publishes a separate `data/index-membership-history.json` covering 41 indices and retains per-interval source URLs, CC0 attribution, pinned revision, SHA-256 and index-level coverage metadata. It is not substituted for the all-common-equity universe.
+- The upstream documents 20/21 independent Nifty 500 list matches and a 42-month longest gap (2015-03 to 2018-10). The dataset is reconstructed from releases and snapshot floors, not daily official constituent snapshots; all historical Nifty 500 studies must show this limitation.
+- The separate T1 all-common-equity archive still has only two sessions and continues to accumulate daily. Do not claim all-market survivorship-safe backtests until that archive or another properly licensed, complete point-in-time source supports the entire tested universe.
 
 ### Phase 2 — corporate-action review
 - Existing safeguards continue to leave ambiguous/complex events unresolved and exclude affected symbols from adjusted-history analytics.
