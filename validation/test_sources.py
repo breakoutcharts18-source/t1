@@ -30,7 +30,7 @@ class PublishedSourceTests(unittest.TestCase):
             try:
                 con.execute("CREATE TABLE idx(Date DATE, Open DOUBLE, Close DOUBLE)")
                 con.execute("INSERT INTO idx VALUES ('2026-12-22', 100.0, 101.0), ('2026-12-23', 101.0, 102.0)")
-                con.execute("COPY idx TO ? (FORMAT PARQUET)", [str(path)])
+                con.execute("COPY idx TO '" + str(path).replace("'", "''") + "' (FORMAT PARQUET)")
             finally:
                 con.close()
             result = mod.index_series(["2026-12-22", "2026-12-24"], path)
