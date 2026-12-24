@@ -83,6 +83,7 @@ jobs:
           node scripts/test_suite_snapshot_security_master.cjs
           node scripts/test_data_adapter_server_eod_sync.cjs
           node scripts/test_eod_adjustment_guard.cjs
+          node validation/test_build.cjs
       - run: python3 -m py_compile validation/sources.py scripts/production_data_audit.py scripts/import_published_market_feeds.py scripts/import_published_listing_dates.py scripts/import_published_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py && python3 scripts/test_prepare_eod.py && python3 scripts/test_prepare_eod_picker_bridge.py && python3 scripts/test_import_published_market_feeds.py && python3 scripts/test_production_data_audit.py && python3 scripts/test_nse_health.py && python3 scripts/test_import_published_security_master.py && python3 validation/test_sources.py
       - run: python3 -m py_compile scripts/import_published_listing_dates.py && python3 scripts/test_import_published_listing_dates.py && python3 -m py_compile scripts/import_nse_symbol_history.py && python3 scripts/test_import_nse_symbol_history.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
@@ -261,18 +262,27 @@ jobs:
           node scripts/inject_v2_entrypoint.cjs _site/v1.html
       - name: Add v2 terminal entry point to legacy v1 page
         run: node scripts/inject_v2_entrypoint.cjs _site/v1.html
+      - name: Checkout published Stock Screener India company reference
+        uses: actions/checkout@v7
+        with:
+          repository: xang1234/stock-screener
+          ref: main
+          path: _sources/stock-screener
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            data/india-deep.csv
+            LICENSE
+            README.md
       - name: Import Stock Screener India company reference
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p _site/data
-          curl --fail --location --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/xang1234/stock-screener/main/data/india-deep.csv \
-            --output /tmp/stock-screener-india-deep.csv
-          SOURCE_REVISION="$(git ls-remote https://github.com/xang1234/stock-screener.git refs/heads/main | awk '{print $1}')"
+          SOURCE_REVISION="$(git -C _sources/stock-screener rev-parse HEAD)"
           test -n "$SOURCE_REVISION"
           python3 scripts/sync_stock_screener_company_master.py \
-            --input /tmp/stock-screener-india-deep.csv \
+            --input _sources/stock-screener/data/india-deep.csv \
             --output _site/data/company-master.json \
             --source-revision "$SOURCE_REVISION"
           python3 - <<'PY'
