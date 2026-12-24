@@ -27,6 +27,8 @@
     { id: 'promoter', label: 'Promoter %', num: true, default: false },
     { id: 'rs', label: 'RS (picks)', num: true, default: true },
     { id: 'setup', label: 'Setup', default: true },
+    { id: 'listingAgeDays', label: 'NSE listing age (days)', num: true, default: false },
+    { id: 'nseListingDate', label: 'NSE listing date', default: false },
   ];
 
   const PRESETS = [
@@ -51,6 +53,7 @@
     minPatYoy: '',
     minPromoter: '',
     minRs: '',
+    maxNseListingAge: '',
     setupOnly: '',
     sortBy: 'mcapCr',
     sortDir: -1,
@@ -88,6 +91,8 @@
           rs: hasNum(r.rs) ? Number(r.rs) : NaN,
           setup: Array.isArray(r.setups?.signals) ? r.setups.signals.join(', ') : '',
           minervini: !!r.minervini?.pass,
+          listingAgeDays: hasNum(r.listing?.ageDays) ? Number(r.listing.ageDays) : NaN,
+          nseListingDate: r.listing?.listingDate || '',
           scanDate: r.date || scanFeed.data.latest || '',
         });
       }
@@ -99,6 +104,7 @@
           if (!r?.symbol) continue;
           const prev = techMap.get(r.symbol) || {};
           techMap.set(r.symbol, {
+            ...prev,
             rs: hasNum(r.rs_pct) ? Number(r.rs_pct) : prev.rs,
             setup: r.primary_setup || r.lifecycle || prev.setup || '',
           });
@@ -140,6 +146,8 @@
         rs: Number.isFinite(tech.rs) ? tech.rs : NaN,
         setup: tech.setup || '',
         minervini: tech.minervini === true,
+        listingAgeDays: Number.isFinite(tech.listingAgeDays) ? tech.listingAgeDays : NaN,
+        nseListingDate: tech.nseListingDate || '',
         quarterlySource: Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? 'NSE XBRL' : 'Embedded baseline',
         latestQuarter: q0?.[0] || '',
         fundamentalsFiled: liveMeta?.[sym]?.filed || '',
@@ -147,7 +155,7 @@
     }
     const fundamentalCount = rows.filter(r => r.quarterlySource === 'NSE XBRL').length;
     const quarterlyYoYCount = rows.filter(r => Number.isFinite(r.salesYoy) || Number.isFinite(r.patYoy)).length;
-    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size, scanCount: scanFeed.ok ? (scanFeed.data?.coverage?.symbolsEvaluated || techMap.size) : 0, fundamentalCount, quarterlyYoYCount, fundamentalsFiled: liveFundamentals.ok ? (liveFundamentals.data?.latest_filed || '') : '', scanDate: scanFeed.ok ? (scanFeed.data?.latest || '') : '' };
+    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size, scanCount: scanFeed.ok ? (scanFeed.data?.coverage?.symbolsEvaluated || techMap.size) : 0, listingDateCount: scanFeed.ok ? (scanFeed.data?.coverage?.listingDateCoverage || 0) : 0, listingDateAsOf: scanFeed.ok ? (scanFeed.data?.listingDateSource?.asOfDate || '') : '', fundamentalCount, quarterlyYoYCount, fundamentalsFiled: liveFundamentals.ok ? (liveFundamentals.data?.latest_filed || '') : '', scanDate: scanFeed.ok ? (scanFeed.data?.latest || '') : '' };
     return cachedRows;
   }
 
@@ -157,7 +165,7 @@
     const minMcap = num(state.minMcap), maxPe = num(state.maxPe);
     const minRoe = num(state.minRoe), minRoce = num(state.minRoce), maxDe = num(state.maxDe);
     const minSalesYoy = num(state.minSalesYoy), minPatYoy = num(state.minPatYoy);
-    const minProm = num(state.minPromoter), minRs = num(state.minRs);
+    const minProm = num(state.minPromoter), minRs = num(state.minRs), maxNseListingAge = num(state.maxNseListingAge);
 
     return rows.filter(r => {
       if (q && !r.symbol.includes(q) && !r.name.toUpperCase().includes(q) && !r.sector.toUpperCase().includes(q)) return false;
@@ -171,6 +179,7 @@
       if (minPatYoy !== null && !(Number.isFinite(r.patYoy) && r.patYoy >= minPatYoy)) return false;
       if (minProm !== null && !(Number.isFinite(r.promoter) && r.promoter >= minProm)) return false;
       if (minRs !== null && !(Number.isFinite(r.rs) && r.rs >= minRs)) return false;
+      if (maxNseListingAge !== null && !(Number.isFinite(r.listingAgeDays) && r.listingAgeDays <= maxNseListingAge)) return false;
       if (state.setupOnly === 'vcp' && !/vcp/i.test(r.setup)) return false;
       if (state.setupOnly === 'breakout' && !/breakout|tight|vcp|ready|early_leader/i.test(r.setup)) return false;
       return true;
@@ -220,6 +229,7 @@
     const fmtCell = (r, c) => {
       const v = r[c.id];
       if (c.id === 'symbol') return `<strong>${esc(r.symbol)}</strong>`;
+      if (c.id === 'nseListingDate') return esc(v || '—');
       if (c.id === 'sector') return `<span class="txt-muted">${esc(v || '—')}</span>`;
       if (c.id === 'setup') return v ? `<span class="badge badge-neutral">${esc(v)}</span>` : '<span class="txt-muted">—</span>';
       if (c.id === 'mcapCr') return Number.isFinite(v) ? fmtInt(v) : '—';
@@ -237,6 +247,7 @@
         { label: 'Quarterly XBRL', value: `${fmtInt(uni.fundamentalCount)} symbols · ${uni.fundamentalsFiled || 'latest filing unavailable'}` },
         { label: 'YoY comparable', value: `${fmtInt(uni.quarterlyYoYCount)} symbols` },
         { label: 'Scan snapshot', value: `${fmtInt(uni.scanCount)} symbols · ${uni.scanDate || 'unavailable'}` },
+        { label: 'NSE listing dates', value: `${fmtInt(uni.listingDateCount)} symbols · ${uni.listingDateAsOf || 'unavailable'}` },
         { label: 'Embedded baseline', value: `MCapital ${uni.mcDate} · fallback only` },
       ])}
 
@@ -258,6 +269,7 @@
           <div class="field"><label for="sfPat">Min PAT YoY %</label><input id="sfPat" class="input" type="number" step="any" value="${esc(state.minPatYoy)}" placeholder="Any"></div>
           <div class="field"><label for="sfProm">Min Promoter %</label><input id="sfProm" class="input" type="number" step="any" value="${esc(state.minPromoter)}" placeholder="Any"></div>
           <div class="field"><label for="sfRs">Min RS (picks)</label><input id="sfRs" class="input" type="number" step="any" value="${esc(state.minRs)}" placeholder="Any"></div>
+          <div class="field"><label for="sfNseAge">NSE listing age ≤ days</label><input id="sfNseAge" class="input" type="number" min="0" step="1" value="${esc(state.maxNseListingAge)}" placeholder="Any"></div>
           <div class="field"><label for="sfSetup">Setup</label><select id="sfSetup" class="select"><option value="">Any</option><option value="vcp" ${state.setupOnly === 'vcp' ? 'selected' : ''}>VCP candidate</option><option value="breakout" ${state.setupOnly === 'breakout' ? 'selected' : ''}>Breakout / Tight / Early</option></select></div>
         </div>
         <div class="row-between" style="margin-top:16px">
@@ -308,6 +320,7 @@
       state.minPatYoy = body.querySelector('#sfPat')?.value || '';
       state.minPromoter = body.querySelector('#sfProm')?.value || '';
       state.minRs = body.querySelector('#sfRs')?.value || '';
+      state.maxNseListingAge = body.querySelector('#sfNseAge')?.value || '';
       state.setupOnly = body.querySelector('#sfSetup')?.value || '';
     };
 
