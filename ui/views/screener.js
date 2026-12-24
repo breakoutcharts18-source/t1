@@ -23,7 +23,7 @@
     { id: 'de', label: 'D/E', num: true, default: false },
     { id: 'divYield', label: 'Div Yield %', num: true, default: false },
     { id: 'salesYoy', label: 'Sales YoY %', num: true, default: true },
-    { id: 'patYoy', label: 'PAT YoY %', num: true, default: true },
+    { id: 'patYoy', label: 'PAT YoY %', num: true, default: true },\n    { id: 'annualEpsGrowth', label: 'Annual EPS YoY %', num: true, default: true },\n    { id: 'ttmEpsGrowth', label: 'TTM EPS YoY %', num: true, default: false },\n    { id: 'fiiDiiChangePp', label: 'FII+DII QoQ Δ pp', num: true, default: false },\n    { id: 'annualEpsYear', label: 'EPS FY', num: true, default: false },
     { id: 'promoter', label: 'Promoter %', num: true, default: false },
     { id: 'rs', label: 'RS (picks)', num: true, default: true },
     { id: 'setup', label: 'Setup', default: true },
@@ -36,7 +36,7 @@
     { id: 'breakout', label: 'Breakout ready', filters: { setupOnly: 'breakout', minRs: '70' } },
     { id: 'vcp', label: 'VCP candidate', filters: { setupOnly: 'vcp' } },
     { id: 'highrs', label: 'High RS', filters: { minRs: '80' } },
-    { id: 'growth', label: 'Earnings growth', filters: { minSalesYoy: '15', minPatYoy: '20', minMcap: '500' } },
+    { id: 'growth', label: 'Earnings growth', filters: { minSalesYoy: '15', minPatYoy: '20', minAnnualEpsGrowth: '25', minMcap: '500' } },
     { id: 'quality', label: 'Quality', filters: { minRoe: '15', minRoce: '18', maxDe: '0.5', minMcap: '1000' } },
   ];
 
@@ -93,6 +93,11 @@
           minervini: !!r.minervini?.pass,
           listingAgeDays: hasNum(r.listing?.ageDays) ? Number(r.listing.ageDays) : NaN,
           nseListingDate: r.listing?.listingDate || '',
+          annualEpsGrowth: hasNum(r.fundamentals?.annualEpsGrowth) ? Number(r.fundamentals.annualEpsGrowth) : NaN,
+          annualEpsYear: hasNum(r.fundamentals?.annualEpsYear) ? Number(r.fundamentals.annualEpsYear) : NaN,
+          ttmEpsGrowth: hasNum(r.fundamentals?.ttmEpsGrowth) ? Number(r.fundamentals.ttmEpsGrowth) : NaN,
+          fiiDiiChangePp: hasNum(r.ownership?.fiiDiiChangePp) ? Number(r.ownership.fiiDiiChangePp) : NaN,
+          annualEpsBasis: r.fundamentals?.annualEpsBasis || '',
           scanDate: r.date || scanFeed.data.latest || '',
         });
       }
@@ -148,6 +153,11 @@
         minervini: tech.minervini === true,
         listingAgeDays: Number.isFinite(tech.listingAgeDays) ? tech.listingAgeDays : NaN,
         nseListingDate: tech.nseListingDate || '',
+        annualEpsGrowth: Number.isFinite(tech.annualEpsGrowth) ? tech.annualEpsGrowth : NaN,
+        annualEpsYear: Number.isFinite(tech.annualEpsYear) ? tech.annualEpsYear : NaN,
+        ttmEpsGrowth: Number.isFinite(tech.ttmEpsGrowth) ? tech.ttmEpsGrowth : NaN,
+        fiiDiiChangePp: Number.isFinite(tech.fiiDiiChangePp) ? tech.fiiDiiChangePp : NaN,
+        annualEpsBasis: tech.annualEpsBasis || '',
         quarterlySource: Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? 'NSE XBRL' : 'Embedded baseline',
         latestQuarter: q0?.[0] || '',
         fundamentalsFiled: liveMeta?.[sym]?.filed || '',
@@ -164,7 +174,7 @@
     const num = v => v === null || v === undefined || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
     const minMcap = num(state.minMcap), maxPe = num(state.maxPe);
     const minRoe = num(state.minRoe), minRoce = num(state.minRoce), maxDe = num(state.maxDe);
-    const minSalesYoy = num(state.minSalesYoy), minPatYoy = num(state.minPatYoy);
+    const minSalesYoy = num(state.minSalesYoy), minPatYoy = num(state.minPatYoy);\n    const minAnnualEpsGrowth = num(state.minAnnualEpsGrowth), minInstOwnershipChange = num(state.minInstOwnershipChange);
     const minProm = num(state.minPromoter), minRs = num(state.minRs), maxNseListingAge = num(state.maxNseListingAge);
 
     return rows.filter(r => {
@@ -176,7 +186,7 @@
       if (minRoce !== null && !(Number.isFinite(r.roce) && r.roce >= minRoce)) return false;
       if (maxDe !== null && !(Number.isFinite(r.de) && r.de <= maxDe)) return false;
       if (minSalesYoy !== null && !(Number.isFinite(r.salesYoy) && r.salesYoy >= minSalesYoy)) return false;
-      if (minPatYoy !== null && !(Number.isFinite(r.patYoy) && r.patYoy >= minPatYoy)) return false;
+      if (minPatYoy !== null && !(Number.isFinite(r.patYoy) && r.patYoy >= minPatYoy)) return false;\n      if (minAnnualEpsGrowth !== null && !(Number.isFinite(r.annualEpsGrowth) && r.annualEpsGrowth >= minAnnualEpsGrowth)) return false;\n      if (minInstOwnershipChange !== null && !(Number.isFinite(r.fiiDiiChangePp) && r.fiiDiiChangePp >= minInstOwnershipChange)) return false;
       if (minProm !== null && !(Number.isFinite(r.promoter) && r.promoter >= minProm)) return false;
       if (minRs !== null && !(Number.isFinite(r.rs) && r.rs >= minRs)) return false;
       if (maxNseListingAge !== null && !(Number.isFinite(r.listingAgeDays) && r.listingAgeDays <= maxNseListingAge)) return false;
@@ -267,6 +277,8 @@
           <div class="field"><label for="sfDe">Max D/E</label><input id="sfDe" class="input" type="number" step="any" value="${esc(state.maxDe)}" placeholder="Any"></div>
           <div class="field"><label for="sfSales">Min Sales YoY %</label><input id="sfSales" class="input" type="number" step="any" value="${esc(state.minSalesYoy)}" placeholder="Any"></div>
           <div class="field"><label for="sfPat">Min PAT YoY %</label><input id="sfPat" class="input" type="number" step="any" value="${esc(state.minPatYoy)}" placeholder="Any"></div>
+          <div class="field"><label for="sfAnnualEps">Min annual EPS YoY %</label><input id="sfAnnualEps" class="input" type="number" step="any" value="${esc(state.minAnnualEpsGrowth)}" placeholder="Any"></div>
+          <div class="field"><label for="sfInstChange">Min FII+DII QoQ change (pp)</label><input id="sfInstChange" class="input" type="number" step="any" value="${esc(state.minInstOwnershipChange)}" placeholder="Any"></div>
           <div class="field"><label for="sfProm">Min Promoter %</label><input id="sfProm" class="input" type="number" step="any" value="${esc(state.minPromoter)}" placeholder="Any"></div>
           <div class="field"><label for="sfRs">Min RS (picks)</label><input id="sfRs" class="input" type="number" step="any" value="${esc(state.minRs)}" placeholder="Any"></div>
           <div class="field"><label for="sfNseAge">NSE listing age ≤ days</label><input id="sfNseAge" class="input" type="number" min="0" step="1" value="${esc(state.maxNseListingAge)}" placeholder="Any"></div>
@@ -317,7 +329,7 @@
       state.minRoce = body.querySelector('#sfRoce')?.value || '';
       state.maxDe = body.querySelector('#sfDe')?.value || '';
       state.minSalesYoy = body.querySelector('#sfSales')?.value || '';
-      state.minPatYoy = body.querySelector('#sfPat')?.value || '';
+      state.minPatYoy = body.querySelector('#sfPat')?.value || '';\n      state.minAnnualEpsGrowth = body.querySelector('#sfAnnualEps')?.value || '';\n      state.minInstOwnershipChange = body.querySelector('#sfInstChange')?.value || '';
       state.minPromoter = body.querySelector('#sfProm')?.value || '';
       state.minRs = body.querySelector('#sfRs')?.value || '';
       state.maxNseListingAge = body.querySelector('#sfNseAge')?.value || '';
@@ -326,7 +338,7 @@
 
     body.querySelector('#sfApply')?.addEventListener('click', () => { syncInputs(); state.preset = 'custom'; paint(host, uni); });
     body.querySelector('#sfReset')?.addEventListener('click', () => {
-      Object.assign(state, { preset: 'all', search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', maxNseListingAge: '', setupOnly: '' });
+      Object.assign(state, { preset: 'all', search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minAnnualEpsGrowth: '', minInstOwnershipChange: '', minPromoter: '', minRs: '', maxNseListingAge: '', setupOnly: '' });
       paint(host, uni);
     });
     body.querySelector('#sfSave')?.addEventListener('click', () => {
@@ -340,7 +352,7 @@
         filters: {
           search: state.search, sector: state.sector, minMcap: state.minMcap, maxPe: state.maxPe,
           minRoe: state.minRoe, minRoce: state.minRoce, maxDe: state.maxDe, minSalesYoy: state.minSalesYoy,
-          minPatYoy: state.minPatYoy, minPromoter: state.minPromoter, minRs: state.minRs, maxNseListingAge: state.maxNseListingAge, setupOnly: state.setupOnly,
+          minPatYoy: state.minPatYoy, minAnnualEpsGrowth: state.minAnnualEpsGrowth, minInstOwnershipChange: state.minInstOwnershipChange, minPromoter: state.minPromoter, minRs: state.minRs, maxNseListingAge: state.maxNseListingAge, setupOnly: state.setupOnly,
         },
       });
       State.safeWriteJSON(CUSTOM_KEY, list);
