@@ -89,14 +89,14 @@ function report(repo,old,health,now,revision){
   const ledger=end===expected?R.extend(current,today,revision,new Date()):current;
   console.log('Study through',end,'expected',expected,'ranked',view.ranked,'prospective closes',ledger.length);
   const base={schema:1,rule:R.ruleID(),breadth:today.state,calendar,end,ledger,checked:now.toISOString(),expected,
-    verified:!!health.eq_digests?.[end],revision,ranked:view.ranked,rankingTarget:500,rankingCoveragePct:Math.round(100*view.ranked/500),from:days[0],fee:R.fee,sourceGaps,sourceType:'github_published_adjusted_prices',sourceProvider:priceSource.repository,sourceCommit:priceSource.commit,sourceLicense:priceSource.license,sourceLicenseUrl:priceSource.licenseUrl,rawPriceSeriesPublished:priceSource.rawPriceSeriesPublished,sourceTransition};
+    verified:!!priceSource.commit&&priceSource.latest===end,revision,ranked:view.ranked,rankingTarget:500,rankingCoveragePct:Math.round(100*view.ranked/500),from:days[0],fee:R.fee,sourceGaps,sourceType:'github_published_adjusted_prices',sourceProvider:priceSource.repository,sourceCommit:priceSource.commit,sourceLicense:priceSource.license,sourceLicenseUrl:priceSource.licenseUrl,rawPriceSeriesPublished:priceSource.rawPriceSeriesPublished,sourceTransition};
   if(old?.end===end&&(old.edge?.last===end||end===Edge.cutoff)&&ledger.length===current.length&&old.bench===days.length&&!old.retained){
     const edge=old.edge||Edge.empty();
     console.log('Prospective baskets',edge.closes,'closes',edge.pending.length,'active dates',edge.closed.length,'settled');
     return {...old,...base,edge,revision:old.revision,verified:old.verified};
   }
   let index={};
-  try{index=source('index',days,140,['_sources/nifty500-benchmark/data/INDICES/NIFTY_500.parquet'])}catch(e){console.log('Index unavailable',e.message.slice(0,70))}
+  try{index=source('index',days,140,[path.join(adjustedRepo,'data','INDICES','NIFTY_500.parquet')])}catch(e){console.log('Index unavailable',e.message.slice(0,70))}
   console.log('Nifty 500 exact dates',Object.keys(index).length,'of',days.length);
   if(end>=Edge.cutoff){
     base.edge=Edge.advance(old?.edge,today,days,segments,index,revision,new Date(),end===expected);
