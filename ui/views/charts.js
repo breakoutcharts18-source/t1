@@ -159,7 +159,7 @@
               `No local OHLCV bars for ${sym}`,
               'Import a breakouts-eod-v1 JSON file in Settings → Backup (or sync real history in v1 terminal). Fundamentals, Business, Trade Plan, and published concall links in the right panel work immediately.',
               `<a class="btn btn-sm btn-primary" href="#/settings/backup">Import EOD backup</a>
-               <a class="btn btn-sm" href="./index.html">Open v1 to sync</a>`
+               <a class="btn btn-sm" href="./v1.html">Open v1 to sync</a>`
             )}
           </div>
           ${statsRowHtml}

@@ -36,7 +36,7 @@
         <button type="button" class="brand" id="brandBtn" aria-label="Go to Market tab">
           <span class="brand-mark" aria-hidden="true">${ICONS.logo}</span>
           <span>Breakout Charts</span>
-          <span class="brand-sub">v2</span>
+          <span class="brand-sub">T1</span>
         </button>
 
         <nav class="nav-tabs" aria-label="Primary navigation">

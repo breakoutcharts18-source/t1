@@ -15,8 +15,8 @@
     const el = document.getElementById('appFooter');
     if (!el) return;
     el.innerHTML = `
-      <span>Breakout Charts T1 · v2 research terminal</span>
-      <span>Data sources &amp; freshness shown per section · Legacy terminal: <a href="./index.html">Open v1</a></span>
+      <span>Breakout Charts T1 · Indian equity research terminal</span>
+      <span>Data sources &amp; freshness shown per section · Legacy terminal: <a href="./v1.html">Open v1</a></span>
     `;
   }
 

@@ -498,9 +498,38 @@
     if (embeddedPromise) return embeddedPromise;
     embeddedPromise = (async () => {
       try {
-        const res = await fetch('./index.html', { cache: 'force-cache' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const html = await res.text();
+        // Fast path: reuse CI-published data/company-metrics-baseline.json (no 8 MB HTML download,
+        // and respects apply_live_fundamentals.py stripping raw mcapitalData from published pages).
+        const baseRes = await fetch('./data/company-metrics-baseline.json', { cache: 'no-cache' }).catch(() => null);
+        if (baseRes && baseRes.ok) {
+          const baseJson = await baseRes.json();
+          if (baseJson && typeof baseJson === 'object' && baseJson.m && typeof baseJson.m === 'object') {
+            const mcFull = {
+              m: baseJson.m || {},
+              q: baseJson.q || {},
+              h: baseJson.h || {},
+              p: baseJson.p || {},
+              s: baseJson.s || {},
+              i: Array.isArray(baseJson.i) ? baseJson.i : [],
+            };
+            const mcDate = String(baseJson.asOf || '2026-12-13');
+            embeddedCache = { ok: true, mcDate, mcFull, announcements: {}, error: '' };
+            return embeddedCache;
+          }
+        }
+
+        // Local/legacy fallback: parse embedded JSON from v1.html (or legacy index.html).
+        let html = '';
+        for (const candidate of ['./v1.html', './index.html']) {
+          const res = await fetch(candidate, { cache: 'force-cache' }).catch(() => null);
+          if (!res || !res.ok) continue;
+          const text = await res.text();
+          if (text.includes('const mcFull=')) {
+            html = text;
+            break;
+          }
+        }
+        if (!html) throw new Error('Baseline dataset unavailable (company-metrics-baseline.json / v1.html)');
         let mcFull = { m: {}, q: {}, h: {}, p: {}, s: {}, i: [] };
         let announcements = {};
         let mcDate = '2026-12-13';
@@ -534,7 +563,7 @@
           mcDate: '',
           mcFull: { m: {}, q: {}, h: {}, p: {}, s: {}, i: [] },
           announcements: {},
-          error: err?.message || 'Could not load baseline data from index.html',
+          error: err?.message || 'Could not load baseline data',
         };
       } finally {
         embeddedPromise = null;
