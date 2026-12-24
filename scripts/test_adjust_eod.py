@@ -121,18 +121,30 @@ class AdjustEodTests(unittest.TestCase):
         self.assertEqual(out["samples"][0]["subject"], "Rights issue")
 
     def test_multi_component_and_typo_cash_dividends(self):
-        tcs = mod.classify({"symbol": "TCS", "subject": "Interim Dividend Rs 11 Per Share/ Special Dividend Rs 46 Per Share", "exDate": "2026-01-16"})
-        self.assertEqual(tcs["kind"], "dividend")
-        self.assertAlmostEqual(tcs["factor"], 57.0)
-        honda = mod.classify({"symbol": "HONDAPOWER", "subject": "Intereim Dividend - Rs 3.50 Per Share", "exDate": "2026-02-18"})
-        self.assertEqual(honda["kind"], "dividend")
-        self.assertAlmostEqual(honda["factor"], 3.5)
+        cases = [
+            ("TCS", "Interim Dividend Rs 11 Per Share/ Special Dividend Rs 46 Per Share", 57.0),
+            ("HONDAPOWER", "Intereim Dividend - Rs 3.50 Per Share", 3.5),
+            ("BAJAJHLDNG", "Dividend - Rs 80 Per Share & Special Dividend Rs 50 Per Share", 130.0),
+            ("ABBOTINDIA", "Dividend - Rs 525 Per Share & Special Dividend Rs 131 Per Share", 656.0),
+            ("DLINKINDIA", "Dividend - Rs 20 Per Share/Special Dividend - Rs 7.50", 27.5),
+            ("LINDEINDIA", "Dividend - Rs 4 Per Share/Special Dividend - 8 Per Share", 12.0),
+            ("FINPIPE", "Dividend - Rs 2 Per Share & Special Dividend Re 0.75 Per Share", 2.75),
+        ]
+        for sym, subj, expected in cases:
+            res = mod.classify({"symbol": sym, "subject": subj, "exDate": "2026-08-06"})
+            self.assertEqual(res["kind"], "dividend", f"{sym}: {subj}")
+            self.assertAlmostEqual(res["factor"], expected, msg=f"{sym}: {subj}")
 
     def test_mixed_dividend_and_ncrps_bonus_remain_unresolved(self):
-        mixed = mod.classify({"symbol": "ABC", "subject": "Dividend Rs 5 Per Share / Rights 1:1 @ Premium Rs 10", "exDate": "2026-01-16"})
-        self.assertEqual(mixed["kind"], "unadjusted")
-        ncrps = mod.classify({"symbol": "SIYSIL", "subject": "Scheme Of Arrangement - Bonus Ncrps 3:1", "exDate": "2026-08-21"})
-        self.assertEqual(ncrps["kind"], "unadjusted")
+        self.assertIsNone(mod._parse_rupee_dividend_sum("Dividend Rs 5 Per Share & Bonus 1:1"))
+        for sym, subj in [
+            ("ABC", "Dividend Rs 5 Per Share / Rights 1:1 @ Premium Rs 10"),
+            ("ABC", "Dividend - Rs 5 Per Share & Special Dividend - 8"),
+            ("ABC", "Dividend - Rs 5 Per Share / Special Dividend - 10%"),
+            ("SIYSIL", "Scheme Of Arrangement - Bonus Ncrps 3:1"),
+        ]:
+            res = mod.classify({"symbol": sym, "subject": subj, "exDate": "2026-08-21"})
+            self.assertEqual(res["kind"], "unadjusted", f"{sym}: {subj}")
     def test_nse_dd_mon_yyyy_ex_date(self):
         self.assertEqual(mod.parse_date("18-Dec-2026"), "2026-12-18")
         c = mod.classify({"symbol":"CHOICEIN","subject":"Bonus 1:1","exDate":"18-Dec-2026","faceVal":"10"})
