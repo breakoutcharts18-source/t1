@@ -25,7 +25,7 @@ const quote = context.parseLiveQuote({
   }] },
 }, 'TCS.NS');
 assert.equal(quote.price, 400);
-assert.equal(quote.changePct, -20);
+assert.ok(Math.abs(quote.changePct + 20) < 1e-9);
 assert.throws(() => context.parseLiveQuote({ symbol: 'INFY.NS', price: 10 }, 'TCS.NS'), /mismatch/);
 assert.throws(() => context.parseLiveQuote({ symbol: 'TCS.NS', price: 0 }, 'TCS.NS'), /Invalid quote price/);
 assert.ok(source.includes("}, 60000)"), 'Live quotes should refresh once per minute');
