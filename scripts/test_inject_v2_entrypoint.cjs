@@ -1,5 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { inject, ANCHOR, LINK } = require('./inject_v2_entrypoint.cjs');
 const input = '<html><body><header><button id="importBtn">Import</button></div></header></body></html>';
 const output = inject(input);
