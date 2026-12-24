@@ -93,6 +93,7 @@ function report(repo,old,health,now,revision){
   const study=studyTape(segments,end,false),picks=[];
   const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
   const days=picks.map(p=>p.d),today=picks.at(-1);
+  console.log('Daily radar eligible symbols:',view.ranked,'as of',end);
   assert(today.d===end&&view.ranked>=500,'Insufficient ranking coverage');
   assert(days.length===126&&days.every((d,i)=>d===files.at(i-126).d),'Unaligned signal calendar');
   const current=old?.ledger||[];
