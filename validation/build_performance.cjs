@@ -89,15 +89,17 @@ async function build(){
   const revision=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
   assert(/^[a-f0-9]{40}$/.test(revision));
   const windows=P.aggregate(signals,index);
+  const benchmarkRevision=execFileSync('git',['-C','_sources/nifty500-benchmark','rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  assert(/^[a-f0-9]{40}$/.test(benchmarkRevision));
   const benchmarkSource={
     provider:'aswinv90/indian-market-historical-data',
-    commit:'c9df03b57263497ff7125e2aa8f61a7a27e457fb',
+    commit:benchmarkRevision,
     file:'data/INDICES/NIFTY_500.parquet',symbol:'^CRSLDX',
     license:'Non-Commercial Research and Personal Use License',
     copyright:'Copyright (c) 2026 Aswin V',
     latest:Object.keys(index).sort().at(-1)||null,
     rawSeriesPublished:false,
-    note:'Benchmark pairs are consumed in CI from a pinned GitHub snapshot; only matched aggregate returns are published. Non-commercial personal research use only.',
+    note:'Benchmark pairs are consumed in CI from a commit-pinned GitHub snapshot; only matched aggregate returns are published. Underlying dataset is provided for non-commercial personal research use; not exchange-certified.',
   };
   save(dest,{schema:1,rule,revision,end,fee:R.fee,minRanked,deltaDays,bench,inputs:dates.length,
     first:dates[0],retained:!!trial.retained,benchmarkSource,windows});
