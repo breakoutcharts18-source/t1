@@ -61,6 +61,29 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     else:
         items["nse_listing_dates"] = dataset("unavailable", notes=["Official NSE EQUITY_L.csv listing-date feed missing or invalid."])
 
+    pit_membership = read_json(data / "index-membership-history.json")
+    if pit_membership and pit_membership.get("schema") == "t1-index-membership-pit-v1":
+        pit_source = pit_membership.get("source") or {}
+        pit_coverage = pit_membership.get("coverage") or {}
+        nifty500 = pit_coverage.get("221") or {}
+        items["index_membership_history"] = dataset(
+            "partial",
+            provider=pit_source.get("provider"),
+            commit=pit_source.get("commit"),
+            license=pit_source.get("license"),
+            sha256=pit_source.get("sha256"),
+            intervals=pit_membership.get("count", 0),
+            indices=pit_membership.get("indexCount", 0),
+            overlap_warnings=pit_membership.get("overlapWarnings", 0),
+            nifty500_symbols=nifty500.get("symbols", 0),
+            nifty500_intervals=nifty500.get("intervals", 0),
+            nifty500_first=nifty500.get("firstEffectiveDate"),
+            nifty500_last=nifty500.get("lastEffectiveDate"),
+            notes=[pit_source.get("dataCaveat") or "Historical membership intervals require index-specific coverage review."])
+    else:
+        items["index_membership_history"] = dataset(
+            "unavailable", notes=["CC0 point-in-time index membership archive missing or invalid."])
+
     fundamentals = read_json(data / "live-fundamentals.json")
     if fundamentals:
         q_data = fundamentals.get("q") or {}
