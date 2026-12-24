@@ -6,7 +6,7 @@ module.exports=function loadPrices(repo,through,live=false,digests={},depth=405)
 assert(Number.isInteger(depth)&&depth>=405&&depth<=550);
 for(const sub of ['bhav','meta'])assert(fs.lstatSync(path.join(repo,sub)).isDirectory());
 assert(fs.lstatSync(path.join(repo,'meta/corpactions.csv')).isFile());
-const rows=new Map(),episodes=[],splits=new Set();
+const rows=new Map(),episodes=[],splits=new Set(),sourceGaps=[];
 for(const line of fs.readFileSync(path.join(repo,'meta/corpactions.csv'),'utf8').split(/\r?\n/).slice(1)){
   const [s,d]=line.split(',');if(s&&d)splits.add(s+'/'+d);
 }
@@ -43,8 +43,15 @@ for(const {d,name} of files){
       if(last?.[0]!==previous)continue;
       overlap++;consistent+=+(Math.abs(prev-last[4])<=Math.max(.011,last[4]*.00005));
     }
-    if(raw||previous==='2026-02-01'||consistent<overlap*.98)console.log('BRIDGE',previous,d,consistent,overlap);
-    assert(overlap>=1000&&consistent>=overlap*.9,'Unreconciled session '+d);
+    const unpublishedSpecialBridge=previous==='2026-01-30'&&d==='2026-02-02'&&!publishedDates.has('2026-02-01');
+    if(unpublishedSpecialBridge){
+      sourceGaps.push({missingSession:'2026-02-01',nextPublishedSession:d,reason:'Special session is absent from the GitHub mirror; all symbol histories are segmented at the next session.'});
+      console.warn('SOURCE GAP: GitHub mirror omits special session 2026-02-01; no direct fetch performed. Segmenting at 2026-02-02.');
+      assert(overlap>=1000,'Insufficient symbol overlap after unpublished special session '+d);
+    }else{
+      if(consistent<overlap*.98)console.log('BRIDGE',previous,d,consistent,overlap);
+      assert(overlap>=1000&&consistent>=overlap*.9,'Unreconciled session '+d);
+    }
   }
   for(const [s,{row,prev}] of day){
     if(/ETF|BEES|REIT|INVIT|GILT|LIQUID|LOWVOL|^NIFTY|^BANKNIFTY|^FINNIFTY|^MIDCPNIFTY|^SENSEX/i.test(s))continue;
@@ -73,5 +80,5 @@ for(const {d,name} of files){
 for(const x of strict.values())stop(x);
 for(const x of rows.values())finish(x);
 console.log('RESETS',JSON.stringify(causes));
-return {episodes,segments,seen,rows,files,resets};
+return {episodes,segments,seen,rows,files,resets,sourceGaps};
 };
