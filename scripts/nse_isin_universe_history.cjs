@@ -8,7 +8,7 @@ function normalizeDetailed(master){
     const isin=String(r.isin||'').trim().toUpperCase(), symbol=String(r.symbol||'').trim().toUpperCase();
     const series=String(r.series||'').trim().toUpperCase(), type=Number(r.instrumentType), name=String(r.name||'').trim();
     if(!/^[A-Z]{2}[A-Z0-9]{10}$/.test(isin)||!/^[A-Z0-9&_.-]{1,40}$/.test(symbol)) continue;
-    if(type!==0||!['EQ','BE','BZ','SM','ST','SZ'].includes(series)||isin.startsWith('INF')||/RIGHTS\s+ENTITLEMENT/i.test(name)) continue;
+    if(type!==0||!['EQ','BE','BZ','SM','ST','SZ'].includes(series)||isin.startsWith('INF')||/RIGHTS\s+ENTITLEMENT|\bREIT\b|\bINVIT\b|REAL ESTATE INVESTMENT TRUST|INFRASTRUCTURE INVESTMENT TRUST|MUTUAL FUND/i.test(name)) continue;
     const row={isin,symbol,series,name},old=byIsin.get(isin);
     if(conflicts.has(isin)){conflicts.get(isin).symbols.add(symbol);continue;}
     if(old&&old.symbol!==symbol){byIsin.delete(isin);conflicts.set(isin,{isin,symbols:new Set([old.symbol,symbol]),reason:'multiple symbols for one ISIN in the same dated master'});continue;}
