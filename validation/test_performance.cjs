@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const P=require('./performance.cjs'),builder=require('./build_performance.cjs');
 const Swing=require('../scripts/swing_engine.js'),Lab=require('../scripts/lab.js');
+assert.equal(builder.published,'https://breakoutcharts18-source.github.io/t1/data/performance.json');
 const disclosure=builder.universeDisclosure();
 assert.equal(disclosure.pointInTimeMembership,false);
 assert.equal(disclosure.survivorshipSafe,false);
