@@ -326,7 +326,7 @@
 
     body.querySelector('#sfApply')?.addEventListener('click', () => { syncInputs(); state.preset = 'custom'; paint(host, uni); });
     body.querySelector('#sfReset')?.addEventListener('click', () => {
-      Object.assign(state, { preset: 'all', search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', setupOnly: '' });
+      Object.assign(state, { preset: 'all', search: '', sector: '', minMcap: '', maxPe: '', minRoe: '', minRoce: '', maxDe: '', minSalesYoy: '', minPatYoy: '', minPromoter: '', minRs: '', maxNseListingAge: '', setupOnly: '' });
       paint(host, uni);
     });
     body.querySelector('#sfSave')?.addEventListener('click', () => {
