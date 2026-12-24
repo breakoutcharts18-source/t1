@@ -163,7 +163,7 @@
       meta: {
         source: 'PhdSatyam/Phddata',
         sourceLabel: 'PhdSatyam/Phddata · CC BY 4.0',
-        sourceUrl: `https://github.com/PhdSatyam/Phddata/blob/main/data/f/${encodeURIComponent(sym)}.json`,
+        sourceUrl: `https://github.com/PhdSatyam/Phddata/blob/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/${encodeURIComponent(sym)}.json`,
         license: 'CC BY 4.0',
         licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
         basis: chosen.basis,
@@ -207,7 +207,7 @@
     if (annualInflight.has(sym)) return annualInflight.get(sym);
     const pending = (async () => {
       try {
-        const url = `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`;
+        const url = `https://raw.githubusercontent.com/PhdSatyam/Phddata/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/${encodeURIComponent(sym)}.json`;
         const response = await fetch(url, {cache:'no-cache',credentials:'omit',signal:AbortSignal.timeout(12000)});
         if (!response.ok) return null;
         const normalized = normalizePhdAnnual(await response.json(),sym);
