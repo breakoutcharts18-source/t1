@@ -25,6 +25,7 @@ assert.equal(missing.length,0,'Published GitHub EOD manifest lists files that ar
 const files=available.sort((a,b)=>a.d.localeCompare(b.d)).slice(-depth);
 assert(files.length>=405);
 let resets=0,seen=0,previous='';
+const knownUnpublishedSessions={'2025-01-31|2025-02-03':'2025-02-01','2026-01-30|2026-02-02':'2026-02-01'};
 const causes={},segments=[],strict=new Map();
 function stop(x){if(x?.bars.length>=50)segments.push(x)}
 function finish(x){if(x?.bars.length>=50)episodes.push(x)}
@@ -43,10 +44,11 @@ for(const {d,name} of files){
       if(last?.[0]!==previous)continue;
       overlap++;consistent+=+(Math.abs(prev-last[4])<=Math.max(.011,last[4]*.00005));
     }
-    const unpublishedSpecialBridge=previous==='2026-01-30'&&d==='2026-02-02'&&!publishedDates.has('2026-02-01');
+    const missingSpecial=knownUnpublishedSessions[previous+'|'+d];
+    const unpublishedSpecialBridge=!!missingSpecial&&!publishedDates.has(missingSpecial);
     if(unpublishedSpecialBridge){
-      sourceGaps.push({missingSession:'2026-02-01',nextPublishedSession:d,reason:'Special session is absent from the GitHub mirror; all symbol histories are segmented at the next session.'});
-      console.warn('SOURCE GAP: GitHub mirror omits special session 2026-02-01; no direct fetch performed. Segmenting at 2026-02-02.');
+      sourceGaps.push({missingSession:missingSpecial,nextPublishedSession:d,reason:'Special session is absent from the GitHub mirror; all symbol histories are segmented at the next session.'});
+      console.warn('SOURCE GAP: GitHub mirror omits special session '+missingSpecial+'; no direct fetch performed. Segmenting at '+d+'.');
       assert(overlap>=1000,'Insufficient symbol overlap after unpublished special session '+d);
     }else{
       if(consistent<overlap*.98)console.log('BRIDGE',previous,d,consistent,overlap);
