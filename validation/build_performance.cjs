@@ -67,7 +67,7 @@ async function build(){
   const benchmarkRevision=execFileSync('git',['-C','_sources/nifty500-benchmark','rev-parse','HEAD'],{encoding:'utf8'}).trim();
   assert(/^[a-f0-9]{40}$/.test(benchmarkRevision));
   if(old?.rule===rule&&end===old.end&&old.bench===old.windows['365d'].sessions&&old.revision===trial.revision&&old.benchmarkSource?.commit===benchmarkRevision){
-    save(dest,{...old,retained:!!trial.retained});
+    save(dest,{...old,retained:!!trial.retained,retainedReason:trial.retained?trial.retainedReason:old.retainedReason,sourceTransition:trial.sourceTransition||old.sourceTransition||null});
     console.log('Historical study already current',end);return;
   }
   Swing.setCalendar(trial.calendar);
