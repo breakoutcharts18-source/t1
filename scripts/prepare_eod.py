@@ -37,7 +37,7 @@ def _safe_official_archive_url(url):
         return False
 
 
-def read_csv(raw, expected_date):
+def read_csv(raw, expected_date, include_previous_close=False):
     text = raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw
     reader = csv.DictReader(io.StringIO(text))
     if reader.fieldnames:
@@ -63,7 +63,15 @@ def read_csv(raw, expected_date):
             continue
         if symbol in result:
             raise ValueError("Duplicate EQ symbol: " + symbol)
-        result[symbol] = [expected_date, o, h, l, c, v]
+        parsed = [expected_date, o, h, l, c, v]
+        if include_previous_close:
+            previous_close = (row.get("PREV_CLOSE") or "").strip().replace(",", "")
+            try:
+                previous_close = float(previous_close)
+            except (TypeError, ValueError):
+                previous_close = None
+            parsed.append(previous_close if previous_close and previous_close > 0 else None)
+        result[symbol] = parsed
     if len(result) < MIN_SYMBOLS:
         raise ValueError("Insufficient EQ coverage: " + str(len(result)))
     return result
@@ -104,7 +112,7 @@ def fetch_official(day):
                 raw = response.read(12_000_001)
             if len(raw) > 12_000_000:
                 raise ValueError("NSE report exceeds size limit")
-            return read_csv(raw, day), url
+            return read_csv(raw, day, include_previous_close=True), url
         except Exception as exc:
             print("Official NSE refresh unavailable:", host, type(exc).__name__)
     return None, None
@@ -122,7 +130,7 @@ def write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_
         writer = csv.writer(fh)
         writer.writerow(["SYMBOL","SERIES","DATE1","PREV_CLOSE","OPEN_PRICE","HIGH_PRICE","LOW_PRICE","LAST_PRICE","CLOSE_PRICE","AVG_PRICE","TTL_TRD_QNTY","TURNOVER_LACS"])
         for symbol, row in sorted(latest_rows.items()):
-            previous_close = previous_closes.get(symbol)
+            previous_close = row[6] if len(row) > 6 and row[6] is not None else previous_closes.get(symbol)
             if previous_close is None:
                 continue
             day, opn, high, low, close, volume = row
@@ -190,7 +198,7 @@ def build(repo, destination, picker_market_dir=None):
         else:
             continue
         for symbol, row in rows.items():
-            histories.setdefault(symbol, []).append(row)
+            histories.setdefault(symbol, []).append(row[:6])
     if latest not in selected:
         for symbol, row in latest_rows.items():
             histories.setdefault(symbol, []).append(row)
