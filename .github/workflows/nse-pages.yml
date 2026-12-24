@@ -62,7 +62,7 @@ jobs:
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_nse_security_master.py && python3 scripts/test_adjust_eod.py
-      - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
+      - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py && python3 -m py_compile scripts/import_nse_symbol_history.py && python3 scripts/test_import_nse_symbol_history.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
       - run: node --check scripts/nse_isin_universe_history.cjs && node scripts/test_nse_isin_universe_history.cjs
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
@@ -123,6 +123,26 @@ jobs:
         run: |
           python3 -m py_compile scripts/import_pit_index_universe.py
           python3 scripts/import_pit_index_universe.py --csv _sources/nifty-pit-universe-test/output/pit_nifty_500.csv --commit 2cb41455d07418748f9bfce2039ca6d241fab011 --expected-months 261 --output /tmp/pit-nifty500-history.json
+      - name: Checkout pinned MIT historical NSE ISIN symbol history
+        uses: actions/checkout@v4
+        with:
+          repository: prathmeshgupta/nse-security-master
+          ref: b0dc670a401aaa9469015a7a896a4de7b44b4b4c
+          path: _sources/nse-security-master
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            output/symbol_history.csv
+            output/security_master.csv
+            LICENSE
+            README.md
+      - name: Validate actual pinned NSE symbol history
+        run: |
+          python3 -m py_compile scripts/import_nse_symbol_history.py
+          python3 scripts/import_nse_symbol_history.py --symbol-history _sources/nse-security-master/output/symbol_history.csv --security-master _sources/nse-security-master/output/security_master.csv --commit b0dc670a401aaa9469015a7a896a4de7b44b4b4c --as-of-date 2026-12-20 --output /tmp/nse-symbol-history.json
+          python3 -c 'import json; p=json.load(open("/tmp/nse-symbol-history.json")); assert p["schema"] == "t1-nse-isin-symbol-history-v1"; assert p["source"]["license"] == "MIT"; assert p["coverage"]["securities"] == 400 and p["coverage"]["events"] == 401 and p["coverage"]["excludedIsinChains"] == 18; print("Verified pinned NSE symbol history", p["coverage"])'
+      - name: Test dated NSE historical symbol resolver
+        run: node --check scripts/nse_symbol_history.cjs && node scripts/test_nse_symbol_history.cjs
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -139,6 +159,7 @@ jobs:
           mkdir -p _site
           mkdir -p _site/data
           cp /tmp/pit-nifty500-history.json _site/data/pit-nifty500-history.json
+          cp /tmp/nse-symbol-history.json _site/data/nse-symbol-history.json
           cp index.html _site/index.html
           # Install the complete application shell and register its route modules.
           python3 - <<'PY'
