@@ -200,6 +200,7 @@ jobs:
           mkdir -p _site/data
           timeout 60s python3 -u scripts/concalls.py _site/data/concall-index.next.json
           test -s _site/data/concall-index.next.json
+      # Production data policy: consume published GitHub datasets only; no direct NSE, MCP or live-quote API calls.
       - name: Fetch public cash-market reports for the entry comparison
         uses: actions/checkout@v7
         with:
