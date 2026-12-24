@@ -46,6 +46,21 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     eod = site / "eod"
     items: dict[str, Any] = {}
 
+    listing_dates = read_json(data / "listing-dates.json")
+    if listing_dates:
+        listing_source = listing_dates.get("source") or {}
+        listing_terms = listing_source.get("termsStatus") or "not_assessed"
+        items["nse_listing_dates"] = dataset(
+            "healthy" if listing_terms == "verified" else "partial",
+            as_of=listing_dates.get("asOfDate"), securities=listing_dates.get("count", 0),
+            source=listing_source.get("provider", "NSE India"),
+            sha256=listing_source.get("sha256"),
+            terms_status=listing_terms,
+            notes=["DATE OF LISTING is the NSE listing date; it is not necessarily the original IPO date.",
+                   "Redistribution terms have not been independently assessed."])
+    else:
+        items["nse_listing_dates"] = dataset("unavailable", notes=["Official NSE EQUITY_L.csv listing-date feed missing or invalid."])
+
     fundamentals = read_json(data / "live-fundamentals.json")
     if fundamentals:
         q_data = fundamentals.get("q") or {}
