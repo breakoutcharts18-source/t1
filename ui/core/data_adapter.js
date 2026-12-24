@@ -24,7 +24,7 @@
     { id: 'alphaHealth', label: 'ALPHA Data Health', url: './alpha/reports/data_health.json', source: 'Local sealed archive audit', group: 'Quant' },
     { id: 'alphaSummary', label: 'ALPHA Summary', url: './alpha/reports/discovery_summary.json', source: 'ALPHA discovery report (2024+ sealed)', group: 'Quant' },
     { id: 'eodRadar', label: 'Server EOD Radar', url: './eod/radar.json', source: 'CI · scripts/build_eod.mjs (derived EOD data; rights not assessed)', group: 'Live CI' },
-    { id: 'eodAdjustmentStatus', label: 'Corporate-action adjustment status', url: './eod/adjustment-status.json', source: 'CI · NSE corporate-action diagnostics (terms not assessed; symbol/count status only)', group: 'Live CI' },
+    { id: 'eodAdjustmentStatus', label: 'Corporate-action adjustment status', url: './eod/adjustment-status.json', source: 'CI · GitHub-published corporate-action catalogue (split/bonus/consolidation scope; terms not assessed)', group: 'Live CI' },
     { id: 'eodBreadth', label: 'Server Breadth (±4%)', url: './eod/breadth.json', source: 'CI · scripts/breadth_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
     { id: 'eodHealth', label: 'Market Health', url: './eod/market-health.json', source: 'CI · scripts/market_health_engine.js (derived EOD data; rights not assessed)', group: 'Live CI' },
     { id: 'eodGroups', label: 'Groups Snapshot', url: './eod/groups.json', source: 'CI · scripts/build_suite_snapshots.mjs (derived EOD data; rights not assessed)', group: 'Live CI' },
@@ -772,6 +772,12 @@
       complete: adjustmentData.complete === true,
       excluded: unresolvedAdjustmentSymbols.includes(sym),
       unresolvedEventCount: Number.isInteger(adjustmentData.unresolvedEventCount) ? adjustmentData.unresolvedEventCount : null,
+      source: adjustmentData.source || null,
+      sourceCommit: adjustmentData.sourceCommit || null,
+      sourceCoverageComplete: adjustmentData.sourceCoverageComplete === true,
+      sourceCoverageScope: Array.isArray(adjustmentData.sourceCoverageScope) ? adjustmentData.sourceCoverageScope : [],
+      sourceCoverageExcludedTypes: Array.isArray(adjustmentData.sourceCoverageExcludedTypes) ? adjustmentData.sourceCoverageExcludedTypes : [],
+      sourceCoverageNote: String(adjustmentData.sourceCoverageNote || ''),
     } : null;
 
     // Peers in same group (or sector fallback)
