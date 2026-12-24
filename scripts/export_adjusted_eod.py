@@ -191,14 +191,19 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
             "reason": "Fewer than 300 adjusted stock histories are published for this benchmark session.",
         })
 
+    source_commit = git_value(repo, "rev-parse", "HEAD")
+    license_url = (
+        f"https://github.com/{REPOSITORY}/blob/{source_commit}/LICENSE"
+        if source_commit else LICENSE_URL
+    )
     meta = {
         "schema": "t1-adjusted-github-eod-v1",
         "repository": REPOSITORY,
-        "commit": git_value(repo, "rev-parse", "HEAD"),
+        "commit": source_commit,
         "commitDate": git_value(repo, "log", "-1", "--format=%cs", "--", "data/INDICES/NIFTY_500.parquet"),
         "priceDataUpdated": git_value(repo, "log", "-1", "--format=%cs", "--", "data/NSE"),
         "license": LICENSE_NAME,
-        "licenseUrl": LICENSE_URL,
+        "licenseUrl": license_url,
         "usage": "personal_noncommercial_research_only",
         "rawPriceSeriesPublished": False,
         "start": start,
