@@ -24,6 +24,8 @@ const localConflict=report([conflicting],'2026-12-01');
 assert.equal(B.choose(localConflict,remote),remote,
   'A conflicting unpublished cache must never replace the deployed canonical ledger');
 
+assert.equal(B.sourceBehind('2026-12-24','2026-12-23'),true);
+assert.equal(B.sourceBehind('2026-12-23','2026-12-23'),false);
 assert.equal(B.choose(null,remote),remote);
 assert.equal(B.choose(localExtension,null),localExtension);
 console.log('Forward ledger reconciliation passed: preserve valid extensions; prefer published canonical record on divergence.');
