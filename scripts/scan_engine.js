@@ -23,9 +23,9 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  const tight=finite(adr)&&adr<=4&&finite(ret5)&&Math.abs(ret5)<=3&&finite(fromHigh)&&fromHigh>=-15;
  const nearPivot=finite(recentHigh)&&pct(close,recentHigh)>=-5&&pct(close,recentHigh)<=1.5;
  const setups=[];if(vcp)setups.push('VCP (range-contraction proxy)');if(tight)setups.push('Three Weeks Tight proxy');if(nearPivot&&finite(stock?.rs)&&stock.rs>=80)setups.push('Near-pivot leader');if(finite(rvol)&&rvol>=1.5&&finite(ret5)&&ret5>0)setups.push('Volume thrust');
- const filed=typeof fundMeta?.filed==='string'&&fundMeta.filed.length===10&&Number.isFinite(Date.parse(fundMeta.filed))&&new Date(Date.parse(fundMeta.filed)).toISOString().slice(0,10)===fundMeta.filed?fundMeta.filed:null;
+ const validIso=d=>typeof d==='string'&&/^\\d{4}-\\d{2}-\\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d;\n const validQuarter=d=>validIso(d)&&[[3,31],[6,30],[9,30],[12,31]].some(([m,day])=>Number(d.slice(5,7))===m&&Number(d.slice(8,10))===day);\n const filed=validIso(fundMeta?.filed)?fundMeta.filed:null;
  // Never use a filing that was published after the scan's as-of date.
- const qRows=filed&&filed<=latest&&Array.isArray(quarterRows)?quarterRows.filter(r=>Array.isArray(r)&&typeof r[0]==='string'&&r[0].length===10&&r[0]<=latest):[];
+ const qRows=filed&&filed<=latest&&Array.isArray(quarterRows)?quarterRows.filter(r=>Array.isArray(r)&&validQuarter(r[0])&&r[0]<=latest):[];
  const latestQuarter=qRows[0]||null;
  let priorQuarter=null;
  if(latestQuarter){const priorDate=String(Number(latestQuarter[0].slice(0,4))-1)+latestQuarter[0].slice(4);priorQuarter=qRows.find(r=>r[0]===priorDate)||null;}
@@ -38,7 +38,7 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  const ttmEps=ttmReady?ttmRows.slice(0,4).reduce((n,r)=>n+r[3],0):null;
  const priorTtmEps=ttmReady?ttmRows.slice(4,8).reduce((n,r)=>n+r[3],0):null;
  const ttmEpsGrowth=finite(ttmEps)&&finite(priorTtmEps)&&priorTtmEps>0?yoy(ttmEps,priorTtmEps):null;
- const ownByDate=new Map((Array.isArray(ownershipRows)?ownershipRows:[]).filter(r=>Array.isArray(r)&&typeof r[0]==='string'&&r[0]<=latest&&typeof r[8]==='string'&&r[8].length===10&&r[8]<=latest&&finite(r[2])&&finite(r[3])).map(r=>[r[0],r]));
+ const ownByDate=new Map((Array.isArray(ownershipRows)?ownershipRows:[]).filter(r=>Array.isArray(r)&&validQuarter(r[0])&&r[0]<=latest&&validIso(r[8])&&r[8]<=latest&&finite(r[2])&&finite(r[3])).map(r=>[r[0],r]));
  const ownDates=latestQuarter?quarterEnds(latestQuarter[0],2):[];
  const ownLatest=ownDates.length?ownByDate.get(ownDates[0]):null;
  const ownPrior=ownDates.length>1?ownByDate.get(ownDates[1]):null;
