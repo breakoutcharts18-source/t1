@@ -38,16 +38,22 @@ def build_payload(symbol_history: list[dict[str,str]], security_master: list[dic
     as_of=iso_date(as_of_date,"source as-of date")
     if not re.fullmatch(r"[0-9a-f]{40}",commit): raise ValueError("Pinned source commit must be a full 40-character SHA")
     masters: dict[str,dict[str,str]]={}
+    excluded_master_rows=0
     for row in security_master:
         isin=row.get("isin","").upper()
         if not ISIN_RE.fullmatch(isin): continue
         if isin in masters: raise ValueError(f"Duplicate ISIN in security master: {isin}")
+        if row.get("source") != "NSE_EQUITY_L":
+            excluded_master_rows+=1
+            continue
         symbol=row.get("current_symbol","").upper()
         series=row.get("series","").upper()
-        listing=iso_date(row.get("listing_date",""),"listing_date")
+        try: listing=iso_date(row.get("listing_date",""),"listing_date")
+        except ValueError:
+            excluded_master_rows+=1
+            continue
         if not SYMBOL_RE.fullmatch(symbol): raise ValueError(f"Invalid current symbol for {isin}")
         if series not in ALLOWED_SERIES: continue
-        if row.get("source") != "NSE_EQUITY_L": raise ValueError(f"Unexpected listing-date source for {isin}")
         masters[isin]={"isin":isin,"currentSymbol":symbol,"series":series,"listingDate":listing,"companyName":row.get("company_name","")}
 
     groups: dict[str,list[dict[str,str]]]=defaultdict(list)
@@ -77,7 +83,7 @@ def build_payload(symbol_history: list[dict[str,str]], security_master: list[dic
     for isin, raw_events in sorted(groups.items()):
         master=masters.get(isin)
         if not master:
-            excluded.append({"isin":isin,"reason":"ISIN absent from pinned NSE listing master","eventCount":len(raw_events)})
+            excluded.append({"isin":isin,"reason":"ISIN has no verified NSE_EQUITY_L listing-date record","eventCount":len(raw_events)})
             continue
         if any("_invalid" in x for x in raw_events):
             excluded.append({"isin":isin,"reason":"one or more malformed source events","eventCount":len(raw_events)})
@@ -124,6 +130,7 @@ def build_payload(symbol_history: list[dict[str,str]], security_master: list[dic
             "excludedMissingIsinRows":missing_isin,
             "excludedInvalidIsinRows":invalid_isin,
             "excludedInvalidEventRows":invalid_event,
+            "excludedMasterRows":excluded_master_rows,
             "excludedIsinChains":len(excluded),
             "ignoredNoOpRows":no_op_rows,
         },
