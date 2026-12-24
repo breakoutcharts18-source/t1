@@ -53,7 +53,7 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   assert.equal(scan?.assetUniverse?.securityMasterSha256,groups.assetUniverse.securityMasterSha256,'Scanner security-master hash mismatch');
   assert.equal(scan?.assetUniverse?.commonEquitySymbols,groups.assetUniverse.commonEquitySymbols,'Scanner common-equity universe mismatch');
   assert.equal(breadth?.source?.assetUniverse?.excludedEtfSymbols,groups.assetUniverse.excludedEtfSymbols,'Breadth ETF exclusion count mismatch');
-  assert.equal(groups?.historicalUniverse?.archiveLatestDate,latest,'Universe archive must include the current EOD session');
+  assert.ok(groups?.historicalUniverse?.archiveLatestDate>=latest,'Universe archive must include at least the current EOD session and must not roll back newer verified sessions');
   assert.ok((groups?.historicalUniverse?.archivedSessionCount||0)>=1,'Point-in-time universe archive is empty');
   assert.equal(groups?.coverage?.archivedUniverseSessionsAvailable,groups?.historicalUniverse?.availableSessions,'Archived universe coverage diagnostics mismatch');
   assert.equal(breadth?.latest,latest,'Breadth and radar sessions must match');
