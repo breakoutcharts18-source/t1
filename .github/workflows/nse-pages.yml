@@ -368,24 +368,6 @@ jobs:
         run: |
           python3 scripts/apply_live_fundamentals.py _site/v1.html
           test -s _site/data/company-metrics-baseline.json
-      - name: Generate autonomous daily stock selections
-        id: picker
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p _site/data .trial
-          if timeout 180s python3 alpha/daily_picker.py public-market index.html _site/data/daily_picks.json .trial/selection_history.json alpha/reports/analogues_index.json; then
-            echo "picked=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Daily picker unavailable. Retaining last valid data/daily_picks.json if present."
-          fi
-      - name: Save immutable daily selection history
-        if: steps.picker.outputs.picked == 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: .trial/selection_history.json
-          key: alpha-picks-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Evaluate dated entries and preserve the last verified study
         id: trial
         shell: bash
@@ -426,7 +408,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/prepare_eod.py public-market _site/eod-raw-input.json
+          python3 scripts/prepare_eod.py public-market _site/eod-raw-input.json public-market
           python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
@@ -483,6 +465,25 @@ jobs:
           test -s _site/eod/swinglab.json
           test -s _site/eod/smarttape.json
           rm -f _site/eod-raw-input.json _site/eod-input.json
+
+      - name: Generate autonomous daily stock selections
+        id: picker
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _site/data .trial
+          if timeout 180s python3 alpha/daily_picker.py public-market index.html _site/data/daily_picks.json .trial/selection_history.json alpha/reports/analogues_index.json; then
+            echo "picked=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Daily picker unavailable. Retaining last valid data/daily_picks.json if present."
+          fi
+      - name: Save immutable daily selection history
+        if: steps.picker.outputs.picked == 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .trial/selection_history.json
+          key: alpha-picks-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload unresolved corporate-action evidence queue (outside Pages)
         uses: actions/upload-artifact@v4
         with:
