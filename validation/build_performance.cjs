@@ -106,7 +106,7 @@ async function build(){
     note:'Benchmark pairs are consumed in CI from a commit-pinned GitHub snapshot; only matched aggregate returns are published. Underlying dataset is provided for non-commercial personal research use; not exchange-certified.',
   };
   save(dest,{schema:1,rule,revision,end,fee:R.fee,minRanked,deltaDays,bench,inputs:dates.length,
-    first:dates[0],retained:!!trial.retained,sourceGaps,benchmarkSource,windows});
+    first:dates[0],retained:!!trial.retained,sourceGaps,sourceTransition:trial.sourceTransition||null,sourceType:'github_published_eod',benchmarkSource,windows});
   for(const [window,w] of Object.entries(windows)){
     console.log('Published aggregate',window,w.from,end,w.sessions,'sessions');
     for(const h of R.horizons){
