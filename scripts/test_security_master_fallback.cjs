@@ -22,4 +22,6 @@ const workflow = fs.readFileSync('.github/workflows/nse-pages.yml', 'utf8');
 assert.ok(workflow.includes('PREVIOUS_SESSION='), 'Workflow must locate the preceding exchange session');
 assert.ok(workflow.includes('--expected-date "$PREVIOUS_SESSION"'), 'Workflow must try the prior session master');
 assert.ok(workflow.includes('Its true source date is retained'), 'Workflow must not relabel the prior master as current');
+assert.ok(workflow.includes('refusing to reset the historical archive'),
+  'Missing prior PIT history must fail closed rather than reset the archive');
 console.log('NSE security-master freshness fallback checks passed.');
