@@ -442,7 +442,7 @@
 
         <div class="card">
           <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; Published Summaries</h2></div>
-          <p class="card-meta" style="margin:0 0 10px">T1 does not generate concall summaries or call an AI model. It links to summaries already published by external GitHub providers at a pinned source revision, alongside official BSE transcripts. Summary text is not copied into T1; redistribution rights remain unverified where no provider licence is declared.</p>
+          <p class="card-meta" style="margin:0 0 10px">T1 does not generate concall summaries or call an AI model. It links to summaries already published by external GitHub providers at a pinned source revision, alongside official BSE transcripts. Published summary text is loaded into the T1 reader from its pinned GitHub source when opened; it is not mirrored into T1's repository because the provider has not declared a redistribution licence.</p>
           ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 6).map(c => {
             const pdf = Data.safeExternalUrl(c.pdf);
             const notePath = typeof c.note === 'string' && /^summaries\/[^/\\\x00-\x1f]{1,120}\/[^/\\\x00-\x1f]{1,210}\.md$/.test(c.note) && !c.note.includes('..') ? c.note : '';
@@ -453,7 +453,7 @@
             return `<div class="stat-mini">
               <div class="row-between"><strong>${esc(c.period)}</strong><span class="card-meta tnum">${esc(c.date)}</span></div>
               ${pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
-              ${externalNote ? `<a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;margin-left:10px">Open published GitHub summary ↗</a>` : ''}
+              ${externalNote ? `<button type="button" class="btn btn-sm fnReadConcall" data-note-url="${esc(c.note_raw_url || '')}" data-note-source="${esc(externalNote)}" style="margin:8px 8px 0 0">Read published summary in T1</button><a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Source file ↗</a><div class="fnConcallReader" hidden style="margin-top:10px"></div>` : ''}
               ${externalNote ? `<div class="row" style="margin-top:8px">${statusBadge('accent', 'Externally published summary', '●')}<span class="card-meta">${esc(c.note_model || 'Model not disclosed')} · source: ${esc(b.concallMeta?.upstream || 'GitHub')}</span></div>` : ''}
               ${Array.isArray(c.note_unverified) && c.note_unverified.length ? `<p class="card-meta" style="margin:6px 0 0;color:var(--warning)">Provider flagged ${c.note_unverified.length} unverified figure(s): ${esc(c.note_unverified.slice(0,5).join(', '))}</p>` : ''}
               ${Array.isArray(c.note_metrics_unchecked) && c.note_metrics_unchecked.length ? `<p class="card-meta" style="margin:4px 0 0;color:var(--warning)">Unchecked metrics: ${esc(c.note_metrics_unchecked.join(', '))}</p>` : ''}
@@ -477,6 +477,33 @@
           </table></div>` : renderEmpty('No announcements found', `No exchange announcements embedded for ${b.symbol}.`)}
         </div>
       `;
+      body.querySelectorAll('.fnReadConcall').forEach(button => button.addEventListener('click', async () => {
+        const card = button.closest('.stat-mini');
+        const reader = card?.querySelector('.fnConcallReader');
+        const raw = button.dataset.noteUrl || '';
+        if (!reader || !/^https:\/\/raw\.githubusercontent\.com\/prasoonvj-del\/concalls\/[a-f0-9]{40}\/summaries\//.test(raw)) return;
+        if (!reader.hidden) { reader.hidden = true; button.textContent = 'Read published summary in T1'; return; }
+        reader.hidden = false;
+        if (reader.dataset.loaded === '1') { button.textContent = 'Hide published summary'; return; }
+        button.disabled = true; button.textContent = 'Loading published summary…';
+        reader.textContent = 'Loading the provider-published Markdown file…';
+        try {
+          const response = await fetch(raw, { credentials: 'omit', cache: 'no-cache' });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const text = await response.text();
+          if (!text.trim() || text.length > 250000) throw new Error('Empty or oversized summary');
+          const pre = document.createElement('pre');
+          pre.className = 'fnConcallText';
+          pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 inherit;margin:0;padding:12px;background:var(--surface-2,rgba(0,0,0,.16));border:1px solid var(--border);border-radius:10px;max-height:680px;overflow:auto';
+          pre.textContent = text;
+          reader.replaceChildren(pre);
+          reader.dataset.loaded = '1';
+          button.textContent = 'Hide published summary';
+        } catch (error) {
+          reader.textContent = 'Could not load the provider file (' + String(error.message || error) + '). Use the source-file link above.';
+          button.textContent = 'Retry loading summary';
+        } finally { button.disabled = false; }
+      }));
       return;
     }
 
