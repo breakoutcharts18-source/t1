@@ -434,9 +434,11 @@ scanPayload.version = version;
 scanPayload.assetUniverse = { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 };
 assert(scanPayload.coverage.symbolsEvaluated > 0, 'Scan has no aligned stock histories');
 const scanJson = JSON.stringify(scanPayload);
-assert(Buffer.byteLength(scanJson) <= 4_000_000, 'scan.json exceeds size budget');
+const scanBytes = Buffer.byteLength(scanJson);
+const SCAN_JSON_MAX_BYTES = 8_000_000; // Quarterly XBRL + official NSE listing provenance expand per-symbol coverage.
+assert(scanBytes <= SCAN_JSON_MAX_BYTES, `scan.json exceeds ${SCAN_JSON_MAX_BYTES} byte budget (${scanBytes} bytes)`);
 fs.writeFileSync(path.join(outDir, 'scan.json'), scanJson);
-console.log(`Built scan.json: ${scanPayload.coverage.symbolsEvaluated} symbols, ${scanPayload.screeners.minervini.length} Minervini leaders, ${scanPayload.screeners.setups.length} setup candidates; ${Buffer.byteLength(scanJson)} bytes`);
+console.log(`Built scan.json: ${scanPayload.coverage.symbolsEvaluated} symbols, ${scanPayload.screeners.minervini.length} Minervini leaders, ${scanPayload.screeners.setups.length} setup candidates; ${scanBytes} bytes (budget ${SCAN_JSON_MAX_BYTES})`);
 
 // 2. Swing Lab (top 260 liquid NSE symbols ranked by 20D median turnover)
 const liqRanked = active
