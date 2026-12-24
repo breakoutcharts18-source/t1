@@ -26,7 +26,7 @@ REQUIRED = (
 SYMBOL_RE = re.compile(r"^[A-Z0-9&_.-]{1,40}$")
 
 
-def build_payload(raw: bytes, *, source_revision: str = "main") -> dict:
+def build_payload(raw: bytes, *, source_revision: str) -> dict:
     if not re.fullmatch(r"[0-9a-f]{40}", source_revision):
         raise ValueError("A full immutable upstream Git commit SHA is required")
     digest = hashlib.sha256(raw).hexdigest()
@@ -96,7 +96,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, help="Downloaded upstream india-deep.csv")
     parser.add_argument("--output", required=True, help="Output company-master.json")
-    parser.add_argument("--source-revision", default="main")
+    parser.add_argument("--source-revision", required=True)
     args = parser.parse_args()
     raw = Path(args.input).read_bytes()
     payload = build_payload(raw, source_revision=args.source_revision)
