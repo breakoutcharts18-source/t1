@@ -14,7 +14,7 @@ class PickerBridgeTests(unittest.TestCase):
     def test_cli_accepts_optional_picker_market_directory(self):
         source = Path(__file__).with_name("prepare_eod.py").read_text(encoding="utf-8")
         self.assertIn("if len(sys.argv) not in (3, 4):", source)
-    def test_latest_official_eod_rows_and_previous_close_are_written(self):
+    def test_latest_published_mirror_rows_and_previous_close_are_written(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = {
                 "ABC": ["2026-12-24", 101.0, 105.0, 99.0, 104.0, 1200, 100.25],
@@ -26,8 +26,8 @@ class PickerBridgeTests(unittest.TestCase):
             previous = {symbol: (100.0 if symbol == "ABC" else 49.0 if symbol == "XYZ" else 9.5) for symbol in rows}
             result = mod.write_picker_latest_csv(
                 rows, previous, "2026-12-24", tmp,
-                "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_24122026.csv",
-                "NSE official archive",
+                None,
+                "SandeepMandhan/ekdost-nse-data published GitHub mirror",
             )
             self.assertEqual(result["rows"], 1000)
             with Path(result["path"]).open(newline="", encoding="utf-8") as fh:
@@ -38,14 +38,15 @@ class PickerBridgeTests(unittest.TestCase):
             self.assertEqual(parsed[0]["TTL_TRD_QNTY"], "1200")
             self.assertNotIn("DELIV_PER", parsed[0], "Official bhavcopy bridge must not claim unavailable delivery data")
             marker = json.loads((Path(tmp) / "meta" / "t1-latest-eod-provenance.json").read_text())
-            self.assertTrue(marker["official_refresh"])
+            self.assertFalse(marker["official_refresh"])
             self.assertEqual(marker["latest_session"], "2026-12-24")
+            self.assertIn("published GitHub mirror", marker["source"])
 
     def test_picker_bridge_excludes_rows_without_prior_close(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = {"ABC": ["2026-12-24", 101, 105, 99, 104, 1200]}
             with self.assertRaisesRegex(ValueError, "insufficient prior-close coverage"):
-                mod.write_picker_latest_csv(rows, {}, "2026-12-24", tmp, None, "mirror fallback")
+                mod.write_picker_latest_csv(rows, {}, "2026-12-24", tmp, None, "published GitHub mirror")
 
 if __name__ == "__main__":
     unittest.main()
