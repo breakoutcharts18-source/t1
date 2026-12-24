@@ -15,6 +15,7 @@ const SM = require('./smart_money.js');
 const ML = require('./market_lab_data.js');
 const MH = require('./market_health_engine.js');
 const UH = require('./build_universe_history.cjs');
+const HUG = require('./historical_universe_guard.cjs');
 const SU = require('./security_universe.cjs');
 
 const [htmlPath, inputPath, outDir] = process.argv.slice(2);
@@ -251,6 +252,58 @@ console.log('Classified NSE EOD stock universe:', {
 const universeHistoryPath = path.join(outDir, 'universe-history', 'index.json');
 const universeHistory = fs.existsSync(universeHistoryPath) ? JSON.parse(fs.readFileSync(universeHistoryPath, 'utf8')) : null;
 const universeByDate = UH.toUniverseMap(universeHistory);
+
+// Strict point-in-time audit: ISIN identity + available Nifty 500 membership +
+// exact-date prices + explicit corporate-action/adjustment evidence. This is
+// deliberately separate from legacy exploratory Groups/Breadth calculations.
+const dataDir = path.resolve(outDir, '..', 'data');
+const pitPath = path.join(dataDir, 'pit-nifty500-history.json');
+const symbolHistoryPath = path.join(dataDir, 'nse-symbol-history.json');
+const dailyIsinPath = path.join(dataDir, 'nse-isin-universe-history.json');
+const pitUniverse = fs.existsSync(pitPath) ? JSON.parse(fs.readFileSync(pitPath, 'utf8')) : null;
+const symbolHistory = fs.existsSync(symbolHistoryPath) ? JSON.parse(fs.readFileSync(symbolHistoryPath, 'utf8')) : null;
+const dailyIsinArchive = fs.existsSync(dailyIsinPath) ? JSON.parse(fs.readFileSync(dailyIsinPath, 'utf8')) : null;
+assert(pitUniverse?.schema === 't1-pit-index-universe-v1', 'PIT Nifty 500 membership archive is required for strict consumer audit');
+assert(symbolHistory?.schema === 't1-nse-isin-symbol-history-v1', 'Validated ISIN symbol-history archive is required for strict consumer audit');
+assert(dailyIsinArchive?.schema === 't1-nse-isin-universe-history-v1', 'Daily NSE ISIN universe archive is required for strict consumer audit');
+const sessionReference = Object.values(seriesMap).sort((a, b) => (b?.length || 0) - (a?.length || 0))[0] || [];
+const strictAuditDates = HUG.selectAuditDates(pitUniverse, sessionReference.map(r => r[0]), { maxDates: 12, maxMembershipAgeDays: 62 });
+const barDateMaps = new Map(Object.entries(seriesMap).map(([symbol, bars]) => [symbol, new Map((bars || []).map(bar => [bar[0], bar]))]));
+const strictSymbolsByDate = Object.fromEntries(strictAuditDates.map(({ date }) => [date,
+  [...barDateMaps.entries()].filter(([, byDate]) => byDate.has(date)).map(([symbol]) => symbol)]));
+const adjustmentEvidenceAvailable = radar.adjusted === true &&
+  ['complete', 'partial'].includes(radar.adjustment?.status);
+const unresolvedAdjustmentSymbols = new Set(radar.adjustment?.unresolved_symbols || []);
+const strictEvidenceBySymbol = Object.fromEntries(Object.keys(seriesMap).map(symbol => {
+  const symbolActionsResolved = adjustmentEvidenceAvailable && !unresolvedAdjustmentSymbols.has(symbol);
+  return [symbol, {
+    // The NSE event feed may contain unresolved events for other securities.
+    // Do not poison every unrelated ISIN; fail closed only for the affected symbol.
+    corporateActionStatus: symbolActionsResolved ? 'resolved' : 'unresolved',
+    adjustmentStatus: radar.adjusted === true && symbolActionsResolved ? 'verified' : 'unverified',
+  }];
+}));
+const historicalUniverseAudit = HUG.buildAudit({
+  dates: strictAuditDates.map(x => x.date),
+  symbolsByDate: strictSymbolsByDate,
+  barsBySymbol: seriesMap,
+  dailyArchive: dailyIsinArchive,
+  symbolHistory,
+  pitUniverse,
+  evidenceBySymbol: strictEvidenceBySymbol,
+  maxMembershipAgeDays: 62,
+});
+fs.mkdirSync(dataDir, { recursive: true });
+fs.writeFileSync(path.join(dataDir, 'historical-universe-audit.json'), JSON.stringify(historicalUniverseAudit));
+console.log('Built strict historical-universe consumer audit:', historicalUniverseAudit.coverage);
+const strictAuditSummary = {
+  sessions: historicalUniverseAudit.coverage.sessions,
+  candidates: historicalUniverseAudit.coverage.candidates,
+  identityResolved: historicalUniverseAudit.coverage.identityResolved,
+  membershipResolved: historicalUniverseAudit.coverage.membershipResolved,
+  fullyEligible: historicalUniverseAudit.coverage.fullyEligible,
+  eligiblePct: historicalUniverseAudit.coverage.eligiblePct,
+};
 const full = G.computeFullGroups(active, seriesMap, { m: mcM }, mergedTax, { minMembers: 3, tailWeeks: 8, universeByDate });
 const sparks = {};
 for (const s of full.matrix.stocks) {
@@ -301,6 +354,7 @@ const groupsPayload = {
     archiveFirstDate: universeHistory?.firstDate || null,
     archiveLatestDate: universeHistory?.latest || null,
     archivedSessionCount: universeHistory?.coverage?.sessions ?? null,
+    strictPitAudit: strictAuditSummary,
   },
   methodology: {
     currentAndHistoricalRs: 'Same seven-horizon balanced RS engine; historical ranks are anchored to exact exchange sessions.',
@@ -402,7 +456,7 @@ breadthPayload.source = {
   adjustment: input.adjustment_provenance ? 'NSE-corporate-actions-adjusted' : 'unknown',
   rawBarsUsedForEligibility: true,
   assetUniverse: { commonEquitySymbols: active.length, excludedEtfSymbols: assetUniverse.etfs.length, securityMasterAsOf: assetUniverse.securityMasterAsOf, securityMasterSha256: assetUniverse.securityMasterSha256 },
-  historicalMembership: { archivedSessionsAvailable: breadthArchivedSessions, sampledSessions: breadthDates.length, archiveFirstDate: universeHistory?.firstDate || null, archiveLatestDate: universeHistory?.latest || null },
+  historicalMembership: { archivedSessionsAvailable: breadthArchivedSessions, sampledSessions: breadthDates.length, archiveFirstDate: universeHistory?.firstDate || null, archiveLatestDate: universeHistory?.latest || null, strictPitAudit: strictAuditSummary },
 };
 const breadthJson = JSON.stringify(breadthPayload);
 assert(breadthPayload.latest === latest, 'Breadth latest session must match radar');

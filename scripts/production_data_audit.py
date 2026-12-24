@@ -84,6 +84,29 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["index_membership_history"] = dataset(
             "unavailable", notes=["CC0 point-in-time index membership archive missing or invalid."])
 
+    historical_universe = read_json(data / "historical-universe-audit.json")
+    if historical_universe and historical_universe.get("schema") == "t1-historical-universe-audit-v1":
+        coverage = historical_universe.get("coverage") or {}
+        candidates = int(coverage.get("candidates") or 0)
+        eligible = int(coverage.get("fullyEligible") or 0)
+        items["historical_universe_guard"] = dataset(
+            "healthy" if candidates and eligible == candidates else "partial",
+            sessions=coverage.get("sessions", 0),
+            candidates=candidates,
+            identity_resolved=coverage.get("identityResolved", 0),
+            membership_resolved=coverage.get("membershipResolved", 0),
+            exact_price_resolved=coverage.get("priceResolved", 0),
+            fully_eligible=eligible,
+            eligible_pct=coverage.get("eligiblePct"),
+            rejection_reasons=coverage.get("reasonCounts", {}),
+            notes=[
+                "Strict fail-closed Nifty 500 sample requires dated ISIN identity, available PIT membership, exact-date prices, resolved corporate actions and verified adjustments.",
+                "Legacy scanner, Groups/RRG/Matrix, breadth and performance outputs are not relabelled as survivorship-safe.",
+            ])
+    else:
+        items["historical_universe_guard"] = dataset(
+            "unavailable", notes=["Strict historical-universe consumer audit missing or invalid."])
+
     annual_eps = read_json(data / "annual-eps-history.json")
     if annual_eps and annual_eps.get("schema") == "t1-annual-eps-history-v1":
         annual_source = annual_eps.get("source") or {}

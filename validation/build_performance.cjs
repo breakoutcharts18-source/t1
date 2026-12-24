@@ -29,8 +29,19 @@ function validate(data){
   }
   return data;
 }
+function universeDisclosure(){
+  return {
+    mode:'legacy-provider-price-history',
+    pointInTimeMembership:false,
+    survivorshipSafe:false,
+    warning:'This aggregate uses the provider price-history universe and is not filtered by a complete dated ISIN + PIT membership + terminal-price/corporate-action evidence chain.'
+  };
+}
+function withUniverseDisclosure(data){
+  return {...data,universeBasis:{...universeDisclosure(),...(data.universeBasis||{}),pointInTimeMembership:false,survivorshipSafe:false}};
+}
 function save(dest,r){
-  const text=JSON.stringify(validate(r));
+  const text=JSON.stringify(validate(withUniverseDisclosure(r)));
   assert(text.length<400000);
   fs.writeFileSync(dest+'.tmp',text);
   fs.renameSync(dest+'.tmp',dest);
@@ -90,4 +101,4 @@ async function build(){
   }
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={validate};
+module.exports={validate,universeDisclosure,withUniverseDisclosure};
