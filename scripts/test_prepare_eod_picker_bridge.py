@@ -32,6 +32,7 @@ class PickerBridgeTests(unittest.TestCase):
             self.assertEqual(parsed[0]["PREV_CLOSE"], "100.0")
             self.assertEqual(parsed[0]["CLOSE_PRICE"], "104.0")
             self.assertEqual(parsed[0]["TTL_TRD_QNTY"], "1200")
+            self.assertNotIn("DELIV_PER", parsed[0], "Official bhavcopy bridge must not claim unavailable delivery data")
             marker = json.loads((Path(tmp) / "meta" / "t1-latest-eod-provenance.json").read_text())
             self.assertTrue(marker["official_refresh"])
             self.assertEqual(marker["latest_session"], "2026-12-24")
