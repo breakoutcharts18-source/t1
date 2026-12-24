@@ -18,7 +18,7 @@ class PublishedSecurityMasterTests(unittest.TestCase):
             "ABC,Alpha Limited,EQ,INE123A01016,1",
             "OLD,Old Limited,EQ,INE999A01010,0",
         ])
-        payload = mod.build(("\\n".join(rows) + "\\n").encode(), commit="b" * 40, as_of="2026-12-20")
+        payload = mod.build(("\n".join(rows) + "\n").encode(), commit="b" * 40, as_of="2026-12-20")
         self.assertEqual(payload["schema"], "t1-nse-security-master-v1")
         self.assertEqual(payload["asOf"], "2026-12-20")
         self.assertEqual(payload["source"]["license"], "MIT")
@@ -32,7 +32,7 @@ class PublishedSecurityMasterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Pinned GitHub source commit"):
             mod.build(b"bad", commit="main", as_of="2026-12-20")
         with self.assertRaisesRegex(ValueError, "schema mismatch"):
-            mod.build(b"symbol,isin\\nABC,INE123A01016\\n", commit="b" * 40, as_of="2026-12-20")
+            mod.build(b"symbol,isin\nABC,INE123A01016\n", commit="b" * 40, as_of="2026-12-20")
 
 
 if __name__ == "__main__":
