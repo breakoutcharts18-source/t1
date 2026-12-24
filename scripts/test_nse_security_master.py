@@ -70,7 +70,10 @@ class SecurityMasterTests(unittest.TestCase):
         }
         picked = select_security_report(reports, "2026-12-22")
         self.assertEqual(parse_date("2026-12-22"), "2026-12-22")
-        self.assertIn("BSE Exclusive", picked["displayName"])
+        self.assertIn("NSE Listed securities", picked["displayName"])
+        reports["CurrentDay"] = [reports["CurrentDay"][1]]
+        with self.assertRaisesRegex(ValueError, "not available"):
+            select_security_report(reports, "2026-12-22")
         with self.assertRaisesRegex(ValueError, "not available"):
             select_security_report(reports, "2026-12-23")
 
