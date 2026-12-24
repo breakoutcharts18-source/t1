@@ -53,11 +53,15 @@ class AdjustedEodExportTests(unittest.TestCase):
 
             output = root / "adjusted.csv"
             meta_path = root / "adjusted-meta.json"
+            requested = days[-1] + dt.timedelta(days=1)
             meta = module.export(
-                root, None, days[-1].isoformat(), 405, output, meta_path, minimum_files=1
+                root, None, requested.isoformat(), 405, output, meta_path, minimum_files=1
             )
 
             self.assertEqual(meta["latest"], days[-1].isoformat())
+            self.assertEqual(meta["requestedThrough"], requested.isoformat())
+            self.assertTrue(meta["sourceLag"])
+            self.assertTrue(any(gap.get("requestedThrough") == requested.isoformat() for gap in meta["sourceGaps"]))
             self.assertEqual(meta["sessions"], 405)
             self.assertEqual(meta["symbols"], 1)
             self.assertEqual(meta["rows"], 405)
