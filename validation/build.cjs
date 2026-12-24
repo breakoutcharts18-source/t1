@@ -74,7 +74,7 @@ function report(repo,old,health,now,revision){
   const {segments,files,sourceGaps}=loadPrices(repo,expected,true,health.eq_digests||{},550);
   const end=files.at(-1).d;
   assert(!old||end>=old.end,'Older market data');
-  assert.equal(files.length,405);
+  assert(files.length>=405,'Published GitHub EOD archive must provide at least 405 sessions');
   const study=studyTape(segments,end,false),picks=[];
   const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
   const days=picks.map(p=>p.d),today=picks.at(-1);
