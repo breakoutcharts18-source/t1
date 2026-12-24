@@ -271,11 +271,18 @@ const strictAuditDates = HUG.selectAuditDates(pitUniverse, sessionReference.map(
 const barDateMaps = new Map(Object.entries(seriesMap).map(([symbol, bars]) => [symbol, new Map((bars || []).map(bar => [bar[0], bar]))]));
 const strictSymbolsByDate = Object.fromEntries(strictAuditDates.map(({ date }) => [date,
   [...barDateMaps.entries()].filter(([, byDate]) => byDate.has(date)).map(([symbol]) => symbol)]));
-const adjustmentFullyVerified = radar.adjustment_complete === true && radar.adjustment?.complete === true;
-const strictEvidenceBySymbol = Object.fromEntries(Object.keys(seriesMap).map(symbol => [symbol, {
-  corporateActionStatus: adjustmentFullyVerified ? 'resolved' : 'unresolved',
-  adjustmentStatus: input.adjusted === true && adjustmentFullyVerified ? 'verified' : 'unverified',
-}]));
+const adjustmentEvidenceAvailable = radar.adjusted === true &&
+  ['complete', 'partial'].includes(radar.adjustment?.status);
+const unresolvedAdjustmentSymbols = new Set(radar.adjustment?.unresolved_symbols || []);
+const strictEvidenceBySymbol = Object.fromEntries(Object.keys(seriesMap).map(symbol => {
+  const symbolActionsResolved = adjustmentEvidenceAvailable && !unresolvedAdjustmentSymbols.has(symbol);
+  return [symbol, {
+    // The NSE event feed may contain unresolved events for other securities.
+    // Do not poison every unrelated ISIN; fail closed only for the affected symbol.
+    corporateActionStatus: symbolActionsResolved ? 'resolved' : 'unresolved',
+    adjustmentStatus: radar.adjusted === true && symbolActionsResolved ? 'verified' : 'unverified',
+  }];
+}));
 const historicalUniverseAudit = HUG.buildAudit({
   dates: strictAuditDates.map(x => x.date),
   symbolsByDate: strictSymbolsByDate,
