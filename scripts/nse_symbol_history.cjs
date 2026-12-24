@@ -17,4 +17,24 @@ function resolveSymbolAt(history,symbol,date){
   for(const item of history?.securities||[]){const resolved=securityAt(history,item.isin,date);if(resolved?.symbol===wanted)matches.push(resolved);}
   return matches.length===1?matches[0]:null;
 }
-module.exports={resolveIsinAt,resolveSymbolAt};
+
+function resolveIdentityAt(dailyArchive,history,isin,date){
+  const daily=require('./nse_isin_universe_history.cjs');
+  if(dailyArchive?.schema==='t1-nse-isin-universe-history-v1'&&date>=dailyArchive.firstDate&&date<=dailyArchive.latest){
+    const row=daily.resolveAt(dailyArchive,isin,date);
+    return row?{...row,asOfDate:date,identitySource:'daily NSE MII archive'}:null;
+  }
+  if(dailyArchive?.schema==='t1-nse-isin-universe-history-v1'&&date>dailyArchive.latest)return null;
+  return resolveIsinAt(history,isin,date);
+}
+function resolveSymbolIdentityAt(dailyArchive,history,symbol,date){
+  const daily=require('./nse_isin_universe_history.cjs');
+  if(dailyArchive?.schema==='t1-nse-isin-universe-history-v1'&&date>=dailyArchive.firstDate&&date<=dailyArchive.latest){
+    const rows=[...(daily.snapshotAt(dailyArchive,date)?.values()||[])].filter(x=>x.symbol===String(symbol||'').trim().toUpperCase());
+    return rows.length===1?{...rows[0],asOfDate:date,identitySource:'daily NSE MII archive'}:null;
+  }
+  if(dailyArchive?.schema==='t1-nse-isin-universe-history-v1'&&date>dailyArchive.latest)return null;
+  return resolveSymbolAt(history,symbol,date);
+}
+
+module.exports={resolveIsinAt,resolveSymbolAt,resolveIdentityAt,resolveSymbolIdentityAt};
