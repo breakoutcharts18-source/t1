@@ -15,11 +15,11 @@ class PublishedMarketFeedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "fiidii.csv"
             p.write_text(
-                "date,who,buy,sell,net\\n"
-                "2026-12-23,FII / FPI,100,90,10\\n"
-                "2026-12-23,DII,80,70,10\\n"
-                "2026-12-22,FII / FPI,50,60,-10\\n"
-                "2026-12-22,DII,90,80,10\\n",
+                "date,who,buy,sell,net\n"
+                "2026-12-23,FII / FPI,100,90,10\n"
+                "2026-12-23,DII,80,70,10\n"
+                "2026-12-22,FII / FPI,50,60,-10\n"
+                "2026-12-22,DII,90,80,10\n",
                 encoding="utf-8",
             )
             rows = mod.read_fii(p, "a" * 40)
@@ -34,9 +34,9 @@ class PublishedMarketFeedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "deals.csv").write_text(
-                "date,kind,symbol,client,side,qty,price\\n"
-                "2026-12-23,Bulk,ABC,Fund A,BUY,1000,25.5\\n"
-                "2026-12-23,Block,XYZ,Fund B,SELL,2000,50\\n",
+                "date,kind,symbol,client,side,qty,price\n"
+                "2026-12-23,Bulk,ABC,Fund A,BUY,1000,25.5\n"
+                "2026-12-23,Block,XYZ,Fund B,SELL,2000,50\n",
                 encoding="utf-8",
             )
             (root / "coverage.json").write_text(json.dumps({"Bulk:2026-11": "2026-12-24"}))
@@ -50,10 +50,10 @@ class PublishedMarketFeedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "fiidii.csv"
             p.write_text(
-                "date,who,buy,sell,net\\n"
-                "2026-12-23,FII/FPI,100,90,10\\n"
-                "2026-12-23,FII/FPI,101,90,11\\n"
-                "2026-12-23,DII,80,70,10\\n",
+                "date,who,buy,sell,net\n"
+                "2026-12-23,FII/FPI,100,90,10\n"
+                "2026-12-23,FII/FPI,101,90,11\n"
+                "2026-12-23,DII,80,70,10\n",
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(ValueError, "Conflicting"):
