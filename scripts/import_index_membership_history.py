@@ -80,13 +80,19 @@ def build(csv_path: Path, commit: str, coverage_path: Path | None = None) -> dic
         raise ValueError(f"membership archive unexpectedly small: {len(records)} intervals / {len(per_index)} indices")
     for key, intervals in by_key.items():
         intervals.sort()
-        prior_end = None
-        prior_start = None
+        furthest_end = None
+        open_interval = False
+        furthest_start = None
         for start, end, line in intervals:
-            if prior_start is not None and (prior_end is None or start < prior_end):
-                overlaps.append({"indexId": key[0], "symbol": key[1], "previousStart": prior_start,
+            if open_interval or (furthest_end is not None and start < furthest_end):
+                overlaps.append({"indexId": key[0], "symbol": key[1], "previousStart": furthest_start,
                                  "nextStart": start, "line": line})
-            prior_start, prior_end = start, end
+            if end is None:
+                open_interval = True
+                furthest_start = furthest_start or start
+            elif not open_interval and (furthest_end is None or end > furthest_end):
+                furthest_end, furthest_start = end, start
+    records.sort(key=lambda r: (r["indexId"], r["symbol"], r["validFrom"], r["validTo"] or "9999-12-31"))
     coverage = {}
     for idx, m in sorted(per_index.items()):
         names = sorted(m["names"])
