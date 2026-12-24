@@ -3,10 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { buildAdjustmentGuard } = require('./eod_adjustment_guard.cjs');
+const sourceMeta = {
+  source: 'EkDost NSE GitHub mirror',
+  source_commit: 'a'.repeat(40),
+  source_coverage: { complete: false, scope: ['bonus', 'split', 'consolidation'], excluded_types: ['cash_dividend'], note: 'Partial source scope.' },
+};
 const base = {
   format: 'breakouts-eod-v1',
   adjustment_provenance: {
-    source: 'NSE corporate-actions API',
+    ...sourceMeta,
     events_received: 2,
     events_unique: 2,
     events_applied: 1,
@@ -23,13 +28,16 @@ assert.deepEqual(partial.unresolvedSymbols, ['ABC']);
 assert.equal(partial.complete, false);
 assert.equal(partial.received, 2);
 assert.equal(partial.unique, 2);
+assert.equal(partial.source, 'EkDost NSE GitHub mirror');
+assert.equal(partial.sourceCoverage.complete, false);
+assert.equal(partial.sourceCoverage.excluded_types[0], 'cash_dividend');
 
 const complete = buildAdjustmentGuard({
   adjusted: true,
   adjustment_complete: true,
   adjustment_status: 'complete',
   adjustment_provenance: {
-    source: 'NSE corporate-actions API',
+    ...sourceMeta,
     events_received: 1, events_unique: 1, events_applied: 1,
     events_unresolved: 0, unresolved_events: [],
   },
@@ -42,7 +50,7 @@ const noActions = buildAdjustmentGuard({
   adjustment_complete: true,
   adjustment_status: 'no_applicable_actions',
   adjustment_provenance: {
-    source: 'NSE corporate-actions API',
+    ...sourceMeta,
     events_received: 0, events_unique: 0, events_applied: 0,
     events_unresolved: 0, unresolved_events: [],
   },
@@ -54,7 +62,7 @@ const rawUnadjusted = buildAdjustmentGuard({
   adjustment_complete: false,
   adjustment_status: 'raw_unadjusted',
   adjustment_provenance: {
-    source: 'NSE corporate-actions API',
+    ...sourceMeta,
     events_received: 1, events_unique: 1, events_applied: 0,
     events_unresolved: 1, unresolved_events: [{ symbol: 'ABC' }],
   },
@@ -74,6 +82,7 @@ const builder = fs.readFileSync(path.join(__dirname, 'build_eod.mjs'), 'utf8');
 const suiteBuilder = fs.readFileSync(path.join(__dirname, 'build_suite_snapshots.mjs'), 'utf8');
 assert.ok(builder.includes('excluded,adjustmentStatus'), 'EOD metrics must carry per-symbol exclusion state');
 assert.ok(builder.includes("'adjustment-status.json'"), 'EOD builder must publish adjustment diagnostics');
+assert.ok(builder.includes('source_coverage_excluded_types'), 'EOD snapshots must expose partial source coverage');
 assert.ok(suiteBuilder.includes('!x.excluded'), 'suite snapshots must exclude unresolved corporate-action symbols');
 const browserAdapter = fs.readFileSync(path.join(__dirname, 'apply_eod.py'), 'utf8');
 const remoteStart = browserAdapter.indexOf('function remoteMetrics(){');
