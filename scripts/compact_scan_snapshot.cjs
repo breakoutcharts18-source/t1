@@ -34,10 +34,15 @@ function compactScanRow(row) {
     listing: {
       available: !!row.listing?.available,
       listingDate: row.listing?.listingDate || null,
-      ageDays: Number.isFinite(row.listing?.ageDays) ? row.listing.ageDays : null
+      ageDays: Number.isFinite(row.listing?.ageDays) ? row.listing.ageDays : null,
+      series: row.listing?.series || null,
+      isin: row.listing?.isin || null
     },
     fundamentals: {
       latestQuarter: row.fundamentals?.latestQuarter || null,
+      filed: row.fundamentals?.filed || null,
+      basis: row.fundamentals?.basis || null,
+      sourceUrl: row.fundamentals?.sourceUrl || null,
       revenueYoy: Number.isFinite(row.fundamentals?.revenueYoy) ? row.fundamentals.revenueYoy : null,
       patYoy: Number.isFinite(row.fundamentals?.patYoy) ? row.fundamentals.patYoy : null,
       epsYoy: Number.isFinite(row.fundamentals?.epsYoy) ? row.fundamentals.epsYoy : null
