@@ -167,6 +167,7 @@ jobs:
           done
           if [ -f nse-test.html ]; then cp nse-test.html _site/nse-test.html; fi
           python3 scripts/nse_health.py _site/nse-health.json
+          node scripts/inject_v2_entrypoint.cjs _site/index.html
       - name: Add v2 terminal entry point to production root
         run: node scripts/inject_v2_entrypoint.cjs _site/index.html
       - name: Import Stock Screener India company reference
