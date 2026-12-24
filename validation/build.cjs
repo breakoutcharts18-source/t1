@@ -33,7 +33,16 @@ function choose(local,remote){
   if(remote)validate(remote);
   if(!remote||!local)return local||remote;
   const a=local.ledger,b=remote.ledger;
-  for(let j=0;j<Math.min(a.length,b.length);j++)assert.equal(a[j].seal,b[j].seal,'Divergent records');
+  for(let j=0;j<Math.min(a.length,b.length);j++){
+    if(a[j].seal!==b[j].seal){
+      // The published report is the last successfully deployed canonical ledger.
+      // A cache can survive a failed/overlapping run, so never splice divergent
+      // commitments or let an unpublished cache overwrite the public record.
+      console.warn('Cached trial diverges from the last published ledger at',a[j].d,
+        '- keeping the published ledger and discarding the conflicting cache.');
+      return remote;
+    }
+  }
   if(a.length!==b.length)return a.length>b.length?local:remote;
   if(local.end===remote.end){
     const left=local.edge?.last||'',right=remote.edge?.last||'';
