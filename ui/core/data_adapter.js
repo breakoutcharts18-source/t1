@@ -427,8 +427,9 @@
   }
 
   async function writeServerEodSymbol(symbol, rows, radar) {
+    let db = null;
     try {
-      const db = await openEodDB();
+      db = await openEodDB();
       await new Promise((resolve, reject) => {
         const tx = db.transaction(['symbols', 'meta'], 'readwrite');
         tx.objectStore('symbols').put({ symbol, rows });
@@ -442,9 +443,10 @@
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error || new Error('Failed to cache server EOD symbol'));
       });
-      db.close();
     } catch {
       // Rendering the validated server bars still succeeds when local storage is unavailable.
+    } finally {
+      try { db?.close(); } catch {}
     }
   }
 
