@@ -8,7 +8,10 @@
   const Router = window.T1Router;
   const hasNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 
-  let subTab = 'industries'; // 'industries' | 'taxonomy' | 'rs' | 'matrix'
+  let subTab = 'industries'; // 'industries' | 'taxonomy' | 'rs' | 'matrix' | 'indexHistory'
+  let pitIndexId = '221';
+  let pitDate = new Date().toISOString().slice(0, 10);
+  let pitSearch = '';
   let matrixSearch = '';
   let matrixSector = '';
   let matrixGroup = '';
@@ -33,6 +36,7 @@
         <button type="button" class="subtab-btn ${subTab === 'taxonomy' ? 'active' : ''}" data-gsub="taxonomy">Taxonomy (2,950)</button>
         <button type="button" class="subtab-btn ${subTab === 'rs' ? 'active' : ''}" data-gsub="rs">RS &amp; RRG</button>
         <button type="button" class="subtab-btn ${subTab === 'matrix' ? 'active' : ''}" data-gsub="matrix">Matrix</button>
+        <button type="button" class="subtab-btn ${subTab === 'indexHistory' ? 'active' : ''}" data-gsub="indexHistory">Index History</button>
       </div>
       <div id="grpBody">${renderLoading('Loading group view', 'Fetching industry and taxonomy datasets.')}</div>
     `;
@@ -46,10 +50,59 @@
     await paintBody(host);
   }
 
+  async function paintIndexHistory(body) {
+    const feed = await Data.fetchFeed('indexMembershipHistory');
+    if (!feed?.ok || feed.data?.schema !== 't1-index-membership-pit-v1') {
+      body.innerHTML = renderError('Point-in-time index history unavailable', feed?.error || 'The CC0 historical membership archive has not been published yet.');
+      return;
+    }
+    const data = feed.data;
+    const indexes = Object.entries(data.coverage || {}).sort((a,b) => String(a[1].indexName).localeCompare(String(b[1].indexName)));
+    if (!indexes.some(([id]) => id === pitIndexId)) pitIndexId = indexes.some(([id]) => id === '221') ? '221' : (indexes[0]?.[0] || '');
+    const selected = data.coverage?.[pitIndexId] || {};
+    const date = /^\\d{4}-\\d{2}-\\d{2}$/.test(pitDate) ? pitDate : new Date().toISOString().slice(0,10);
+    const query = pitSearch.trim().toUpperCase();
+    const members = (data.records || []).filter(r => String(r.indexId) === pitIndexId && r.validFrom <= date && (!r.validTo || r.validTo > date) && (!query || r.symbol.includes(query)))
+      .sort((a,b) => a.symbol.localeCompare(b.symbol));
+    body.innerHTML = `
+      ${sourceStrip([
+        { label: 'Source', value: 'NSE historical index membership · CC0-1.0 data' },
+        { label: 'Pinned revision', value: String(data.source?.commit || '').slice(0,12) },
+        { label: 'Intervals', value: fmtInt(data.count) },
+        { label: 'Overlap warnings', value: fmtInt(data.overlapWarnings || 0) },
+      ])}
+      <div class="card">
+        <div class="grid grid-3" style="gap:12px;align-items:end">
+          <div class="field"><label for="pitIndexSelect">NSE index</label><select id="pitIndexSelect" class="input">${indexes.map(([id,m]) => `<option value="${esc(id)}" ${id===pitIndexId?'selected':''}>${esc(m.indexName)}</option>`).join('')}</select></div>
+          <div class="field"><label for="pitDate">Membership as of</label><input id="pitDate" class="input" type="date" value="${esc(date)}"></div>
+          <div class="field"><label for="pitSearch">Find constituent</label><input id="pitSearch" class="input" type="search" value="${esc(pitSearch)}" placeholder="Search symbol"></div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin:12px 0">
+          <strong>${esc(selected.indexName || 'Index')} · ${fmtInt(members.length)} members</strong>
+          <span class="muted">${esc(selected.firstEffectiveDate || '—')} to ${esc(selected.lastEffectiveDate || '—')} effective-date coverage</span>
+        </div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Symbol</th><th>Valid from</th><th>Valid to</th><th>Evidence</th><th>Notes</th></tr></thead>
+          <tbody>${members.slice(0,300).map(r => `<tr><td><strong>${esc(r.symbol)}</strong></td><td>${esc(r.validFrom)}</td><td>${esc(r.validTo || 'Current')}</td><td>${r.sourceUrl ? `<a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">NSE release ↗</a>` : esc(r.sourceType || 'Snapshot')}</td><td>${esc(r.notes || '—')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No constituents matched this date and search.</td></tr>'}</tbody>
+        </table></div>
+        ${members.length > 300 ? `<p class="muted">Showing first 300 of ${fmtInt(members.length)} matching members. Narrow the symbol search to see a specific constituent.</p>` : ''}
+        <p class="muted" style="margin-top:12px">${esc(data.source?.dataCaveat || 'Historical intervals are reconstructed from source releases; review index-specific coverage before backtesting.')}</p>
+        <p class="muted">This is index membership history, not a complete all-NSE-stock universe. It is kept separate from the live-market breadth universe.</p>
+      </div>`;
+    body.querySelector('#pitIndexSelect')?.addEventListener('change', e => { pitIndexId = e.target.value; paintIndexHistory(body); });
+    body.querySelector('#pitDate')?.addEventListener('change', e => { pitDate = e.target.value; paintIndexHistory(body); });
+    body.querySelector('#pitSearch')?.addEventListener('input', e => { pitSearch = e.target.value; paintIndexHistory(body); });
+  }
+
   async function paintBody(host) {
     const body = host.querySelector('#grpBody');
     if (!body) return;
     body.innerHTML = renderLoading('Loading', `Loading ${subTab} view…`);
+
+    if (subTab === 'indexHistory') {
+      await paintIndexHistory(body);
+      return;
+    }
 
     if (subTab === 'industries') {
       const base = await Data.loadEmbeddedBaseline();
