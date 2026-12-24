@@ -44,6 +44,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pages: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -450,5 +452,6 @@ jobs:
       - name: Allow the Pages artifact to appear in the deployment index
         run: sleep 15
       - name: Publish only after successful build
+        if: github.event_name != 'pull_request'
         id: deployment
         uses: actions/deploy-pages@v4
