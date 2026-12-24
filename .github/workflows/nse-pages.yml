@@ -157,6 +157,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            data/NSE
             data/INDICES/NIFTY_500.parquet
             LICENSE
             README.md
