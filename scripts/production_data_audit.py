@@ -245,15 +245,24 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     if radar:
         age = date_age(str(radar.get("latest") or ""), today)
         adj = radar.get("adjustment") or {}
+        eod_provenance = radar.get("provenance") or {}
+        eod_terms = eod_provenance.get("history_source_terms_status") or "not_assessed"
         unresolved = adj.get("unresolved_events", 0)
-        items["eod_radar"] = dataset("healthy" if age is not None and age <= 4 else "stale",
-                                     latest=radar.get("latest"), age_days=age,
-                                     symbols=radar.get("count", 0), adjusted=radar.get("adjusted"),
-                                     corporate_actions_received=adj.get("events_received"),
-                                     corporate_actions_unique=adj.get("events_unique"),
-                                     corporate_actions_applied=adj.get("events_applied"),
-                                     corporate_actions_unresolved=unresolved,
-                                     notes=[] if age is not None and age <= 4 else ["EOD session is older than four calendar days."])
+        eod_notes = []
+        if age is None or age > 4:
+            eod_notes.append("EOD session is older than four calendar days.")
+        if eod_terms != "verified":
+            eod_notes.append(eod_provenance.get("history_source_terms_note") or "EOD source redistribution terms have not been verified.")
+        items["eod_radar"] = dataset(
+            "stale" if age is None or age > 4 else "healthy" if eod_terms == "verified" else "partial",
+            latest=radar.get("latest"), age_days=age, symbols=radar.get("count", 0),
+            adjusted=radar.get("adjusted"), source=eod_provenance.get("history_source"),
+            source_commit=eod_provenance.get("history_source_commit"),
+            source_terms_status=eod_terms,
+            corporate_actions_received=adj.get("events_received"),
+            corporate_actions_unique=adj.get("events_unique"),
+            corporate_actions_applied=adj.get("events_applied"),
+            corporate_actions_unresolved=unresolved, notes=eod_notes)
         coverage_complete = adj.get("source_coverage_complete") is True
         ca_notes = []
         if unresolved:
