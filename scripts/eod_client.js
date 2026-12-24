@@ -32,8 +32,8 @@ async function sync(manual=false){
   if(previous&&j.latest<previous)throw Error('Older dataset refused');
   if(eodFreshness(j.latest))throw Error(eodFreshness(j.latest));
   if(old&&j.count<old.count*.8)throw Error('Unexpected universe coverage drop');
-  if(!old&&Object.keys(actual).length&&manual&&!confirm('Switch to server EOD? Local prices and research are retained separately.'))return;
-  if(!old&&Object.keys(actual).length&&!manual)return;
+  if(!old&&Object.keys(actual).length&&manual&&!confirm('Switch to server EOD? Local prices and research are retained separately.')){status('Server EOD switch cancelled; local prices and research retained.','warning');setSyncLevel(0,'Cancelled','Server EOD was not activated. Existing local prices and research are retained.','warning');return;}
+  if(!old&&Object.keys(actual).length&&!manual){status('Local import retained; automatic server switch skipped.','warning');setSyncLevel(0,'Not switched','Local imported history remains active. Use Sync to explicitly switch to the server EOD dataset.','warning');return;}
   setSyncLevel(3,'3 / 3 · Activating','Publishing validated market metrics to this session and refreshing the local radar cache.','busy');
   if(old?.version!==j.version){try{localStorage.setItem(cacheKey,raw)}catch{notice('Radar loaded; offline radar cache unavailable. Local history retained.');}}
   activate(j);setSyncLevel(3,'Complete · '+j.count.toLocaleString()+' stocks','EOD snapshot '+j.latest+' is active. Chart histories load individually when opened.','ok');

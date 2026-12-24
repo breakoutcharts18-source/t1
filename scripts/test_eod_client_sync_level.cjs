@@ -12,4 +12,8 @@ assert.ok(source.includes('Chart histories load individually when opened'), 'Mus
 assert.ok(source.includes('Fundamentals, events, deals and FII/DII refresh on their own schedules'),
   'Sync panel must disclose the EOD-only scope');
 assert.ok(source.includes('Previously validated data is retained'), 'Failure must disclose retained validated data');
+assert.ok(source.includes("status('Server EOD switch cancelled"), 'Cancelled confirmation must update the status text');
+assert.ok(source.includes("setSyncLevel(0,'Cancelled'"), 'Cancelled confirmation must leave a terminal progress state');
+assert.ok(source.includes("status('Local import retained"), 'Automatic local-history preservation must update the status text');
+assert.ok(source.includes("setSyncLevel(0,'Not switched'"), 'Automatic sync that preserves local history must leave a terminal progress state');
 console.log('EOD sync progress UI checks passed.');
