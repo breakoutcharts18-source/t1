@@ -161,6 +161,16 @@ def load_public_market(market_dir: Path, max_sessions: int = 285) -> dict:
     if not sessions:
         return {'ok': False, 'reason': 'Zero valid >=500 EQ sessions found', 'sessions': [], 'series': {}}
 
+    provenance = {}
+    provenance_path = market_dir / 'meta' / 't1-latest-eod-provenance.json'
+    if provenance_path.is_file():
+        try:
+            provenance = json.loads(provenance_path.read_text(encoding='utf-8'))
+            if provenance.get('latest_session') != sessions[-1]:
+                provenance = {}
+        except (OSError, json.JSONDecodeError, TypeError):
+            provenance = {}
+
     return {
         'ok': True,
         'sessions': sessions,
@@ -172,6 +182,7 @@ def load_public_market(market_dir: Path, max_sessions: int = 285) -> dict:
         'delivery_present': delivery_present,
         'bad_rows_skipped': bad_rows,
         'action_resets': action_resets,
+        'latest_provenance': provenance,
     }
 
 
@@ -973,7 +984,10 @@ def generate_daily_picks(
         },
         'selection_history': history_summary,
         'data_health': {
-            'provider': 'SandeepMandhan/ekdost-nse-data (public NSE bhavcopy mirror)',
+            'provider': market.get('latest_provenance', {}).get('source', 'Public NSE bhavcopy mirror; official refresh unavailable'),
+            'official_refresh': bool(market.get('latest_provenance', {}).get('official_refresh')),
+            'official_url': market.get('latest_provenance', {}).get('official_url'),
+            'latest_provenance': market.get('latest_provenance', {}),
             'ok': market['ok'],
             'latest_session': latest,
             'age_days': age_days,
