@@ -14,6 +14,92 @@
   const BC = window.BC;
 
   let activeChart = null;
+  let liveQuoteTimer = null;
+  let liveQuoteController = null;
+  let liveQuoteRequest = 0;
+  const LIVE_QUOTE_WORKER = 'https://yahoo-proxy.breakoutcharts18.workers.dev/';
+
+  function stopLiveQuote() {
+    liveQuoteRequest++;
+    if (liveQuoteTimer) window.clearInterval(liveQuoteTimer);
+    liveQuoteTimer = null;
+    if (liveQuoteController) liveQuoteController.abort();
+    liveQuoteController = null;
+  }
+
+  function parseLiveQuote(payload, requestedSymbol) {
+    const quote = payload?.chart?.result?.[0] || payload?.quoteResponse?.result?.[0] ||
+      payload?.result?.[0] || payload?.data?.quote || payload?.data?.result?.[0] ||
+      payload?.quote || payload?.data || payload;
+    if (!quote || typeof quote !== 'object' || payload?.chart?.error) {
+      throw Error(payload?.chart?.error?.description || 'No quote returned');
+    }
+    const meta = quote.meta || quote;
+    const returned = String(quote.symbol || meta.symbol || requestedSymbol).toUpperCase();
+    if (returned !== requestedSymbol && returned !== requestedSymbol.replace(/\.(NS|BO)$/, '')) {
+      throw Error('Quote symbol mismatch');
+    }
+    const raw = value => value && typeof value === 'object' && 'raw' in value ? value.raw : value;
+    const price = Number(raw(meta.regularMarketPrice ?? meta.price ?? meta.lastPrice ?? quote.price));
+    if (!Number.isFinite(price) || price <= 0) throw Error('Invalid quote price');
+    const previous = Number(raw(meta.chartPreviousClose ?? meta.previousClose ??
+      meta.regularMarketPreviousClose ?? quote.previousClose));
+    const stamp = raw(meta.regularMarketTime ?? meta.timestamp ?? meta.time ??
+      quote.regularMarketTime ?? quote.timestamp);
+    const timestamp = Number.isFinite(Number(stamp))
+      ? new Date(Number(stamp) < 1e12 ? Number(stamp) * 1000 : Number(stamp))
+      : (typeof stamp === 'string' ? new Date(stamp) : null);
+    return {
+      price,
+      changePct: Number.isFinite(previous) && previous > 0 ? (price / previous - 1) * 100 : null,
+      timestamp: timestamp && Number.isFinite(timestamp.getTime()) ? timestamp : null,
+    };
+  }
+
+  function startLiveQuote(host, symbol) {
+    const node = host.querySelector('#chLiveQuote');
+    if (!node) return;
+    const request = ++liveQuoteRequest;
+    const ticker = symbol.endsWith('.NS') || symbol.endsWith('.BO') ? symbol : symbol + '.NS';
+    const refresh = async () => {
+      if (!node.isConnected || host.querySelector('#chLiveQuote') !== node ||
+          host.querySelector('.symbol-code')?.textContent !== symbol) return;
+      if (liveQuoteController) liveQuoteController.abort();
+      const controller = new AbortController();
+      liveQuoteController = controller;
+      node.textContent = 'Indicative quote · checking…';
+      try {
+        const url = new URL(LIVE_QUOTE_WORKER);
+        url.searchParams.set('symbol', ticker);
+        const response = await fetch(url, {
+          cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
+        });
+        if (!response.ok) throw Error('Quote HTTP ' + response.status);
+        const quote = parseLiveQuote(await response.json(), ticker);
+        if (request !== liveQuoteRequest || controller.signal.aborted || !node.isConnected) return;
+        const price = '₹' + quote.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const change = quote.changePct === null ? '' : ' · ' +
+          (quote.changePct > 0 ? '+' : '') + quote.changePct.toFixed(2) + '%';
+        const time = quote.timestamp
+          ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }).format(quote.timestamp) + ' IST'
+          : 'time unavailable';
+        node.textContent = 'Indicative Yahoo quote · ' + price + change + ' · ' + time + ' · may be delayed';
+        node.style.color = quote.changePct > 0 ? 'var(--up)' : quote.changePct < 0 ? 'var(--down)' : 'var(--muted)';
+        node.title = ticker + ' · quote timestamp: ' +
+          (quote.timestamp ? quote.timestamp.toISOString() : 'not supplied') +
+          '. EOD close, indicators, RS and scanner signals are unchanged.';
+      } catch (error) {
+        if (request === liveQuoteRequest && !controller.signal.aborted && node.isConnected) {
+          node.textContent = 'Indicative Yahoo quote · unavailable';
+          node.title = error.message + '. EOD close and analysis remain available.';
+          node.style.color = 'var(--muted)';
+        }
+      }
+    };
+    refresh();
+    liveQuoteTimer = window.setInterval(refresh, 60000);
+  }
+
   let ui = {
     tf: 'D',
     period: 252,
@@ -38,6 +124,7 @@
   }
 
   async function render(host, routeCtx) {
+    stopLiveQuote();
     cleanupChart();
     const sym = routeCtx.symbol || State.getSymbol();
     const listCtx = State.getListContext();
@@ -89,9 +176,11 @@
           <span class="symbol-code">${esc(sym)}</span>
           ${bundle.sector ? `<span class="badge badge-neutral">${esc([bundle.sector, bundle.group].filter(Boolean).join(' · '))}</span>` : ''}
           ${stats ? `
+            <span class="symbol-meta">EOD close</span>
             <span class="price-val tnum" style="font-size:18px;font-weight:600">₹${fmtNum(stats.close, 2)}</span>
             ${Number.isFinite(stats.changePct) ? statusBadge(stats.changePct > 0 ? 'up' : stats.changePct < 0 ? 'down' : 'neutral', `${stats.changePct > 0 ? '+' : ''}${fmtNum(stats.changePct, 2)}%`, stats.changePct > 0 ? '▲' : stats.changePct < 0 ? '▼' : '•') : ''}
-            <span class="symbol-meta tnum">As of ${esc(stats.date)}</span>
+            <span class="symbol-meta tnum">EOD as of ${esc(stats.date)}</span>
+            <span id="chLiveQuote" class="symbol-meta" role="status" aria-live="polite" style="font-size:11px">Indicative Yahoo quote · checking…</span>
           ` : `<span class="symbol-meta">No local EOD bars</span>`}
           ${posText ? `<span class="symbol-meta tnum">${esc(listCtx.label ? `${listCtx.label} · ` : '')}${esc(posText)}</span>` : ''}
         </div>
@@ -181,6 +270,9 @@
         </aside>
       </div>
     `;
+
+    // Live quote is a separate, possibly delayed overlay; EOD calculations are never rewritten.
+    if (stats) startLiveQuote(host, sym);
 
     // Paint right panel
     paintRightPanel(host.querySelector('#chPanelBody'), bundle, research, pf, stats);

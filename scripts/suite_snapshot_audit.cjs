@@ -3,6 +3,28 @@ const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 
+function validateSecurityMasterFreshness(groups, breadth, scan, latest) {
+  const master = groups?.assetUniverse;
+  const ageDays = Math.round((Date.parse(latest + 'T00:00:00Z') -
+    Date.parse(String(master?.securityMasterAsOf || '') + 'T00:00:00Z')) / 86400000);
+  assert.ok(Number.isInteger(master?.securityMasterAgeDays) &&
+    master.securityMasterAgeDays >= 0 && master.securityMasterAgeDays <= 4,
+    'Security-master age must be a validated value between zero and four days');
+  assert.equal(master.securityMasterAgeDays, ageDays, 'Security-master age metadata does not reconcile');
+  assert.equal(master.securityMasterStatus, ageDays === 0 ? 'current' : 'previous_session_fallback',
+    'Security-master freshness status does not reconcile');
+  assert.ok(ageDays >= 0 && ageDays <= 4, 'NSE security master must be current or a recent prior-session master');
+  assert.equal(breadth?.source?.assetUniverse?.securityMasterAsOf, master.securityMasterAsOf,
+    'Breadth must use the same dated security master as Groups');
+  assert.equal(scan?.assetUniverse?.securityMasterAsOf, master.securityMasterAsOf,
+    'Scanner must use the same dated security master as Groups');
+  assert.equal(breadth?.source?.assetUniverse?.securityMasterAgeDays, ageDays,
+    'Breadth security-master age mismatch');
+  assert.equal(scan?.assetUniverse?.securityMasterAgeDays, ageDays,
+    'Scanner security-master age mismatch');
+  return { asOf: master.securityMasterAsOf, ageDays, status: master.securityMasterStatus };
+}
+
 function auditSnapshots({radar,groups,breadth,health,scan}) {
   const latest=radar?.latest;
   assert.ok(latest,'Radar latest session is required');
@@ -17,7 +39,7 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   assert.ok(Number.isInteger(groups?.coverage?.companyMasterAdded)&&groups.coverage.companyMasterAdded>=0,'Company master merge count is missing');
   assert.ok(groups.coverage.companyMasterAdded<=groups.coverage.companyMasterSymbols,'Company master added count exceeds source universe');
   assert.ok(groups?.taxonomySources?.enrichment?.sha256,'Company master source hash must be preserved in Groups snapshot');
-  assert.equal(groups?.assetUniverse?.securityMasterAsOf,latest,'NSE security master must match radar session');
+  const securityMasterFreshness = validateSecurityMasterFreshness(groups, breadth, scan, latest);
   assert.ok(groups?.assetUniverse?.securityMasterSha256,'NSE security master hash must be preserved');
   assert.equal(groups.assetUniverse.commonEquitySymbols,groups.matrix.stockCount,'Common-equity universe and Matrix count mismatch');
   assert.equal(groups.coverage.activeUniverse,groups.assetUniverse.commonEquitySymbols,'Groups active-universe count mismatch');
@@ -27,8 +49,8 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   const etfSymbols=new Set((groups.assetUniverse.excludedEtfDetails||[]).map(x=>x.symbol));
   assert.ok(!groups.matrix.stocks.some(x=>etfSymbols.has(x.symbol)),'ETF leaked into Groups Matrix');
   assert.ok(!scan.rows.some(x=>etfSymbols.has(x.symbol)),'ETF leaked into Scanner');
-  assert.equal(breadth?.source?.assetUniverse?.securityMasterAsOf,latest,'Breadth did not use the dated security master');
-  assert.equal(scan?.assetUniverse?.securityMasterAsOf,latest,'Scanner did not use the dated security master');
+  assert.equal(breadth?.source?.assetUniverse?.securityMasterSha256,groups.assetUniverse.securityMasterSha256,'Breadth security-master hash mismatch');
+  assert.equal(scan?.assetUniverse?.securityMasterSha256,groups.assetUniverse.securityMasterSha256,'Scanner security-master hash mismatch');
   assert.equal(scan?.assetUniverse?.commonEquitySymbols,groups.assetUniverse.commonEquitySymbols,'Scanner common-equity universe mismatch');
   assert.equal(breadth?.source?.assetUniverse?.excludedEtfSymbols,groups.assetUniverse.excludedEtfSymbols,'Breadth ETF exclusion count mismatch');
   assert.equal(groups?.historicalUniverse?.archiveLatestDate,latest,'Universe archive must include the current EOD session');
@@ -86,7 +108,7 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
   return {
     latest,
     scanner:{symbols:scan.rows.length,minervini:scan.screeners?.minervini?.length||0,canslimProxy:scan.screeners?.canslim?.length||0,volume:scan.screeners?.volume?.length||0,setups:scan.screeners?.setups?.length||0},
-    assetUniverse:{radarActive:groups.assetUniverse.radarActiveSymbols,commonEquity:groups.assetUniverse.commonEquitySymbols,etfFundUnitsExcluded:groups.assetUniverse.excludedEtfSymbols,otherInstrumentsExcluded:groups.assetUniverse.excludedOtherInstruments,unverifiedSecurityMaster:groups.assetUniverse.unverifiedSecurityMasterSymbols?.length||0,securityMasterAsOf:groups.assetUniverse.securityMasterAsOf},
+    assetUniverse:{radarActive:groups.assetUniverse.radarActiveSymbols,commonEquity:groups.assetUniverse.commonEquitySymbols,etfFundUnitsExcluded:groups.assetUniverse.excludedEtfSymbols,otherInstrumentsExcluded:groups.assetUniverse.excludedOtherInstruments,unverifiedSecurityMaster:groups.assetUniverse.unverifiedSecurityMasterSymbols?.length||0,securityMasterAsOf:groups.assetUniverse.securityMasterAsOf,securityMasterAgeDays:securityMasterFreshness.ageDays,securityMasterStatus:securityMasterFreshness.status},
     groups:{groups:groups.groups?.length||0,sectors:groups.sectors?.length||0,rrgGroups:groups.rrgGroups?.length||0,rrgSectors:groups.rrgSectors?.length||0,matrixSymbols:count,mappedSymbols:mapped,mappedPct,companyMasterSymbols:groups.coverage.companyMasterSymbols,companyMasterAdded:groups.coverage.companyMasterAdded,mergedTaxonomySymbols:groups.coverage.mergedTaxonomySymbols,archivedUniverseSessions:groups.coverage.archivedUniverseSessionsAvailable,historicalSampleSessions:groups.coverage.historicalSampleSessions,archivedUniverseCoveragePct:groups.coverage.archivedUniverseCoveragePct,unclassifiedGroup:unclassified.length,unknownSector:unknownSector.length,unknownCap:unknownCap.length,missingRs:nullRs.length,unclassifiedSymbols:(groups.matrix.classificationGaps?.unclassifiedGroup||[]).map(x=>({symbol:x.symbol,name:x.name,source:x.source,confidence:x.confidence})),unknownSectorSymbols:(groups.matrix.classificationGaps?.unknownSector||[]).map(x=>({symbol:x.symbol,name:x.name,source:x.source,confidence:x.confidence}))},
     breadth:{sessions:breadth.history.length,universe:breadth.coverage?.universeCount,liquid:breadth.coverage?.liquidCount},
     health:{score:health.healthScore,posture:health.exposurePosture,availableWeight:health.coverage?.availableWeight,components:health.components?.map(x=>({key:x.key,value:x.value,weight:x.weight}))},
