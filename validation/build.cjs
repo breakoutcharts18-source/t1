@@ -137,4 +137,4 @@ async function build(){
   if(!dry){write(cache,next);write(dest,next)}
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={choose,validate};
+module.exports={choose,validate,published};
