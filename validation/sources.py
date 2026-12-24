@@ -1,102 +1,85 @@
-"""Resolve exchange trading days and obtain exact-date Nifty 500 price index pairs.
-The benchmark stays on the runner. Only matched aggregate returns go to Pages.
+"""Read pre-published GitHub market archives for calendar and Nifty 500 benchmark data.
+
+This module intentionally performs no network requests. The benchmark is read
+from a pinned GitHub Parquet snapshot and only matched aggregate returns are published.
 """
-import csv
 import datetime as dt
-import io
 import json
 import math
-import concurrent.futures
 import sys
-import time
-import urllib.request
+from pathlib import Path
 
-IST=dt.timezone(dt.timedelta(hours=5,minutes=30))
-HOSTS=('archives.nseindia.com','nsearchives.nseindia.com')
-BENCHMARK=['https://'+h+'/content/indices/' for h in HOSTS]+['https://www.niftyindices.com/Daily_Snapshot/']
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self,*args):
-        return None
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
-def read(url,accept='text/csv',timeout=7):
-    req=urllib.request.Request(url,headers={'User-Agent':'BreakoutCharts-Research/1.0','Accept':accept})
-    with urllib.request.build_opener(NoRedirect()).open(req,timeout=timeout) as res:
-        raw=res.read(4000001)
-    if len(raw)>4000000:
-        raise ValueError('Oversize input')
-    return raw
 
-def parse_index(raw,date):
-    table=csv.reader(io.StringIO(raw.decode('utf-8-sig'),newline=''),strict=True)
-    cols=[k.strip().lower() for k in next(table)]
-    key,stamp,o,c=[cols.index(k) for k in ['index name','index date','open index value','closing index value']]
-    found=[]
-    for row in table:
-        if len(row)!=len(cols) or row[key].strip().upper()!='NIFTY 500':
+def calendar_from_mirror(repo):
+    index_path = Path(repo) / "bhav" / "index.json"
+    doc = json.loads(index_path.read_text(encoding="utf-8"))
+    dates = doc.get("dates")
+    if not isinstance(dates, list) or not dates:
+        raise ValueError("Published market mirror has no dated sessions")
+    years = {}
+    for raw in dates:
+        try:
+            day = dt.date.fromisoformat(str(raw))
+        except ValueError:
             continue
-        if dt.datetime.strptime(row[stamp].strip(),'%d-%m-%Y').date()!=date:
-            raise ValueError('Wrong index day')
-        pair=[float(row[k].strip()) for k in (o,c)]
-        if not all(math.isfinite(x) and x>0 for x in pair):
-            raise ValueError('Invalid benchmark')
-        found.append(pair)
-    if len(found)!=1:
-        raise ValueError('Expected one Nifty 500 row')
-    return found[0]
-
-def calendar(raw):
-    doc=json.loads(raw)
-    rows=doc.get('CM',[])
-    years={}
-    for item in rows:
-        d=dt.datetime.strptime(item['tradingDate'],'%d-%b-%Y').date()
-        if d.year<2026 or d.weekday()>4:
+        if day.year < 2026:
             continue
-        years.setdefault(str(d.year),set()).add(d.isoformat())
-    return {y:sorted(v) for y,v in years.items() if 8<=len(v)<=30}
+        years.setdefault(str(day.year), set()).add(day.isoformat())
+    return {year: sorted(days) for year, days in years.items() if len(days) >= 8}
 
-def index_series(days,seconds=120):
-    # Only public exchange report URLs are accepted. Empty pairs stay missing.
-    limit=time.monotonic()+seconds
-    def pair(day):
-        date=dt.date.fromisoformat(day)
-        for base in BENCHMARK[:2]:
-            if time.monotonic()>limit:
-                break
-            try:
-                raw=read(base+date.strftime('ind_close_all_%d%m%Y.csv'),timeout=5)
-                return day,parse_index(raw,date)
-            except Exception:
-                pass
-        return day,None
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        return {d:values for d,values in pool.map(pair,reversed(days)) if values}
 
-def years():
-    for host in ('www.nseindia.in','www.nseindia.com'):
-        try:
-            found=calendar(read('https://'+host+'/api/holiday-master?type=trading','application/json'))
-            if found:
-                return found
-        except Exception:
-            pass
-    return {}
+def index_series(days, parquet_path):
+    """Read exact-date Nifty 500 open/close pairs from a pinned Parquet snapshot."""
+    import duckdb
 
-if __name__=='__main__' and sys.argv[1:]==['index']:
-    print(json.dumps(index_series(json.load(sys.stdin))))
-elif __name__=='__main__' and sys.argv[1:]==['calendar']:
-    print(json.dumps(years()))
-elif __name__=='__main__':
-    date=dt.date(2026,12,17)
-    for base in BENCHMARK:
-        try:
-            result=parse_index(read(base+date.strftime('ind_close_all_%d%m%Y.csv')),date)
-            print('Benchmark verified',base,date)
-        except Exception as e:
-            print('Benchmark unavailable',base,type(e).__name__,str(e)[:75])
-    for host in ('www.nseindia.com','www.nseindia.in'):
-        try:
-            found=calendar(read('https://'+host+'/api/holiday-master?type=trading','application/json'))
-            print('Cash calendar',host,found)
-        except Exception as e:
-            print('Calendar unavailable',host,type(e).__name__,str(e)[:60])
+    wanted = {dt.date.fromisoformat(str(day)).isoformat() for day in days}
+    if not wanted:
+        return {}
+    con = duckdb.connect(database=":memory:")
+    try:
+        result = con.execute("SELECT * FROM read_parquet(?)", [str(parquet_path)])
+        columns = [str(item[0]) for item in result.description]
+        normalized = {name.strip().lower(): name for name in columns}
+        date_name = next((normalized[k] for k in ("date", "datetime", "timestamp", "__index_level_0__") if k in normalized), None)
+        open_name = normalized.get("open")
+        close_name = normalized.get("close")
+        if not date_name or not open_name or not close_name:
+            raise ValueError("Nifty 500 Parquet schema missing date/open/close columns")
+        quote = lambda name: '"' + name.replace('"', '""') + '"'
+        rows = con.execute(
+            f"SELECT {quote(date_name)}, {quote(open_name)}, {quote(close_name)} FROM read_parquet(?)",
+            [str(parquet_path)],
+        ).fetchall()
+    finally:
+        con.close()
+    output = {}
+    for raw_day, raw_open, raw_close in rows:
+        if isinstance(raw_day, dt.datetime):
+            day = raw_day.date().isoformat()
+        elif isinstance(raw_day, dt.date):
+            day = raw_day.isoformat()
+        else:
+            day = dt.date.fromisoformat(str(raw_day)[:10]).isoformat()
+        if day not in wanted:
+            continue
+        pair = [float(raw_open), float(raw_close)]
+        if not all(math.isfinite(value) and value > 0 for value in pair):
+            continue
+        if day in output and output[day] != pair:
+            raise ValueError("Duplicate Nifty 500 benchmark date with conflicting values: " + day)
+        output[day] = pair
+    return output
+
+
+if __name__ == "__main__":
+    kind = sys.argv[1] if len(sys.argv) > 1 else ""
+    payload = json.load(sys.stdin)
+    if kind == "calendar" and len(sys.argv) == 2:
+        result = calendar_from_mirror(payload)
+    elif kind == "index" and len(sys.argv) == 3:
+        result = index_series(payload, sys.argv[2])
+    else:
+        raise SystemExit("Usage: sources.py calendar <repo-path-json> | sources.py index <parquet-path> <days-json>")
+    print(json.dumps(result, separators=(",", ":")))
