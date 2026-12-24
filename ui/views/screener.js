@@ -168,8 +168,8 @@
       });
     }
     const fundamentalCount = rows.filter(r => r.quarterlySource === 'NSE XBRL').length;
-    const quarterlyYoYCount = rows.filter(r => Number.isFinite(r.salesYoy) || Number.isFinite(r.patYoy)).length;
-    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size, scanCount: scanFeed.ok ? (scanFeed.data?.coverage?.symbolsEvaluated || techMap.size) : 0, listingDateCount: scanFeed.ok ? (scanFeed.data?.coverage?.listingDateCoverage || 0) : 0, listingDateAsOf: scanFeed.ok ? (scanFeed.data?.listingDateSource?.asOfDate || '') : '', fundamentalCount, quarterlyYoYCount, fundamentalsFiled: liveFundamentals.ok ? (liveFundamentals.data?.latest_filed || '') : '', scanDate: scanFeed.ok ? (scanFeed.data?.latest || '') : '' };
+    const quarterlyYoYCount = rows.filter(r => Number.isFinite(r.salesYoy) || Number.isFinite(r.patYoy)).length;\n    const annualEpsCount = rows.filter(r => Number.isFinite(r.annualEpsGrowth)).length;\n    const ttmEpsCount = rows.filter(r => Number.isFinite(r.ttmEpsGrowth)).length;\n    const institutionalOwnershipCount = rows.filter(r => Number.isFinite(r.fiiDiiChangePp)).length;
+    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size, scanCount: scanFeed.ok ? (scanFeed.data?.coverage?.symbolsEvaluated || techMap.size) : 0, listingDateCount: scanFeed.ok ? (scanFeed.data?.coverage?.listingDateCoverage || 0) : 0, listingDateAsOf: scanFeed.ok ? (scanFeed.data?.listingDateSource?.asOfDate || '') : '', fundamentalCount, quarterlyYoYCount, annualEpsCount, ttmEpsCount, institutionalOwnershipCount, fundamentalsFiled: liveFundamentals.ok ? (liveFundamentals.data?.latest_filed || '') : '', scanDate: scanFeed.ok ? (scanFeed.data?.latest || '') : '' };
     return cachedRows;
   }
 
@@ -252,7 +252,7 @@
       if (c.id === 'mcapCr') return Number.isFinite(v) ? fmtInt(v) : '—';
       if (c.id === 'pe') return Number.isFinite(v) ? `${fmtNum(v, 1)}×` : '—';
       if (c.id === 'de') return Number.isFinite(v) ? `${fmtNum(v, 2)}×` : '—';
-      if (c.id === 'salesYoy' || c.id === 'patYoy') {
+      if (c.id === 'annualEpsYear') return Number.isFinite(v) ? String(v) : '—';\n      if (c.id === 'fiiDiiChangePp') return Number.isFinite(v) ? `${v > 0 ? '+' : ''}${fmtNum(v, 2)} pp` : '—';\n      if (c.id === 'annualEpsGrowth' || c.id === 'ttmEpsGrowth' || c.id === 'salesYoy' || c.id === 'patYoy') {
         if (!Number.isFinite(v)) return '—';
         return `<span class="${v > 0 ? 'txt-up' : v < 0 ? 'txt-down' : ''}">${v > 0 ? '+' : ''}${fmtNum(v, 1)}%</span>`;
       }
@@ -262,7 +262,7 @@
     body.innerHTML = `
       ${sourceStrip([
         { label: 'Quarterly XBRL', value: `${fmtInt(uni.fundamentalCount)} symbols · ${uni.fundamentalsFiled || 'latest filing unavailable'}` },
-        { label: 'YoY comparable', value: `${fmtInt(uni.quarterlyYoYCount)} symbols` },
+        { label: 'YoY comparable', value: `${fmtInt(uni.quarterlyYoYCount)} symbols` },\n        { label: 'Annual EPS growth', value: `${fmtInt(uni.annualEpsCount)} symbols · CC BY 4.0 extracts` },\n        { label: 'TTM EPS growth', value: `${fmtInt(uni.ttmEpsCount)} symbols` },\n        { label: 'FII+DII ownership change', value: `${fmtInt(uni.institutionalOwnershipCount)} symbols` },
         { label: 'Scan snapshot', value: `${fmtInt(uni.scanCount)} symbols · ${uni.scanDate || 'unavailable'}` },
         { label: 'NSE listing dates', value: `${fmtInt(uni.listingDateCount)} symbols · ${uni.listingDateAsOf || 'unavailable'}` },
         { label: 'Embedded baseline', value: `MCapital ${uni.mcDate} · fallback only` },
