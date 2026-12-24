@@ -1,6 +1,6 @@
 # NSE MCP and 3–5 minute data assessment
 
-Checked: 2026-12-23 against NSE's official MCP page, Terms of Use, data-sharing policy and real-time data product page.
+Checked: 2026-12-24 against NSE's official MCP page, Terms of Use, data-sharing policy and real-time data product page.
 
 ## What the free MCP provides
 
