@@ -185,8 +185,9 @@ Production deployment #641 completed successfully. This remains a scoped audit, 
 
 ### Phase 2 — corporate-action review
 - Existing safeguards continue to leave ambiguous/complex events unresolved and exclude affected symbols from adjusted-history analytics.
-- The 659-event backlog cannot be responsibly auto-resolved from summary subject strings alone. Each resolution needs an official issuer/exchange disclosure, effective date, ratio/terms, symbol/ISIN match and independent arithmetic validation. No factors are guessed and no unresolved event is cleared by this change.
-- A complete source-by-source review remains open; current production count remains 659 unresolved events and 66 excluded symbols.
+- Added `scripts/build_corporate_action_review.py` to convert the exact NSE adjustment run's unresolved events into a deterministic evidence queue, grouped by reason/kind and carrying symbol, ex-date, source subject and required issuer/exchange evidence.
+- The queue is uploaded as a 30-day GitHub Actions artifact named `corporate-action-review`; it is not copied into the public Pages site. It contains no raw OHLCV bars. Regression tests cover complex events, duplicate events, empty queues and the no-guessed-factor policy.
+- This makes the 659-event review actionable but does not claim the events are resolved. Each resolution still needs an official issuer/exchange disclosure, effective date, ratio/terms, symbol/ISIN match and independent arithmetic validation. No factors are guessed and no unresolved event is cleared by this change.
 
 ### Phase 3 — scanner fundamentals enhancement (this branch)
 - India Scan now derives four-quarter trailing EPS growth only when all eight exact quarter-end EPS observations are present, the denominator is positive, and the latest source filing date is no later than the scan as-of date. This is explicitly a TTM proxy from quarterly XBRL, not an audited annual-statement EPS value.
