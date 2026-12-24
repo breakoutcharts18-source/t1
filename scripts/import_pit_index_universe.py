@@ -8,6 +8,7 @@ before the source says it was available.
 from __future__ import annotations
 
 import argparse
+import calendar
 import csv
 import hashlib
 import json
@@ -44,6 +45,7 @@ def import_csv(path: Path, *, commit: str, expected_months: int | None = None) -
     digest = hashlib.sha256(raw).hexdigest()
     snapshots: OrderedDict[str, dict] = OrderedDict()
     seen_months: list[str] = []
+    seen_by_date: dict[str, tuple[set[str], set[int]]] = {}
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         if not reader.fieldnames:
@@ -62,7 +64,7 @@ def import_csv(path: Path, *, commit: str, expected_months: int | None = None) -
             industry = str(row.get(columns["industry"]) or "").strip()
             if index_name != "NIFTY_500":
                 raise ValueError(f"Unexpected index at CSV line {line}: {index_name!r}")
-            if month != as_of.strftime("%Y-%m") or as_of.day not in (28, 29, 30, 31):
+            if month != as_of.strftime("%Y-%m") or as_of.day != calendar.monthrange(as_of.year, as_of.month)[1]:
                 raise ValueError(f"Month/date mismatch at CSV line {line}")
             if available < as_of:
                 raise ValueError(f"Look-ahead violation: availability precedes as-of date at line {line}")
@@ -81,13 +83,17 @@ def import_csv(path: Path, *, commit: str, expected_months: int | None = None) -
             if key not in snapshots:
                 snapshots[key] = {"asOfDate": key, "availableDate": available.isoformat(), "members": []}
                 seen_months.append(month)
+                seen_by_date[key] = (set(), set())
             snapshot = snapshots[key]
             if snapshot["availableDate"] != available.isoformat():
                 raise ValueError(f"Inconsistent availability date within {key}")
-            if any(member["isin"] == isin for member in snapshot["members"]):
+            seen_isins, seen_ranks = seen_by_date[key]
+            if isin in seen_isins:
                 raise ValueError(f"Duplicate ISIN {isin} within {key}")
-            if any(member["rank"] == rank for member in snapshot["members"]):
+            if rank in seen_ranks:
                 raise ValueError(f"Duplicate rank {rank} within {key}")
+            seen_isins.add(isin)
+            seen_ranks.add(rank)
             snapshot["members"].append({
                 "isin": isin,
                 "companyName": company,
