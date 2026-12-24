@@ -1,14 +1,20 @@
 'use strict';
 const fs = require('node:fs');
 
-const ANCHOR = '<button id="importBtn">Import</button></div></header>';
 const LINK = '<a href="./v2.html" class="pill" style="text-decoration:none;border:1px solid var(--line);color:var(--green);background:var(--accent)" aria-label="Open the v2 research terminal">Open v2 Terminal ↗</a>';
 
 function inject(html) {
   if (html.includes('href="./v2.html"') && html.includes('Open v2 Terminal')) return html;
-  const count = html.split(ANCHOR).length - 1;
-  if (count !== 1) throw new Error(`Expected one legacy header anchor, found ${count}`);
-  return html.replace(ANCHOR, `<button id="importBtn">Import</button>${LINK}</div></header>`);
+  const mode = html.indexOf('id="mode"');
+  if (mode < 0) throw new Error('Main terminal header marker is missing');
+  const start = html.lastIndexOf('<header', mode);
+  const end = html.indexOf('</header>', mode);
+  if (start < 0 || end < 0) throw new Error('Main terminal header is incomplete');
+  const header = html.slice(start, end);
+  const toolbarClose = header.lastIndexOf('</div>');
+  if (toolbarClose < 0) throw new Error('Main terminal toolbar closing element is missing');
+  const insertAt = start + toolbarClose;
+  return html.slice(0, insertAt) + LINK + html.slice(insertAt);
 }
 
 function main() {
@@ -22,4 +28,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { inject, ANCHOR, LINK };
+module.exports = { inject, LINK };
