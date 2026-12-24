@@ -37,18 +37,18 @@ class CompanyMasterTests(unittest.TestCase):
         lines = raw.splitlines()
         lines[-1] = lines[1]
         with self.assertRaisesRegex(ValueError, "Duplicate company symbol"):
-            build_payload(("\n".join(lines) + "\n").encode())
+            build_payload(("\n".join(lines) + "\n").encode(), source_revision="a" * 40)
 
     def test_rejects_unexpected_exchange(self):
         raw = make_csv(2001).decode().replace(",XNSE,", ",NASDAQ,", 1)
         with self.assertRaisesRegex(ValueError, "Unexpected India exchange"):
-            build_payload(raw.encode())
+            build_payload(raw.encode(), source_revision="a" * 40)
 
     def test_rejects_incomplete_or_small_source(self):
         with self.assertRaisesRegex(ValueError, "missing required columns"):
-            build_payload(b"Symbol,Company Name\nABC,ABC Ltd\n")
+            build_payload(b"Symbol,Company Name\nABC,ABC Ltd\n", source_revision="a" * 40)
         with self.assertRaisesRegex(ValueError, "unexpectedly small"):
-            build_payload(make_csv(2))
+            build_payload(make_csv(2), source_revision="a" * 40)
 
 
 if __name__ == "__main__":
