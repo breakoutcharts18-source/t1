@@ -61,6 +61,7 @@ jobs:
           python3 alpha/test_three_patti.py
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
       - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
+      - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
       - run: python3 -m py_compile scripts/import_annual_eps_history.py && python3 scripts/test_import_annual_eps_history.py
       - name: Checkout pinned CC BY annual-report EPS dataset for validation
@@ -103,6 +104,27 @@ jobs:
             --commit 8f763c6efabb8e505d0b7464e516f15d4fe3b684 \
             --output /tmp/index-membership-history.json
           python3 -c 'import json; p=json.load(open("/tmp/index-membership-history.json")); assert p["indexCount"] >= 30 and p["coverage"]["221"]["indexName"] == "Nifty 500"; print("Verified actual pinned PIT dataset", p["indexCount"], p["count"])'
+      - name: Checkout pinned MIT PIT Nifty 500 dataset for validation
+        uses: actions/checkout@v4
+        with:
+          repository: prathmeshgupta/nifty-pit-universe
+          ref: 2cb41455d07418748f9bfce2039ca6d241fab011
+          path: _sources/nifty-pit-universe-test
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            output/pit_nifty_500.csv
+            LICENSE
+            README.md
+      - name: Validate the actual pinned PIT Nifty 500 dataset
+        run: |
+          python3 -m py_compile scripts/import_pit_index_universe.py
+          python3 scripts/import_pit_index_universe.py \\
+            --csv _sources/nifty-pit-universe-test/output/pit_nifty_500.csv \\
+            --commit 2cb41455d07418748f9bfce2039ca6d241fab011 \\
+            --expected-months 261 \\
+            --output /tmp/pit-nifty500-history.json
+          python3 -c 'import json; p=json.load(open("/tmp/pit-nifty500-history.json")); assert p["coverage"]["months"] == 261 and p["coverage"]["rows"] >= 130000 and p["source"]["license"].startswith("MIT"); print("Verified PIT Nifty 500", p["coverage"])'
       - run: python3 -m py_compile scripts/build_corporate_action_review.py && python3 scripts/test_build_corporate_action_review.py
       - name: Test Stock Screener company master and release manifest importers
         run: python3 -m unittest discover -s scripts -p 'test_stock_screener_*.py'
@@ -184,6 +206,18 @@ jobs:
             index_history/data/index_membership_history.csv
             COVERAGE.md
             LICENSE-DATA
+      - name: Checkout pinned MIT PIT Nifty 500 universe
+        uses: actions/checkout@v4
+        with:
+          repository: prathmeshgupta/nifty-pit-universe
+          ref: 2cb41455d07418748f9bfce2039ca6d241fab011
+          path: _sources/nifty-pit-universe
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            output/pit_nifty_500.csv
+            LICENSE
+            README.md
       - name: Import licensed point-in-time index membership
         run: |
           set -euo pipefail
@@ -193,6 +227,14 @@ jobs:
             --coverage _sources/nse-pit-membership/COVERAGE.md \
             --commit 8f763c6efabb8e505d0b7464e516f15d4fe3b684 \
             --output _site/data/index-membership-history.json
+      - name: Import PIT Nifty 500 monthly membership archive
+        run: |
+          set -euo pipefail
+          python3 scripts/import_pit_index_universe.py \\
+            --csv _sources/nifty-pit-universe/output/pit_nifty_500.csv \\
+            --commit 2cb41455d07418748f9bfce2039ca6d241fab011 \\
+            --expected-months 261 \\
+            --output _site/data/pit-nifty500-history.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
