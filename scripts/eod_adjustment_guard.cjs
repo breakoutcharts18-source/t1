@@ -5,8 +5,13 @@ const SYMBOL_RE = /^[A-Z0-9&_.-]{1,40}$/;
 function buildAdjustmentGuard(input) {
   if (!input || typeof input !== 'object') throw new TypeError('Canonical EOD input is required');
   const provenance = input.adjustment_provenance;
-  if (!provenance || provenance.source !== 'NSE corporate-actions API' || !Array.isArray(provenance.unresolved_events)) {
-    throw new Error('NSE corporate-action audit provenance is required');
+  if (!provenance || provenance.source !== 'EkDost NSE GitHub mirror' ||
+      !/^[0-9a-f]{40}$/.test(String(provenance.source_commit || '')) ||
+      !provenance.source_coverage || provenance.source_coverage.complete !== false ||
+      !Array.isArray(provenance.source_coverage.scope) ||
+      !Array.isArray(provenance.source_coverage.excluded_types) ||
+      !Array.isArray(provenance.unresolved_events)) {
+    throw new Error('Pinned published GitHub corporate-action provenance and explicit coverage limits are required');
   }
   const received = provenance.events_received;
   const unique = provenance.events_unique;
@@ -47,6 +52,9 @@ function buildAdjustmentGuard(input) {
     applied,
     unresolvedCount: unresolved.length,
     unresolvedSymbols: [...excluded].sort(),
+    source: provenance.source,
+    sourceCommit: provenance.source_commit,
+    sourceCoverage: provenance.source_coverage,
   };
 }
 
