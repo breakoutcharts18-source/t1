@@ -40,7 +40,8 @@ class PointInTimeMembershipTests(unittest.TestCase):
             bad=Path(d)/"bad-source.csv";bad.write_text(bad_text)
             with self.assertRaisesRegex(ValueError,"untrusted source URL"):
                 M.build(bad,"8f763c6efabb8e505d0b7464e516f15d4fe3b684")
-            rows=list(csv.DictReader(p.open(encoding="utf-8")))
+            with p.open(encoding="utf-8") as source_file:
+                rows=list(csv.DictReader(source_file))
             rows[0]["valid_to"]=rows[0]["valid_from"]
             bad_interval=Path(d)/"bad-interval.csv"
             with bad_interval.open("w",newline="",encoding="utf-8") as f:
