@@ -26,6 +26,11 @@ assert.equal(B.choose(localConflict,remote),remote,
 
 assert.equal(B.sourceBehind('2026-12-24','2026-12-23'),true);
 assert.equal(B.sourceBehind('2026-12-23','2026-12-23'),false);
+assert.equal(B.validSessionDepth(405),true);
+assert.equal(B.validSessionDepth(508),true);
+assert.equal(B.validSessionDepth(550),true);
+assert.equal(B.validSessionDepth(404),false);
+assert.equal(B.validSessionDepth(551),false);
 assert.equal(B.choose(null,remote),remote);
 assert.equal(B.choose(localExtension,null),localExtension);
 console.log('Forward ledger reconciliation passed: preserve valid extensions; prefer published canonical record on divergence.');
