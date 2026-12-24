@@ -93,7 +93,6 @@ assert.ok(adapter.includes('sourceLastModified'), 'online annual source freshnes
 assert.ok(adapter.includes('Phddata/51a6909436220536e7aedf91bcf1d3624b80776c'), 'fundamentals must use the pinned CC BY GitHub revision');
 assert.ok(!adapter.includes('Phddata/main'), 'fundamentals must not float on an unpinned upstream branch');
 assert.ok(adapter.includes('sourceCoverageComplete'), 'symbol bundle must expose corporate-action source coverage');
-const charts = fs.readFileSync('ui/views/charts.js', 'utf8');
 assert.ok(charts.includes('Corporate-action source coverage is partial'), 'chart must disclose incomplete corporate-action coverage');
 assert.ok(adapter.includes('FEED_CACHE_TTL_MS = 5 * 60 * 1000'), 'data feeds must refresh within five minutes');
 assert.ok(adapter.includes('ANNUAL_CACHE_TTL_MS = 60 * 60 * 1000'), 'annual GitHub fundamentals must refresh within an hour');
