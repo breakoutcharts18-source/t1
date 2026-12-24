@@ -17,6 +17,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install duckdb
       - uses: actions/checkout@v7
         with:
           repository: SandeepMandhan/ekdost-nse-data
@@ -26,5 +30,16 @@ jobs:
           sparse-checkout: |
             bhav
             meta
+      - uses: actions/checkout@v7
+        with:
+          repository: aswinv90/indian-market-historical-data
+          ref: main
+          path: _sources/nifty500-benchmark
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            data/INDICES/NIFTY_500.parquet
+            LICENSE
+            README.md
       - run: node validation/market.cjs public-market
       - run: node validation/build.cjs public-market -
