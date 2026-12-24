@@ -84,6 +84,7 @@ jobs:
       - run: node scripts/test_breadth_engine.cjs
       - run: node scripts/test_market_health_engine.cjs
       - run: node scripts/test_scan_engine.cjs
+      - run: node scripts/test_compact_scan_snapshot.cjs
       - run: node scripts/test_suite_snapshot_audit.cjs
       - run: node scripts/test_build_universe_history.cjs
       - run: node scripts/test_security_universe.cjs
