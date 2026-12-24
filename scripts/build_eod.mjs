@@ -82,7 +82,7 @@ assert(Number.isInteger(provenance.symbols_with_274_sessions)&&provenance.symbol
 if(provenance.official_refresh)assert(typeof provenance.official_url==='string'&&provenance.official_url.startsWith('https://'), 'Official refresh URL missing');
 const snapshot={schema:1,version,source:input.source,provenance:{
  latest_session:latest,
- latest_source:provenance.official_refresh?'NSE official archive':'Public NSE-report mirror fallback',
+ latest_source:'GitHub-published EOD mirror',
  official_refresh:provenance.official_refresh,
  official_url:provenance.official_refresh?provenance.official_url:null,
  history_source:provenance.history_source,
@@ -104,9 +104,14 @@ const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
 writeFileAtomic(path.join(outPath,'radar.json'),bytes);
 const adjustmentStatus={schema:1,version,latest,adjusted:input.adjusted,status:adjustmentGuard?.status||'not_checked',
- complete:adjustmentGuard?.complete??false,eventsReceived:adjustmentGuard?.received??null,
- eventsUnique:adjustmentGuard?.unique??null,eventsApplied:adjustmentGuard?.applied??null,
- unresolvedEventCount:adjustmentGuard?.unresolvedCount??null,unresolvedSymbols:adjustmentGuard?.unresolvedSymbols||[],
- excludedSymbols,generatedAt:new Date().toISOString()};
+  complete:adjustmentGuard?.complete??false,eventsReceived:adjustmentGuard?.received??null,
+  eventsUnique:adjustmentGuard?.unique??null,eventsApplied:adjustmentGuard?.applied??null,
+  unresolvedEventCount:adjustmentGuard?.unresolvedCount??null,unresolvedSymbols:adjustmentGuard?.unresolvedSymbols||[],
+  source:adjustmentGuard?.source||null,sourceCommit:adjustmentGuard?.sourceCommit||null,
+  sourceCoverageComplete:adjustmentGuard?.sourceCoverage?.complete===true,
+  sourceCoverageScope:adjustmentGuard?.sourceCoverage?.scope||[],
+  sourceCoverageExcludedTypes:adjustmentGuard?.sourceCoverage?.excluded_types||[],
+  sourceCoverageNote:adjustmentGuard?.sourceCoverage?.note||null,
+  excludedSymbols,generatedAt:new Date().toISOString()};
 writeFileAtomic(path.join(outPath,'adjustment-status.json'),JSON.stringify(adjustmentStatus));
 console.log('Built validated radar: '+eligibleMetrics.length+' eligible / '+metrics.length+' total symbols, '+latest+'; '+Buffer.byteLength(bytes)+' bytes');
