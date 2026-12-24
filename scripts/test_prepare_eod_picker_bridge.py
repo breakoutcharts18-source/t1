@@ -16,12 +16,16 @@ class PickerBridgeTests(unittest.TestCase):
                 "ABC": ["2026-12-24", 101.0, 105.0, 99.0, 104.0, 1200],
                 "XYZ": ["2026-12-24", 50.0, 52.0, 49.0, 51.0, 900],
             }
+            for index in range(998):
+                symbol = f"S{index:04d}"
+                rows[symbol] = ["2026-12-24", 10.0, 11.0, 9.0, 10.5, 1000]
+            previous = {symbol: (100.0 if symbol == "ABC" else 49.0 if symbol == "XYZ" else 9.5) for symbol in rows}
             result = mod.write_picker_latest_csv(
-                rows, {"ABC": 100.0, "XYZ": 49.0}, "2026-12-24", tmp,
+                rows, previous, "2026-12-24", tmp,
                 "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_24122026.csv",
                 "NSE official archive",
             )
-            self.assertEqual(result["rows"], 2)
+            self.assertEqual(result["rows"], 1000)
             with Path(result["path"]).open(newline="", encoding="utf-8") as fh:
                 parsed = list(csv.DictReader(fh))
             self.assertEqual(parsed[0]["DATE1"], "24-DEC-2026")
