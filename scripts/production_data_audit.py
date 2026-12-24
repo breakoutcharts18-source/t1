@@ -274,7 +274,8 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             rows=len(scan.get("rows") or []), screeners=len(scan.get("screeners") or {}),
             quarterly_fundamental_coverage=fundamental_coverage,
             quarterly_yoy_coverage=scan_cov.get("fundamentalYoYCoverage", 0),
-            annual_eps_growth_coverage=annual_eps_coverage,\n            ttm_eps_growth_coverage=ttm_eps_coverage,
+            annual_eps_growth_coverage=annual_eps_coverage,
+            ttm_eps_growth_coverage=ttm_eps_coverage,
             institutional_ownership_change_coverage=institutional_coverage,
             listing_date_coverage=listing_coverage,
             notes=scan_notes)
