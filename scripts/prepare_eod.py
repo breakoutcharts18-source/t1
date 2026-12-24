@@ -133,7 +133,7 @@ def write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_
             previous_close = row[6] if len(row) > 6 and row[6] is not None else previous_closes.get(symbol)
             if previous_close is None:
                 continue
-            day, opn, high, low, close, volume = row
+            day, opn, high, low, close, volume = row[:6]
             date1 = dt.date.fromisoformat(day).strftime("%d-%b-%Y").upper()
             writer.writerow([symbol,"EQ",date1,previous_close,opn,high,low,close,close,close,int(volume),""])
     with picker_csv.open("r", encoding="utf-8") as fh:
