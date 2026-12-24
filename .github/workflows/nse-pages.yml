@@ -62,6 +62,26 @@ jobs:
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py
       - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
+      - name: Checkout pinned CC0 PIT index membership for validation
+        uses: actions/checkout@v4
+        with:
+          repository: aditya-jha/nse-historical-membership
+          ref: 8f763c6efabb8e505d0b7464e516f15d4fe3b684
+          path: _sources/nse-pit-membership-test
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            index_history/data/index_membership_history.csv
+            COVERAGE.md
+            LICENSE-DATA
+      - name: Validate the actual pinned PIT membership dataset
+        run: |
+          python3 scripts/import_index_membership_history.py \
+            --csv _sources/nse-pit-membership-test/index_history/data/index_membership_history.csv \
+            --coverage _sources/nse-pit-membership-test/COVERAGE.md \
+            --commit 8f763c6efabb8e505d0b7464e516f15d4fe3b684 \
+            --output /tmp/index-membership-history.json
+          python3 -c 'import json; p=json.load(open("/tmp/index-membership-history.json")); assert p["indexCount"] >= 30 and p["coverage"]["221"]["indexName"] == "Nifty 500"; print("Verified actual pinned PIT dataset", p["indexCount"], p["count"])'
       - run: python3 -m py_compile scripts/build_corporate_action_review.py && python3 scripts/test_build_corporate_action_review.py
       - name: Test Stock Screener company master and release manifest importers
         run: python3 -m unittest discover -s scripts -p 'test_stock_screener_*.py'
