@@ -3,7 +3,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const R=require('./entries.cjs'),P=require('./performance.cjs'),Swing=require('../scripts/swing_engine.js');
 const loadPrices=require('./prices.cjs');
-const published='https://breakoutcharts18-source.github.io/terminal/data/performance.json';
+const published='https://breakoutcharts18-source.github.io/t1/data/performance.json';
 const json=path=>JSON.parse(fs.readFileSync(path,'utf8'));
 const rule=require('node:crypto').createHash('sha256').update(R.ruleID()+[
   'validation/performance.cjs','validation/prices.cjs','scripts/screen.js','scripts/insights.js',
