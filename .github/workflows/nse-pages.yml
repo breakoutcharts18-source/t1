@@ -65,6 +65,7 @@ jobs:
       - run: python3 -m py_compile scripts/refresh_nse_listing_dates.py && python3 scripts/test_refresh_nse_listing_dates.py && python3 -m py_compile scripts/import_nse_symbol_history.py && python3 scripts/test_import_nse_symbol_history.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
       - run: node --check scripts/nse_isin_universe_history.cjs && node scripts/test_nse_isin_universe_history.cjs
+      - run: node --check scripts/historical_universe_guard.cjs && node scripts/test_historical_universe_guard.cjs && node -e "const b=require('./validation/build_performance.cjs'); const d=b.universeDisclosure(); if(d.pointInTimeMembership!==false||d.survivorshipSafe!==false) process.exit(1); console.log('Legacy performance survivorship disclosure verified.')"
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
       - run: python3 -m py_compile scripts/import_annual_eps_history.py && python3 scripts/test_import_annual_eps_history.py
       - name: Checkout pinned CC BY annual-report EPS dataset for validation
