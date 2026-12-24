@@ -38,8 +38,11 @@ def validate_bhavcopy(path: Path, expected_day: str) -> tuple[int, str]:
         day = dt.datetime.strptime(str(row.get("DATE1") or "").strip(), "%d-%b-%Y").date().isoformat()
         if day != expected_day:
             raise ValueError("Bhavcopy date mismatch")
-        values = [float(str(row.get(k) or "").replace(",", "")) for k in
-                  ("OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE", "TTL_TRD_QNTY")]
+        try:
+            values = [float(str(row.get(k) or "").replace(",", "")) for k in
+                      ("OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE", "TTL_TRD_QNTY")]
+        except ValueError:
+            continue
         if not all(v == v and abs(v) != float("inf") for v in values):
             continue
         opn, high, low, close, volume = values
