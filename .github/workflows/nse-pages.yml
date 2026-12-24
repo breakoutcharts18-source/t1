@@ -389,6 +389,9 @@ jobs:
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
           python3 scripts/refresh_nse_security_master.py _site/eod/nse-security-master.json --expected-date "$RADAR_LATEST"
+          curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json || rm -f /tmp/t1-nse-isin-universe-history.json
+          node scripts/nse_isin_universe_history.cjs _site/eod/nse-security-master.json /tmp/t1-nse-isin-universe-history.json _site/data/nse-isin-universe-history.json
+
           python3 scripts/import_annual_eps_history.py \
             --directory _sources/phddata-test/data/f \
             --commit 51a6909436220536e7aedf91bcf1d3624b80776c \
