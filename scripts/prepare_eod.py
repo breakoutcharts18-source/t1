@@ -247,6 +247,6 @@ def build(repo, destination, picker_market_dir=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         raise SystemExit("Usage: prepare_eod.py <public-market-checkout> <output.json> [picker-market-dir]")
     build(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
