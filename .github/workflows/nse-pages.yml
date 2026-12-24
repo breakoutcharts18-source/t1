@@ -65,6 +65,7 @@ jobs:
         run: |
           node --check scripts/eod_client.js
           node --check ui/views/market.js
+          node --check ui/views/charts.js
           node scripts/test_eod_client_sync_level.cjs
           node scripts/test_market_live_quotes.cjs
       - run: python3 -m py_compile scripts/production_data_audit.py scripts/refresh_fii_dii.py scripts/refresh_nse_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_deals.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_nse_security_master.py && python3 scripts/test_adjust_eod.py
