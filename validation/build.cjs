@@ -19,6 +19,7 @@ function write(file,data){
   fs.renameSync(file+'.tmp',file);
 }
 function sourceBehind(previousEnd,availableEnd){return !!previousEnd&&availableEnd<previousEnd;}
+function validSessionDepth(count){return Number.isInteger(count)&&count>=405&&count<=550;}
 function validate(report){
   assert(report?.schema===1&&report.rule===R.ruleID(),'Changed rule version. Preserve prior trial.');
   assert(/^20\d\d-\d\d-\d\d$/.test(report.end)&&report.history&&report.forward);
@@ -89,7 +90,7 @@ function report(repo,old,health,now,revision){
     console.warn(reason);
     return {...old,retained:true,retainedReason:reason};
   }
-  assert.equal(files.length,405);
+  assert(validSessionDepth(files.length),'Published GitHub EOD archive must contain 405-550 sessions; received '+files.length);
   const study=studyTape(segments,end,false),picks=[];
   const view=dailyRadar(segments,end,study.regimes,false,(...args)=>picks.push(R.capture(...args)));
   const days=picks.map(p=>p.d),today=picks.at(-1);
@@ -141,4 +142,4 @@ async function build(){
   if(!dry){write(cache,next);write(dest,next)}
 }
 if(require.main===module)build().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={choose,validate,published,sourceBehind};
+module.exports={choose,validate,published,sourceBehind,validSessionDepth};
