@@ -105,7 +105,7 @@ assert.ok(!groups.includes('Number.isFinite(Number(r.medianPe))'), 'missing grou
 assert.ok(!groups.includes('Number(av) || -Infinity'), 'zero-valued Groups metrics must remain sortable');
 assert.ok(!screener.includes('Number.isFinite(Number(r.rs_pct))'), 'missing Screener RS must not become zero');
 assert.ok(screener.includes("String(v).trim() === '' || !Number.isFinite(Number(v))"), 'blank or invalid Screener filters must remain unset');
-assert.ok(ui.includes('Open published GitHub summary'), 'pre-published external concall summary must be linked');
+assert.ok(ui.includes('Read published summary in T1'), 'pre-published external concall summary must be readable in T1');
 assert.ok(ui.includes('T1 does not generate concall summaries or call an AI model'), 'the UI must explicitly state that T1 only links to provider-published summaries');
 assert.ok(ui.includes('Externally published summary'), 'external concall source must be labelled');
 assert.ok(ui.includes('Published concall source'), 'concall upstream provenance must be visible');
