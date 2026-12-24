@@ -63,7 +63,7 @@ jobs:
           python3 alpha/test_data_health.py
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
-      - name: Test sync progress and live quote overlay
+      - name: Test sync progress and GitHub-only EOD pricing
         run: |
           node --check scripts/eod_client.js
           node --check ui/views/market.js
