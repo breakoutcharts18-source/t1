@@ -29,4 +29,38 @@ assert.ok(source.includes('const server = await fetchServerEodSymbol(sym, local)
 assert.ok(source.includes('return local;'), 'Last locally validated history must remain the offline fallback');
 assert.ok(source.includes("'./eod/' + radar.version + '/charts/'"),
   'Chart fetch must be pinned to the published radar version');
-console.log('v2 IndexedDB server EOD refresh and validation checks passed.');
+
+const fetchStart = source.indexOf('async function fetchServerEodSymbol(');
+const fetchEnd = source.indexOf('\n  async function readEodSymbol', fetchStart);
+assert.ok(fetchStart >= 0 && fetchEnd > fetchStart, 'Per-symbol fetch helper anchors changed');
+let saved = null;
+const serverRadar = {
+  schema: 1, version: '0123456789abcdef01234567', latest: '2026-12-23',
+  metrics: [{ symbol: 'SONACOMS', date: '2026-12-23', close: 11, n: 2 }],
+};
+const chartRows = rows;
+const mock = {
+  getServerEodRadar: async () => serverRadar,
+  writeServerEodSymbol: async (symbol, data, radar) => { saved = { symbol, data, radar }; },
+  fetch: async url => ({
+    ok: true,
+    json: async () => chartRows,
+  }),
+  AbortSignal: { timeout: () => ({}) },
+  encodeURIComponent,
+};
+vm.runInNewContext(source.slice(fetchStart, fetchEnd) +
+  '\\nglobalThis.fetchServerEodSymbol=fetchServerEodSymbol;', mock);
+(async () => {
+  const refreshed = await mock.fetchServerEodSymbol('SONACOMS', {
+    symbol: 'SONACOMS', rows: [['2026-12-18', 9, 10, 8, 9.5, 50]],
+  });
+  assert.equal(refreshed.latest, '2026-12-23');
+  assert.equal(refreshed.rows.at(-1)[4], 11);
+  assert.equal(saved.symbol, 'SONACOMS', 'Validated server bars must be cached in IndexedDB');
+  const unchanged = await mock.fetchServerEodSymbol('SONACOMS', {
+    symbol: 'SONACOMS', rows: chartRows,
+  });
+  assert.equal(unchanged, null, 'Current local bars must not be downloaded again');
+  console.log('v2 IndexedDB server EOD refresh and validation checks passed.');
+})().catch(error => { console.error(error); process.exitCode = 1; });
