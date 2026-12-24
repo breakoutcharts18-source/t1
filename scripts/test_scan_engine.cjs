@@ -8,7 +8,7 @@ assert.equal(withFund.fundamentals.revenueYoy,20);
 assert.equal(withFund.fundamentals.patYoy,100);
 assert.equal(withFund.fundamentals.epsYoy,33.3);
 assert.equal(withFund.canslim.fundamentalChecks.quarterlyEpsGrowth,true);
-assert.equal(withFund.canslim.fundamentalChecks.annualEpsGrowth,null,'Unavailable annual growth must remain null');
+assert.equal(withFund.canslim.fundamentalChecks.ttmEpsGrowth,null,'Unavailable annual growth must remain null');
 const eightQuarters=[
  ['2025-06-30',120,20,2,10,8],['2025-03-31',118,18,1.8,9,8],
  ['2024-12-31',115,17,1.7,9,8],['2024-09-30',112,16,1.6,9,8],
@@ -24,14 +24,14 @@ const withDeepFund=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{fil
 assert.equal(withDeepFund.fundamentals.ttmEps,7.1);
 assert.equal(withDeepFund.fundamentals.priorTtmEps,3.4);
 assert.ok(withDeepFund.fundamentals.ttmEpsGrowth>100);
-assert.equal(withDeepFund.canslim.fundamentalChecks.annualEpsGrowth,true,'Eight filed quarters enable a four-quarter TTM EPS growth proxy');
+assert.equal(withDeepFund.canslim.fundamentalChecks.ttmEpsGrowth,true,'Eight filed quarters enable a four-quarter TTM EPS growth proxy');
 assert.equal(withDeepFund.ownership.fiiDiiChangePp,2);
 assert.equal(withDeepFund.canslim.fundamentalChecks.institutionalSponsorship,true);
 const futureOwnership=ownershipRows.map(r=>r.slice());futureOwnership[0][8]='2025-10-10';
 const futureOwnershipRow=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},futureOwnership);
 assert.equal(futureOwnershipRow.ownership.latestQuarter,'2025-03-31','Ownership filings after the scan date must be excluded');
 const deepJoined=S.build({seriesBySymbol:{TEST:p},rawBySymbol:{TEST:raw},stocks:[stock],latest:dates.at(-1),fundamentalsBySymbol:{TEST:eightQuarters},fundamentalsMetaBySymbol:{TEST:{filed:'2025-08-10'}},ownershipBySymbol:{TEST:ownershipRows}});
-assert.equal(deepJoined.coverage.annualEpsGrowthCoverage,1);
+assert.equal(deepJoined.coverage.ttmEpsGrowthCoverage,1);
 assert.equal(deepJoined.coverage.institutionalSponsorshipCoverage,1);
 const deepCompact=S.compactRow(deepJoined.rows[0]);
 assert.equal(deepCompact.fundamentals.ttmEpsGrowth,withDeepFund.fundamentals.ttmEpsGrowth);
