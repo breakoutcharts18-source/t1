@@ -38,6 +38,12 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.put("data/fii-dii-activity.json", {"status":"partial","latest_date":"2026-12-22","source_latest_date":"2026-12-23","count":2,"source_provenance":{"legacy_history_rows":100},"rows":[{"date":"2026-12-22","fii_net_cr":-999.5,"dii_net_cr":2000.0}]})
         self.put("data/live-deals.json", {"count":1,"window_start":"2025-12-23","window_end":"2026-12-23",
             "classification":"not inferred","sources":{"NSE":{"status":"verified","rows":1},"BSE":{"status":"unavailable","rows":0}}})
+        self.put("data/historical-universe-audit.json", {
+            "schema":"t1-historical-universe-audit-v1",
+            "coverage":{"sessions":12,"candidates":22000,"identityResolved":9000,"membershipResolved":5000,"priceResolved":22000,
+                "fullyEligible":4200,"eligiblePct":19.09,"reasonCounts":{"identity_unresolved":1000}},
+            "sources":{"symbolSpans":{"repository":"marketcalls/india-index-pit-universe","revision":"f"*40,"license":"MIT",
+                "spans":1334,"uniqueIsins":1201,"firstDate":"2014-08-01","latestDate":"2026-11-27"}}})
         self.put("data/forward.json", {"end":"2026-12-22","sessions":405,"retained":True,"retainedReason":"Only 15 continuous symbols were eligible.","ranked":350,"rankingTarget":500,"rankingCoveragePct":70,"sourceGaps":[{"missingSession":"2026-02-01","nextPublishedSession":"2026-02-02"}],
             "sourceTransition":{"from":"2026-12-24","to":"2026-12-23","reason":"Migrated to GitHub-only EOD."}})
         self.put("data/performance.json", {"end":"2026-12-22","inputs":405,"retained":True,"retainedReason":"Only 15 continuous symbols were eligible.","minRanked":320,"rankingTarget":500,"rankingCoveragePct":64,
@@ -65,6 +71,10 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["annual_eps_history"]["license"],"CC BY 4.0")
         self.assertEqual(result["datasets"]["annual_eps_history"]["symbols"],1100)
         self.assertEqual(result["datasets"]["annual_eps_history"]["flagged_years_excluded"],300)
+        self.assertEqual(result["datasets"]["historical_universe_guard"]["identity_span_provider"],"marketcalls/india-index-pit-universe")
+        self.assertEqual(result["datasets"]["historical_universe_guard"]["identity_span_revision"],"f"*40)
+        self.assertEqual(result["datasets"]["historical_universe_guard"]["identity_span_count"],1334)
+        self.assertEqual(result["datasets"]["historical_universe_guard"]["identity_span_unique_isins"],1201)
         self.assertTrue(any("not necessarily the original IPO date" in n for n in result["datasets"]["nse_listing_dates"]["notes"]))
         self.assertEqual(result["datasets"]["fundamentals"]["quarterly_periods"],4)
         self.assertEqual(result["datasets"]["fundamentals"]["ownership_periods"],4)
