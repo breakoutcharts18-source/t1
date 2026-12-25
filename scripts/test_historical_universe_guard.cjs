@@ -3,12 +3,13 @@ const assert = require('node:assert/strict');
 const G = require('./historical_universe_guard.cjs');
 
 const isin = 'INE000A01011';
+const spanOnlyIsin = 'INE000C01013';
 const pit = {
   schema: 't1-pit-index-universe-v1', index: 'NIFTY_500',
   firstDate: '2025-12-31', latest: '2026-01-31',
   coverage: { months: 2 },
   snapshots: [
-    { asOfDate: '2025-12-31', availableDate: '2026-01-05', members: [{ isin }] },
+    { asOfDate: '2025-12-31', availableDate: '2026-01-05', members: [{ isin }, { isin: spanOnlyIsin }] },
     { asOfDate: '2026-01-31', availableDate: '2026-02-05', members: [{ isin: 'INE000B01012' }] },
   ],
 };
@@ -29,10 +30,11 @@ const dailyArchive = {
 const symbolSpans = {
   schema: 't1-nse-isin-symbol-spans-v1',
   asOfDate: '2026-02-20',
-  coverage: { spans: 2, uniqueIsins: 2, firstDate: '2014-08-01', latestDate: '2026-02-20' },
+  coverage: { spans: 3, uniqueIsins: 3, firstDate: '2014-08-01', latestDate: '2026-02-20' },
   spans: [
     { isin, symbol: 'NEW', firstTraded: '2014-08-01', lastTraded: '2026-02-05', currentOrLastSymbol: 'NEW', eventType: 'listed' },
     { isin: 'INE000B01012', symbol: 'OLD', firstTraded: '2014-08-01', lastTraded: '2026-02-05', currentOrLastSymbol: 'OLD', eventType: 'listed' },
+    { isin: spanOnlyIsin, symbol: 'SPANONLY', firstTraded: '2014-08-01', lastTraded: '2026-02-05', currentOrLastSymbol: 'SPANONLY', eventType: 'listed' },
   ],
 };
 const bar = ['2026-01-06', 100, 105, 99, 104, 10000];
@@ -55,6 +57,9 @@ verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar, symbolSpans, pitUni
 assert.equal(verdict.eligible, true, 'PIT ISIN span resolves symbols not present in the smaller event-chain archive');
 assert.equal(verdict.identity.isin, isin);
 assert.equal(verdict.identity.identitySource, 'pinned PIT ISIN symbol-span archive');
+verdict = G.assess({ symbol: 'SPANONLY', date: '2026-01-06', bar, symbolSpans, pitUniverse: pit, evidence });
+assert.equal(verdict.eligible, true, 'span-only identity must resolve without an event-chain record');
+assert.equal(verdict.identity.isin, spanOnlyIsin);
 
 verdict = G.assess({ symbol: 'OLD', date: '2026-02-06', bar: ['2026-02-06', 100, 105, 99, 104, 10000],
   dailyArchive, symbolHistory, pitUniverse: pit, evidence });
@@ -79,7 +84,7 @@ const audit = G.buildAudit({ dates: ['2026-01-06'], symbolsByDate: { '2026-01-06
   evidenceBySymbol: { NEW: evidence, UNKNOWN: evidence } });
 assert.equal(audit.schema, 't1-historical-universe-audit-v1');
 assert.equal(audit.coverage.candidates, 2);
-assert.equal(audit.sources.symbolSpans.spans, 2);
+assert.equal(audit.sources.symbolSpans.spans, 3);
 assert.equal(audit.coverage.identityResolved, 1);
 assert.equal(audit.coverage.membershipResolved, 1);
 assert.equal(audit.coverage.priceResolved, 1);
