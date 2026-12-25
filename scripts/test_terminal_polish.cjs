@@ -4,12 +4,16 @@ const fs = require('node:fs');
 
 const shell = fs.readFileSync('scripts/upgrade_shell.js', 'utf8');
 const css = fs.readFileSync('scripts/upgrade.css', 'utf8');
+assert(shell.includes("document.getElementById('syncControl')"), 'Shell must retain the complete EOD sync wrapper');
+assert(shell.includes("syncControl.id = 'bcSyncControl'"), 'The existing wrapper must be styled in place, not rebuilt around detached children');
+assert(shell.includes("syncControl.querySelector('#syncLevel')"), 'Desktop sync progress must remain inside the sync control');
 assert(shell.includes("document.getElementById('syncEod')"), 'Shell must bind the existing EOD sync engine');
 assert(shell.includes("document.getElementById('syncInfo')"), 'Shell must expose sync progress');
 assert(shell.includes("id = 'bcMobileSyncDock'"), 'Mobile sync dock must exist');
 assert(shell.includes("syncButton.click()"), 'Mobile action must invoke the existing sync engine, not a duplicate implementation');
 assert(shell.includes('mobileStatus.textContent = syncInfo.textContent'), 'Mobile status must mirror actual sync progress');
-assert(shell.includes("observe(syncButton") && shell.includes("observe(syncInfo"), 'Mobile sync state must track progress and disabled state');
+assert(shell.includes("id=\"bcMobileSyncLevel\"") && shell.includes('mobileProgress.value = progress.value'), 'Mobile dock must mirror the three-stage sync progress');
+assert(shell.includes("observe(syncControl"), 'Mobile sync state must track all progress changes from the original wrapper');
 assert(css.includes('#bcMobileSyncDock') && css.includes('@media(max-width:760px)'), 'Mobile sync dock must be visible on mobile');
 assert(css.includes('#bcSyncControl #syncEod') && css.includes('#bcSyncControl #syncInfo'), 'Desktop sync control must show a compact status beneath the action');
 assert(css.includes('#bcMobileSyncStatus[data-kind=error]') && css.includes('#bcMobileSyncStatus[data-kind=ok]'), 'Sync status must distinguish errors and success');
