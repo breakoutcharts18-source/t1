@@ -8,7 +8,7 @@ const assetDir = process.argv[3] || '_site/scripts';
 const html = fs.readFileSync(htmlPath, 'utf8');
 const htmlBytes = Buffer.byteLength(html);
 assert(htmlBytes < 2_500_000, 'Production HTML exceeds 2.5 MB: ' + htmlBytes);
-assert(!html.includes('const mcFull={') && !html.includes('let mcFull={q:{ 'Large third-party metrics object must not be embedded in HTML');
+assert(!html.includes('const mcFull={') && !html.includes('let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};'), 'Large third-party metrics object must not be embedded in HTML');
 assert(!html.includes('eod-personal-consent-v2'), 'Legacy personal-sync implementation must not ship');
 assert(html.includes('breakouts-server-radar-v1'), 'Production HTML must include the server EOD sync client');
 assert(html.includes('id="mcapitalData">{}</script>'), 'The old multi-megabyte event blob must be replaced by an empty lazy container');
