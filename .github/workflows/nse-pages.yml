@@ -551,12 +551,12 @@ jobs:
           test -s _site/index.html
           test ! -e _site/v1.html
           test ! -e _site/v2.html
-      - name: Enforce production bundle and loading budgets
-        run: node scripts/test_production_bundle.cjs _site/index.html _site/scripts
           if grep -Eqi 'Open v2 Terminal|Open v1' _site/index.html; then
             echo "::error::A duplicate-terminal navigation link remains in the production app."
             exit 1
           fi
+      - name: Enforce production bundle and loading budgets
+        run: node scripts/test_production_bundle.cjs _site/index.html _site/scripts
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
