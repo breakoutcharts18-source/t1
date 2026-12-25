@@ -13,6 +13,8 @@ Scope: annual fundamentals, ownership history, company reference data, concall t
 | [aditya-jha/nse-historical-membership](https://github.com/aditya-jha/nse-historical-membership) — index history | Point-in-time membership intervals for 41 NSE equity indices, including Nifty 500, derived from dated NSE Indices press releases and snapshot floors. | Data CC0-1.0 in `LICENSE-DATA`; code MIT. Upstream documents index-specific independent-list coverage and gaps. | Integrated as a separate, pinned `data/index-membership-history.json` feed; never substituted for the all-common-equity universe. Nifty 500 source coverage is 20/21 independent list matches with a documented 42-month longest gap (2015-03 to 2018-10); historical results must retain this caveat.
 | [tietiy/nse-fii-dii-daily](https://huggingface.co/datasets/tietiy/nse-fii-dii-daily) | Historical daily FII/FPI and DII cash activity. | CC BY 4.0. | Existing FII/DII backfill uses this licensed dataset; latest session is fetched separately from NSE via nselib and takes precedence. |
 
+| [PhdSatyam/Phddata](https://github.com/PhdSatyam/Phddata) — BRSR tables | BRSR tables for 1,234 companies, FY2022-23 to FY2025-26; General, Management and Principles 1–9 disclosures with source report page references. | Data CC BY 4.0; code MIT. Automatically extracted; provider documents quality limitations; underlying issuer reports remain issuer property. | Added an on-demand, pinned-revision BRSR reader in Fundamentals → ESG / BRSR. It fetches the selected company file from the upstream source, validates the schema, preserves year/section/page references and does not create an ESG score or mirror the full corpus. |
+
 ## Licensed code, not a licensed transcript corpus
 
 | Provider | Finding | Decision |
