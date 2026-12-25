@@ -6,6 +6,7 @@ import sys
 page = Path(sys.argv[1] if len(sys.argv) > 1 else "_site/index.html")
 html = page.read_text(encoding="utf-8")
 size = page.stat().st_size
+print(f"Production HTML size: {size:,} bytes ({size / 1024:.1f} KiB)")
 if size > 3_000_000:
     raise SystemExit(f"Production HTML exceeds 3 MB budget: {size:,} bytes")
 
