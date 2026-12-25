@@ -1,15 +1,43 @@
-/* Suite 5: Public Research Hub — Announcements, Earnings/Concalls & Personal Notes */
+/* Suite 5: Public Research Hub — Corporate Intelligence, Deep Dive, Ownership/Signals, Announcements, Concalls & Notes */
 (() => {
   'use strict';
   const BC = window.BC;
-  let tab = 'timeline';
-  let state = { tag: 'all', search: '', watchOnly: false, days: 0, limit: 60 };
+  let tab = 'company';
+  let ddSubTab = 'overview';
+  let sigSubTab = 'flows';
+  let state = { tag: 'all', search: '', watchOnly: false, summaryOnly: false, dealFilter: 'all', days: 0, limit: 60, company: '' };
   let concalls = null;
   let concallFetched = false;
+  let masterBySym = new Map();
+  let masterCount = 0;
+  let masterFetched = false;
+  let listingBySym = new Map();
+  let listingFetched = false;
+  let annualEpsBySym = new Map();
+  let annualEpsMeta = null;
+  let annualEpsFetched = false;
+  let dealsAll = [];
+  let dealsBySym = new Map();
+  let dealsMeta = null;
+  let dealsFetched = false;
   let cachedEvents = null;
   let cachedTags = null;
+  let baselineTriggered = false;
+
   const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
   const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
+  const labelTag = t => String(t).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  const safeUrl = u => (typeof u === 'string' && /^https:\/\/(www\.)?(bseindia|nseindia|nsearchives\.nseindia)\.(com|in)\//.test(u) ? u : '');
+  const safeGithubSummaryUrl = u => (typeof u === 'string' && /^https:\/\/github\.com\/prasoonvj-del\/concalls\/blob\/[0-9a-f]{40}\/summaries\//.test(u) ? u : '');
+  const safeGithubRawSummaryUrl = u => (typeof u === 'string' && /^https:\/\/raw\.githubusercontent\.com\/prasoonvj-del\/concalls\/[0-9a-f]{40}\/summaries\//.test(u) ? u : '');
+  const safeAnnualUrl = u => (typeof u === 'string' && /^https:\/\/github\.com\/PhdSatyam\/Phddata\/blob\/[0-9a-f]{40}\/data\/f\//.test(u) ? u : '');
+  const periodText = value => String(value ?? '');
+  const comparePeriod = (a, b) => periodText(a).localeCompare(periodText(b), undefined, { numeric: true });
+
+  function rerenderIfActive(host) {
+    const target = host || document.getElementById('hubView');
+    if (target && window.BCHub?.current() === 'hub') render(target);
+  }
 
   function loadEvents() {
     BC.ensureLiveOverlays?.();
@@ -48,13 +76,13 @@
     cachedTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]);
     return { events, tags: cachedTags };
   }
+
   const refreshHubFromLiveData = () => {
     cachedEvents = null;
     cachedTags = null;
     concalls = null;
     concallFetched = false;
-    const hv = document.getElementById('hubView');
-    if (hv && window.BCHub?.current() === 'hub') render(hv);
+    rerenderIfActive();
   };
   window.addEventListener('bc-live-data', refreshHubFromLiveData);
   document.addEventListener('t1:fundamentals-updated', refreshHubFromLiveData);
@@ -71,16 +99,138 @@
         return;
       }
       concalls = data;
-      if (window.BCHub?.current() === 'hub') render(host);
+      rerenderIfActive(host);
     } catch { concallFetched = false; }
   }
 
-  const labelTag = t => String(t).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-  const safeUrl = u => (typeof u === 'string' && /^https:\/\/(www\.)?(bseindia|nseindia|nsearchives\.nseindia)\.(com|in)\//.test(u) ? u : '');
-  const safeGithubSummaryUrl = u => (typeof u === 'string' && /^https:\/\/github\.com\/prasoonvj-del\/concalls\/blob\/[0-9a-f]{40}\/summaries\//.test(u) ? u : '');
-  const safeGithubRawSummaryUrl = u => (typeof u === 'string' && /^https:\/\/raw\.githubusercontent\.com\/prasoonvj-del\/concalls\/[0-9a-f]{40}\/summaries\//.test(u) ? u : '');
+  async function ensureEnrichmentDatasets(host) {
+    if (!baselineTriggered && !Object.keys(window.__bcMc?.mc?.m || {}).length) {
+      baselineTriggered = true;
+      window.__t1LoadCompanyMetricsBaseline?.().catch(() => { baselineTriggered = false; });
+    }
+    if (!masterFetched) {
+      masterFetched = true;
+      fetch('./data/company-master.json', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(payload => {
+          if (payload?.schema === 't1-company-master-v1' && Array.isArray(payload.companies)) {
+            const map = new Map();
+            for (const row of payload.companies) {
+              if (!row?.symbol) continue;
+              const sym = String(row.symbol).toUpperCase();
+              const prev = map.get(sym);
+              if (!prev || (row.exchange === 'XNSE' && prev.exchange !== 'XNSE')) map.set(sym, row);
+              if (row.source_symbol) {
+                const srcSym = String(row.source_symbol).toUpperCase();
+                if (!map.has(srcSym)) map.set(srcSym, row);
+              }
+            }
+            masterBySym = map;
+            masterCount = payload.count || map.size;
+            rerenderIfActive(host);
+          } else masterFetched = false;
+        })
+        .catch(() => { masterFetched = false; });
+    }
+    if (!listingFetched) {
+      listingFetched = true;
+      fetch('./data/listing-dates.json', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(payload => {
+          if (payload?.schema === 't1-nse-listing-dates-v1' && payload.records && typeof payload.records === 'object') {
+            const map = new Map();
+            for (const [k, v] of Object.entries(payload.records)) map.set(String(k).toUpperCase(), v);
+            listingBySym = map;
+            rerenderIfActive(host);
+          } else listingFetched = false;
+        })
+        .catch(() => { listingFetched = false; });
+    }
+    if (!annualEpsFetched) {
+      annualEpsFetched = true;
+      fetch('./data/annual-eps-history.json', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(payload => {
+          if (payload?.schema === 't1-annual-eps-history-v1' && payload.records && typeof payload.records === 'object') {
+            const map = new Map();
+            for (const [k, v] of Object.entries(payload.records)) map.set(String(k).toUpperCase(), v);
+            annualEpsBySym = map;
+            annualEpsMeta = payload;
+            rerenderIfActive(host);
+          } else annualEpsFetched = false;
+        })
+        .catch(() => { annualEpsFetched = false; });
+    }
+    if (!dealsFetched) {
+      dealsFetched = true;
+      fetch('./data/live-deals.json', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(payload => {
+          if (payload && Array.isArray(payload.rows)) {
+            dealsAll = [...payload.rows].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (Number(b.valueCr) || 0) - (Number(a.valueCr) || 0));
+            const bySym = new Map();
+            for (const d of dealsAll) {
+              const s = String(d.symbol || '').toUpperCase();
+              if (!s) continue;
+              if (!bySym.has(s)) bySym.set(s, []);
+              bySym.get(s).push(d);
+            }
+            dealsBySym = bySym;
+            dealsMeta = payload;
+            rerenderIfActive(host);
+          } else dealsFetched = false;
+        })
+        .catch(() => { dealsFetched = false; });
+    }
+  }
 
-  function renderTimeline(events, tags, snap) {
+  function normalizeHoldingRow(raw) {
+    if (!Array.isArray(raw)) return null;
+    let r = raw;
+    if (typeof r[0] === 'string' && r[0].includes(',')) {
+      const parts = r[0].split(',');
+      r = parts.length >= 5 ? parts : [...parts, ...r.slice(1)];
+    }
+    if (!r.length || r[0] == null || r[0] === '') return null;
+    const num = v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+    const rawPeriod = String(r[0]).replace(/^\uFEFF/, '').trim();
+    const dateMatch = rawPeriod.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    const period = dateMatch
+      ? `${dateMatch[1]}-${dateMatch[2].padStart(2, '0')}-${dateMatch[3].padStart(2, '0')}`
+      : rawPeriod.replace(/\s+/g, ' ');
+    if (!period) return null;
+    return [period, num(r[1]), num(r[2]), num(r[3]), num(r[4]), r[5] ?? null, r[6] ?? null, r[7] ?? null, r[8] || '', num(r[9]), r[10] || ''];
+  }
+
+  function companyNameFor(sym, mc) {
+    return mc?.m?.[sym]?.[0] || masterBySym.get(sym)?.company_name || listingBySym.get(sym)?.companyName || '';
+  }
+
+  function renderConcallRows(items, showSym = false) {
+    if (!items.length) return '';
+    const cols = showSym ? 5 : 4;
+    return `<div class="bc-table-wrap"><table class="bc-table">
+      <thead><tr><th>Date</th>${showSym ? '<th>Company</th>' : ''}<th>Period</th><th>Evidence</th><th class="num">Summary / Filing</th></tr></thead>
+      <tbody>${items.map(it => {
+        const pdf = safeUrl(it.report?.pdf || it.pdf) || safeUrl('https://www.bseindia.com/xml-data/corpfiling/Attach' + (it.bucket || 'His') + '/' + (it.file || ''));
+        const summary = safeGithubSummaryUrl(it.note_url);
+        const rawSummary = safeGithubRawSummaryUrl(it.note_raw_url);
+        const evCount = it.report?.evidence?.length || 0;
+        const gCount = it.report?.goals?.length || 0;
+        const modelNote = typeof it.note_model === 'string' && it.note_model ? ' · ' + BC.esc(it.note_model) : '';
+        const flagNote = Array.isArray(it.note_unverified) && it.note_unverified.length ? ' · ' + it.note_unverified.length + ' flagged' : '';
+        const evidenceLabel = summary ? 'External published summary · not independently verified' + modelNote + flagNote : (evCount ? evCount + ' source excerpts' : 'Official filing indexed');
+        const links = [
+          rawSummary ? `<button type="button" class="bc-btn sm primary" data-read-summary="${BC.esc(rawSummary)}" data-read-cols="${cols}" data-read-title="${BC.esc((it.symbol || '') + ' ' + (it.period || ''))}">Read</button>` : '',
+          summary ? `<a class="bc-btn sm" href="${BC.esc(summary)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Provider summary ↗</a>` : '',
+          pdf ? `<a class="bc-btn sm" href="${BC.esc(pdf)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official filing ↗</a>` : ''
+        ].filter(Boolean).join(' ');
+        return `<tr><td>${BC.esc(it.date || '—')}</td>${showSym ? `<td><button type="button" class="bc-link-sym" data-comp="${BC.esc(it.symbol)}">${BC.esc(it.symbol)}</button></td>` : ''}<td>${BC.esc(it.period || '—')}</td><td>${evidenceLabel}${gCount ? ' · ' + gCount + ' parsed targets' : ''}</td><td class="num" style="white-space:nowrap">${links || '—'}</td></tr>`;
+      }).join('')}</tbody>
+    </table></div>`;
+  }
+
+  function renderTimeline(events, tags, snap, mc) {
     const maxDate = events[0]?.date || '';
     const cutoff = state.days > 0 && maxDate ? new Date(Date.parse(maxDate) - state.days * 86400000).toISOString().slice(0, 10) : '';
     const q = state.search.trim().toLowerCase();
@@ -88,14 +238,17 @@
       if (state.tag !== 'all' && !ev.tags.includes(state.tag)) return false;
       if (state.watchOnly && !snap.watchlist.has(ev.symbol)) return false;
       if (cutoff && ev.date < cutoff) return false;
-      if (q && !(ev.symbol + ' ' + ev.summary + ' ' + ev.title).toLowerCase().includes(q)) return false;
+      if (q) {
+        const cname = companyNameFor(ev.symbol, mc);
+        if (!(ev.symbol + ' ' + cname + ' ' + ev.summary + ' ' + ev.title).toLowerCase().includes(q)) return false;
+      }
       return true;
     });
 
     return `<section class="bc-panel">
       <div class="bc-controls" style="justify-content:space-between;margin-bottom:10px">
         <div class="bc-controls">
-          <input class="bc-input" id="bcHubSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, order, capex, guidance…" style="width:270px;height:32px">
+          <input class="bc-input" id="bcHubSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, company, order, capex…" style="width:280px;height:32px">
           <select class="bc-select" id="bcHubDays" style="height:32px">
             <option value="0" ${state.days === 0 ? 'selected' : ''}>All dates</option>
             <option value="7" ${state.days === 7 ? 'selected' : ''}>Last 7 days</option>
@@ -107,23 +260,26 @@
       </div>
       <div class="bc-controls" style="margin-bottom:12px">
         <button class="bc-btn sm ${state.tag === 'all' ? 'active' : ''}" data-htag="all">All (${events.length.toLocaleString('en-IN')})</button>
-        ${tags.slice(0, 12).map(([t, c]) => `<button class="bc-btn sm ${state.tag === t ? 'active' : ''}" data-htag="${BC.esc(t)}">${labelTag(t)} (${c})</button>`).join('')}
+        ${tags.map(([t, c]) => `<button class="bc-btn sm ${state.tag === t ? 'active' : ''}" data-htag="${BC.esc(t)}">${labelTag(t)} (${c})</button>`).join('')}
       </div>
       ${!filtered.length ? `<div class="bc-empty">No announcements match your filters. Try clearing Watchlist-only or changing the event tag.</div>` : `
       <div class="bc-timeline">
         ${filtered.slice(0, state.limit).map(ev => {
           const url = safeUrl(ev.url);
+          const cname = companyNameFor(ev.symbol, mc);
           return `<article class="bc-event">
             <div class="bc-event-date">${BC.esc(ev.date)}</div>
             <div>
               <div class="bc-event-tags">
-                <button class="bc-link-sym" data-open="${BC.esc(ev.symbol)}">${BC.esc(ev.symbol)}</button>
+                <button class="bc-link-sym" data-comp="${BC.esc(ev.symbol)}">${BC.esc(ev.symbol)}</button>
+                ${cname ? `<span class="muted" style="font-size:11px">${BC.esc(cname)}</span>` : ''}
                 ${ev.tags.map(t => `<span class="bc-pill ${t === 'order_win' || t === 'capacity_expansion' ? 'pos' : t === 'litigation' ? 'neg' : t === 'earnings_call' ? 'info' : ''}">${labelTag(t)}</span>`).join('')}
               </div>
               <div class="bc-event-title">${BC.esc(ev.summary || ev.title)}</div>
               ${ev.title && ev.summary && ev.title !== ev.summary ? `<div class="muted" style="font-size:11.2px;margin-top:3px">${BC.esc(ev.title)}</div>` : ''}
             </div>
             <div class="bc-event-actions">
+              <button class="bc-btn sm" data-open="${BC.esc(ev.symbol)}">Chart ↗</button>
               ${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Filing ↗</a>` : ''}
               <button class="bc-btn sm" data-watch="${BC.esc(ev.symbol)}">${snap.watchlist.has(ev.symbol) ? '★' : '☆'}</button>
             </div>
@@ -134,7 +290,7 @@
     </section>`;
   }
 
-  function renderConcalls(events) {
+  function renderConcalls(events, snap, mc) {
     const q = state.search.trim().toLowerCase();
     const callEvents = events.filter(e => e.tags.includes('earnings_call') || e.tags.includes('investor_presentation'));
     const liveList = [];
@@ -144,55 +300,165 @@
       }
       liveList.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     }
-    const filteredCalls = callEvents.filter(e => !q || (e.symbol + ' ' + e.summary + ' ' + e.title).toLowerCase().includes(q));
-    const filteredLive = liveList.filter(e => !q || (e.symbol + ' ' + (e.company || '') + ' ' + (e.period || '') + ' ' + (e.note || '')).toLowerCase().includes(q));
+    const filteredCalls = callEvents.filter(e => {
+      if (state.watchOnly && !snap.watchlist.has(e.symbol)) return false;
+      if (!q) return true;
+      return (e.symbol + ' ' + companyNameFor(e.symbol, mc) + ' ' + e.summary + ' ' + e.title).toLowerCase().includes(q);
+    });
+    const filteredLive = liveList.filter(e => {
+      if (state.watchOnly && !snap.watchlist.has(e.symbol)) return false;
+      if (state.summaryOnly && !safeGithubRawSummaryUrl(e.note_raw_url)) return false;
+      if (!q) return true;
+      return (e.symbol + ' ' + (e.company || companyNameFor(e.symbol, mc) || '') + ' ' + (e.period || '') + ' ' + (e.note || '')).toLowerCase().includes(q);
+    });
     const summaryCount = Number.isFinite(concalls?.summary_count) ? concalls.summary_count : liveList.filter(it => it.note_url || it.note).length;
 
     return `<section class="bc-panel">
       <div class="bc-controls" style="justify-content:space-between;margin-bottom:12px">
-        <input class="bc-input" id="bcHubSearch" value="${BC.esc(state.search)}" placeholder="Filter company or topic…" style="width:260px;height:32px">
+        <div class="bc-controls">
+          <input class="bc-input" id="bcHubSearch" value="${BC.esc(state.search)}" placeholder="Filter company, symbol, or period…" style="width:260px;height:32px">
+          <button type="button" class="bc-btn sm ${state.summaryOnly ? 'active' : ''}" id="bcHubSummaryOnly">Readable AI summaries (${summaryCount})</button>
+          <button type="button" class="bc-btn sm ${state.watchOnly ? 'active' : ''}" id="bcHubWatch">★ Watchlist only</button>
+        </div>
         <span class="bc-panel-meta">${liveList.length ? liveList.length + ' indexed transcripts (' + summaryCount + ' published AI summaries)' : 'GitHub Actions concall index optional'} · ${filteredCalls.length} archived call notices</span>
       </div>
       ${filteredLive.length ? `<div style="margin-bottom:16px">
-        <h3 style="font-size:13px;margin:0 0 8px">Latest Indexed Earnings Calls (Actions feed)</h3>
-        <div class="bc-table-wrap"><table class="bc-table">
-          <thead><tr><th>Date</th><th>Company</th><th>Period</th><th>Evidence</th><th class="num">Filing</th></tr></thead>
-          <tbody>${filteredLive.slice(0, 40).map(it => {
-            const pdf = safeUrl(it.report?.pdf || it.pdf) || safeUrl('https://www.bseindia.com/xml-data/corpfiling/Attach'+(it.bucket || 'His')+'/'+(it.file || ''));
-            const summary = safeGithubSummaryUrl(it.note_url);
-            const rawSummary = safeGithubRawSummaryUrl(it.note_raw_url);
-            const evCount = it.report?.evidence?.length || 0;
-            const gCount = it.report?.goals?.length || 0;
-            const modelNote = typeof it.note_model === 'string' && it.note_model ? ' · ' + BC.esc(it.note_model) : '';
-            const flagNote = Array.isArray(it.note_unverified) && it.note_unverified.length ? ' · ' + it.note_unverified.length + ' flagged' : '';
-            const evidenceLabel = summary ? 'External published summary · not independently verified' + modelNote + flagNote : (evCount ? evCount + ' source excerpts' : 'Official filing indexed');
-            const links = [
-              rawSummary ? `<button type="button" class="bc-btn sm" data-read-summary="${BC.esc(rawSummary)}" data-read-title="${BC.esc(it.symbol + ' ' + (it.period || ''))}">Read</button>` : '',
-              summary ? `<a class="bc-btn sm" href="${BC.esc(summary)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Provider summary ↗</a>` : '',
-              pdf ? `<a class="bc-btn sm" href="${BC.esc(pdf)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official filing ↗</a>` : ''
-            ].filter(Boolean).join(' ');
-            return `<tr><td>${BC.esc(it.date || '—')}</td><td><button class="bc-link-sym" data-open="${BC.esc(it.symbol)}">${BC.esc(it.symbol)}</button></td><td>${BC.esc(it.period || '—')}</td><td>${evidenceLabel}${gCount ? ' · '+gCount+' parsed targets' : ''}</td><td class="num" style="white-space:nowrap">${links || '—'}</td></tr>`;
-          }).join('')}</tbody>
-        </table></div>
-      </div>` : `<div class="bc-note info" style="margin-bottom:14px">Live transcript index (<code>./data/concall-index.json</code>) is generated by the GitHub Actions workflow on Pages deploy. Showing embedded earnings call &amp; presentation filings below.</div>`}
-      <h3 style="font-size:13px;margin:0 0 8px">Earnings Calls &amp; Investor Presentations</h3>
+        <h3 style="font-size:13px;margin:0 0 8px">Indexed Earnings Calls (${filteredLive.length})</h3>
+        ${renderConcallRows(filteredLive.slice(0, state.limit), true)}
+        ${filteredLive.length > state.limit ? `<div style="text-align:center;margin-top:10px"><button class="bc-btn sm" id="bcHubMore">Load more (${(filteredLive.length - state.limit).toLocaleString('en-IN')} remaining)</button></div>` : ''}
+      </div>` : `<div class="bc-note info" style="margin-bottom:14px">${state.summaryOnly || state.watchOnly || q ? 'No indexed transcripts match the active filter.' : 'Live transcript index (<code>./data/concall-index.json</code>) is generated by the GitHub Actions workflow on Pages deploy. Showing embedded earnings call &amp; presentation filings below.'}</div>`}
+      <h3 style="font-size:13px;margin:0 0 8px">Earnings Calls &amp; Investor Presentations (${filteredCalls.length})</h3>
       <div class="bc-timeline">
         ${filteredCalls.slice(0, state.limit).map(ev => {
           const url = safeUrl(ev.url);
           return `<article class="bc-event">
             <div class="bc-event-date">${BC.esc(ev.date)}</div>
             <div>
-              <div class="bc-event-tags"><button class="bc-link-sym" data-open="${BC.esc(ev.symbol)}">${BC.esc(ev.symbol)}</button>${ev.tags.map(t => `<span class="bc-pill info">${labelTag(t)}</span>`).join('')}</div>
+              <div class="bc-event-tags"><button class="bc-link-sym" data-comp="${BC.esc(ev.symbol)}">${BC.esc(ev.symbol)}</button>${ev.tags.map(t => `<span class="bc-pill info">${labelTag(t)}</span>`).join('')}</div>
               <div class="bc-event-title">${BC.esc(ev.summary || ev.title)}</div>
             </div>
-            <div class="bc-event-actions">${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open ↗</a>` : ''}</div>
+            <div class="bc-event-actions"><button class="bc-btn sm" data-open="${BC.esc(ev.symbol)}">Chart ↗</button>${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open ↗</a>` : ''}</div>
           </article>`;
         }).join('')}
       </div>
     </section>`;
   }
 
-  function renderNotes(snap) {
+  function renderSignalsAndOwnership(mc, snap) {
+    const ownMap = BC.getOwnershipDeltaMap?.() || new Map();
+    const ownRows = [...ownMap.entries()].map(([sym, d]) => ({ symbol: sym, name: companyNameFor(sym, mc), ...d }));
+    const fiiUp = ownRows.filter(r => hasNumeric(r.change) && r.change > 0).sort((a, b) => b.change - a.change).slice(0, 20);
+    const fiiDown = ownRows.filter(r => hasNumeric(r.change) && r.change < 0).sort((a, b) => a.change - b.change).slice(0, 20);
+    const diiUp = ownRows.filter(r => hasNumeric(r.dii) && r.dii > 0).sort((a, b) => b.dii - a.dii).slice(0, 20);
+    const pledgeRows = Object.entries(mc?.pledge || {})
+      .filter(([, v]) => Array.isArray(v) && Number.isFinite(Number(v[1])) && Number(v[1]) > 0)
+      .map(([sym, v]) => ({ symbol: sym, name: companyNameFor(sym, mc), date: v[0] || '', promPct: Number(v[1]), totPct: Number.isFinite(Number(v[2])) ? Number(v[2]) : null, rs: snap.metricsMap?.get(sym)?.rs ?? null }))
+      .sort((a, b) => b.promPct - a.promPct);
+    const epsRows = [...annualEpsBySym.values()]
+      .filter(r => Number.isFinite(Number(r.growthPct)) && Number(r.eps) > 0)
+      .sort((a, b) => Number(b.growthPct) - Number(a.growthPct));
+    const q = state.search.trim().toLowerCase();
+    const filteredDeals = dealsAll.filter(d => {
+      if (state.dealFilter === 'buy' && d.side !== 'buy') return false;
+      if (state.dealFilter === 'sell' && d.side !== 'sell') return false;
+      if (state.dealFilter === 'bulk' && d.dealType !== 'BULK') return false;
+      if (state.dealFilter === 'block' && d.dealType !== 'BLOCK') return false;
+      if (q && !(String(d.symbol || '') + ' ' + String(d.investor || '') + ' ' + companyNameFor(d.symbol, mc)).toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const renderOwnTable = (title, list, deltaKey, latestKey, cls) => `<div class="bc-panel">
+      <div class="bc-panel-head"><h3>${title}</h3><span class="bc-panel-meta">${list.length} shown</span></div>
+      ${list.length ? `<div class="bc-table-wrap"><table class="bc-table">
+        <thead><tr><th>Symbol</th><th class="num">Δ QoQ</th><th class="num">Latest</th><th class="num">RS</th></tr></thead>
+        <tbody>${list.map(r => `<tr>
+          <td><button type="button" class="bc-link-sym" data-comp="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button>${r.name ? `<div class="muted" style="font-size:10.5px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${BC.esc(r.name)}</div>` : ''}</td>
+          <td class="num ${cls}"><strong>${BC.fmtSigned(r[deltaKey], 2, ' pp')}</strong></td>
+          <td class="num">${BC.fmt(r[latestKey], 2)}%</td>
+          <td class="num">${snap.metricsMap?.get(r.symbol)?.rs ?? '—'}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>` : '<div class="bc-empty">Quarterly shareholding comparison unavailable yet.</div>'}
+    </div>`;
+
+    let inner = '';
+    if (sigSubTab === 'flows') {
+      inner = `<div class="bc-grid-even">
+        ${renderOwnTable('Top FII Accumulation (QoQ)', fiiUp, 'change', 'current', 'bc-pos')}
+        ${renderOwnTable('Top DII Accumulation (QoQ)', diiUp, 'dii', 'diiCurrent', 'bc-pos')}
+      </div>
+      <div style="margin-top:12px">${renderOwnTable('Largest FII Trimming (QoQ)', fiiDown, 'change', 'current', 'bc-neg')}</div>`;
+    } else if (sigSubTab === 'deals') {
+      inner = `<section class="bc-panel">
+        <div class="bc-controls" style="justify-content:space-between;margin-bottom:10px">
+          <div class="bc-controls">
+            <input class="bc-input" id="bcHubSearch" value="${BC.esc(state.search)}" placeholder="Search symbol or client…" style="width:240px;height:32px">
+            ${[['all', 'All'], ['buy', 'Buys'], ['sell', 'Sells'], ['bulk', 'Bulk'], ['block', 'Block']].map(([k, lbl]) => `<button type="button" class="bc-btn sm ${state.dealFilter === k ? 'active' : ''}" data-dfilt="${k}">${lbl}</button>`).join('')}
+          </div>
+          <span class="bc-panel-meta">${filteredDeals.length.toLocaleString('en-IN')} deals${dealsMeta?.window_start ? ` · ${BC.esc(dealsMeta.window_start)} → ${BC.esc(dealsMeta.window_end)}` : ''}</span>
+        </div>
+        ${filteredDeals.length ? `<div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Date</th><th>Symbol</th><th>Type</th><th>Side</th><th>Disclosed Client</th><th class="num">Value ₹cr</th><th class="num">Price ₹</th></tr></thead>
+          <tbody>${filteredDeals.slice(0, state.limit).map(d => `<tr>
+            <td>${BC.esc(d.date || '—')}</td>
+            <td><button type="button" class="bc-link-sym" data-comp="${BC.esc(d.symbol)}">${BC.esc(d.symbol)}</button></td>
+            <td><span class="bc-pill">${BC.esc(d.dealType || 'DEAL')}</span></td>
+            <td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${BC.esc(String(d.side || '').toUpperCase())}</span></td>
+            <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${BC.esc(d.investor || '')}">${BC.esc(d.investor || '—')}</td>
+            <td class="num"><strong>${BC.fmt(d.valueCr, 2)}</strong></td>
+            <td class="num">${BC.fmt(d.price, 2)}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>${filteredDeals.length > state.limit ? `<div style="text-align:center;margin-top:10px"><button class="bc-btn sm" id="bcHubMore">Load more (${(filteredDeals.length - state.limit).toLocaleString('en-IN')} remaining)</button></div>` : ''}` : '<div class="bc-empty">No disclosed NSE bulk/block deals match your filter.</div>'}
+        <p class="bc-panel-meta" style="margin:8px 0 0">Disclosed bulk/block clients are not automatically FII or DII.</p>
+      </section>`;
+    } else if (sigSubTab === 'pledge') {
+      inner = `<section class="bc-panel">
+        <div class="bc-panel-head"><h3>Promoter Pledge Watch</h3><span class="bc-panel-meta">${pledgeRows.length.toLocaleString('en-IN')} companies with reported pledge &gt; 0%</span></div>
+        ${pledgeRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Symbol</th><th>As On</th><th class="num">% of Promoter</th><th class="num">% of Total</th><th class="num">RS</th><th class="num">Action</th></tr></thead>
+          <tbody>${pledgeRows.slice(0, 80).map(p => `<tr>
+            <td><button type="button" class="bc-link-sym" data-comp="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>${p.name ? `<div class="muted" style="font-size:10.5px">${BC.esc(p.name)}</div>` : ''}</td>
+            <td>${BC.esc(p.date || '—')}</td>
+            <td class="num ${p.promPct >= 25 ? 'bc-neg' : ''}"><strong>${BC.fmt(p.promPct, 2)}%</strong></td>
+            <td class="num">${p.totPct !== null ? BC.fmt(p.totPct, 2) + '%' : '—'}</td>
+            <td class="num">${p.rs ?? '—'}</td>
+            <td class="num"><button type="button" class="bc-btn sm" data-open="${BC.esc(p.symbol)}">Chart ↗</button></td>
+          </tr>`).join('')}</tbody>
+        </table></div>` : '<div class="bc-empty">No pledge records loaded yet.</div>'}
+      </section>`;
+    } else {
+      inner = `<section class="bc-panel">
+        <div class="bc-panel-head"><h3>Annual EPS Growth Leaders (CC BY 4.0 Archive)</h3><span class="bc-panel-meta">${epsRows.length.toLocaleString('en-IN')} companies with YoY EPS pair${annualEpsMeta?.asOfDate ? ` · as of ${BC.esc(annualEpsMeta.asOfDate)}` : ''}</span></div>
+        ${epsRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Symbol</th><th>Basis</th><th>FY</th><th class="num">Prior EPS</th><th class="num">Latest EPS</th><th class="num">YoY %</th><th class="num">Source</th></tr></thead>
+          <tbody>${epsRows.slice(0, 80).map(r => {
+            const src = safeAnnualUrl(r.sourceUrl);
+            return `<tr>
+              <td><button type="button" class="bc-link-sym" data-comp="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button><div class="muted" style="font-size:10.5px">${BC.esc(companyNameFor(r.symbol, mc))}</div></td>
+              <td><span class="bc-pill">${BC.esc(r.basis || '—')}</span></td>
+              <td>FY${BC.esc(r.priorYear)} → FY${BC.esc(r.year)}</td>
+              <td class="num">₹${BC.fmt(r.priorEps, 2)}</td>
+              <td class="num"><strong>₹${BC.fmt(r.eps, 2)}</strong></td>
+              <td class="num ${BC.clsSign(r.growthPct)}"><strong>${BC.fmtSigned(r.growthPct, 1, '%')}</strong></td>
+              <td class="num">${src ? `<a href="${BC.esc(src)}" target="_blank" rel="noopener noreferrer">Phddata ↗</a>` : '—'}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>` : '<div class="bc-empty">Annual EPS archive loading or unavailable.</div>'}
+        <p class="bc-panel-meta" style="margin:8px 0 0">Extracted from annual reports via PhdSatyam/Phddata (CC BY 4.0); flagged company-years excluded. Verify against original filings.</p>
+      </section>`;
+    }
+
+    return `<div>
+      <div class="bc-tabs" style="margin-bottom:12px" role="tablist">
+        <button type="button" class="${sigSubTab === 'flows' ? 'active' : ''}" data-sigsub="flows">FII / DII Movers (${ownRows.length.toLocaleString('en-IN')})</button>
+        <button type="button" class="${sigSubTab === 'deals' ? 'active' : ''}" data-sigsub="deals">Bulk &amp; Block Deals (${dealsAll.length.toLocaleString('en-IN')})</button>
+        <button type="button" class="${sigSubTab === 'pledge' ? 'active' : ''}" data-sigsub="pledge">Promoter Pledge (${pledgeRows.length.toLocaleString('en-IN')})</button>
+        <button type="button" class="${sigSubTab === 'eps' ? 'active' : ''}" data-sigsub="eps">Annual EPS Leaders (${epsRows.length.toLocaleString('en-IN')})</button>
+      </div>
+      ${inner}
+    </div>`;
+  }
+
+  function renderNotes(snap, mc, events) {
     const store = typeof research !== 'undefined' ? research : BC.readStore('breakouts-research-v1', {});
     const entries = Object.entries(store || {}).map(([k, v]) => {
       const idx = k.indexOf(':');
@@ -202,63 +468,48 @@
     if (!entries.length) {
       return `<div class="bc-empty">No starred stocks or research notes saved yet. Star a symbol in the Screener or add notes inside any stock's Research panel to build your personal thesis index.</div>`;
     }
+    const evCountBySym = new Map();
+    for (const ev of events) evCountBySym.set(ev.symbol, (evCountBySym.get(ev.symbol) || 0) + 1);
+
     return `<section class="bc-panel">
       <div class="bc-panel-head">
         <h2>Saved Watchlist &amp; Research Notes (${entries.length})</h2>
         <button class="bc-btn sm" id="bcNotesMd">Export Markdown</button>
       </div>
       <div class="bc-table-wrap"><table class="bc-table">
-        <thead><tr><th>Symbol</th><th>Mode</th><th>Star</th><th>Setup / Notes</th><th class="num">Action</th></tr></thead>
-        <tbody>${entries.map(x => `<tr>
-          <td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button></td>
-          <td><span class="bc-pill">${BC.esc(x.mode)}</span></td>
-          <td>${x.star ? '★' : '—'}</td>
-          <td>${BC.esc(x.notes || x.note || x.thesis || x.setup || 'Watchlisted')}</td>
-          <td class="num"><button class="bc-btn sm" data-open="${BC.esc(x.symbol)}">Chart</button></td>
-        </tr>`).join('')}</tbody>
+        <thead><tr><th>Symbol</th><th>Company</th><th class="num">Close ₹</th><th class="num">RS</th><th class="num">P/E</th><th class="num">Filings</th><th>Concalls</th><th>Setup / Notes</th><th class="num">Action</th></tr></thead>
+        <tbody>${entries.map(x => {
+          const t = snap.metricsMap?.get(x.symbol);
+          const m = mc?.m?.[x.symbol];
+          const calls = concalls?.companies?.[x.symbol]?.length || 0;
+          return `<tr>
+            <td><button class="bc-link-sym" data-comp="${BC.esc(x.symbol)}">${x.star ? '★ ' : ''}${BC.esc(x.symbol)}</button></td>
+            <td class="muted" style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${BC.esc(companyNameFor(x.symbol, mc) || '—')}</td>
+            <td class="num">${t ? BC.fmt(t.close, 2) : '—'}</td>
+            <td class="num"><strong>${t?.rs ?? '—'}</strong></td>
+            <td class="num">${m && Number.isFinite(m[2]) ? BC.fmt(m[2], 1) + '×' : '—'}</td>
+            <td class="num">${evCountBySym.get(x.symbol) || 0}</td>
+            <td>${calls ? `<span class="bc-pill info">${calls}</span>` : '—'}</td>
+            <td>${BC.esc(x.notes || x.note || x.thesis || x.setup || 'Watchlisted')}</td>
+            <td class="num" style="white-space:nowrap"><button class="bc-btn sm" data-comp="${BC.esc(x.symbol)}">Dive</button> <button class="bc-btn sm" data-open="${BC.esc(x.symbol)}">Chart</button></td>
+          </tr>`;
+        }).join('')}</tbody>
       </table></div>
     </section>`;
   }
 
-  let ddSubTab = 'overview';
-
-  function renderDeepDive(events, snap) {
-    const mc = BC.getMcSnapshot();
+  function renderDeepDive(events, snap, mc) {
     const mcDt = mc.date || window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
     const pickSym = (state.company || (typeof selected !== 'undefined' ? selected : '') || snap.active[0]?.symbol || '').toUpperCase();
     const sym = pickSym;
     const mRow = mc?.m?.[sym] || null;
-    // Macro snapshot period keys are not guaranteed to be strings (some feeds
-    // emit numeric FY/quarter keys). Normalize before sorting or slicing.
-    const periodText = value => String(value ?? '');
-    const comparePeriod = (a, b) => periodText(a).localeCompare(periodText(b), undefined, { numeric: true });
+    const masterRow = masterBySym.get(sym) || null;
+    const listingRow = listingBySym.get(sym) || null;
+    const annualEps = annualEpsBySym.get(sym) || null;
+    const symCalls = Array.isArray(concalls?.companies?.[sym]) ? [...concalls.companies[sym]].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))) : [];
+    const symDeals = (dealsBySym.get(sym) || []).slice(0, 12);
     const qRows = (mc?.q?.[sym] || []).filter(r => Array.isArray(r) && r[0] != null && r[0] !== '').sort((a, b) => comparePeriod(a[0], b[0]));
-    // Ownership feeds can contain a legacy CSV-serialized row beside the
-    // normalized NSE XBRL array. Expand that row before rendering so its
-    // comma-delimited payload never appears as one giant "Quarter" cell.
-    const normalizeHoldingRow = raw => {
-      if (!Array.isArray(raw)) return null;
-      let r = raw;
-      if (typeof r[0] === 'string' && r[0].includes(',')) {
-        // Some imported snapshots wrap the entire CSV record in the first
-        // cell and pad the remaining columns with null/empty values.
-        const parts = r[0].split(',');
-        r = parts.length >= 5 ? parts : [...parts, ...r.slice(1)];
-      }
-      if (!r.length || r[0] == null || r[0] === '') return null;
-      const num = v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
-      const rawPeriod = String(r[0]).replace(/^\uFEFF/, '').trim();
-      // Canonicalize date keys so BOMs, whitespace, and slash-vs-dash
-      // formatting cannot make one filing appear twice.
-      const dateMatch = rawPeriod.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-      const period = dateMatch
-        ? `${dateMatch[1]}-${dateMatch[2].padStart(2, '0')}-${dateMatch[3].padStart(2, '0')}`
-        : rawPeriod.replace(/\s+/g, ' ');
-      if (!period) return null;
-      // Canonical NSE history: [period, promoter, FII, DII, other-public,
-      // reserved, reserved, reserved, filed-date, mutual-fund, source-url].
-      return [period, num(r[1]), num(r[2]), num(r[3]), num(r[4]), r[5] ?? null, r[6] ?? null, r[7] ?? null, r[8] || '', num(r[9]), r[10] || ''];
-    };
+
     const holdingByPeriod = new Map();
     for (const raw of (mc?.h?.[sym] || [])) {
       const row = normalizeHoldingRow(raw);
@@ -266,24 +517,22 @@
       const key = row[0].replace(/\s+/g, '').toLowerCase();
       const prior = holdingByPeriod.get(key);
       const score = x => [x[1], x[2], x[3], x[4], x[8], x[9], x[10]].filter(v => v != null && v !== '').length;
-      // Prefer the normalized, most complete row; a CSV-serialized duplicate
-      // must never survive as a second visible history entry.
       if (!prior || score(row) > score(prior)) holdingByPeriod.set(key, row);
     }
     const hRows = [...holdingByPeriod.values()].sort((a, b) => comparePeriod(b[0], a[0]));
     const tech = snap.metricsMap?.get(sym) || null;
     const sm = tech && !tech.excluded && window.SmartMoney?.analyze ? (() => { const r = SmartMoney.analyze(snap.series(sym) || []); return r.error ? null : r; })() : null;
-    const filings = events.filter(e => e.symbol === sym).slice(0, 12);
+    const filings = events.filter(e => e.symbol === sym).slice(0, 20);
+    const ownDelta = (BC.getOwnershipDeltaMap?.() || new Map()).get(sym) || null;
 
-    // 360 ONE WAM is classified as a wealth/asset-management business.
-    // Keep this verified business classification separate from the provider's
-    // market-cap bucket (mRow[9]), which is not an industry field.
     const taxInfoPre = window.BCGroups?.resolveTaxonomy?.(sym, tech, mRow) || null;
     const taxInd = taxInfoPre && taxInfoPre.sector && taxInfoPre.sector !== 'Unknown sector' ? (taxInfoPre.group && taxInfoPre.group !== 'Unclassified Group' ? taxInfoPre.group : taxInfoPre.sector) : '';
-    const ind = tech?.industry || (sym === '360ONE' ? 'Wealth & Asset Management' : taxInd);
+    const ind = tech?.industry || masterRow?.group || masterRow?.sector || (sym === '360ONE' ? 'Wealth & Asset Management' : taxInd);
     const indOf = x => x.industry || (() => { const t = window.BCGroups?.resolveTaxonomy?.(x.symbol, x, mc?.m?.[x.symbol]); return t && t.group && t.group !== 'Unclassified Group' ? t.group : ''; })();
     const peers = ind ? snap.active.filter(x => x.symbol !== sym && !x.excluded && (x.industry === ind || (taxInd && indOf(x) === taxInd))).sort((a, b) => sortNumber(b.rs) - sortNumber(a.rs)).slice(0, 10) : [];
     const classification = ind || (mRow?.[9] ? String(mRow[9]).toUpperCase() + '-CAP' : 'Industry unavailable');
+    const displayName = companyNameFor(sym, mc);
+    const isin = masterRow?.isin || listingRow?.isin || '';
 
     let qSvg = '';
     const chartValues = qRows.flatMap(r => [r[1], r[2]]).filter(Number.isFinite);
@@ -339,9 +588,16 @@
       <tbody>${[...qRows].reverse().map(r => `<tr><td>${BC.esc(r[0])}</td><td class="num">${BC.fmt(r[1], 1)}</td><td class="num ${BC.clsSign(r[2])}">${BC.fmt(r[2], 1)}</td><td class="num">${BC.fmt(r[3], 2)}</td><td class="num">${BC.fmt(r[5], 1)}%</td></tr>`).join('')}</tbody>
     </table></div>` : '<div class="bc-empty">No quarterly financial series available for this symbol.</div>';
 
+    const annualCard = annualEps ? `<div class="bc-note info" style="margin-top:10px">
+      <strong>Annual EPS (${BC.esc(annualEps.basis)}):</strong> FY${BC.esc(annualEps.priorYear)} ₹${BC.fmt(annualEps.priorEps, 2)} → FY${BC.esc(annualEps.year)} <strong>₹${BC.fmt(annualEps.eps, 2)}</strong>
+      ${Number.isFinite(Number(annualEps.growthPct)) ? ` (<span class="${BC.clsSign(annualEps.growthPct)}">${BC.fmtSigned(annualEps.growthPct, 1, '%')}</span> YoY)` : ''}
+      ${safeAnnualUrl(annualEps.sourceUrl) ? ` · <a href="${BC.esc(safeAnnualUrl(annualEps.sourceUrl))}" target="_blank" rel="noopener noreferrer">Phddata CC BY 4.0 ↗</a>` : ''}
+    </div>` : '';
+
     const pl = mc?.pledge?.[sym];
-    const hNote = Array.isArray(pl) && Number.isFinite(pl[1])
-      ? `<p class="bc-panel-meta" style="margin:6px 0 0">Promoter pledge (${BC.esc(pl[0])}): <strong>${BC.fmt(pl[1], 2)}%</strong> of promoter stake${Number.isFinite(pl[2]) ? ` · ${BC.fmt(pl[2], 2)}% of total` : ''}</p>`
+    const hasPledge = Array.isArray(pl) && Number.isFinite(pl[1]);
+    const hNote = hasPledge
+      ? `<p class="bc-panel-meta" style="margin:6px 0 0">Promoter pledge (${BC.esc(pl[0])}): <strong class="${pl[1] >= 25 ? 'bc-neg' : ''}">${BC.fmt(pl[1], 2)}%</strong> of promoter stake${Number.isFinite(pl[2]) ? ` · ${BC.fmt(pl[2], 2)}% of total` : ''}</p>`
       : '';
     const hTable = hRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
       <thead><tr><th>Quarter</th><th class="num">Prom. %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Retail / Other %</th><th>Filing</th></tr></thead>
@@ -351,14 +607,20 @@
       }).join('')}</tbody>
     </table></div>${hNote}` : `<div class="bc-note">No shareholding history loaded for this symbol.</div>${hNote}`;
 
+    const dealsCard = symDeals.length ? `<div class="bc-table-wrap"><table class="bc-table">
+      <thead><tr><th>Date</th><th>Side</th><th>Client</th><th class="num">₹cr</th></tr></thead>
+      <tbody>${symDeals.map(d => `<tr><td>${BC.esc(d.date)}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${BC.esc(String(d.side || '').toUpperCase())}</span></td><td style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${BC.esc(d.investor)}">${BC.esc(d.investor)}</td><td class="num">${BC.fmt(d.valueCr, 2)}</td></tr>`).join('')}</tbody>
+    </table></div>` : '';
+
     const pTable = peers.length ? `<div class="bc-table-wrap"><table class="bc-table">
-      <thead><tr><th>Peer</th><th class="num">RS</th><th class="num">21D %</th><th class="num">P/E</th><th class="num">ROE %</th><th class="num">ROCE %</th></tr></thead>
+      <thead><tr><th>Peer</th><th class="num">RS</th><th class="num">21D %</th><th class="num">MCap cr</th><th class="num">P/E</th><th class="num">ROE %</th><th class="num">ROCE %</th></tr></thead>
       <tbody>${peers.map(p => {
         const pm = mc?.m?.[p.symbol];
         return `<tr class="${p.symbol === sym ? 'is-selected' : ''}">
           <td><button type="button" class="bc-link-sym" data-comp="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button></td>
           <td class="num"><strong>${p.rs ?? '—'}</strong></td>
           <td class="num ${BC.clsSign(p.ret21)}">${BC.fmtSigned(p.ret21, 1, '%')}</td>
+          <td class="num">${pm && Number.isFinite(pm[1]) ? Math.round(pm[1]).toLocaleString('en-IN') : '—'}</td>
           <td class="num">${pm ? BC.fmt(pm[2], 1) + '×' : '—'}</td>
           <td class="num">${pm ? BC.fmt(pm[5], 1) : '—'}</td>
           <td class="num">${pm ? BC.fmt(pm[6], 1) : '—'}</td>
@@ -368,8 +630,10 @@
 
     const fList = filings.length ? `<div class="bc-timeline">${filings.map(ev => {
       const url = safeUrl(ev.url);
-      return `<article class="bc-event"><div class="bc-event-date">${BC.esc(ev.date)}</div><div><div class="bc-event-title">${BC.esc(ev.summary || ev.title)}</div></div><div class="bc-event-actions">${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}</div></article>`;
+      return `<article class="bc-event"><div class="bc-event-date">${BC.esc(ev.date)}</div><div><div class="bc-event-tags">${ev.tags.map(t => `<span class="bc-pill ${t === 'order_win' || t === 'capacity_expansion' ? 'pos' : t === 'litigation' ? 'neg' : t === 'earnings_call' ? 'info' : ''}">${labelTag(t)}</span>`).join('')}</div><div class="bc-event-title">${BC.esc(ev.summary || ev.title)}</div></div><div class="bc-event-actions">${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}</div></article>`;
     }).join('')}</div>` : '<div class="bc-note">No exchange announcements matched for this symbol.</div>';
+
+    const callsBlock = symCalls.length ? `<div style="margin-bottom:12px"><div class="td-subhead">Earnings Call Transcripts &amp; Inline Summaries (${symCalls.length})</div>${renderConcallRows(symCalls.slice(0, 6).map(c => ({ symbol: sym, ...c })), false)}</div>` : '';
 
     const notePeers = peers.map(p => ({ symbol: p.symbol, pe: mc?.m?.[p.symbol]?.[2], mcapCr: mc?.m?.[p.symbol]?.[1] }));
     const taxInfo = window.BCGroups?.resolveTaxonomy?.(sym, tech, mRow) || null;
@@ -380,70 +644,84 @@
     const plainNoteHtml = (ddSubTab === 'note' && window.BCResearchNote?.buildNote)
       ? window.BCResearchNote.renderNoteHTML(window.BCResearchNote.buildNote({
           symbol: sym,
-          name: mRow?.[0] || taxInfo?.name || sym,
-          sector: taxInfo?.sector || ind || '',
-          industry: taxInfo?.group || ind || '',
-          basicIndustry: taxInfo?.subIndustry || ind || '',
-          mRow,
-          qRows,
-          tech,
-          peers: notePeers,
+          name: displayName || sym,
+          sector: taxInfo?.sector || masterRow?.sector || ind || '',
+          industry: taxInfo?.group || masterRow?.group || ind || '',
+          basicIndustry: taxInfo?.subIndustry || masterRow?.sub_industry || ind || '',
+          mRow, qRows, tech, peers: notePeers,
           sectorRel3m: BC.finite(secRow?.excess63) ? secRow.excess63 : srvExcess63,
         }))
       : '';
 
     const subBody =
       ddSubTab === 'note'
-        ? (plainNoteHtml || '<div class="bc-empty">Plain-language research note module unavailable.</div>')
+        ? `${plainNoteHtml || '<div class="bc-empty">Plain-language research note module unavailable.</div>'}${annualCard}`
         : ddSubTab === 'financials'
-        ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}${qTable}</div>`
+        ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}${qTable}${annualCard}</div>`
         : ddSubTab === 'ownership'
-        ? `<div class="bc-grid-even"><div><div class="td-subhead">Shareholding History</div>${hTable}</div><div><div class="td-subhead">Industry Peers${ind ? ` · ${BC.esc(ind)}` : ''}</div>${pTable}</div></div>`
+        ? `<div class="bc-grid-even"><div><div class="td-subhead">Shareholding History</div>${hTable}${dealsCard ? `<div style="margin-top:14px"><div class="td-subhead">NSE Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}</div><div><div class="td-subhead">Industry Peers${ind ? ` · ${BC.esc(ind)}` : ''}</div>${pTable}</div></div>`
         : ddSubTab === 'filings'
-        ? fList
+        ? `${callsBlock}${dealsCard ? `<div style="margin-bottom:14px"><div class="td-subhead">NSE Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}<div class="td-subhead">Exchange Announcements (${filings.length})</div>${fList}`
         : `<div class="bc-grid-2">
             <div>
               <div class="td-subhead">Quarterly Revenue &amp; Profit Trend (${qRows.length} periods)</div>
               ${qSvg || '<div class="bc-empty">No quarterly financial series available.</div>'}
+              ${annualCard}
               ${qRows.length ? `<div style="margin-top:10px">${qTable}</div>` : ''}
             </div>
             <div style="display:flex;flex-direction:column;gap:12px">
-              <div><div class="td-subhead">Shareholding Trend</div>${hTable}</div>
-              <div><div class="td-subhead">Recent Exchange Filings (${filings.length})</div>${filings.slice(0, 3).length ? `<div class="bc-timeline">${filings.slice(0, 3).map(ev => {
+              ${callsBlock}
+              <div><div class="td-subhead">Shareholding Trend${ownDelta && hasNumeric(ownDelta.change) ? ` · FII ${BC.fmtSigned(ownDelta.change, 2, ' pp')} QoQ` : ''}</div>${hTable}</div>
+              ${dealsCard ? `<div><div class="td-subhead">Recent Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}
+              <div><div class="td-subhead">Recent Exchange Filings (${filings.length})</div>${filings.slice(0, 4).length ? `<div class="bc-timeline">${filings.slice(0, 4).map(ev => {
                 const url = safeUrl(ev.url);
                 return `<article class="bc-event"><div class="bc-event-date">${BC.esc(ev.date)}</div><div><div class="bc-event-title">${BC.esc(ev.summary || ev.title)}</div></div><div class="bc-event-actions">${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}</div></article>`;
               }).join('')}</div>` : '<div class="bc-note">No recent filings found.</div>'}</div>
             </div>
           </div>`;
 
+    const allSymSet = new Set([...snap.active.map(x => x.symbol), ...Object.keys(mc?.m || {}), ...masterBySym.keys()]);
+    const datalistOpts = [...allSymSet].slice(0, 3500).map(s => `<option value="${BC.esc(s)}">${BC.esc(companyNameFor(s, mc))}</option>`).join('');
+    const latestH = hRows[0];
+    const identityMeta = [
+      isin ? `ISIN ${BC.esc(isin)}` : '',
+      listingRow?.listingDate ? `Listed ${BC.esc(listingRow.listingDate)}` : '',
+      masterRow?.sub_industry && masterRow.sub_industry !== classification ? BC.esc(masterRow.sub_industry) : '',
+    ].filter(Boolean).join(' · ');
+
     return `<section class="bc-panel">
       <div class="rh-header">
-        <div class="rh-title">
+        <div class="rh-title" style="flex-wrap:wrap;gap:6px 10px">
           <h2>${BC.esc(sym)}</h2>
-          ${mRow?.[0] && mRow[0] !== classification ? `<span>${BC.esc(mRow[0])}</span>` : (!ind || ind !== classification ? `<span>${BC.esc(ind || 'NSE Cash Equity')}</span>` : '')}
+          ${displayName && displayName !== classification ? `<span>${BC.esc(displayName)}</span>` : (!ind || ind !== classification ? `<span>${BC.esc(ind || 'NSE Cash Equity')}</span>` : '')}
           <span class="bc-pill">${BC.esc(classification)}</span>
+          ${identityMeta ? `<span class="bc-panel-meta" style="width:100%">${identityMeta}</span>` : ''}
         </div>
         <div class="bc-controls">
-          <input class="bc-input" id="bcCompInput" value="${BC.esc(sym)}" placeholder="NSE symbol…" style="width:150px;text-transform:uppercase">
+          <input class="bc-input" id="bcCompInput" list="bcSymList" value="${BC.esc(sym)}" placeholder="Search symbol / company…" style="width:190px;text-transform:uppercase">
+          <datalist id="bcSymList">${datalistOpts}</datalist>
           <button type="button" class="bc-btn sm primary" id="bcCompGo">Load</button>
+          <button type="button" class="bc-btn sm" data-watch="${BC.esc(sym)}">${snap.watchlist.has(sym) ? '★ Saved' : '☆ Watch'}</button>
           <button type="button" class="bc-btn sm" data-open="${BC.esc(sym)}">Open Chart ↗</button>
         </div>
       </div>
 
       <div class="bc-kpis" style="margin-bottom:14px">
-        <div class="bc-kpi"><small>Market Cap</small><strong>${mRow && Number.isFinite(mRow[1]) ? '₹' + Math.round(mRow[1]).toLocaleString('en-IN') + ' cr' : '—'}</strong><span>Snapshot: ${BC.esc(mcDt || 'Unavailable')}</span></div>
+        <div class="bc-kpi"><small>Market Cap</small><strong>${mRow && Number.isFinite(mRow[1]) ? '₹' + Math.round(mRow[1]).toLocaleString('en-IN') + ' cr' : '—'}</strong><span>${mcDt ? 'Snapshot: ' + BC.esc(mcDt) : (baselineTriggered ? 'Loading baseline…' : 'Unavailable')}${mRow?.[9] ? ' · ' + BC.esc(String(mRow[9]).toUpperCase()) : ''}</span></div>
         <div class="bc-kpi"><small>Valuation (P/E · P/B)</small><strong>${mRow ? `${BC.fmt(mRow[2], 1)}× / ${BC.fmt(mRow[3], 2)}×` : '—'}</strong><span>Div yield ${mRow ? BC.fmt(mRow[4], 2) + '%' : '—'}</span></div>
         <div class="bc-kpi"><small>ROE / ROCE</small><strong>${mRow ? `${BC.fmt(mRow[5], 1)}% / ${BC.fmt(mRow[6], 1)}%` : '—'}</strong><span>D/E ${mRow ? BC.fmt(mRow[7], 2) + '×' : '—'}</span></div>
         <div class="bc-kpi"><small>Latest YoY (${BC.esc(lastQ?.[0] || '—')})</small><strong class="${BC.clsSign(salesYoy)}">${BC.fmtSigned(salesYoy, 1, '%')}</strong><span>PAT ${BC.fmtSigned(patYoy, 1, '%')} · OPM Δ ${BC.fmtSigned(opmChg, 1, ' pp')}</span></div>
+        <div class="bc-kpi"><small>Annual EPS (${annualEps ? 'FY' + BC.esc(annualEps.year) : '—'})</small><strong>${annualEps ? '₹' + BC.fmt(annualEps.eps, 2) : '—'}</strong><span class="${annualEps ? BC.clsSign(annualEps.growthPct) : ''}">${annualEps && Number.isFinite(Number(annualEps.growthPct)) ? BC.fmtSigned(annualEps.growthPct, 1, '% YoY') : 'No annual pair'}</span></div>
+        <div class="bc-kpi"><small>Ownership &amp; Pledge</small><strong>${latestH && Number.isFinite(latestH[2]) ? 'FII ' + BC.fmt(latestH[2], 1) + '%' : '—'}</strong><span>${ownDelta && hasNumeric(ownDelta.change) ? `FII Δ ${BC.fmtSigned(ownDelta.change, 2, ' pp')}` : (hasPledge ? `Pledge ${BC.fmt(pl[1], 1)}%` : 'XBRL history')}</span></div>
         <div class="bc-kpi"><small>Technical Strength</small><strong>${tech ? `RS ${tech.rs ?? '—'}` : '—'}</strong><span>${tech ? `₹${BC.fmt(tech.close, 2)} · ${BC.fmtSigned(tech.near, 1, '%')} 52W · ${BC.esc(sm?.bias || '—')}` : 'Not in loaded price tape'}</span></div>
       </div>
 
       <div class="bc-tabs" style="margin-bottom:14px" role="tablist">
         <button type="button" class="${ddSubTab === 'overview' ? 'active' : ''}" data-ddsub="overview">Overview</button>
         <button type="button" class="${ddSubTab === 'note' ? 'active' : ''}" data-ddsub="note">Plain-Language Note &amp; SWOT</button>
-        <button type="button" class="${ddSubTab === 'financials' ? 'active' : ''}" data-ddsub="financials">Quarterly Results (${qRows.length})</button>
-        <button type="button" class="${ddSubTab === 'ownership' ? 'active' : ''}" data-ddsub="ownership">Ownership &amp; Peers</button>
-        <button type="button" class="${ddSubTab === 'filings' ? 'active' : ''}" data-ddsub="filings">Filings (${filings.length})</button>
+        <button type="button" class="${ddSubTab === 'financials' ? 'active' : ''}" data-ddsub="financials">Quarterly &amp; Annual (${qRows.length})</button>
+        <button type="button" class="${ddSubTab === 'ownership' ? 'active' : ''}" data-ddsub="ownership">Ownership, Deals &amp; Peers (${peers.length})</button>
+        <button type="button" class="${ddSubTab === 'filings' ? 'active' : ''}" data-ddsub="filings">Filings &amp; Concalls (${filings.length + symCalls.length})</button>
       </div>
 
       ${subBody}
@@ -458,35 +736,83 @@
     </section>`;
   }
 
+  function renderInlineMd(target, text) {
+    const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+    let last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) target.append(document.createTextNode(text.slice(last, m.index)));
+      const tok = m[0];
+      if (tok.startsWith('**')) { const b = document.createElement('strong'); b.textContent = tok.slice(2, -2); target.append(b); }
+      else if (tok.startsWith('`')) { const c = document.createElement('code'); c.textContent = tok.slice(1, -1); target.append(c); }
+      else { const em = document.createElement('em'); em.textContent = tok.slice(1, -1); target.append(em); }
+      last = re.lastIndex;
+    }
+    if (last < text.length) target.append(document.createTextNode(text.slice(last)));
+  }
+
+  function renderMdBox(md) {
+    const box = document.createElement('div');
+    box.className = 'bc-md-summary';
+    let listEl = null;
+    for (const rawLine of String(md || '').replace(/\r\n/g, '\n').split('\n')) {
+      const line = rawLine.trim();
+      if (!line) { listEl = null; continue; }
+      if (/^[-*_]{3,}$/.test(line)) { listEl = null; box.append(document.createElement('hr')); continue; }
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) { listEl = null; const el = document.createElement('h' + Math.min(5, h[1].length + 2)); renderInlineMd(el, h[2]); box.append(el); continue; }
+      const ul = line.match(/^[-*•]\s+(.*)$/);
+      const ol = !ul && line.match(/^\d+\.\s+(.*)$/);
+      if (ul || ol) {
+        const tag = ul ? 'ul' : 'ol';
+        if (!listEl || listEl.tagName.toLowerCase() !== tag) { listEl = document.createElement(tag); box.append(listEl); }
+        const li = document.createElement('li'); renderInlineMd(li, (ul || ol)[1]); listEl.append(li); continue;
+      }
+      listEl = null; const p = document.createElement('p'); renderInlineMd(p, line); box.append(p);
+    }
+    return box;
+  }
+
   function render(host) {
     ensureConcalls(host);
+    ensureEnrichmentDatasets(host);
     const snap = BC.snapshot();
+    const mc = BC.getMcSnapshot();
     const { events, tags } = loadEvents();
     const companiesCount = new Set(events.map(e => e.symbol)).size;
     const orderWins = events.filter(e => e.tags.includes('order_win')).length;
     const capex = events.filter(e => e.tags.includes('capacity_expansion')).length;
     const callCount = events.filter(e => e.tags.includes('earnings_call')).length;
+    const indexedCalls = concalls?.companies ? Object.values(concalls.companies).reduce((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0) : 0;
+    const summaryCount = Number.isFinite(concalls?.summary_count) ? concalls.summary_count : 0;
+    const mcCount = Object.keys(mc?.m || {}).length;
+    const pledgeCount = Object.values(mc?.pledge || {}).filter(v => Array.isArray(v) && Number(v[1]) > 0).length;
 
-    const body = tab === 'company' ? renderDeepDive(events, snap) : tab === 'timeline' ? renderTimeline(events, tags, snap) : tab === 'concalls' ? renderConcalls(events) : renderNotes(snap);
+    const body =
+      tab === 'company' ? renderDeepDive(events, snap, mc)
+      : tab === 'signals' ? renderSignalsAndOwnership(mc, snap)
+      : tab === 'timeline' ? renderTimeline(events, tags, snap, mc)
+      : tab === 'concalls' ? renderConcalls(events, snap, mc)
+      : renderNotes(snap, mc, events);
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">Corporate Intelligence</div>
           <h1>Research &amp; Filings Hub</h1>
-          <p class="bc-sub">Consolidated company fundamentals, quarterly trends, peer comparisons, ${events.length.toLocaleString('en-IN')} exchange announcements across ${companiesCount.toLocaleString('en-IN')} companies, concalls, and notes.</p>
+          <p class="bc-sub">Consolidated company fundamentals (${mcCount.toLocaleString('en-IN')} ratios), annual EPS (${annualEpsBySym.size.toLocaleString('en-IN')}), shareholding &amp; pledge, ${dealsAll.length.toLocaleString('en-IN')} bulk/block deals, ${events.length.toLocaleString('en-IN')} exchange announcements across ${companiesCount.toLocaleString('en-IN')} companies, and ${summaryCount.toLocaleString('en-IN')} readable AI concall summaries.</p>
         </div>
       </div>
 
       <div class="bc-kpis">
-        <div class="bc-kpi"><small>Companies Covered</small><strong>${companiesCount.toLocaleString('en-IN')}</strong><span>${events.length.toLocaleString('en-IN')} total events</span></div>
-        <div class="bc-kpi"><small>Order Wins</small><strong class="bc-pos">${orderWins.toLocaleString('en-IN')}</strong><span>New contracts &amp; LOAs</span></div>
-        <div class="bc-kpi"><small>Capacity Expansions</small><strong class="bc-pos">${capex.toLocaleString('en-IN')}</strong><span>Greenfield &amp; capex updates</span></div>
-        <div class="bc-kpi"><small>Earnings Calls</small><strong style="color:var(--bc-info)">${callCount.toLocaleString('en-IN')}</strong><span>Transcripts &amp; updates</span></div>
+        <div class="bc-kpi"><small>Announcements &amp; Universe</small><strong>${events.length.toLocaleString('en-IN')}</strong><span>${companiesCount.toLocaleString('en-IN')} filing cos${masterCount ? ` · ${masterCount.toLocaleString('en-IN')} master` : ''}</span></div>
+        <div class="bc-kpi"><small>Concalls &amp; AI Summaries</small><strong style="color:var(--bc-info)">${summaryCount.toLocaleString('en-IN')}</strong><span>${indexedCalls.toLocaleString('en-IN')} indexed · ${callCount.toLocaleString('en-IN')} call notices</span></div>
+        <div class="bc-kpi"><small>Deals &amp; Pledge Watch</small><strong>${dealsAll.length.toLocaleString('en-IN')}</strong><span>NSE bulk/block · ${pledgeCount.toLocaleString('en-IN')} pledged cos</span></div>
+        <div class="bc-kpi"><small>Catalysts &amp; Annual EPS</small><strong class="bc-pos">${orderWins.toLocaleString('en-IN')} / ${capex.toLocaleString('en-IN')}</strong><span>Orders / Capex · ${annualEpsBySym.size.toLocaleString('en-IN')} EPS pairs</span></div>
       </div>
 
       <div class="bc-tabs">
         <button class="${tab === 'company' ? 'active' : ''}" data-rtab="company">Company Deep Dive</button>
+        <button class="${tab === 'signals' ? 'active' : ''}" data-rtab="signals">Ownership, Deals &amp; EPS</button>
         <button class="${tab === 'timeline' ? 'active' : ''}" data-rtab="timeline">Announcements Timeline</button>
         <button class="${tab === 'concalls' ? 'active' : ''}" data-rtab="concalls">Earnings &amp; Concalls</button>
         <button class="${tab === 'notes' ? 'active' : ''}" data-rtab="notes">My Notes &amp; Watchlist</button>
@@ -495,16 +821,19 @@
       ${body}
     </div>`;
 
-    host.querySelectorAll('[data-rtab]').forEach(b => b.onclick = () => { tab = b.dataset.rtab; render(host); });
+    host.querySelectorAll('[data-rtab]').forEach(b => b.onclick = () => { tab = b.dataset.rtab; state.limit = 60; render(host); });
     host.querySelectorAll('[data-ddsub]').forEach(b => b.onclick = () => { ddSubTab = b.dataset.ddsub; render(host); });
+    host.querySelectorAll('[data-sigsub]').forEach(b => b.onclick = () => { sigSubTab = b.dataset.sigsub; state.limit = 60; render(host); });
     host.querySelectorAll('[data-htag]').forEach(b => b.onclick = () => { state.tag = b.dataset.htag; state.limit = 60; render(host); });
+    host.querySelectorAll('[data-dfilt]').forEach(b => b.onclick = () => { state.dealFilter = b.dataset.dfilt; state.limit = 60; render(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open, { keepCtx: true, forceChart: true, targetRoute: 'scan' }));
-    host.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => { state.company = b.dataset.comp; render(host); });
+    host.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => { state.company = b.dataset.comp; tab = 'company'; ddSubTab = 'overview'; render(host); });
     const goC = host.querySelector('#bcCompGo'), inpC = host.querySelector('#bcCompInput');
     if (goC && inpC) {
       const load = () => { const v = inpC.value.trim().toUpperCase(); if (v) { state.company = v; render(host); } };
       goC.onclick = load;
       inpC.onkeydown = e => { if (e.key === 'Enter') load(); };
+      inpC.onchange = () => { const v = inpC.value.trim().toUpperCase(); if (v && (snap.metricsMap?.has(v) || masterBySym.has(v) || mc?.m?.[v])) load(); };
     }
     host.querySelectorAll('[data-watch]').forEach(b => b.onclick = () => {
       const sym = b.dataset.watch;
@@ -513,40 +842,6 @@
       BC.toast(next ? sym + ' starred' : sym + ' unstarred');
       render(host);
     });
-    function renderInlineMd(target, text) {
-      const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
-      let last = 0, m;
-      while ((m = re.exec(text)) !== null) {
-        if (m.index > last) target.append(document.createTextNode(text.slice(last, m.index)));
-        const tok = m[0];
-        if (tok.startsWith('**')) { const b = document.createElement('strong'); b.textContent = tok.slice(2, -2); target.append(b); }
-        else if (tok.startsWith('`')) { const c = document.createElement('code'); c.textContent = tok.slice(1, -1); target.append(c); }
-        else { const em = document.createElement('em'); em.textContent = tok.slice(1, -1); target.append(em); }
-        last = re.lastIndex;
-      }
-      if (last < text.length) target.append(document.createTextNode(text.slice(last)));
-    }
-    function renderMdBox(md) {
-      const box = document.createElement('div');
-      box.className = 'bc-md-summary';
-      let listEl = null;
-      for (const rawLine of String(md || '').replace(/\r\n/g, '\n').split('\n')) {
-        const line = rawLine.trim();
-        if (!line) { listEl = null; continue; }
-        if (/^[-*_]{3,}$/.test(line)) { listEl = null; box.append(document.createElement('hr')); continue; }
-        const h = line.match(/^(#{1,4})\s+(.*)$/);
-        if (h) { listEl = null; const el = document.createElement('h' + Math.min(5, h[1].length + 2)); renderInlineMd(el, h[2]); box.append(el); continue; }
-        const ul = line.match(/^[-*•]\s+(.*)$/);
-        const ol = !ul && line.match(/^\d+\.\s+(.*)$/);
-        if (ul || ol) {
-          const tag = ul ? 'ul' : 'ol';
-          if (!listEl || listEl.tagName.toLowerCase() !== tag) { listEl = document.createElement(tag); box.append(listEl); }
-          const li = document.createElement('li'); renderInlineMd(li, (ul || ol)[1]); listEl.append(li); continue;
-        }
-        listEl = null; const p = document.createElement('p'); renderInlineMd(p, line); box.append(p);
-      }
-      return box;
-    }
     host.querySelectorAll('[data-read-summary]').forEach(b => b.onclick = async () => {
       const raw = safeGithubRawSummaryUrl(b.dataset.readSummary || '');
       const row = b.closest('tr');
@@ -561,7 +856,7 @@
       const readerRow = document.createElement('tr');
       readerRow.className = 'bc-summary-row';
       const td = document.createElement('td');
-      td.colSpan = 5;
+      td.colSpan = Number(b.dataset.readCols) || 5;
       const box = document.createElement('div');
       box.className = 'bc-md-summary';
       box.textContent = 'Loading published summary…';
@@ -589,6 +884,7 @@
     if (sr) sr.oninput = () => { state.search = sr.value; state.limit = 60; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#bcHubSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
     const dy = host.querySelector('#bcHubDays'); if (dy) dy.onchange = () => { state.days = +dy.value; render(host); };
     const wt = host.querySelector('#bcHubWatch'); if (wt) wt.onclick = () => { state.watchOnly = !state.watchOnly; render(host); };
+    const smOnly = host.querySelector('#bcHubSummaryOnly'); if (smOnly) smOnly.onclick = () => { state.summaryOnly = !state.summaryOnly; state.limit = 60; render(host); };
     const more = host.querySelector('#bcHubMore'); if (more) more.onclick = () => { state.limit += 60; render(host); };
     const mdBtn = host.querySelector('#bcNotesMd');
     if (mdBtn) mdBtn.onclick = () => {
