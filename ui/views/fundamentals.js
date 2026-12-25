@@ -94,7 +94,7 @@
     const research = State.getResearchForSymbol(sym);
     const commitments = State.getCommitments(sym);
     const brsrState = { data:null, status:'idle', year:'', section:'P6', query:'' };
-    const paintCurrent = () => paintSection(host.querySelector('#fnBody'), b, research, commitments, brsrState);
+    const paintCurrent = () => paintSection(host.querySelector('#fnBody'), b, State.getResearchForSymbol(sym), commitments, brsrState);
     const loadBRSR = async () => {
       if (brsrState.status !== 'idle') return;
       brsrState.status = 'loading';
