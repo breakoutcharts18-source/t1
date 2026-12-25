@@ -43,7 +43,7 @@ async function sync(manual=false){
 }
 button.onclick=()=>sync(true);$('scanBtn').hidden=true;
 const dataDialogHandler=$('dataBtn').onclick;$('dataBtn').onclick=()=>{dataDialogHandler();if(mode==='actual'&&remoteSnapshot)$('dataDetails').textContent=sourceDetail(remoteSnapshot)+' · Provenance: '+(remoteSnapshot.provenance.official_refresh?'Official NSE archive URL: '+(remoteSnapshot.provenance.official_url||'not recorded'):'No successful official NSE archive download for this refresh.')+' · '+remoteSnapshot.provenance.symbols_with_274_sessions+' symbols have at least 274 sessions · Server radar; charts downloaded individually. Existing local price history remains separate.';};
-const backupHandler=$('backupData').onclick;$('backupData').onclick=()=>{if(remoteSnapshot&&!confirm('Export the separate locally imported history, not the server dataset?'))return;backupHandler();};
+const backupHandler=$('backupData').onclick;$('backupData').onclick=async()=>{if(remoteSnapshot&&!confirm('Export the separate locally imported history, not the server dataset?'))return;if(!Object.keys(actual).length&&db)await loadDB();backupHandler();};
 const clearHandler=$('clearActual').onclick;$('clearActual').onclick=()=>{if(remoteSnapshot){notice('Local history is protected while using server prices.');return;}clearHandler();};
 const auto=()=>{if(!storageReady||document.hidden||busy||document.querySelector('dialog[open]'))return;if(Date.now()-lastAttempt>=30*60*1000)sync(false)};
 let attempts=0;const start=()=>{if(!storageReady&&attempts++<30){setTimeout(start,500);return;}const j=stored();if(j&&(!localLatest()||j.latest>=localLatest()))activate(j);else if(localLatest())status((metadata.source||'Local import')+' · '+localLatest());auto();};setTimeout(start,0);
