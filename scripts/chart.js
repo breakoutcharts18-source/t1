@@ -2,16 +2,16 @@
 const ChartDesk=(()=>{
   'use strict';
   const canvas=$('chart'),wrap=$('chartwrap'),tools=document.querySelector('.charttools');
-  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,shade:true,bb:false,kc:false,vwap:false,osc:'off',smc:{ob:false,fvg:false,swings:false,bos:false,choch:false,liq:false}};
+  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,events:true,shade:true,bb:false,kc:false,vwap:false,osc:'off',smc:{ob:false,fvg:false,swings:false,bos:false,choch:false,liq:false}};
   let cfg={...defaults,smc:{...defaults.smc}},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,bars=[],lastId='',count=innerWidth<=760?58:126;
-  let dragState,pinch,planning=null;
+  let dragState,pinch,planning=null,eventStore=null,eventLoading=false;
   const touches=new Map(),cache=new WeakMap();
   try{
     const v=JSON.parse(localStorage.getItem(prefs)||'{}');
     if(['D','W','M'].includes(v.tf)&&Array.isArray(v.lens)&&v.lens.length===3){
       const smc={...defaults.smc,...(v.smc||{})};
       if(v.smc&&v.smc.bos===true&&v.smc.choch===undefined)smc.choch=true;
-      cfg={...cfg,...v,osc:['off','rsi','macd','adx','mfi'].includes(v.osc)?v.osc:'off',smc};
+      cfg={...cfg,...v,events:v.events!==false,osc:['off','rsi','macd','adx','mfi'].includes(v.osc)?v.osc:'off',smc};
     }
     saved=JSON.parse(localStorage.getItem(prefs+'-lines')||'{}');
   }catch{}
@@ -24,6 +24,7 @@ const ChartDesk=(()=>{
     ${btn('xPivot','Base','Show the 20-session price range and pivot')}
     ${btn('xRS','RS line','Compare against the reference series')}
     ${btn('xMarks','Fills','Show journal trades')}
+    ${btn('xEvents','Events','Show earnings, order wins, deals & red-flag pins on candles')}
     <span class="spacer"></span>
     ${btn('xDraw','Draw ⌄','Drawing tools')}
     ${btn('xReset','Reset','Return to the latest bar')}
@@ -38,6 +39,41 @@ const ChartDesk=(()=>{
   const clamp=(v,a,b)=>Math.min(Math.max(v,a),b);
   const factor=()=>cfg.tf==='W'?5:cfg.tf==='M'?21:1;
   const id=()=>mode+':'+selected;
+  function ensureEvents(){
+    if(eventStore||eventLoading||mode!=='actual')return;
+    eventLoading=true;
+    const load=window.BCChartEvents?.promise || (async()=>{
+      const [evR,dlR,ccR]=await Promise.allSettled([
+        fetch('./data/live-events.json',{cache:'no-cache',credentials:'omit'}).then(r=>r.ok?r.json():null),
+        fetch('./data/live-deals.json',{cache:'no-cache',credentials:'omit'}).then(r=>r.ok?r.json():null),
+        fetch('./data/concall-index.json',{cache:'no-cache',credentials:'omit'}).then(r=>r.ok?r.json():null),
+      ]);
+      const bySym=new Map();
+      const push=(s,item)=>{if(!s||!item?.date)return;const k=String(s).toUpperCase();if(!bySym.has(k))bySym.set(k,[]);bySym.get(k).push(item);};
+      const evData=evR.status==='fulfilled'?evR.value:null;
+      for(const ev of (evData?.events||[])){
+        const tags=Array.isArray(ev?.tags)?ev.tags:[];
+        const risk=window.BCRedFlags?.isRiskFiling?.(ev);
+        const kind=risk?'R':tags.includes('earnings_call')||tags.includes('financial_results')?'E':tags.includes('order_win')||tags.includes('capacity_expansion')||tags.includes('acquisition')?'O':'';
+        if(!kind)continue;
+        push(ev.symbol,{date:String(ev.date||'').slice(0,10),kind,label:kind==='R'?'Risk filing':kind==='E'?'Earnings / Call':'Catalyst',text:String(ev.summary||ev.title||'').slice(0,95)});
+      }
+      const ccData=ccR.status==='fulfilled'?ccR.value:null;
+      for(const [s,calls] of Object.entries(ccData?.companies||{})){
+        for(const c of (Array.isArray(calls)?calls:[])){
+          push(s,{date:String(c.date||'').slice(0,10),kind:'E',label:'Concall '+(c.period||''),text:c.note_url?'Published summary indexed':'Official transcript indexed'});
+        }
+      }
+      const dlData=dlR.status==='fulfilled'?dlR.value:null;
+      for(const d of (dlData?.rows||[])){
+        const side=String(d.side||'').toLowerCase()==='buy'?'B':'S';
+        push(d.symbol,{date:String(d.date||'').slice(0,10),kind:side,label:(d.dealType||'DEAL')+' '+(side==='B'?'Buy':'Sell'),text:`${d.investor||'Client'} · ₹${Number(d.valueCr||0).toFixed(1)} cr`});
+      }
+      return bySym;
+    })();
+    window.BCChartEvents={promise:load};
+    Promise.resolve(load).then(map=>{eventStore=map||new Map();draw();}).catch(()=>{eventStore=new Map();}).finally(()=>{eventLoading=false;});
+  }
   function hint(s){
     $('xHint').textContent=s||(innerWidth<=760?'Pinch to zoom · Drag to pan':'Scroll to zoom  ·  Drag to pan  ·  Double-click to reset');
   }
@@ -50,7 +86,7 @@ const ChartDesk=(()=>{
     const extraStudies=!!(cfg.bb||cfg.kc||cfg.vwap||(cfg.osc&&cfg.osc!=='off'));
     for(const el of tools.querySelectorAll('button')){
       const on=el.dataset.tf?el.dataset.tf===cfg.tf:el.dataset.range?+el.dataset.range===period:
-        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xSMC:anySmc,xStudies:extraStudies,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
+        ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xEvents:cfg.events,xSMC:anySmc,xStudies:extraStudies,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
       if(on!==undefined){el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on))}
     }
     $('xFocus').textContent=document.body.classList.contains('focusChart')?'Exit ⛶':'⛶';
@@ -142,6 +178,7 @@ const ChartDesk=(()=>{
   $('xPivot').onclick=()=>{showPivot=!showPivot;paintControls();draw()};
   $('xRS').onclick=()=>{cfg.rs=!cfg.rs;persist();paintControls();draw()};
   $('xMarks').onclick=()=>{cfg.marks=!cfg.marks;persist();paintControls();draw()};
+  $('xEvents').onclick=()=>{cfg.events=!cfg.events;if(cfg.events)ensureEvents();persist();paintControls();draw()};
   $('xSMC').onclick=smcMenu;
   $('xDraw').onclick=drawings;$('xStudies').onclick=studies;
   $('xFocus').onclick=focus;$('xReset').onclick=reset;
@@ -375,6 +412,40 @@ const ChartDesk=(()=>{
       ctx.beginPath();ctx.arc(x(i),py,8,0,Math.PI*2);ctx.fillStyle=buy?up:down;ctx.fill();
       label(buy?'B':'S',x(i),py,'white','center',9,700);
     }
+    const barEvents=new Map();
+    if(cfg.events&&mode==='actual'){
+      if(!eventStore)ensureEvents();
+      else{
+        const symEvs=eventStore.get(String(selected||'').toUpperCase())||[];
+        for(const ev of symEvs){
+          if(!ev.date||ev.date<bars[0][0])continue;
+          const k=lookup(ev.date);if(k<start||k>=end)continue;
+          if(!barEvents.has(k))barEvents.set(k,[]);
+          barEvents.get(k).push(ev);
+        }
+        const pinCol={R:dark?'#ef6461':'#dc2626',E:dark?'#60a5fa':'#2563eb',O:dark?'#38d388':'#059669',B:dark?'#2dd4bf':'#0d9488',S:dark?'#f59042':'#c2410c'};
+        const prio={R:0,E:1,O:2,B:3,S:4};
+        for(const [i,list] of barEvents){
+          const sorted=[...list].sort((p,q)=>(prio[p.kind]??9)-(prio[q.kind]??9));
+          const topEv=sorted[0];
+          const isLow=topEv.kind==='B'||topEv.kind==='O';
+          const py=clamp(y(bars[i][isLow?3:2])+(isLow?24:-24),top+10,bottom-10);
+          const col=pinCol[topEv.kind]||note;
+          ctx.beginPath();
+          if(topEv.kind==='R'){
+            ctx.moveTo(x(i),py-7);ctx.lineTo(x(i)+7,py+6);ctx.lineTo(x(i)-7,py+6);ctx.closePath();
+          }else if(topEv.kind==='B'||topEv.kind==='S'){
+            ctx.moveTo(x(i),py-7);ctx.lineTo(x(i)+7,py);ctx.lineTo(x(i),py+7);ctx.lineTo(x(i)-7,py);ctx.closePath();
+          }else{
+            ctx.arc(x(i),py,6.5,0,Math.PI*2);
+          }
+          ctx.fillStyle=col;ctx.fill();
+          ctx.lineWidth=1;ctx.strokeStyle=bg;ctx.stroke();
+          label(topEv.kind,x(i),py+(topEv.kind==='R'?2:0),'#fff','center',8.2,700);
+          if(list.length>1)label('+'+(list.length-1),x(i)+10,py-5,col,'left',7.5,700);
+        }
+      }
+    }
     if(cfg.smc&&Object.values(cfg.smc).some(Boolean)&&typeof SmartMoney!=='undefined'&&bars.length>=35){
       const sm=SmartMoney.analyze(bars);
       if(!sm.error){
@@ -517,7 +588,12 @@ const ChartDesk=(()=>{
     if(cfg.kc&&ind?.sqz)extraLegend.push(`<span style="color:${palette[1]}">SQZ <b>${ind.sqz.on[at]?'ON':'OFF'}</b></span>`);
     $('xAverages').innerHTML=item.lines.map((arr,j)=>`<span style="color:${palette[j]}">${cfg.ma} ${cfg.lens[j]} <b>${prices(arr[at])}</b></span>`).concat(extraLegend).join('');
     const mark=fills.get(at);
-    $('xBadge').textContent=cfg.marks?(mode==='demo'?'Fills · real data only':mark?'Bought '+mark.buy+' · sold '+mark.sell:fills.size?fills.size+' bars with fills':'No visible fills'):'';
+    const evList=barEvents.get(at);
+    const evNote=evList?.length?`${evList[0].label}: ${evList[0].text}${evList.length>1?' (+'+(evList.length-1)+' more)':''}`:(barEvents.size?barEvents.size+' bars with events':'');
+    const fillNote=cfg.marks?(mode==='demo'?'Fills · real data only':mark?'Bought '+mark.buy+' · sold '+mark.sell:fills.size?fills.size+' bars with fills':'No visible fills'):'';
+    $('xBadge').textContent=[fillNote,cfg.events&&mode==='actual'?evNote:''].filter(Boolean).join(' · ');
+    if(evList?.length)$('xBadge').title=evList.map(e=>`${e.date} · ${e.label}: ${e.text}`).join('\n');
+    else $('xBadge').title='';
     $('xRange').textContent=axisDate(visible[0][0])+' — '+axisDate(lastBar[0])+'  ·  '+n+' bars';
     canvas.setAttribute('aria-label',selected+' '+cfg.tf+' · '+b[0]+' · close '+prices(b[4]));
   }

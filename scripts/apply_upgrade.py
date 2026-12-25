@@ -20,6 +20,7 @@ ASSETS_JS = [
     'compare_desk.js',
     'portfolio_desk.js',
     'flows_desk.js',
+    'red_flags.js',
     'research_hub.js',
     'alerts_briefing.js',
     'alpha_view.js',

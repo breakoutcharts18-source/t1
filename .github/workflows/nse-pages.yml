@@ -584,6 +584,8 @@ jobs:
           tag = f'<script defer src="./fii_flows.js?v={version}"></script></body></html>'
           p.write_text(html.replace("</body></html>", tag))
           PY
+      - name: Build compact search index over filings, concalls, deals & companies
+        run: python3 scripts/build_search_index.py _site
       - name: Publish production data-quality manifest
         run: python3 scripts/production_data_audit.py _site
       - name: Publish one consolidated terminal at the root
@@ -599,6 +601,11 @@ jobs:
             exit 1
           fi
           python3 scripts/audit_production_html.py _site/index.html
+      - name: Playwright E2E smoke gate (0 errors, 0 4xx/5xx, live hydration)
+        run: |
+          python3 -m pip install --quiet playwright
+          python3 -m playwright install chromium
+          python3 scripts/e2e_smoke.py _site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

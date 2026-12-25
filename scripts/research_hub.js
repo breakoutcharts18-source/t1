@@ -20,6 +20,9 @@
   let dealsBySym = new Map();
   let dealsMeta = null;
   let dealsFetched = false;
+  let searchIndex = null;
+  let searchIndexFetched = false;
+  let globalQuery = '';
   let cachedEvents = null;
   let cachedTags = null;
   let baselineTriggered = false;
@@ -80,8 +83,7 @@
   const refreshHubFromLiveData = () => {
     cachedEvents = null;
     cachedTags = null;
-    concalls = null;
-    concallFetched = false;
+    if (!concalls) concallFetched = false;
     rerenderIfActive();
   };
   window.addEventListener('bc-live-data', refreshHubFromLiveData);
@@ -101,6 +103,20 @@
       concalls = data;
       rerenderIfActive(host);
     } catch { concallFetched = false; }
+  }
+
+  async function ensureSearchIndex(host) {
+    if (searchIndexFetched) return;
+    searchIndexFetched = true;
+    try {
+      const r = await fetch('./data/search-index.json', { cache: 'no-store' });
+      if (!r.ok) { searchIndexFetched = false; return; }
+      const data = await r.json();
+      if (data?.schema === 't1-search-index-v1' && Array.isArray(data.items)) {
+        searchIndex = data;
+        if (globalQuery.trim()) rerenderIfActive(host);
+      } else searchIndexFetched = false;
+    } catch { searchIndexFetched = false; }
   }
 
   async function ensureEnrichmentDatasets(host) {
@@ -352,7 +368,7 @@
     </section>`;
   }
 
-  function renderSignalsAndOwnership(mc, snap) {
+  function renderSignalsAndOwnership(mc, snap, events = []) {
     const ownMap = BC.getOwnershipDeltaMap?.() || new Map();
     const ownRows = [...ownMap.entries()].map(([sym, d]) => ({ symbol: sym, name: companyNameFor(sym, mc), ...d }));
     const fiiUp = ownRows.filter(r => hasNumeric(r.change) && r.change > 0).sort((a, b) => b.change - a.change).slice(0, 20);
@@ -433,6 +449,22 @@
           </tr>`).join('')}</tbody>
         </table></div>` : '<div class="bc-empty">No pledge records loaded yet.</div>'}
       </section>`;
+    } else if (sigSubTab === 'risk') {
+      const riskRows = window.BCRedFlags?.scanAll ? window.BCRedFlags.scanAll({ mc, events, dealsBySym, metricsMap: snap.metricsMap || new Map() }) : [];
+      inner = `<section class="bc-panel">
+        <div class="bc-panel-head"><h3>Market-Wide Red-Flag Watch</h3><span class="bc-panel-meta">${riskRows.length.toLocaleString('en-IN')} flagged companies (sorted by severity)</span></div>
+        ${riskRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Symbol</th><th>Risk</th><th class="num">Score</th><th>Triggered Signals</th><th class="num">Action</th></tr></thead>
+          <tbody>${riskRows.slice(0, 80).map(r => `<tr>
+            <td><button type="button" class="bc-link-sym" data-comp="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button><div class="muted" style="font-size:10.5px">${BC.esc(companyNameFor(r.symbol, mc))}</div></td>
+            <td><span class="bc-pill ${r.level === 'CRITICAL' || r.level === 'ELEVATED' ? 'neg' : 'warn'}">${BC.esc(r.level)}</span></td>
+            <td class="num"><strong>${r.score}</strong></td>
+            <td style="font-size:11.2px">${r.flags.slice(0, 3).map(f => `<span class="bc-pill ${f.severity === 'CRITICAL' ? 'neg' : f.severity === 'HIGH' ? 'warn' : ''}" style="margin:1px 3px 1px 0">${BC.esc(f.label)}</span>`).join('')}${r.flags.length > 3 ? ` <span class="muted">+${r.flags.length - 3}</span>` : ''}</td>
+            <td class="num"><button type="button" class="bc-btn sm" data-comp="${BC.esc(r.symbol)}">Inspect</button></td>
+          </tr>`).join('')}</tbody>
+        </table></div>` : '<div class="bc-empty">No red flags triggered in loaded datasets.</div>'}
+        <p class="bc-panel-meta" style="margin:8px 0 0">Deterministic checks over pledge %, stake drops, D/E, P/E, YoY PAT/Sales/OPM, disclosed risk filings, large bulk/block sells, and unresolved corporate actions. Always verify against original filings.</p>
+      </section>`;
     } else {
       inner = `<section class="bc-panel">
         <div class="bc-panel-head"><h3>Annual EPS Growth Leaders (CC BY 4.0 Archive)</h3><span class="bc-panel-meta">${epsRows.length.toLocaleString('en-IN')} companies with YoY EPS pair${annualEpsMeta?.asOfDate ? ` · as of ${BC.esc(annualEpsMeta.asOfDate)}` : ''}</span></div>
@@ -461,6 +493,7 @@
         <button type="button" class="${sigSubTab === 'deals' ? 'active' : ''}" data-sigsub="deals">Bulk &amp; Block Deals (${dealsAll.length.toLocaleString('en-IN')})</button>
         <button type="button" class="${sigSubTab === 'pledge' ? 'active' : ''}" data-sigsub="pledge">Promoter Pledge (${pledgeRows.length.toLocaleString('en-IN')})</button>
         <button type="button" class="${sigSubTab === 'eps' ? 'active' : ''}" data-sigsub="eps">Annual EPS Leaders (${epsRows.length.toLocaleString('en-IN')})</button>
+        <button type="button" class="${sigSubTab === 'risk' ? 'active' : ''}" data-sigsub="risk">Risk Watch</button>
       </div>
       ${inner}
     </div>`;
@@ -714,6 +747,20 @@
         </div>
       </div>
 
+      ${(() => {
+        if (!window.BCRedFlags?.analyze) return '';
+        const rf = window.BCRedFlags.analyze(sym, { mc, tech, events: filings, deals: symDeals });
+        const cls = rf.level === 'CLEAN' ? 'clean' : rf.level === 'WATCH' ? 'watch' : '';
+        const pillCls = rf.level === 'CLEAN' ? 'pos' : rf.level === 'WATCH' ? 'warn' : 'neg';
+        if (!rf.flags.length) {
+          return `<div class="bc-rf-banner clean"><summary style="list-style:none"><span class="bc-pill pos">CLEAN</span><span>No automated red flags triggered from loaded filings, pledge, leverage, ownership, or YoY earnings.</span></summary></div>`;
+        }
+        return `<details class="bc-rf-banner ${cls}" ${rf.level === 'CRITICAL' ? 'open' : ''}>
+          <summary><span class="bc-pill ${pillCls}">${BC.esc(rf.level)}</span><span>${rf.flags.length} red flag${rf.flags.length === 1 ? '' : 's'} detected (risk score ${rf.score}/100)</span><span class="muted" style="margin-left:auto;font-size:11px;font-weight:500">${rf.flags.slice(0, 2).map(f => BC.esc(f.label)).join(' · ')}</span></summary>
+          <ul class="bc-rf-list">${rf.flags.map(f => `<li><span class="bc-pill ${f.severity === 'CRITICAL' ? 'neg' : f.severity === 'HIGH' ? 'warn' : ''}">${BC.esc(f.severity)}</span><span><strong>${BC.esc(f.label)}</strong> — ${BC.esc(f.detail)}${f.url ? ` <a href="${BC.esc(f.url)}" target="_blank" rel="noopener noreferrer">Filing ↗</a>` : ''}</span></li>`).join('')}</ul>
+        </details>`;
+      })()}
+
       <div class="bc-kpis" style="margin-bottom:14px">
         <div class="bc-kpi"><small>Market Cap</small><strong>${mRow && Number.isFinite(mRow[1]) ? '₹' + Math.round(mRow[1]).toLocaleString('en-IN') + ' cr' : '—'}</strong><span>${mcDt ? 'Snapshot: ' + BC.esc(mcDt) : (baselineTriggered ? 'Loading baseline…' : 'Unavailable')}${mRow?.[9] ? ' · ' + BC.esc(String(mRow[9]).toUpperCase()) : ''}</span></div>
         <div class="bc-kpi"><small>Valuation (P/E · P/B)</small><strong>${mRow ? `${BC.fmt(mRow[2], 1)}× / ${BC.fmt(mRow[3], 2)}×` : '—'}</strong><span>Div yield ${mRow ? BC.fmt(mRow[4], 2) + '%' : '—'}</span></div>
@@ -780,8 +827,69 @@
     return box;
   }
 
+  function renderGlobalSearch(events, mc) {
+    const rawQ = globalQuery.trim();
+    if (!rawQ) return '';
+    const terms = rawQ.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = [];
+    const pool = searchIndex?.items;
+    if (Array.isArray(pool) && pool.length) {
+      for (const it of pool) {
+        if (matches.length >= 40) break;
+        const hay = (
+          (it.s || '') + ' ' + (it.n || '') + ' ' + (it.sec || '') + ' ' + (it.grp || '') + ' ' +
+          (it.sub || '') + ' ' + (it.isin || '') + ' ' + (it.x || '') + ' ' + (it.ti || '') + ' ' +
+          (Array.isArray(it.t) ? it.t.join(' ') : '') + ' ' + (it.p || '') + ' ' + (it.c || '') + ' ' +
+          (it.cl || '') + ' ' + (it.side || '') + ' ' + (it.dt || '')
+        ).toLowerCase();
+        if (terms.every(t => hay.includes(t))) matches.push(it);
+      }
+    } else {
+      for (const ev of events) {
+        if (matches.length >= 25) break;
+        const hay = `${ev.symbol} ${companyNameFor(ev.symbol, mc)} ${ev.summary} ${ev.title} ${ev.tags.join(' ')}`.toLowerCase();
+        if (terms.every(t => hay.includes(t))) matches.push({ k: 'filing', d: ev.date, s: ev.symbol, t: ev.tags, x: ev.summary || ev.title, u: safeUrl(ev.url) });
+      }
+      for (const d of dealsAll) {
+        if (matches.length >= 40) break;
+        const hay = `${d.symbol} ${d.investor} ${d.side} ${d.dealType}`.toLowerCase();
+        if (terms.every(t => hay.includes(t))) matches.push({ k: 'deal', d: d.date, s: d.symbol, side: d.side, dt: d.dealType, cl: d.investor, val: d.valueCr });
+      }
+    }
+    if (!matches.length) {
+      return `<div class="bc-gsearch-results"><div class="bc-empty" style="padding:12px">No matches for “${BC.esc(rawQ)}” across companies, filings, concall metadata, or deals.</div></div>`;
+    }
+    const kindPill = k => k === 'filing' ? ['info', 'Filing'] : k === 'concall' ? ['accent', 'Concall'] : k === 'deal' ? ['warn', 'Deal'] : ['pos', 'Company'];
+    return `<div class="bc-gsearch-results">
+      ${matches.map(it => {
+        const [cls, lbl] = kindPill(it.k);
+        const desc = it.k === 'company' ? `${it.n || it.s} · ${[it.sec, it.grp, it.isin].filter(Boolean).join(' · ')}`
+          : it.k === 'filing' ? (it.x || it.ti || 'Exchange filing')
+          : it.k === 'concall' ? `${it.c || it.s} · ${it.p || 'Call'}${it.m ? ' · ' + it.m : ''}${it.r ? ' · AI summary ready' : ''}`
+          : `${it.dt || 'DEAL'} ${String(it.side || '').toUpperCase()} · ${it.cl || 'Client'} · ₹${BC.fmt(it.val, 2)} cr`;
+        const linkUrl = it.k === 'filing' ? safeUrl(it.u) : it.k === 'concall' ? safeUrl(it.f) : '';
+        return `<div class="bc-gs-item">
+          <div class="bc-gs-main">
+            <div class="bc-gs-meta">
+              <span class="bc-pill ${cls}">${lbl}</span>
+              <button type="button" class="bc-link-sym" data-comp="${BC.esc(it.s)}">${BC.esc(it.s)}</button>
+              ${it.d ? `<span class="muted" style="font-size:10.5px">${BC.esc(it.d)}</span>` : ''}
+            </div>
+            <div>${BC.esc(desc)}</div>
+          </div>
+          <div class="bc-controls" style="flex:none">
+            <button type="button" class="bc-btn sm" data-comp="${BC.esc(it.s)}">Dive</button>
+            <button type="button" class="bc-btn sm" data-open="${BC.esc(it.s)}">Chart ↗</button>
+            ${linkUrl ? `<a class="bc-btn sm" href="${BC.esc(linkUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
   function render(host) {
     ensureConcalls(host);
+    ensureSearchIndex(host);
     ensureEnrichmentDatasets(host);
     const snap = BC.snapshot();
     const mc = BC.getMcSnapshot();
@@ -797,7 +905,7 @@
 
     const body =
       tab === 'company' ? renderDeepDive(events, snap, mc)
-      : tab === 'signals' ? renderSignalsAndOwnership(mc, snap)
+      : tab === 'signals' ? renderSignalsAndOwnership(mc, snap, events)
       : tab === 'timeline' ? renderTimeline(events, tags, snap, mc)
       : tab === 'concalls' ? renderConcalls(events, snap, mc)
       : renderNotes(snap, mc, events);
@@ -818,6 +926,14 @@
         <div class="bc-kpi"><small>Catalysts &amp; Annual EPS</small><strong class="bc-pos">${orderWins.toLocaleString('en-IN')} / ${capex.toLocaleString('en-IN')}</strong><span>Orders / Capex · ${annualEpsBySym.size.toLocaleString('en-IN')} EPS pairs</span></div>
       </div>
 
+      <div class="bc-gsearch-wrap">
+        <div class="bc-gsearch-row">
+          <input class="bc-input" id="bcGlobalSearch" type="search" value="${BC.esc(globalQuery)}" placeholder="Search all ${searchIndex?.total ? searchIndex.total.toLocaleString('en-IN') : ''} filings, concalls, deals &amp; companies (e.g. “capex”, “auditor”, “HDFCBANK”, “order win”)…" autocomplete="off" spellcheck="false">
+          ${globalQuery ? '<button type="button" class="bc-btn sm" id="bcGlobalClear">Clear</button>' : ''}
+        </div>
+        ${renderGlobalSearch(events, mc)}
+      </div>
+
       <div class="bc-tabs">
         <button class="${tab === 'company' ? 'active' : ''}" data-rtab="company">Company Deep Dive</button>
         <button class="${tab === 'signals' ? 'active' : ''}" data-rtab="signals">Ownership, Deals &amp; EPS</button>
@@ -828,6 +944,10 @@
 
       ${body}
     </div>`;
+
+    const gs = host.querySelector('#bcGlobalSearch');
+    if (gs) gs.oninput = () => { globalQuery = gs.value; clearTimeout(gs._t); gs._t = setTimeout(() => { render(host); const n = host.querySelector('#bcGlobalSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
+    host.querySelector('#bcGlobalClear')?.addEventListener('click', () => { globalQuery = ''; render(host); });
 
     host.querySelectorAll('[data-rtab]').forEach(b => b.onclick = () => { tab = b.dataset.rtab; state.limit = 60; render(host); });
     host.querySelectorAll('[data-ddsub]').forEach(b => b.onclick = () => { ddSubTab = b.dataset.ddsub; render(host); });
@@ -878,7 +998,42 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const text = await res.text();
         if (!text.trim() || text.length > 250000) throw new Error('Invalid summary length');
-        td.replaceChildren(renderMdBox(text));
+        const mdBox = renderMdBox(text);
+        const filterBar = document.createElement('div');
+        filterBar.className = 'bc-md-filter';
+        const fInput = document.createElement('input');
+        fInput.type = 'search';
+        fInput.className = 'bc-input';
+        fInput.placeholder = 'Filter summary (e.g. margin, capex, guidance)…';
+        const fCount = document.createElement('span');
+        fCount.className = 'bc-panel-meta';
+        filterBar.append(fInput, fCount);
+        fInput.addEventListener('input', () => {
+          const kw = fInput.value.trim().toLowerCase();
+          const blocks = mdBox.querySelectorAll('p, li');
+          let hits = 0;
+          blocks.forEach(el => {
+            const orig = el.dataset.origText ?? (el.dataset.origText = el.textContent || '');
+            if (!kw) { el.hidden = false; if (el.querySelector('mark.bc-md-hit')) el.textContent = orig; return; }
+            const lower = orig.toLowerCase();
+            if (!lower.includes(kw)) { el.hidden = true; return; }
+            el.hidden = false;
+            el.replaceChildren();
+            let pos = 0, idx;
+            while ((idx = lower.indexOf(kw, pos)) !== -1) {
+              if (idx > pos) el.append(document.createTextNode(orig.slice(pos, idx)));
+              const mk = document.createElement('mark');
+              mk.className = 'bc-md-hit';
+              mk.textContent = orig.slice(idx, idx + kw.length);
+              el.append(mk);
+              hits += 1;
+              pos = idx + kw.length;
+            }
+            if (pos < orig.length) el.append(document.createTextNode(orig.slice(pos)));
+          });
+          fCount.textContent = kw ? `${hits} match${hits === 1 ? '' : 'es'}` : '';
+        });
+        td.replaceChildren(filterBar, mdBox);
         b.textContent = 'Hide';
       } catch {
         box.textContent = 'Could not load the published summary right now. Use Provider summary ↗ or Official filing ↗.';

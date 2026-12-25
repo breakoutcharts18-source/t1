@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Playwright E2E smoke gate run against built _site/ before deploying to GitHub Pages.
+
+Fails the deploy on any uncaught JS exception, console error, same-origin HTTP 4xx/5xx,
+missing search index, broken route rendering, unhydrated baseline ratios, or horizontal
+overflow on desktop (1280x720) / mobile (390x844).
+"""
+from __future__ import annotations
+
+import functools
+import http.server
+import json
+from pathlib import Path
+import sys
+import threading
+
+from playwright.sync_api import sync_playwright
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+
+def start_server(site_dir: Path):
+    handler = functools.partial(QuietHandler, directory=str(site_dir))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, f"http://127.0.0.1:{port}"
+
+
+def main(argv: list[str]) -> int:
+    site_dir = Path(argv[1] if len(argv) > 1 else "_site").resolve()
+    assert (site_dir / "index.html").is_file(), f"Missing built index.html in {site_dir}"
+    idx_path = site_dir / "data" / "search-index.json"
+    assert idx_path.is_file(), f"Missing {idx_path}"
+    idx_data = json.loads(idx_path.read_text(encoding="utf-8"))
+    assert idx_data.get("schema") == "t1-search-index-v1" and idx_data.get("total", 0) > 500, "Invalid search index"
+
+    server, base_url = start_server(site_dir)
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    bad_responses: list[str] = []
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(viewport={"width": 1280, "height": 720})
+            page = context.new_page()
+
+            def on_page_error(exc):
+                page_errors.append(str(exc))
+
+            def on_console(msg):
+                if msg.type == "error":
+                    console_errors.append(msg.text)
+
+            def on_response(resp):
+                if resp.url.startswith(base_url) and resp.status >= 400:
+                    bad_responses.append(f"{resp.status} {resp.url}")
+
+            page.on("pageerror", on_page_error)
+            page.on("console", on_console)
+            page.on("response", on_response)
+
+            # 1. Load Overview (#today) and wait for EOD sync + sectors
+            page.goto(f"{base_url}/", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(4500)
+            body_text = page.inner_text("body")
+            assert "Market Overview" in body_text or "EOD" in body_text, "Overview did not render"
+            assert "Choose Sync to load prices." not in body_text, "Stale sync banner visible after EOD load"
+            overflow_desktop = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+            assert overflow_desktop <= 16, f"Desktop horizontal overflow on Overview: {overflow_desktop}px"
+
+            # 2. Research & Filings Hub (#hub): deep dive, search, risk watch, ratios
+            page.goto(f"{base_url}/#hub", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(4500)
+            hub_text = page.inner_text("#hubView")
+            assert "Research & Filings Hub" in hub_text, "Research Hub missing"
+            assert "Company Deep Dive" in hub_text, "Company Deep Dive missing"
+            assert "Ownership, Deals & EPS" in hub_text, "Ownership, Deals & EPS tab missing"
+            assert page.locator("#bcGlobalSearch").count() == 1, "Global search bar missing in Research Hub"
+            assert "ratios)" in hub_text and "(0 ratios)" not in hub_text, "Baseline ratios did not hydrate in #hub"
+
+            page.get_by_role("button", name="Ownership, Deals & EPS").click()
+            page.wait_for_timeout(1200)
+            assert "Risk Watch" in page.inner_text("#hubView"), "Risk Watch sub-tab missing in #hub"
+            page.get_by_role("button", name="Risk Watch").first.click()
+            page.wait_for_timeout(1000)
+
+            # 3. ALPHA Lab (#alpha)
+            page.goto(f"{base_url}/#alpha", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1500)
+            alpha_text = page.inner_text("#hubView")
+            assert "Quantitative Research Lab" in alpha_text, "ALPHA Lab did not render"
+            assert "alpha-lab.html" not in page.locator("#hubView").inner_html(), "Legacy alpha-lab.html link still present"
+
+            # 4. 2X Winner Engine (#genesis)
+            page.goto(f"{base_url}/#genesis", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(2000)
+            gen_text = page.inner_text("#hubView")
+            assert "2X Winner Discovery Engine" in gen_text, "Genesis did not render"
+            assert "No companies match the active filters." not in gen_text, "Genesis rendered empty default state"
+
+            # 5. Chart Terminal: Events pin button & single-row Expand button at 1280px
+            page.goto(f"{base_url}/#scan", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(2000)
+            assert page.locator("#xEvents").count() == 1, "Chart Events toggle button (#xEvents) missing"
+            focus_box = page.locator("#xFocus").bounding_box()
+            draw_box = page.locator("#xDraw").bounding_box()
+            assert focus_box and draw_box and abs(focus_box["y"] - draw_box["y"]) < 10, "Expand chart button wrapped off toolbar row"
+
+            # 6. Mobile viewport overflow check
+            mobile = browser.new_context(viewport={"width": 390, "height": 844})
+            mp = mobile.new_page()
+            mp.on("pageerror", on_page_error)
+            mp.on("response", on_response)
+            mp.goto(f"{base_url}/#today", wait_until="domcontentloaded", timeout=30000)
+            mp.wait_for_timeout(3000)
+            overflow_mobile = mp.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+            assert overflow_mobile <= 20, f"Mobile horizontal overflow: {overflow_mobile}px"
+
+            browser.close()
+    finally:
+        server.shutdown()
+
+    failures = []
+    if page_errors:
+        failures.append(f"Page errors ({len(page_errors)}): " + " | ".join(page_errors[:5]))
+    if console_errors:
+        # Ignore external GitHub raw errors only if offline, fail on same-origin or unexpected JS errors
+        local_or_js = [e for e in console_errors if "fonts.googleapis.com" not in e and "fonts.gstatic.com" not in e]
+        if local_or_js:
+            failures.append(f"Console errors ({len(local_or_js)}): " + " | ".join(local_or_js[:8]))
+    if bad_responses:
+        failures.append(f"Same-origin HTTP errors ({len(bad_responses)}): " + " | ".join(bad_responses[:8]))
+
+    if failures:
+        print("E2E SMOKE GATE FAILED:\n" + "\n".join(failures), file=sys.stderr)
+        return 1
+
+    print(f"E2E smoke gate PASSED: 0 page errors, 0 console errors, 0 same-origin HTTP errors, search-index={idx_data['total']} items.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
