@@ -22,7 +22,7 @@ for (const [, attrs, body] of scripts) {
     assert(attrs.includes('defer'), 'Upgrade modules must be deferred');
     const src = (attrs.match(/src=["']([^"']+)["']/) || [])[1];
     assert(src, 'Upgrade module must be an external cacheable asset');
-    const rel = src.replace(/^\\.\//, '');
+    const rel = src.startsWith('./') ? src.slice(2) : src;
     assert(fs.existsSync(path.join(path.dirname(htmlPath), rel)), 'Missing production module: ' + rel);
   }
 }
