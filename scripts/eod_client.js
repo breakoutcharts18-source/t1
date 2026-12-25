@@ -8,7 +8,7 @@ wrap.append(level);
 const info=document.createElement('span');info.id='syncInfo';info.setAttribute('role','status');info.setAttribute('aria-live','polite');info.style.cssText='font-size:10px;white-space:normal;max-width:230px';wrap.append(info);
 const cacheKey='breakouts-server-radar-v1';let busy=false,lastAttempt=0;
 const status=(s,kind='')=>{info.textContent=s;info.title=s;info.dataset.kind=kind;};
-const setSyncLevel=(step,label,detail,kind='')=>{const summary=$('syncLevelSummary'),bar=$('syncLevelProgress'),text=$('syncLevelText');if(summary)summary.textContent='Sync level · '+label;if(bar)bar.value=step;if(text)text.textContent=detail||'';level.dataset.kind=kind;if(busy&&step>0)level.open=true;};
+const setSyncLevel=(step,label,detail,kind='')=>{const summary=$('syncLevelSummary'),bar=$('syncLevelProgress'),text=$('syncLevelText');if(summary)summary.textContent='Sync level · '+label;if(bar)bar.value=step;if(text)text.textContent=detail||'';level.dataset.kind=kind;if(busy&&step>0)level.open=true;window.dispatchEvent(new CustomEvent('bc-sync-level',{detail:{step,label,detail,kind}}));};
 function validate(j){
  if(!j||j.schema!==1||!/^[a-f0-9]{24}$/.test(j.version)||typeof j.source!=='string'||!j.source.trim()||j.source.length>120||typeof j.adjusted!=='boolean'||eodDateError(j.latest)||!j.provenance||typeof j.provenance.official_refresh!=='boolean'||typeof j.provenance.history_source!=='string'||!Number.isInteger(j.provenance.history_sessions)||!Number.isInteger(j.provenance.symbols_with_274_sessions)||!Array.isArray(j.metrics)||j.count!==j.metrics.length||!j.count||j.count>15000)throw Error('Invalid radar manifest');
  const p=j.provenance;if((p.latest_session&&p.latest_session!==j.latest)||(p.latest_source&&p.latest_source!==(p.official_refresh?'NSE official archive':'Public NSE-report mirror fallback'))||!Number.isInteger(p.history_sessions)||p.history_sessions<1||!Number.isInteger(p.symbols_with_274_sessions)||p.symbols_with_274_sessions<1)throw Error('Invalid source provenance');
@@ -17,6 +17,7 @@ function validate(j){
  if(latest!==j.latest)throw Error('Radar date mismatch');return j;
 }
 const stored=()=>{try{return validate(JSON.parse(localStorage.getItem(cacheKey)||'null'))}catch{return null}};
+window.__t1HasCachedServerEod=()=>!!stored();
 function sourceLabel(j){return j.provenance.official_refresh?'LATEST SESSION: NSE OFFICIAL ARCHIVE':'LATEST SESSION: PUBLIC MIRROR FALLBACK · direct NSE refresh unavailable';}
 function sourceDetail(j){return sourceLabel(j)+' · History: '+j.provenance.history_source+' ('+j.provenance.history_sessions+' sessions) · '+j.latest+' · '+j.count+' symbols'+(j.adjusted?' · provider-declared adjusted':' · unadjusted prices');}
 function activate(j){if(remoteSnapshot?.version!==j.version){remoteCharts=Object.create(null);remoteSnapshot=j;}else remoteSnapshot=j;if(mode==='actual'){data=remoteCharts;scan()}else setMode('actual');status(sourceDetail(j),eodFreshness(j.latest)?'error':j.provenance.official_refresh?'ok':'warning');info.title=sourceDetail(j);}
@@ -45,6 +46,6 @@ const dataDialogHandler=$('dataBtn').onclick;$('dataBtn').onclick=()=>{dataDialo
 const backupHandler=$('backupData').onclick;$('backupData').onclick=()=>{if(remoteSnapshot&&!confirm('Export the separate locally imported history, not the server dataset?'))return;backupHandler();};
 const clearHandler=$('clearActual').onclick;$('clearActual').onclick=()=>{if(remoteSnapshot){notice('Local history is protected while using server prices.');return;}clearHandler();};
 const auto=()=>{if(!storageReady||document.hidden||busy||document.querySelector('dialog[open]'))return;if(Date.now()-lastAttempt>=30*60*1000)sync(false)};
-let attempts=0;const start=()=>{if(!storageReady&&attempts++<30){setTimeout(start,500);return;}const j=stored();if(j&&(!localLatest()||j.latest>=localLatest()))activate(j);else if(localLatest())status((metadata.source||'Local import')+' · '+localLatest());auto();};setTimeout(start,1000);
+let attempts=0;const start=()=>{if(!storageReady&&attempts++<30){setTimeout(start,500);return;}const j=stored();if(j&&(!localLatest()||j.latest>=localLatest()))activate(j);else if(localLatest())status((metadata.source||'Local import')+' · '+localLatest());auto();};setTimeout(start,0);
 window.addEventListener('focus',auto);document.addEventListener('visibilitychange',auto);setInterval(auto,30*60*1000);
 })();

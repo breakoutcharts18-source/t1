@@ -41,9 +41,20 @@ const search=el('input');search.placeholder='Search stock';search.setAttribute('
 const side=el('select');side.setAttribute('aria-label','Ownership change');
 for(const [key,text] of [['up','FII increased'],['both','FII and DII increased'],['down','FII decreased'],['all','All stocks']])side.add(new Option(text,key));
 controls.append(side,search);
-let snapshot={},limit=100,rows=[],request=0;
-try{snapshot=JSON.parse(document.getElementById('fiiOwnershipData')?.textContent||'{}')}catch{}
-const names=snapshot.m||{};
+let snapshot=null,snapshotPromise=null,limit=100,rows=[],request=0;
+async function loadOwnershipSnapshot(){
+ if(snapshot)return snapshot;
+ if(snapshotPromise)return snapshotPromise;
+ snapshotPromise=(async()=>{
+  const response=await fetch('./data/fii-ownership.json',{cache:'no-cache',credentials:'same-origin'});
+  if(!response.ok)throw Error('Ownership archive HTTP '+response.status);
+  const payload=await response.json();
+  if(!payload||payload.schema!==1||!payload.h||typeof payload.h!=='object'||!payload.m||typeof payload.m!=='object')
+    throw Error('Invalid ownership archive');
+  snapshot=payload;return snapshot;
+ })().finally(()=>{snapshotPromise=null});
+ return snapshotPromise;
+}
 const number=(n,d=2)=>n===null||n===undefined?'—':n.toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d});
 const signed=n=>n===null?'—':(n>0?'+':'')+number(n);
 function table(headers,records){const t=el('table'),head=el('thead'),tr=el('tr'),body=el('tbody');for(const x of headers)tr.append(el('th',x));head.append(tr);for(const r of records){const tr=el('tr');for(const x of r){const td=el('td');if(x instanceof Node)td.append(x);else td.textContent=x;tr.append(td)}body.append(tr)}t.append(head,body);return t}
@@ -120,8 +131,12 @@ async function loadDailyFlows(){
 }
 async function refresh(){
   const id=++request;
-  const live=await window.filingDesk?.comparison().catch(()=>null);
+  const [live,archivePayload]=await Promise.all([
+    window.filingDesk?.comparison().catch(()=>null),
+    loadOwnershipSnapshot().catch(()=>null)
+  ]);
   if(id!==request||!d.open)return;
+  const names=archivePayload?.m||{};
   let period=live?.dates[0];
   let next=period?ownership(live.h,names,period,1,true):[];
   note.replaceChildren();
@@ -133,7 +148,7 @@ async function refresh(){
     if(live.dates.length<5)note.append(' · Limited history: four-quarter comparisons and long streaks are incomplete.');
     note.append(' · Uses the provider’s reported quarterly change only when a prior filing is missing.');
   }else{
-    const archive=snapshot.h||{};
+    const archive=archivePayload?.h||{};
     period=Object.values(archive).flatMap(history=>history.map(r=>r[0]).filter(quarter)).sort().at(-1);
     next=period?ownership(archive,names,period,1):[];
     if(next.length)note.append('Automatic NSE XBRL ownership comparison unavailable. Reopen after the next successful data refresh.');

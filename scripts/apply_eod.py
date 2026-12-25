@@ -15,6 +15,7 @@ def replace(old, new):
 start = s.index('/* One-button EOD sync v3')
 end = s.index('// Company research records, independent of price database.',start)
 s = s[:start] + client + '\n' + s[end:]
+replace("if(Object.keys(actual).length)setMode('actual')", "if(Object.keys(actual).length&&!window.__t1HasCachedServerEod?.())setMode('actual')")
 replace("let storageReady=false;", """let remoteSnapshot=null,remoteCharts=Object.create(null),remotePending=new Map();
 function remoteMetrics(){
  const nums=['change','near','high','adr','turn','s20','s50','s200','vol','rvol','r1','r2','r3','pivot','gap','ret21','ret63','raw','rawPast'];
