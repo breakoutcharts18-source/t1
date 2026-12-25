@@ -4,6 +4,7 @@ const fs = require('node:fs');
 
 const shell = fs.readFileSync('scripts/upgrade_shell.js', 'utf8');
 const css = fs.readFileSync('scripts/upgrade.css', 'utf8');
+const core = fs.readFileSync('scripts/upgrade_core.js', 'utf8');
 assert(shell.includes("document.getElementById('syncControl')"), 'Shell must retain the complete EOD sync wrapper');
 assert(shell.includes("syncControl.id = 'bcSyncControl'"), 'The existing wrapper must be styled in place, not rebuilt around detached children');
 assert(shell.includes("syncControl.querySelector('#syncLevel')"), 'Desktop sync progress must remain inside the sync control');
@@ -17,4 +18,7 @@ assert(shell.includes("observe(syncControl"), 'Mobile sync state must track all 
 assert(css.includes('#bcMobileSyncDock') && css.includes('@media(max-width:760px)'), 'Mobile sync dock must be visible on mobile');
 assert(css.includes('#bcSyncControl #syncEod') && css.includes('#bcSyncControl #syncInfo'), 'Desktop sync control must show a compact status beneath the action');
 assert(css.includes('#bcMobileSyncStatus[data-kind=error]') && css.includes('#bcMobileSyncStatus[data-kind=ok]'), 'Sync status must distinguish errors and success');
+assert(core.includes('function getFiiOwnershipSnapshot()'), 'Ownership snapshot must have a single parsing path');
+assert(core.includes('if (_fiiOwnershipLoaded) return _fiiOwnershipCache'), 'Large embedded ownership JSON must be parsed only once');
+assert(core.includes('_baseMcRef !== liveMc || _baseFiiRef !== fiiData'), 'Merged fundamentals base must be memoized across repeated symbol views');
 console.log('Terminal sync visibility and status checks passed');
