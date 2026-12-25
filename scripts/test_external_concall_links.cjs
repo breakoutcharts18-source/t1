@@ -15,6 +15,7 @@ assert.ok(fundamentals.includes('does not declare a reuse licence'), 'Unlicensed
 assert.ok(fundamentals.includes('https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c'), 'Licensed financial and BRSR dataset source must be discoverable');
 assert.ok(fundamentals.includes('https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c/downloads'), 'Bulk annual financial and BRSR CSV downloads must be linked');
 assert.ok(fundamentals.includes('CC BY 4.0'), 'Financial and BRSR dataset licence must be visible');
+assert.ok(fundamentals.includes('https://github.com/breakoutcharts18-source/t1/blob/main/docs/EXTERNAL_DATA_SOURCE_AUDIT.md'), 'Detailed source audit must be reachable from the Fundamentals UI');
 assert.ok(fundamentals.includes('approximately 7% of company-year financial records flagged'), 'Extracted-data quality caveat must remain visible');
 assert.ok(sourceAudit.includes('DalalOS') && sourceAudit.includes('Do not put a user key in browser code'), 'Authenticated provider credentials must remain server-side');
 assert.ok(sourceAudit.includes('Official NSE MCP') && sourceAudit.includes('Do not wire this feed into the public T1 product without written permission'), 'NSE MCP commercial-use boundary must be documented');
