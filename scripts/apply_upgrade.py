@@ -1,5 +1,6 @@
 """Install the multi-suite upgrade modules, design system, and PWA shell."""
 from pathlib import Path
+import shutil
 
 ASSETS_JS = [
     'upgrade_core.js',
@@ -29,7 +30,7 @@ ASSETS_JS = [
     'pwa.js',
 ]
 
-def install(html):
+def install(html, asset_dir=None):
     if 'id="bcUpgradeCss"' in html:
         return html
     folder = Path(__file__).parent
@@ -45,9 +46,19 @@ def install(html):
     mc_anchor = "const mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='2026-12-13';"
     if html.count(mc_anchor) == 1:
         html = html.replace(mc_anchor, mc_anchor + 'window.__bcMc={mc:mcFull,date:mcDate};', 1)
-    scripts = ''.join(
-        f'<script data-bc-mod="{name}">\n{(folder / name).read_text(encoding="utf-8")}\n</script>'
-        for name in ASSETS_JS
-    )
+    if asset_dir is None:
+        scripts = ''.join(
+            f'<script data-bc-mod="{name}">\\n{(folder / name).read_text(encoding="utf-8")}\\n</script>'
+            for name in ASSETS_JS
+        )
+    else:
+        output = Path(asset_dir)
+        output.mkdir(parents=True, exist_ok=True)
+        for name in ASSETS_JS:
+            shutil.copyfile(folder / name, output / name)
+        scripts = ''.join(
+            f'<script defer data-bc-mod="{name}" src="./scripts/{name}"></script>'
+            for name in ASSETS_JS
+        )
     html = html.replace('</body></html>', scripts + '</body></html>', 1)
     return html
