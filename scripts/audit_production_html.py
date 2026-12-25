@@ -13,7 +13,7 @@ required = (
     "button.id='syncEod'",
     "level.id='syncLevel'",
     'id="syncLevelProgress"',
-    'id="bcMobileSyncDock"',
+    "mobileDock.id = 'bcMobileSyncDock'",
     'id="bcMobileSyncLevel"',
     'id="bcMobileSyncProgress"',
     "new CustomEvent('bc-sync-level'",
