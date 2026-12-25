@@ -34,6 +34,14 @@ if '<script type="application/json" id="mcapitalData">{}</script>' not in html:
     raise SystemExit("Large embedded event snapshot was not externalized")
 if "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};" not in html:
     raise SystemExit("Large embedded market-metrics snapshot was not externalized")
+for marker in (
+    "mcFilterBox.addEventListener('toggle'",
+    "window.__t1GetLiveFundamentals=getLiveFundamentals",
+    "window.__t1GetLiveEvents=getLiveEvents",
+    "Promise.all([loadBusinessStory(),getLiveEvents()])",
+):
+    if marker not in html:
+        raise SystemExit("Company data is not fully lazy-loaded: " + marker)
 if 'id="fiiOwnershipData"' in html:
     raise SystemExit("FII ownership history is still embedded in the HTML")
 
@@ -45,4 +53,8 @@ if ownership.get("schema") != 1 or not isinstance(ownership.get("h"), dict) or n
     raise SystemExit("External FII ownership JSON failed schema validation")
 
 print(f"External FII ownership archive: {ownership_path.stat().st_size:,} bytes (lazy-loaded on open)")
-print(f"Production shell audit passed: {size:,} bytes ({size / 1024:.1f} KiB); server EOD sync + desktop/mobile progress verified.")
+for name in ("live-fundamentals.json", "live-events.json", "company-metrics-baseline.json", "quarterly.json", "business-story.json"):
+    source = page.parent / "data" / name
+    if source.is_file():
+        print(f"Deferred {name}: {source.stat().st_size:,} bytes")
+print(f"Production shell audit passed: {size:,} bytes ({size / 1024:.1f} KiB); sync controls verified and company datasets deferred.")
