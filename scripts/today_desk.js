@@ -396,10 +396,10 @@
               <thead><tr><th>Sector (price mom.)</th><th class="num">Cos</th><th class="num">1M</th><th class="num">3M</th><th class="num">RS</th></tr></thead>
               <tbody>${sorted.map(s => `<tr>
                 <td><strong>${BC.esc(s.name)}</strong></td>
-                <td class="num muted">${s.count ?? s.companies ?? '—'}</td>
+                <td class="num muted">${Array.isArray(s.members) ? s.members.length : (s.count ?? s.companies ?? '—')}</td>
                 <td class="num ${BC.clsSign(s.r21)}">${BC.fmtSigned(s.r21, 1, '%')}</td>
                 <td class="num ${BC.clsSign(s.r63)}">${BC.fmtSigned(s.r63, 1, '%')}</td>
-                <td class="num">${Number.isFinite(Number(s.rs)) ? BC.fmt(s.rs, 0) : '—'}</td>
+                <td class="num">${Number.isFinite(Number(s.medRs ?? s.avgRs ?? s.rs)) ? BC.fmt(s.medRs ?? s.avgRs ?? s.rs, 0) : '—'}</td>
               </tr>`).join('')}</tbody>
             </table></div>`;
               }

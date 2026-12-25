@@ -106,7 +106,15 @@
   async function ensureEnrichmentDatasets(host) {
     if (!baselineTriggered && !Object.keys(window.__bcMc?.mc?.m || {}).length) {
       baselineTriggered = true;
-      window.__t1LoadCompanyMetricsBaseline?.().catch(() => { baselineTriggered = false; });
+      const run = window.__t1EnsureBaselineMetrics || window.__t1LoadCompanyMetricsBaseline;
+      if (typeof run === 'function') {
+        Promise.resolve(run())
+          .then(() => { rerenderIfActive(host); })
+          .catch(() => {})
+          .finally(() => { if (!Object.keys(window.__bcMc?.mc?.m || {}).length) baselineTriggered = false; });
+      } else {
+        baselineTriggered = false;
+      }
     }
     if (!masterFetched) {
       masterFetched = true;

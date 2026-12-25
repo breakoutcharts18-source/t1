@@ -738,11 +738,59 @@
     window.addEventListener('bc-groups-ready', rerenderActive);
     window.BCGroups?.ensureTaxonomy?.();
 
+    let baselinePromise = null;
+    const ensureBaselineMetrics = () => {
+      if (Object.keys(window.__bcMc?.mc?.m || {}).length) return Promise.resolve(window.__bcMc.mc);
+      if (baselinePromise) return baselinePromise;
+      baselinePromise = (async () => {
+        if (typeof window.__t1LoadCompanyMetricsBaseline === 'function') {
+          try {
+            await window.__t1LoadCompanyMetricsBaseline();
+            if (Object.keys(window.__bcMc?.mc?.m || {}).length) return window.__bcMc.mc;
+          } catch (err) {
+            console.warn('[T1 baseline]', err);
+          }
+        }
+        const res = await fetch('./data/company-metrics-baseline.json', { cache: 'no-store', credentials: 'omit' });
+        if (!res.ok) throw new Error('Baseline HTTP ' + res.status);
+        const payload = await res.json();
+        if (!payload || typeof payload.m !== 'object' || !Object.keys(payload.m).length) {
+          throw new Error('Baseline missing company metrics');
+        }
+        const prev = window.__bcMc?.mc || {};
+        const merged = {
+          q: { ...(payload.q || {}), ...(prev.q || {}) },
+          h: { ...(payload.h || {}), ...(prev.h || {}) },
+          m: { ...(payload.m || {}), ...(prev.m || {}) },
+          p: payload.p || prev.p || {},
+          s: payload.s || prev.s || {},
+          i: Array.isArray(payload.i) && payload.i.length ? payload.i : (prev.i || []),
+        };
+        window.__bcMc = {
+          ...(window.__bcMc || {}),
+          mc: merged,
+          date: payload.asOf || window.__bcMc?.date || '',
+          baselineSource: payload.source || 'Third-party fallback',
+        };
+        document.dispatchEvent(new CustomEvent('t1:fundamentals-updated', {
+          detail: { ok: true, baselineOnly: true, asOf: window.__bcMc.date, companies: Object.keys(merged.m).length },
+        }));
+        return merged;
+      })().catch(err => {
+        console.warn('[T1 baseline fallback]', err);
+        return null;
+      }).finally(() => {
+        baselinePromise = null;
+      });
+      return baselinePromise;
+    };
+    window.__t1EnsureBaselineMetrics = ensureBaselineMetrics;
+
     const rawOpen = open;
     const wrappedOpen = (route, pushHash = true) => {
       closeToolsMenu();
       if ((route === 'hub' || route === 'genesis') && !Object.keys(window.__bcMc?.mc?.m || {}).length) {
-        window.__t1LoadCompanyMetricsBaseline?.().catch(() => {});
+        ensureBaselineMetrics();
       }
       return rawOpen(route, pushHash);
     };
