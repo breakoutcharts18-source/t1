@@ -39,6 +39,7 @@ if "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};" not in html:
     raise SystemExit("Large embedded market-metrics snapshot was not externalized")
 for marker in (
     "mcFilterBox.addEventListener('toggle'",
+    "$('fundamentalFilter').addEventListener('change'",
     "window.__t1GetLiveFundamentals=getLiveFundamentals",
     "window.__t1GetLiveEvents=getLiveEvents",
     "Promise.allSettled([loadBusinessStory(),getLiveEvents()])",
