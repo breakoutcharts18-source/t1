@@ -173,6 +173,11 @@ hydrate = r"""
       $('qCoverage').textContent='Company fundamentals unavailable: '+(error.message||'source error');
     });
   });
+  $('fundamentalFilter').addEventListener('change',()=>{
+    if($('fundamentalFilter').value!=='all')loadLegacyMetrics().catch(error=>{
+      $('qCoverage').textContent='Quarterly fundamentals unavailable: '+(error.message||'source error');
+    });
+  });
   const priorIndustryClick=industryBtn.onclick;
   industryBtn.onclick=async event=>{
     try{await loadLegacyMetrics();priorIndustryClick.call(industryBtn,event);}
