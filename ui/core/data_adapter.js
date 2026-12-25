@@ -297,7 +297,7 @@
         if (!response.ok) return null;
         const normalized = normalizePhdAnnual(await response.json(),sym);
         if (normalized) {
-          normalized.meta.sourceRevision = 'main';
+          normalized.meta.sourceRevision = '51a6909436220536e7aedf91bcf1d3624b80776c';
           normalized.meta.retrievedAt = new Date().toISOString();
           normalized.meta.sourceETag = response.headers.get('etag') || null;
           normalized.meta.sourceLastModified = response.headers.get('last-modified') || null;
