@@ -120,6 +120,7 @@ const concalls = fs.readFileSync(path.join(__dirname, 'concalls.py'), 'utf8');
 const hydrator = fs.readFileSync(path.join(__dirname, 'apply_live_fundamentals.py'), 'utf8');
 const dossier = fs.readFileSync(path.join(__dirname, 'company_encyclopedia.js'), 'utf8');
 assert.ok(hydrator.includes("mcFilterBox.addEventListener('toggle'"), 'Legacy company metrics must load only when the fundamentals filter is opened');
+assert.ok(hydrator.includes("$('fundamentalFilter').addEventListener('change'"), 'Quarterly data must load only when the quarterly filter is used');
 assert.ok(hydrator.includes('window.__t1GetLiveFundamentals=getLiveFundamentals'), 'Company dossier and filters must share one lazy fundamentals request');
 assert.ok(hydrator.includes('window.__t1GetLiveEvents=getLiveEvents'), 'Company dossier and business story must share one lazy events request');
 assert.ok(hydrator.includes('Promise.allSettled([loadBusinessStory(),getLiveEvents()])'), 'Business story and events must load only when the Business tab is opened');
