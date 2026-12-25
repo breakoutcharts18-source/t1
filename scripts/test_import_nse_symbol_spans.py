@@ -32,6 +32,12 @@ class SymbolSpanImportTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,"Overlapping isin"):import_csv(p,commit=COMMIT,as_of_date="2021-12-31")
    write(p,[row(),row(isin="INE000A01012",symbol="OLD")])
    with self.assertRaisesRegex(ValueError,"Overlapping symbol"):import_csv(p,commit=COMMIT,as_of_date="2021-12-31")
+ def test_excludes_isin_rows_without_observed_trading_dates(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d)/"s.csv";write(p,[row(),row("INE000A01012","BETA","","","BETA","listed (no bhavcopy history)","","","official constituent list")])
+   x=import_csv(p,commit=COMMIT,as_of_date="2021-12-31")
+   self.assertEqual(x["coverage"]["spans"],1)
+   self.assertEqual(x["coverage"]["unobservedIsinRowsExcluded"],1)
  def test_requires_full_pinned_sha(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/"s.csv";write(p,[row()])
