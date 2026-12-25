@@ -10,8 +10,8 @@ if size > 3_000_000:
     raise SystemExit(f"Production HTML exceeds 3 MB budget: {size:,} bytes")
 
 required = (
-    'id="syncEod"',
-    'id="syncLevel"',
+    "button.id='syncEod'",
+    "level.id='syncLevel'",
     'id="syncLevelProgress"',
     'id="bcMobileSyncDock"',
     'id="bcMobileSyncLevel"',
