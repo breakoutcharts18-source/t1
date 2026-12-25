@@ -7,7 +7,8 @@
   let state = { symbols: [], lookback: 126, asPct: true, showMedian: true };
 
   function ensureDefaults(snap) {
-    const valid = state.symbols.filter(s => snap.metricsMap.has(s));
+    const mc = BC.getMcSnapshot();
+    const valid = state.symbols.filter(s => snap.metricsMap.has(s) || Object.hasOwn(mc?.m || {}, s));
     if (valid.length >= 1) { state.symbols = valid.slice(0, 5); return; }
     const top = [...snap.active].sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 3).map(x => x.symbol);
     state.symbols = top;
@@ -197,7 +198,7 @@
         const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s);
         const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(s) || [];
         const rf = window.BCRedFlags.analyze(s, { mc, tech: snap.metricsMap.get(s), events: evs, deals });
-        const cls = rf.level === 'CRITICAL' ? 'neg' : rf.level === 'HIGH' ? 'warn' : rf.level === 'WATCH' ? 'info' : 'pos';
+        const cls = rf.level === 'CRITICAL' ? 'neg' : rf.level === 'ELEVATED' ? 'warn' : rf.level === 'WATCH' ? 'info' : 'pos';
         return `<span class="bc-pill ${cls}">${BC.esc(rf.level)} ${rf.score}</span>`;
       }, best: 'min' },
       { label: 'Risk Flag Triggers', fn: s => {
@@ -224,11 +225,11 @@
       return { s, pe: Math.min(pe, 180), rawPe: pe, roe, col: palette[i % palette.length] };
     }).filter(Boolean);
     const scatterSvg = scatterPts.length >= 2 ? (() => {
-      const W = 420, H = 220, p = { l: 44, r: 22, t: 18, b: 32 };
+      const W = 420, H = 220, p = { l: 44, r: 22, t: 22, b: 32 };
       const iw = W - p.l - p.r, ih = H - p.t - p.b;
       const maxPe = Math.max(40, ...scatterPts.map(x => x.pe)) * 1.12;
       const minRoe = Math.min(0, ...scatterPts.map(x => x.roe)) - 2;
-      const maxRoe = Math.max(25, ...scatterPts.map(x => x.roe)) * 1.12;
+      const maxRoe = Math.max(25, ...scatterPts.map(x => x.roe)) * 1.18;
       const xOf = v => p.l + (v / maxPe) * iw;
       const yOf = v => p.t + ih - ((v - minRoe) / Math.max(1, maxRoe - minRoe)) * ih;
       const dark = document.documentElement.dataset.theme === 'dark';
@@ -242,7 +243,14 @@
         <text x="${p.l - 5}" y="${(yOf(15) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="${txt}">15%</text>
         <text x="${p.l}" y="${H - 18}" font-size="9.5" fill="${txt}">0×</text>
         <text x="${p.l + iw}" y="${H - 18}" text-anchor="end" font-size="9.5" fill="${txt}">${Math.round(maxPe)}×</text>
-        ${scatterPts.map(pt => `<circle cx="${xOf(pt.pe).toFixed(1)}" cy="${yOf(pt.roe).toFixed(1)}" r="6" fill="${pt.col}" opacity="0.9"/><text x="${(xOf(pt.pe) + 8).toFixed(1)}" y="${(yOf(pt.roe) + 3.5).toFixed(1)}" font-size="10" font-weight="650" fill="${pt.col}">${BC.esc(pt.s)} (${BC.fmt(pt.rawPe, 0)}×, ${BC.fmt(pt.roe, 0)}%)</text>`).join('')}
+        ${scatterPts.map(pt => {
+          const cx = xOf(pt.pe);
+          const cy = yOf(pt.roe);
+          const flipLeft = pt.pe > maxPe * 0.58;
+          const tx = flipLeft ? cx - 8 : cx + 8;
+          const anchor = flipLeft ? 'end' : 'start';
+          return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="${pt.col}" opacity="0.9"/><text x="${tx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="650" fill="${pt.col}">${BC.esc(pt.s)} (${BC.fmt(pt.rawPe, 0)}×, ${BC.fmt(pt.roe, 0)}%)</text>`;
+        }).join('')}
       </svg>`; })() : '<div class="bc-empty">Need ≥ 2 symbols with valid positive P/E and ROE data to plot valuation vs quality.</div>';
 
     host.innerHTML = `<div class="bc-page">

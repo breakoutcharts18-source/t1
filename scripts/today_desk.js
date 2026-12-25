@@ -378,7 +378,7 @@
                   <strong class="bc-muted">WATCHLIST RISK FLAGS (${flagged.length})</strong>
                   <button type="button" class="bc-btn sm" id="tdOpenBriefing2" style="height:22px;font-size:10px">Briefing →</button>
                 </div>
-                <div style="display:flex;flex-wrap:wrap;gap:5px">${flagged.slice(0, 6).map(x => `<button type="button" class="bc-pill ${x.rf.level === 'CRITICAL' ? 'neg' : x.rf.level === 'HIGH' ? 'warn' : ''}" data-td-hub="${BC.esc(x.symbol)}" style="cursor:pointer;border:0">${BC.esc(x.symbol)} · ${x.rf.level} ${x.rf.score}</button>`).join('')}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:5px">${flagged.slice(0, 6).map(x => `<button type="button" class="bc-pill ${x.rf.level === 'CRITICAL' ? 'neg' : x.rf.level === 'ELEVATED' ? 'warn' : ''}" data-td-hub="${BC.esc(x.symbol)}" style="cursor:pointer;border:0">${BC.esc(x.symbol)} · ${x.rf.level} ${x.rf.score}</button>`).join('')}</div>
               </div>`;
             })()}
           </section>

@@ -150,7 +150,7 @@
               <tbody>
                 ${rows.map(r => {
                   const rf = window.BCRedFlags?.analyze ? window.BCRedFlags.analyze(r.symbol, { mc: BC.getMcSnapshot(), tech: snap.metricsMap.get(r.symbol), events: (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === r.symbol), deals: (BC.getModule('hub')?.getDealsBySym?.()?.get(r.symbol) || []) }) : null;
-                  const rfBadge = rf && rf.score > 0 ? ` <span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : rf.level === 'HIGH' ? 'warn' : ''}" title="${BC.esc(rf.flags.map(f => f.label).join(' · '))}" style="font-size:9.5px;padding:1px 5px">${BC.esc(rf.level)} ${rf.score}</span>` : '';
+                  const rfBadge = rf && rf.score > 0 ? ` <span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : rf.level === 'ELEVATED' ? 'warn' : ''}" title="${BC.esc(rf.flags.map(f => f.label).join(' · '))}" style="font-size:9.5px;padding:1px 5px">${BC.esc(rf.level)} ${rf.score}</span>` : '';
                   return `<tr>
                   <td><button class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button>${rfBadge}${r.tag ? `<div class="muted">${BC.esc(r.tag)}</div>` : ''}</td>
                   <td class="num">${r.qty}</td>
@@ -341,7 +341,7 @@
 
     const weightedRisk = analyzed.reduce((sum, x) => sum + (x.wt / 100) * (x.rf?.score || 0), 0);
     const critCount = analyzed.filter(x => x.rf?.level === 'CRITICAL').length;
-    const highCount = analyzed.filter(x => x.rf?.level === 'HIGH').length;
+    const highCount = analyzed.filter(x => x.rf?.level === 'ELEVATED').length;
     const recentEvents = analyzed.flatMap(x => x.symEvents.filter(e => !e.date || Date.parse(e.date) >= cutoffMs).slice(0, 4))
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 12);
     const recentDeals = analyzed.flatMap(x => x.symDeals.slice(0, 4))
@@ -357,7 +357,7 @@
 
     return `
       <div class="bc-kpis">
-        <div class="bc-kpi"><small>Weighted Red-Flag Score</small><strong class="${weightedRisk >= 45 ? 'bc-neg' : weightedRisk >= 20 ? 'bc-warn-txt' : 'bc-pos'}">${BC.fmt(weightedRisk, 1)} / 100</strong><span>${critCount} critical · ${highCount} high holdings</span></div>
+        <div class="bc-kpi"><small>Weighted Red-Flag Score</small><strong class="${weightedRisk >= 45 ? 'bc-neg' : weightedRisk >= 20 ? 'bc-warn-txt' : 'bc-pos'}">${BC.fmt(weightedRisk, 1)} / 100</strong><span>${critCount} critical · ${highCount} elevated holdings</span></div>
         <div class="bc-kpi"><small>Effective Holdings (1/Σw²)</small><strong>${BC.fmt(effN, 2)}</strong><span>of ${holdings.length} unique positions</span></div>
         <div class="bc-kpi"><small>Top-1 / Top-3 Weight</small><strong>${BC.fmt(top1Pct, 1)}% / ${BC.fmt(top3Pct, 1)}%</strong><span>% of deployed MTM value</span></div>
         <div class="bc-kpi"><small>Holding Catalysts (35D)</small><strong>${recentEvents.length} / ${recentDeals.length}</strong><span>filings / bulk &amp; block deals</span></div>
@@ -370,7 +370,7 @@
         <div class="bc-table-wrap"><table class="bc-table">
           <thead><tr><th>Symbol</th><th class="num">Weight</th><th>Risk Level</th><th class="num">Score</th><th class="num">D/E</th><th>Active Red-Flag Triggers</th><th class="num">Actions</th></tr></thead>
           <tbody>${analyzed.map(x => {
-            const cls = x.rf.level === 'CRITICAL' ? 'neg' : x.rf.level === 'HIGH' ? 'warn' : x.rf.level === 'WATCH' ? 'info' : 'pos';
+            const cls = x.rf.level === 'CRITICAL' ? 'neg' : x.rf.level === 'ELEVATED' ? 'warn' : x.rf.level === 'WATCH' ? 'info' : 'pos';
             return `<tr>
               <td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button><div class="muted" style="font-size:10.5px">${BC.esc(x.sec)}</div></td>
               <td class="num">${BC.fmt(x.wt, 1)}%</td>

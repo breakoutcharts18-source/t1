@@ -360,7 +360,7 @@
     return rows.filter(r => {
       if (st.preset === 'excluded') { if (!r.hardExclude) return false; }
       else if (r.hardExclude) return false;
-      if (st.excludeRisk && r._rf && (r._rf.level === 'CRITICAL' || r._rf.level === 'HIGH')) return false;
+      if (st.excludeRisk && r._rf && (r._rf.level === 'CRITICAL' || r._rf.level === 'ELEVATED')) return false;
       if (st.preset === 'accel' && !((r.patYoy ?? -999) >= 20 && (r.salesYoy ?? -999) >= 12)) return false;
       if (st.preset === 'quality' && !((r.roce ?? -1) >= 18 && (r.de ?? 99) <= 0.6 && (r.pledgePct ?? 0) <= 5)) return false;
       if (st.preset === 'turnaround' && !(r.isTurnaround && (r.pledgePct ?? 0) <= 10)) return false;
@@ -568,7 +568,7 @@
             <input class="bc-input" id="genMinPat" value="${BC.esc(st.minPatYoy)}" placeholder="Min PAT %" style="width:94px" inputmode="decimal">
             <input class="bc-input" id="genMaxPe" value="${BC.esc(st.maxPe)}" placeholder="Max P/E" style="width:82px" inputmode="decimal">
             <input class="bc-input" id="genMaxDe" value="${BC.esc(st.maxDe)}" placeholder="Max D/E" style="width:82px" inputmode="decimal">
-            <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="genNoRisk" ${st.excludeRisk ? 'checked' : ''}> No High/Crit Flags</label>
+            <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="genNoRisk" ${st.excludeRisk ? 'checked' : ''}> No Crit/Elevated</label>
             <div class="bc-controls" style="margin-left:auto">
               <button type="button" class="bc-btn sm" id="genCmpTop3" ${filtered.length >= 2 ? '' : 'disabled'}>Compare Top 3</button>
               <button type="button" class="bc-btn sm" id="genWeightTog">${st.showWeights ? 'Hide Weights' : 'Weights'}</button>
@@ -601,7 +601,7 @@
                 <tbody>
                   ${filtered.slice(0, st.limit).map(r => {
                     const rf = r._rf;
-                    const rfTag = rf && (rf.level === 'CRITICAL' || rf.level === 'HIGH') ? ` <span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : 'warn'}" title="${BC.esc(rf.flags.map(f => f.label).join(' · '))}" style="font-size:9px;padding:0 4px">${BC.esc(rf.level === 'CRITICAL' ? 'CRIT' : 'HIGH')}</span>` : '';
+                    const rfTag = rf && (rf.level === 'CRITICAL' || rf.level === 'ELEVATED') ? ` <span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : 'warn'}" title="${BC.esc(rf.flags.map(f => f.label).join(' · '))}" style="font-size:9px;padding:0 4px">${BC.esc(rf.level === 'CRITICAL' ? 'CRIT' : 'ELEV')}</span>` : '';
                     return `<tr data-gpick="${BC.esc(r.symbol)}" class="${r.symbol === st.selected ? 'is-selected' : ''}" style="cursor:pointer">
                     <td>
                       <button type="button" class="bc-link-sym" data-gopen="${BC.esc(r.symbol)}" data-gdest="hub">${BC.esc(r.symbol)}</button>${rfTag}

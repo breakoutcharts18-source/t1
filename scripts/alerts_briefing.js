@@ -157,7 +157,7 @@
       `Regime: **${snap.breadth.regime}** | Active: ${snap.breadth.total} | Above 20D: ${BC.fmt(snap.breadth.above20, 0)}% | 50D: ${BC.fmt(snap.breadth.above50, 0)}% | 200D: ${BC.fmt(snap.breadth.above200, 0)}%`,
       `Near 52W High (≤2%): ${snap.breadth.highs} | Down ≥30%: ${snap.breadth.lows} | Median 21D: ${BC.fmtSigned(snap.universe.med21, 1, '%')}`,
       '',
-      ...(rfPulse?.total ? [`## Market Red-Flag Pulse`, `Critical: **${rfPulse.crit}** | High: **${rfPulse.high}** | Total Flagged: **${rfPulse.total}**`, ...rfPulse.top.map(r => `- **${r.symbol}** (${r.level} ${r.score}): ${r.flags.slice(0, 2).map(f => f.label).join(', ')}`), ''] : []),
+      ...(rfPulse?.total ? [`## Market Red-Flag Pulse`, `Critical: **${rfPulse.crit}** | Elevated: **${rfPulse.elev}** | Total Flagged: **${rfPulse.total}**`, ...rfPulse.top.map(r => `- **${r.symbol}** (${r.level} ${r.score}): ${r.flags.slice(0, 2).map(f => f.label).join(', ')}`), ''] : []),
       ...(highConv?.length ? ['## High-Conviction Intersection (RS ≥ 75 · Clean Risk ≤ 15)', ...highConv.map(x => `- **${x.symbol}** · ₹${BC.fmt(x.close, 2)} · RS ${x.rs} · Risk ${x.riskScore} · PAT YoY ${BC.fmtSigned(x.patYoy, 1, '%')}`), ''] : []),
       ...(wlDigest?.length ? ['## Watchlist Risk & Catalyst Digest', ...wlDigest.map(w => `- **${w.symbol}**: Risk ${w.rf.level} ${w.rf.score}${w.ev ? ` · Filing ${w.ev.date}: ${w.ev.summary.slice(0, 70)}` : ''}`), ''] : []),
       '## Top Leading Sectors (21D)',
@@ -216,7 +216,7 @@
     const rfPulse = {
       total: rfAll.length,
       crit: rfAll.filter(r => r.level === 'CRITICAL').length,
-      high: rfAll.filter(r => r.level === 'HIGH').length,
+      elev: rfAll.filter(r => r.level === 'ELEVATED').length,
       top: rfAll.slice(0, 6),
     };
     const rfMap = new Map(rfAll.map(r => [r.symbol, r]));
@@ -279,7 +279,7 @@
 
       <div class="bc-grid-2">
         <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Market Red-Flag Pulse</h2><span class="bc-panel-meta">${rfPulse.crit} critical · ${rfPulse.high} high · ${rfPulse.total} flagged</span></div>
+          <div class="bc-panel-head"><h2>Market Red-Flag Pulse</h2><span class="bc-panel-meta">${rfPulse.crit} critical · ${rfPulse.elev} elevated · ${rfPulse.total} flagged</span></div>
           ${rfPulse.top.length ? `<div class="bc-table-wrap"><table class="bc-table">
             <thead><tr><th>Symbol</th><th>Severity</th><th class="num">Score</th><th>Top Triggers</th></tr></thead>
             <tbody>${rfPulse.top.map(r => `<tr>
@@ -312,7 +312,7 @@
           <thead><tr><th>Symbol</th><th>Risk</th><th>Latest Filing</th><th>Latest Deal</th></tr></thead>
           <tbody>${wlDigest.map(w => `<tr>
             <td><button class="bc-link-sym" data-br-hub="${BC.esc(w.symbol)}">${BC.esc(w.symbol)}</button></td>
-            <td><span class="bc-pill ${w.rf.level === 'CRITICAL' ? 'neg' : w.rf.level === 'HIGH' ? 'warn' : w.rf.score > 0 ? 'info' : 'pos'}">${BC.esc(w.rf.level)} ${w.rf.score}</span></td>
+            <td><span class="bc-pill ${w.rf.level === 'CRITICAL' ? 'neg' : w.rf.level === 'ELEVATED' ? 'warn' : w.rf.score > 0 ? 'info' : 'pos'}">${BC.esc(w.rf.level)} ${w.rf.score}</span></td>
             <td style="font-size:11.5px">${w.ev ? `${BC.esc(w.ev.date)} · ${BC.esc((w.ev.summary || w.ev.title || '').slice(0, 72))}` : '<span class="muted">—</span>'}</td>
             <td style="font-size:11.5px">${w.deal ? `${BC.esc(String(w.deal.side || '').toUpperCase())} ₹${BC.fmt(w.deal.valueCr, 1)} cr (${BC.esc(w.deal.date || '')})` : '<span class="muted">—</span>'}</td>
           </tr>`).join('')}</tbody>
