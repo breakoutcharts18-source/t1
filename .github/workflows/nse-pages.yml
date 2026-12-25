@@ -527,22 +527,10 @@ jobs:
           python3 scripts/apply_eod.py _site/v1.html
       - name: Preserve theme patch
         run: python3 scripts/apply_theme.py _site/v1.html
-      - name: Add independent FII flows module
+      - name: Add lazy-loaded FII flows module
         run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          source = Path("_site/data/live-fundamentals.json")
-          data = json.loads(source.read_text()) if source.is_file() else {}
-          names = {k: [v.get("name") or k] for k, v in data.get("meta", {}).items()}
-          payload = json.dumps({"h": data.get("h", {}), "m": names, "date": data.get("holdings_qe", "")}, separators=(",", ":")).replace("<", "\\u003c")
-          p = Path("_site/v1.html")
-          s = p.read_text()
-          assert s.count("</body></html>") == 1
-          p.write_text(s.replace("</body></html>", '<script type="application/json" id="fiiOwnershipData">'+payload+'</script></body></html>'))
-          PY
           cp scripts/fii_flows.js _site/fii_flows.js
-          python3 -c 'from pathlib import Path; p=Path("_site/v1.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script src=\"./fii_flows.js\"></script></body></html>"))'
+          python3 -c 'from pathlib import Path; p=Path("_site/v1.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script defer src=\\"./fii_flows.js\\"></script></body></html>"))'
       - name: Publish production data-quality manifest
         run: python3 scripts/production_data_audit.py _site
       - name: Publish one consolidated terminal at the root
