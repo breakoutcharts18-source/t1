@@ -54,6 +54,8 @@ jobs:
           node-version: '22'
       - name: Test consolidated terminal shell and offline cache
         run: node scripts/test_upgrade.cjs
+      - name: Test versioned app-cache and fast offline shell
+        run: node scripts/test_sw_cache.cjs
       - name: Test sync visibility and terminal polish
         run: node scripts/test_terminal_polish.cjs
       - uses: actions/setup-python@v7
