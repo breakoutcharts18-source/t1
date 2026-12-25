@@ -192,7 +192,7 @@ hydrate = r"""
   renderBusinessStory=function(sym){
     const result=renderStoryNow(sym);
     if(!storiesReady||!eventsReady){
-      Promise.all([loadBusinessStory(),getLiveEvents()]).then(()=>{
+      Promise.allSettled([loadBusinessStory(),getLiveEvents()]).then(()=>{
         if(tab==='story'&&selected===sym)renderStoryNow(sym);
       }).catch(error=>console.warn('Company story enrichment:',error));
     }
