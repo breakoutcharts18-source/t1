@@ -11,6 +11,7 @@ assert(shell.includes("id=\"bcMobileSyncLevel\""), 'Mobile dock must expose the 
 assert(shell.includes("syncLevelProgress.value"), 'Mobile dock must mirror the real progress value');
 assert(shell.includes("window.addEventListener('bc-sync-level', syncMirror)"), 'Mobile dock must receive progress events from the actual sync engine');
 assert(shell.includes("if (syncLevel) syncControl.append(syncLevel)"), 'Desktop progress disclosure must stay attached to the sync control');
+assert(shell.includes("replace(/^↻\\s*/, '')"), 'Mobile button label must strip the sync glyph safely');
 assert(shell.includes("syncButton.click()"), 'Mobile action must invoke the existing sync engine, not a duplicate implementation');
 assert(shell.includes('mobileStatus.textContent = syncInfo.textContent'), 'Mobile status must mirror actual sync progress');
 assert(shell.includes("observe(syncButton") && shell.includes("observe(syncInfo"), 'Mobile sync state must track progress and disabled state');
