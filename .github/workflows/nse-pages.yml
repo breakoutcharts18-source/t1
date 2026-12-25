@@ -60,6 +60,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install -r alpha/requirements.txt
+      - name: Test cached EOD startup and local backup fallback
+        run: python3 scripts/test_apply_eod.py
+      - name: Test versioned external application assets
+        run: python3 scripts/test_apply_upgrade_assets.py
       - run: |
           python3 scripts/test_concalls.py
           python3 alpha/test_alpha.py
