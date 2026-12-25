@@ -12,7 +12,7 @@ s, n = re.subn(r'<script type="application/json" id="mcapitalData">.*?</script>'
 if n != 1:
     raise SystemExit("Expected embedded MCapital event snapshot not found")
 s, n = re.subn(r'const qSeed=.*?;\nconst qRecords=new Map\(\);',
-               'const qSeed={schema:"quarterly-v1",asOf:"",records:{}};\nconst qRecords=new Map();',
+               'const qSeed={schema:"quarterly-v1",asOf:"2000-01-01",records:{}};\nconst qRecords=new Map();',
                s, count=1, flags=re.S)
 if n != 1:
     raise SystemExit("Expected static quarterly seed not found")
@@ -60,7 +60,7 @@ s = s.replace("No matching NSE record in the MCapital snapshot (6 Oct–13 Dec 2
               "No matching NSE filing was found in the automatically refreshed dataset.")
 
 s, n = re.subn(r'const storySeed=.*?;\nconst storyRecords=new Map\(\);',
-               'const storySeed={schema:"business-story-v1",asOf:"",records:{}};\nconst storyRecords=new Map();',
+               'const storySeed={schema:"business-story-v1",asOf:"2000-01-01",records:{}};\nconst storyRecords=new Map();',
                s, count=1, flags=re.S)
 if n != 1:
     raise SystemExit("Expected static company-story seed not found")
