@@ -401,6 +401,11 @@
   }
 
   let _mcdCache = null;
+  let _fiiOwnershipCache = null;
+  let _fiiOwnershipLoaded = false;
+  let _baseMcCache = null;
+  let _baseMcRef = null;
+  let _baseFiiRef = null;
   let _liveEvents = null;
   let _liveFund = null;
   let _liveEventsLoaded = false;
@@ -468,24 +473,46 @@
     return _mcdCache;
   }
 
+  function getFiiOwnershipSnapshot() {
+    if (_fiiOwnershipLoaded) return _fiiOwnershipCache;
+    _fiiOwnershipLoaded = true;
+    try {
+      const raw = document.getElementById('fiiOwnershipData')?.textContent;
+      _fiiOwnershipCache = raw ? JSON.parse(raw) : null;
+    } catch {
+      _fiiOwnershipCache = null;
+    }
+    return _fiiOwnershipCache;
+  }
+
   function getMcSnapshot() {
     try {
       ensureLiveOverlays();
-      const raw = document.getElementById('fiiOwnershipData')?.textContent;
-      const fiiData = raw ? JSON.parse(raw) : null;
+      const fiiData = getFiiOwnershipSnapshot();
       const liveMc = window.__bcMc?.mc || (typeof mcFull !== 'undefined' ? mcFull : null);
       const liveDt = window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
-      // Merge the embedded fallback with the live shared object. The latter
-      // can exist before hydration and still be empty; it must not mask filings.
-      const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };
-      const baseM = { ...(fiiData?.m || {}), ...(liveMc?.m || {}) };
-      const baseQ = { ...(liveMc?.q || {}) };
-      const baseDt = liveDt || fiiData?.date || '';
-      const baseInd = Array.isArray(liveMc?.i) ? liveMc.i : [];
-      if (!_liveFund) {
-        return { h: baseH, m: baseM, q: baseQ, i: baseInd, pledge: {}, date: baseDt, ownershipArchive: null, liveMeta: null };
+      // Build the static/provider base only when its source object changes.
+      // The ownership payload can contain thousands of rows; parsing and
+      // spreading it on every symbol selection was a repeated main-thread cost.
+      if (!_baseMcCache || _baseMcRef !== liveMc || _baseFiiRef !== fiiData) {
+        const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };
+        const baseM = { ...(fiiData?.m || {}), ...(liveMc?.m || {}) };
+        const baseQ = { ...(liveMc?.q || {}) };
+        const baseDt = liveDt || fiiData?.date || '';
+        const baseInd = Array.isArray(liveMc?.i) ? liveMc.i : [];
+        _baseMcRef = liveMc;
+        _baseFiiRef = fiiData;
+        _baseMcCache = {
+          h: baseH, m: baseM, q: baseQ, i: baseInd,
+          pledge: {}, date: baseDt, ownershipArchive: null, liveMeta: null,
+        };
+        _mergedMcCache = null;
       }
-      if (_mergedMcCache && _mergedBaseRef === baseM) return _mergedMcCache;
+      if (!_liveFund) return _baseMcCache;
+      if (_mergedMcCache && _mergedBaseRef === _baseMcCache.m) return _mergedMcCache;
+      const baseH = _baseMcCache.h;
+      const baseM = _baseMcCache.m;
+      const baseQ = _baseMcCache.q;
       const mergedQ = { ...baseQ };
       for (const [sym, lRows] of Object.entries(_liveFund.q || {})) {
         if (!Array.isArray(lRows) || !lRows.length) continue;
@@ -509,9 +536,9 @@
         h: mergedH,
         m: baseM,
         q: mergedQ,
-        i: baseInd,
+        i: _baseMcCache.i,
         pledge: _liveFund.pledge || {},
-        date: baseDt,
+        date: _baseMcCache.date,
         xbrlMeta: _liveFund.meta || {},
         ownershipArchive: _liveFund.ownership_archive || null,
         liveMeta: getLiveMeta().fundamentals,
