@@ -78,6 +78,7 @@
   const labelTag = t => String(t).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
   const safeUrl = u => (typeof u === 'string' && /^https:\/\/(www\.)?(bseindia|nseindia|nsearchives\.nseindia)\.(com|in)\//.test(u) ? u : '');
   const safeGithubSummaryUrl = u => (typeof u === 'string' && /^https:\/\/github\.com\/prasoonvj-del\/concalls\/blob\/[0-9a-f]{40}\/summaries\//.test(u) ? u : '');
+  const safeGithubRawSummaryUrl = u => (typeof u === 'string' && /^https:\/\/raw\.githubusercontent\.com\/prasoonvj-del\/concalls\/[0-9a-f]{40}\/summaries\//.test(u) ? u : '');
 
   function renderTimeline(events, tags, snap) {
     const maxDate = events[0]?.date || '';
@@ -144,25 +145,33 @@
       liveList.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     }
     const filteredCalls = callEvents.filter(e => !q || (e.symbol + ' ' + e.summary + ' ' + e.title).toLowerCase().includes(q));
-    const filteredLive = liveList.filter(e => !q || (e.symbol + ' ' + (e.period || '') + ' ' + (e.note || '')).toLowerCase().includes(q));
+    const filteredLive = liveList.filter(e => !q || (e.symbol + ' ' + (e.company || '') + ' ' + (e.period || '') + ' ' + (e.note || '')).toLowerCase().includes(q));
+    const summaryCount = Number.isFinite(concalls?.summary_count) ? concalls.summary_count : liveList.filter(it => it.note_url || it.note).length;
 
     return `<section class="bc-panel">
       <div class="bc-controls" style="justify-content:space-between;margin-bottom:12px">
         <input class="bc-input" id="bcHubSearch" value="${BC.esc(state.search)}" placeholder="Filter company or topic…" style="width:260px;height:32px">
-        <span class="bc-panel-meta">${liveList.length ? liveList.length + ' indexed transcripts' : 'GitHub Actions concall index optional'} · ${filteredCalls.length} archived call notices</span>
+        <span class="bc-panel-meta">${liveList.length ? liveList.length + ' indexed transcripts (' + summaryCount + ' published AI summaries)' : 'GitHub Actions concall index optional'} · ${filteredCalls.length} archived call notices</span>
       </div>
       ${filteredLive.length ? `<div style="margin-bottom:16px">
         <h3 style="font-size:13px;margin:0 0 8px">Latest Indexed Earnings Calls (Actions feed)</h3>
         <div class="bc-table-wrap"><table class="bc-table">
           <thead><tr><th>Date</th><th>Company</th><th>Period</th><th>Evidence</th><th class="num">Filing</th></tr></thead>
           <tbody>${filteredLive.slice(0, 40).map(it => {
-            const pdf = safeUrl(it.report?.pdf) || safeUrl('https://www.bseindia.com/xml-data/corpfiling/Attach'+(it.bucket || 'His')+'/'+(it.file || ''));
+            const pdf = safeUrl(it.report?.pdf || it.pdf) || safeUrl('https://www.bseindia.com/xml-data/corpfiling/Attach'+(it.bucket || 'His')+'/'+(it.file || ''));
             const summary = safeGithubSummaryUrl(it.note_url);
+            const rawSummary = safeGithubRawSummaryUrl(it.note_raw_url);
             const evCount = it.report?.evidence?.length || 0;
             const gCount = it.report?.goals?.length || 0;
-            const evidenceLabel = summary ? 'External published summary · not independently verified' : (evCount ? evCount + ' source excerpts' : 'Official filing indexed');
-            const links = [summary ? `<a class="bc-btn sm" href="${BC.esc(summary)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Provider summary ↗</a>` : '', pdf ? `<a class="bc-btn sm" href="${BC.esc(pdf)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official filing ↗</a>` : ''].filter(Boolean).join(' ');
-            return `<tr><td>${BC.esc(it.date || '—')}</td><td><button class="bc-link-sym" data-open="${BC.esc(it.symbol)}">${BC.esc(it.symbol)}</button></td><td>${BC.esc(it.period || '—')}</td><td>${evidenceLabel}${gCount ? ' · '+gCount+' parsed targets' : ''}</td><td class="num">${links || '—'}</td></tr>`;
+            const modelNote = typeof it.note_model === 'string' && it.note_model ? ' · ' + BC.esc(it.note_model) : '';
+            const flagNote = Array.isArray(it.note_unverified) && it.note_unverified.length ? ' · ' + it.note_unverified.length + ' flagged' : '';
+            const evidenceLabel = summary ? 'External published summary · not independently verified' + modelNote + flagNote : (evCount ? evCount + ' source excerpts' : 'Official filing indexed');
+            const links = [
+              rawSummary ? `<button type="button" class="bc-btn sm" data-read-summary="${BC.esc(rawSummary)}" data-read-title="${BC.esc(it.symbol + ' ' + (it.period || ''))}">Read</button>` : '',
+              summary ? `<a class="bc-btn sm" href="${BC.esc(summary)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Provider summary ↗</a>` : '',
+              pdf ? `<a class="bc-btn sm" href="${BC.esc(pdf)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official filing ↗</a>` : ''
+            ].filter(Boolean).join(' ');
+            return `<tr><td>${BC.esc(it.date || '—')}</td><td><button class="bc-link-sym" data-open="${BC.esc(it.symbol)}">${BC.esc(it.symbol)}</button></td><td>${BC.esc(it.period || '—')}</td><td>${evidenceLabel}${gCount ? ' · '+gCount+' parsed targets' : ''}</td><td class="num" style="white-space:nowrap">${links || '—'}</td></tr>`;
           }).join('')}</tbody>
         </table></div>
       </div>` : `<div class="bc-note info" style="margin-bottom:14px">Live transcript index (<code>./data/concall-index.json</code>) is generated by the GitHub Actions workflow on Pages deploy. Showing embedded earnings call &amp; presentation filings below.</div>`}
@@ -503,6 +512,44 @@
       BC.addToWatchlist(sym, next);
       BC.toast(next ? sym + ' starred' : sym + ' unstarred');
       render(host);
+    });
+    host.querySelectorAll('[data-read-summary]').forEach(b => b.onclick = async () => {
+      const raw = safeGithubRawSummaryUrl(b.dataset.readSummary || '');
+      const row = b.closest('tr');
+      if (!raw || !row) return;
+      const next = row.nextElementSibling;
+      if (next?.classList?.contains('bc-summary-row') && next.dataset.failed !== '1') {
+        next.hidden = !next.hidden;
+        b.textContent = next.hidden ? 'Read' : 'Hide';
+        return;
+      }
+      if (next?.classList?.contains('bc-summary-row')) next.remove();
+      const readerRow = document.createElement('tr');
+      readerRow.className = 'bc-summary-row';
+      const td = document.createElement('td');
+      td.colSpan = 5;
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:11.5px;line-height:1.6;margin:4px 0;padding:10px;border-radius:8px;border:1px solid var(--bc-line,var(--edge));background:var(--bc-panel-2,var(--pad));color:var(--bc-ink,var(--fg));max-height:420px;overflow:auto';
+      pre.textContent = 'Loading published summary…';
+      td.append(pre);
+      readerRow.append(td);
+      row.after(readerRow);
+      b.disabled = true;
+      b.textContent = 'Loading…';
+      try {
+        const res = await fetch(raw, { credentials: 'omit', cache: 'no-cache', signal: AbortSignal.timeout(12000) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const text = await res.text();
+        if (!text.trim() || text.length > 250000) throw new Error('Invalid summary length');
+        pre.textContent = text;
+        b.textContent = 'Hide';
+      } catch {
+        pre.textContent = 'Could not load the published summary right now. Use Provider summary ↗ or Official filing ↗.';
+        readerRow.dataset.failed = '1';
+        b.textContent = 'Retry';
+      } finally {
+        b.disabled = false;
+      }
     });
     const sr = host.querySelector('#bcHubSearch');
     if (sr) sr.oninput = () => { state.search = sr.value; state.limit = 60; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#bcHubSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };

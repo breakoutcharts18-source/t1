@@ -105,6 +105,10 @@
     #researchEncyclopedia th{color:var(--faint,var(--muted));font-weight:600}
     #researchEncyclopedia td{color:var(--fg,var(--ink))}
     #researchEncyclopedia .encManagement{margin-bottom:9px}
+    #researchEncyclopedia .encReadBtn{font-size:10px;font-weight:600;padding:3px 7px;margin-left:6px;border:1px solid var(--edge,var(--line));border-radius:5px;background:var(--pad,var(--accent));color:var(--key,var(--green));cursor:pointer}
+    #researchEncyclopedia .encReadBtn:hover{background:var(--tint,var(--accent))}
+    #researchEncyclopedia .encReaderRow td{text-align:left;white-space:normal;padding:8px 6px}
+    #researchEncyclopedia .encConcallText{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:11px;line-height:1.58;margin:0;padding:10px;border:1px solid var(--edge,var(--line));border-radius:7px;background:var(--pad,var(--accent));color:var(--fg,var(--ink));max-height:420px;overflow:auto}
     @media(max-width:600px){
       #researchEncyclopedia .encIntro{padding:10px}
       #researchEncyclopedia .encSection summary{gap:7px;padding:10px 2px}
@@ -194,16 +198,47 @@
       (e.tags.includes('earnings_call') || e.tags.includes('investor_presentation')))};
   }
 
+  function safeSummaryUrl(u) {
+    return typeof u === 'string' && /^https:\/\/github\.com\/prasoonvj-del\/concalls\/blob\/[0-9a-f]{40}\/summaries\/[^#?]+$/.test(u) ? u : '';
+  }
+  function safeSummaryRawUrl(u) {
+    return typeof u === 'string' && /^https:\/\/raw\.githubusercontent\.com\/prasoonvj-del\/concalls\/[0-9a-f]{40}\/summaries\/[^#?]+$/.test(u) ? u : '';
+  }
+  function safeBsePdfUrl(u) {
+    return typeof u === 'string' && /^https:\/\/www\.bseindia\.com\/xml-data\/corpfiling\/Attach(?:Live|His)\/[0-9a-f-]{36}\.pdf$/i.test(u) ? u : '';
+  }
+  function summaryLinksFor(c, rev) {
+    const pinnedUrl = safeSummaryUrl(c?.note_url);
+    const pinnedRaw = safeSummaryRawUrl(c?.note_raw_url);
+    if (pinnedUrl || pinnedRaw) return { url: pinnedUrl, raw: pinnedRaw };
+    const notePath = typeof c?.note === 'string' && /^summaries\/[^/\\\x00-\x1f]{1,120}\/[^/\\\x00-\x1f]{1,210}\.md$/.test(c.note) && !c.note.includes('..') ? c.note : '';
+    const okRev = typeof rev === 'string' && /^[a-f0-9]{40}$/.test(rev);
+    if (!notePath || !okRev) return { url: '', raw: '' };
+    const encoded = notePath.split('/').map(encodeURIComponent).join('/');
+    return {
+      url: 'https://github.com/prasoonvj-del/concalls/blob/' + rev + '/' + encoded,
+      raw: 'https://raw.githubusercontent.com/prasoonvj-del/concalls/' + rev + '/' + encoded
+    };
+  }
+
   function concallMarkup(sym, eventData, callData) {
     const rows = eventData?.events || [];
     const calls = callData?.calls || [];
+    const rev = callData?.meta?.rev || '';
+    const publishedCount = calls.filter(c => {
+      const s = summaryLinksFor(c, rev);
+      return Boolean(s.url || s.raw);
+    }).length;
     const transcriptRows = calls.map(c => {
       const report = c.report && typeof c.report === 'object' ? c.report : null;
-      const pdf = report?.pdf || ('https://www.bseindia.com/xml-data/corpfiling/Attach'+(c.bucket === 'Live' ? 'Live' : 'His')+'/'+encodeURIComponent(c.file || ''));
+      const fallbackPdf = c.file ? 'https://www.bseindia.com/xml-data/corpfiling/Attach'+(c.bucket === 'Live' ? 'Live' : 'His')+'/'+encodeURIComponent(c.file) : '';
+      const pdf = safeBsePdfUrl(report?.pdf) || safeBsePdfUrl(c.pdf) || fallbackPdf;
       const evidence = Array.isArray(report?.evidence) ? report.evidence : [];
       const goals = Array.isArray(report?.goals) ? report.goals : [];
       const guidance = Array.isArray(report?.guidance) ? report.guidance : [];
       const ai = report?.ai && report.ai.version === 1 && report.ai.source_sha256 === report.sha ? report.ai : null;
+      const ext = summaryLinksFor(c, rev);
+      const hasExt = Boolean(ext.url || ext.raw);
       const summary = evidence.slice(0,4).map(x => safe(x.topic || x.text || '')).filter(Boolean).join(' · ');
       const targets = goals.slice(0,3).map(x => safe([x.metric,x.span,x.low!=null?(x.high!=null?x.low+'–'+x.high:String(x.low)):null].filter(Boolean).join(' '))).filter(Boolean).join(' · ');
       const outlook = guidance.slice(0,3).map(x => safe(x.text || '')).filter(Boolean).join(' | ');
@@ -212,7 +247,22 @@
         return rows.length ? '<div class="encMeta"><strong>'+safe(key.replace('_',' '))+':</strong> '+rows.map(x=>safe(x.text)+' '+link(pdf+'#page='+x.page,'p. '+x.page)).join(' · ')+'</div>' : '';
       }).join('') : '';
       const aiBlock = ai ? '<div class="encAiBrief"><strong>AI transcript brief · '+safe(ai.model||'OpenAI')+'</strong><p>'+safe(ai.summary)+'</p>'+aiGroups+'<span class="encMeta">Generated '+safe(ai.generated_at||'')+' · cited transcript pages</span></div>' : '';
-      return '<tr><td>'+safe(c.date||'—')+'</td><td>'+safe(c.period||'Earnings call')+'</td><td>'+ (report ? '<span class="encStatus partial">Transcript indexed</span>'+(ai?'<div class="encStatus partial">AI brief available</div>':'') : '<span class="encStatus unavailable">Transcript link only</span>') +'</td><td>'+link(pdf, report?'Open source transcript PDF':'Open exchange PDF')+(summary?'<div class="encMeta">'+summary+'</div>':'')+(targets?'<div class="encMeta">Comparable numeric targets: '+targets+'</div>':'')+(outlook?'<div class="encMeta">Management outlook: '+outlook+'</div>':'')+aiBlock+'</td></tr>';
+      const badge = hasExt
+        ? '<span class="encStatus partial">Published AI summary</span>'
+        : report
+          ? '<span class="encStatus partial">Transcript indexed</span>'+(ai?'<div class="encStatus partial">AI brief available</div>':'')
+          : '<span class="encStatus unavailable">Transcript link only</span>';
+      const unverified = Array.isArray(c.note_unverified) && c.note_unverified.length
+        ? '<div class="encMeta">Provider flagged '+c.note_unverified.length+' unverified figure(s): '+safe(c.note_unverified.slice(0,5).join(', '))+'</div>' : '';
+      const unchecked = Array.isArray(c.note_metrics_unchecked) && c.note_metrics_unchecked.length
+        ? '<div class="encMeta">Unchecked metrics: '+safe(c.note_metrics_unchecked.slice(0,5).join(', '))+'</div>' : '';
+      const extActions = hasExt
+        ? (ext.raw ? '<button type="button" class="encReadBtn" data-concall-raw="'+safe(ext.raw)+'">Read summary</button>' : '')+
+          (ext.url ? ' '+link(ext.url,'Provider summary ↗') : '')+
+          '<div class="encMeta">Externally published · '+safe(c.note_model||'Model not disclosed')+' · prasoonvj-del/concalls (licence unverified)</div>'+
+          unverified+unchecked
+        : '';
+      return '<tr><td>'+safe(c.date||'—')+'</td><td>'+safe(c.period||'Earnings call')+'</td><td>'+badge+'</td><td>'+link(pdf, report?'Open source transcript PDF':'Open exchange PDF')+extActions+(summary?'<div class="encMeta">'+summary+'</div>':'')+(targets?'<div class="encMeta">Comparable numeric targets: '+targets+'</div>':'')+(outlook?'<div class="encMeta">Management outlook: '+outlook+'</div>':'')+aiBlock+'</td></tr>';
     }).join('');
     const links = [
       link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Screener company documents & concall area'),
@@ -227,9 +277,10 @@
       }).join('')+'</tbody></table></div>' : '<p class="encStatus unavailable">No recent matching exchange notices in the event feed.</p>';
     const transcripts = calls.length ? '<h4>Actual transcript archive · '+calls.length+' calls</h4><div class="encTableWrap"><table><thead><tr><th>Date</th><th>Period</th><th>Evidence</th><th>Source / extracted insights</th></tr></thead><tbody>'+transcriptRows+'</tbody></table></div>' : '<p class="encStatus unavailable">No transcript records were returned for this company by the public transcript index.</p>';
     const checked = eventData?.meta?.checked_at_utc || callData?.meta?.checked || 'timestamp unavailable';
-    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event refresh '+safe(checked)+' · '+rows.length+' recent notices · '+calls.length+' historical call records · '+calls.filter(c=>c.report?.ai?.version===1&&c.report.ai.source_sha256===c.report.sha).length+' AI briefs</span></div>'+
+    const legacyAiCount = calls.filter(c=>c.report?.ai?.version===1&&c.report.ai.source_sha256===c.report.sha).length;
+    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event refresh '+safe(checked)+' · '+rows.length+' recent notices · '+calls.length+' historical call records · '+publishedCount+' published AI summaries'+(legacyAiCount?' · '+legacyAiCount+' AI briefs':'')+'</span></div>'+
       '<div class="encLinks">'+links.join('')+'</div>'+transcripts+'<h4>Recent exchange notices & presentations</h4>'+eventList+
-      '<p class="encMeta">Transcript records link to the source PDF. Extracted management evidence and targets are shown only where issuer and quarter attribution checks pass. Exchange notices are not treated as transcripts. Coverage depends on public source availability and refresh success.</p>';
+      '<p class="encMeta">Transcript records link to the official BSE PDF. Published AI summaries are loaded on demand from prasoonvj-del/concalls at a pinned commit (licence unverified); verify figures against the original transcript. Exchange notices are not treated as transcripts.</p>';
   }
   async function loadDossier(sym) {
     if (dossierCache.has(sym)) return dossierCache.get(sym);
@@ -448,6 +499,46 @@
     }));
   }
 
+  pane.addEventListener('click', async ev => {
+    const btn = ev.target.closest?.('.encReadBtn');
+    if (!btn || !pane.contains(btn)) return;
+    const raw = safeSummaryRawUrl(btn.dataset.concallRaw || '');
+    const row = btn.closest('tr');
+    if (!raw || !row) return;
+    const existing = row.nextElementSibling?.classList?.contains('encReaderRow') ? row.nextElementSibling : null;
+    if (existing && existing.dataset.failed !== '1') {
+      existing.hidden = !existing.hidden;
+      btn.textContent = existing.hidden ? 'Read summary' : 'Hide summary';
+      return;
+    }
+    if (existing) existing.remove();
+    const readerRow = document.createElement('tr');
+    readerRow.className = 'encReaderRow';
+    const td = document.createElement('td');
+    td.colSpan = 4;
+    const pre = document.createElement('pre');
+    pre.className = 'encConcallText';
+    pre.textContent = 'Loading published summary…';
+    td.append(pre);
+    readerRow.append(td);
+    row.after(readerRow);
+    btn.disabled = true;
+    btn.textContent = 'Loading…';
+    try {
+      const res = await fetch(raw, { credentials: 'omit', cache: 'no-cache', signal: AbortSignal.timeout(12000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const text = await res.text();
+      if (!text.trim() || text.length > 250000) throw new Error('Invalid summary length');
+      pre.textContent = text;
+      btn.textContent = 'Hide summary';
+    } catch {
+      pre.textContent = 'Could not load the published summary right now. Use Provider summary ↗ or the official BSE PDF link above.';
+      readerRow.dataset.failed = '1';
+      btn.textContent = 'Retry summary';
+    } finally {
+      btn.disabled = false;
+    }
+  });
   const observer = new MutationObserver(() => {
     if (pane.hidden) return;
     if (currentSymbol() !== activeSymbol) render();

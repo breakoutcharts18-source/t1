@@ -15,7 +15,7 @@ const callReview=(()=>{
     expires=Date.now()+1800000;
     indexTask=(async()=>{
       const cache=window.autoResearch?.reportCache,key='report:1:concall-catalog';
-      const good=d=>d?.schema===1&&/^[0-9a-f]{40}$/.test(d.rev)&&d.companies&&typeof d.companies==='object'&&
+      const good=d=>(d?.schema===1||d?.schema===2)&&/^[0-9a-f]{40}$/.test(d.rev)&&d.companies&&typeof d.companies==='object'&&
         typeof d.checked==='string'&&Number.isFinite(Date.parse(d.checked));
       let data;
       try{
@@ -28,25 +28,34 @@ const callReview=(()=>{
         data.retained=true;
       }
       const values=Object.values(data.companies).filter(Array.isArray);
-      health=values.length+' companies · '+values.filter(a=>a.some(r=>r?.report?.evidence?.length)).length+
-        ' with direct excerpts · '+values.filter(a=>a.some(r=>r?.report?.ai?.version===1)).length+' with AI briefs · '+
-        values.filter(a=>a.some(r=>r?.note)).length+' with third-party notes · '+
-        (data.retained?'saved ':'checked ')+data.checked.slice(0,10)+
-        (data.ai_status?.status==='not_configured'?' · AI key not configured':'');
+      const publishedCount=Number.isFinite(data.summary_count)?data.summary_count:
+        values.reduce((sum,a)=>sum+a.filter(r=>r?.note_url||r?.note).length,0);
+      if(data.schema===2||data.summary_mode==='external_published_only'){
+        health=values.length+' companies · '+publishedCount+' published external summaries · '+
+          (data.retained?'saved ':'checked ')+data.checked.slice(0,10)+
+          (data.ai_status?.status==='not_used'?' · external published summaries only':'');
+      }else{
+        health=values.length+' companies · '+values.filter(a=>a.some(r=>r?.report?.evidence?.length)).length+
+          ' with direct excerpts · '+values.filter(a=>a.some(r=>r?.report?.ai?.version===1)).length+' with AI briefs · '+
+          values.filter(a=>a.some(r=>r?.note)).length+' with third-party notes · '+
+          (data.retained?'saved ':'checked ')+data.checked.slice(0,10)+
+          (data.ai_status?.status==='not_configured'?' · AI key not configured':'');
+      }
       return data;
     })();
     return indexTask;
   }
   async function secondary(path,item){
-    if(!path)return [];
+    if(!path)return null;
     if(notes.has(path))return notes.get(path);
     try{
-      const md=await request('https://raw.githubusercontent.com/prasoonvj-del/concalls/'+path,75000);
-      const rows=kit.secondary(md,item);
-      if(rows.length)notes.set(path,rows);
+      const md=await request('https://raw.githubusercontent.com/prasoonvj-del/concalls/'+path,200000);
+      const rows=md.length<=75000?kit.secondary(md,item):[];
+      const payload={text:md.trim(),rows};
+      if(payload.text)notes.set(path,payload);
       if(notes.size>50)notes.delete(notes.keys().next().value);
-      return rows;
-    }catch{return []}
+      return payload.text?payload:null;
+    }catch{return null}
   }
   function goalRows(slot,items,sym,record){
     slot.replaceChildren();
@@ -111,8 +120,20 @@ const callReview=(()=>{
         function paint(rows,fromPDF){
           const container=e('div',undefined,fromPDF?'directCall':'externalCall');
           const caption=e('p',fromPDF?'Management excerpts · automated selection':'Third-party AI notes · Market Desk · verify against the transcript','reportSource');
-          if(!fromPDF){caption.append(document.createTextNode(' · '));refLink(caption,'Source note','https://github.com/prasoonvj-del/concalls/blob/'+path)}
+          if(!fromPDF){
+            if(typeof item.note_model==='string'&&item.note_model)caption.append(document.createTextNode(' · '+item.note_model));
+            caption.append(document.createTextNode(' · '));
+            refLink(caption,'Source note','https://github.com/prasoonvj-del/concalls/blob/'+path);
+          }
           container.append(caption);
+          if(!fromPDF){
+            if(Array.isArray(item.note_unverified)&&item.note_unverified.length){
+              container.append(e('p','Provider flagged '+item.note_unverified.length+' unverified figure(s): '+item.note_unverified.slice(0,5).join(', '),'reportSource'));
+            }
+            if(Array.isArray(item.note_metrics_unchecked)&&item.note_metrics_unchecked.length){
+              container.append(e('p','Unchecked metrics: '+item.note_metrics_unchecked.slice(0,5).join(', '),'reportSource'));
+            }
+          }
           for(const x of rows){
             const line=e('div',undefined,'callFact');
             line.append(e('b',kit.topics[x.topic]),e('p',x.text));
@@ -151,17 +172,28 @@ const callReview=(()=>{
         }
         const wait=e('p','Checking the research note…','reportSource');
         if(!primary)body.append(wait);
-        const rows=await secondary(path,item);
+        const noteData=await secondary(path,item);
         if(token!==turn||!current())return;
         wait.remove();
+        const rows=noteData?.rows||[];
         if(rows.length){
           if(primary){
             const more=e('details');
             more.append(e('summary','Third-party interpretation & follow-up'),paint(rows,false));body.append(more);
           }else body.append(paint(rows,false));
+        }
+        if(noteData?.text){
+          const full=e('details',undefined,'callFullWrap');
+          if(!primary&&!rows.length)full.open=true;
+          full.append(e('summary','Read full published summary'+(item.note_model?' · '+item.note_model:'')));
+          const meta=e('p','External published summary · prasoonvj-del/concalls · licence unverified · verify figures against the official transcript. ','reportSource');
+          refLink(meta,'Source note','https://github.com/prasoonvj-del/concalls/blob/'+path);
+          const pre=e('pre',noteData.text,'callFullNote');
+          full.append(meta,pre);
+          body.append(full);
         }else if(!primary){
           if(path)noticeRow(body,'The research note did not load. The transcript is linked above.',draw);
-          else body.append(e('p','No attributed highlights available for this call. Read the original filing above.'));
+          else body.append(e('p','Official filing linked above. No published AI summary is indexed for this call yet.'));
         }
       }
       picker.onchange=draw;draw();
