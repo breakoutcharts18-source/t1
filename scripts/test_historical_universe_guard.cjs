@@ -29,7 +29,7 @@ const dailyArchive = {
 const symbolSpans = {
   schema: 't1-nse-isin-symbol-spans-v1',
   asOfDate: '2026-02-20',
-  coverage: { spans: 2, uniqueIsins: 1, firstDate: '2014-08-01', latestDate: '2026-02-20' },
+  coverage: { spans: 2, uniqueIsins: 2, firstDate: '2014-08-01', latestDate: '2026-02-20' },
   spans: [
     { isin, symbol: 'NEW', firstTraded: '2014-08-01', lastTraded: '2026-02-05', currentOrLastSymbol: 'NEW', eventType: 'listed' },
     { isin: 'INE000B01012', symbol: 'OLD', firstTraded: '2014-08-01', lastTraded: '2026-02-05', currentOrLastSymbol: 'OLD', eventType: 'listed' },
