@@ -507,7 +507,13 @@ const listingDates = fs.existsSync(listingDatesPath) ? JSON.parse(fs.readFileSyn
 const annualEpsPath = path.resolve(outDir, '..', 'data', 'annual-eps-history.json');
 const annualEpsHistory = fs.existsSync(annualEpsPath) ? JSON.parse(fs.readFileSync(annualEpsPath, 'utf8')) : {};
 const annualEpsUsable = annualEpsHistory.schema === 't1-annual-eps-history-v1' && typeof annualEpsHistory.asOfDate === 'string' && annualEpsHistory.asOfDate <= latest ? annualEpsHistory : {};
-const scanPayload = SCAN.build({ seriesBySymbol: seriesMap, rawBySymbol: input.raw_data, stocks: full.matrix.stocks, latest, fundamentalsBySymbol: liveFundamentals.q || {}, fundamentalsMetaBySymbol: liveFundamentals.meta || {}, listingDateBySymbol: listingDates.records || {}, ownershipBySymbol: liveFundamentals.h || {}, annualEpsBySymbol: annualEpsUsable.records || {} });
+const excludedScanSymbols = new Set([
+  ...(assetUniverse.etfs || []).map(x => x.symbol),
+  ...(assetUniverse.otherExcluded || []).map(x => x.symbol),
+]);
+const scanSeriesMap = Object.fromEntries(Object.entries(seriesMap).filter(([sym]) => !excludedScanSymbols.has(sym)));
+const scanRawMap = Object.fromEntries(Object.entries(input.raw_data || {}).filter(([sym]) => !excludedScanSymbols.has(sym)));
+const scanPayload = SCAN.build({ seriesBySymbol: scanSeriesMap, rawBySymbol: scanRawMap, stocks: full.matrix.stocks, latest, fundamentalsBySymbol: liveFundamentals.q || {}, fundamentalsMetaBySymbol: liveFundamentals.meta || {}, listingDateBySymbol: listingDates.records || {}, ownershipBySymbol: liveFundamentals.h || {}, annualEpsBySymbol: annualEpsUsable.records || {} });
 scanPayload.fundamentalSource = { source: liveFundamentals.source || 'unavailable', resultsQuarterEnd: liveFundamentals.results_qe || null, latestFiled: liveFundamentals.latest_filed || null, ownershipQuarterEnd: liveFundamentals.holdings_qe || null, termsStatus: liveFundamentals.source_terms_status || 'not_assessed' };
 scanPayload.annualEpsSource = annualEpsUsable.source ? { provider: annualEpsUsable.source.provider, commit: annualEpsUsable.source.commit, license: annualEpsUsable.source.license, asOfDate: annualEpsUsable.asOfDate, coverage: annualEpsUsable.count || 0, flaggedYearsExcluded: annualEpsUsable.source.flaggedYearsExcluded || 0, dataCaveat: annualEpsUsable.source.dataCaveat || '', termsStatus: 'CC BY 4.0' } : { provider: 'unavailable', coverage: 0 };
 scanPayload.listingDateSource = { source: listingDates.source?.provider || 'unavailable', asOfDate: listingDates.asOfDate || null, count: listingDates.count || 0, sha256: listingDates.source?.sha256 || null, termsStatus: listingDates.source?.termsStatus || 'not_assessed', dateMeaning: listingDates.source?.dateMeaning || 'NSE listing date unavailable; IPO age not inferred' };
