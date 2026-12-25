@@ -513,6 +513,7 @@
             <a class="btn btn-sm" href="https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c" target="_blank" rel="noopener noreferrer">Dataset &amp; methodology ↗</a>
             <a class="btn btn-sm" href="https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c/downloads" target="_blank" rel="noopener noreferrer">Bulk CSV downloads ↗</a>
             <a class="btn btn-sm" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a>
+            <a class="btn btn-sm" href="https://github.com/breakoutcharts18-source/t1/blob/main/docs/EXTERNAL_DATA_SOURCE_AUDIT.md" target="_blank" rel="noopener noreferrer">Source audit ↗</a>
           </div>
           <p class="card-meta" style="margin:8px 0 0;color:var(--warning)">Provider reports approximately 7% of company-year financial records flagged by plausibility checks. These are extracted, unaudited figures; verify important values against the issuer's original report. Underlying reports remain issuer property.</p>
         </div>
