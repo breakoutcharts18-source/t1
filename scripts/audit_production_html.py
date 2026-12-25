@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail the production build if the real sync UI is missing or the shell grows too large."""
 from pathlib import Path
+import json
 import sys
 
 page = Path(sys.argv[1] if len(sys.argv) > 1 else "_site/index.html")
@@ -33,5 +34,15 @@ if '<script type="application/json" id="mcapitalData">{}</script>' not in html:
     raise SystemExit("Large embedded event snapshot was not externalized")
 if "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};" not in html:
     raise SystemExit("Large embedded market-metrics snapshot was not externalized")
+if 'id="fiiOwnershipData"' in html:
+    raise SystemExit("FII ownership history is still embedded in the HTML")
 
+ownership_path = page.parent / "data" / "fii-ownership.json"
+if not ownership_path.is_file() or ownership_path.stat().st_size <= 0 or ownership_path.stat().st_size > 20_000_000:
+    raise SystemExit("External FII ownership JSON is missing or exceeds the 20 MB data budget")
+ownership = json.loads(ownership_path.read_text(encoding="utf-8"))
+if ownership.get("schema") != 1 or not isinstance(ownership.get("h"), dict) or not isinstance(ownership.get("m"), dict):
+    raise SystemExit("External FII ownership JSON failed schema validation")
+
+print(f"External FII ownership archive: {ownership_path.stat().st_size:,} bytes (lazy-loaded on open)")
 print(f"Production shell audit passed: {size:,} bytes ({size / 1024:.1f} KiB); server EOD sync + desktop/mobile progress verified.")
