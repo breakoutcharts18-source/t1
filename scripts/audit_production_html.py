@@ -18,6 +18,8 @@ required = (
     'id="bcMobileSyncProgress"',
     "new CustomEvent('bc-sync-level'",
     "remoteSnapshot",
+    "window.__t1HasCachedServerEod=()=>!!stored()",
+    "setTimeout(start,0)",
     "Chart histories load individually when opened",
 )
 missing = [marker for marker in required if marker not in html]
