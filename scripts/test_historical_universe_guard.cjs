@@ -26,6 +26,15 @@ const dailyArchive = {
   schema: 't1-nse-isin-universe-history-v1', firstDate: '2026-02-06', latest: '2026-02-06',
   base: [{ isin, symbol: 'NEW', series: 'EQ', name: 'Example Ltd' }], sessions: [],
 };
+const symbolSpans = {
+  schema: 't1-nse-isin-symbol-spans-v1',
+  asOfDate: '2026-02-20',
+  coverage: { spans: 2, uniqueIsins: 1, firstDate: '2014-08-01', latestDate: '2026-02-20' },
+  spans: [
+    { isin, symbol: 'NEW', firstTraded: '2014-08-01', lastTraded: '2026-02-05', currentOrLastSymbol: 'NEW', eventType: 'listed' },
+    { isin: 'INE000B01012', symbol: 'OLD', firstTraded: '2014-08-01', lastTraded: '2026-02-05', currentOrLastSymbol: 'OLD', eventType: 'listed' },
+  ],
+};
 const bar = ['2026-01-06', 100, 105, 99, 104, 10000];
 const evidence = { corporateActionStatus: 'resolved', adjustmentStatus: 'verified' };
 
@@ -41,6 +50,11 @@ assert.equal(verdict.membership.status, 'member');
 
 verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar, dailyArchive, symbolHistory, pitUniverse: pit, evidence });
 assert.equal(verdict.eligible, true, 'date before daily archive uses the dated symbol-history source');
+
+verdict = G.assess({ symbol: 'NEW', date: '2026-01-06', bar, symbolSpans, pitUniverse: pit, evidence });
+assert.equal(verdict.eligible, true, 'PIT ISIN span resolves symbols not present in the smaller event-chain archive');
+assert.equal(verdict.identity.isin, isin);
+assert.equal(verdict.identity.identitySource, 'pinned PIT ISIN symbol-span archive');
 
 verdict = G.assess({ symbol: 'OLD', date: '2026-02-06', bar: ['2026-02-06', 100, 105, 99, 104, 10000],
   dailyArchive, symbolHistory, pitUniverse: pit, evidence });
@@ -61,10 +75,11 @@ assert.equal(verdict.eligible, true, 'holding-period evidence gate can omit memb
 
 const bars = { NEW: [bar] };
 const audit = G.buildAudit({ dates: ['2026-01-06'], symbolsByDate: { '2026-01-06': ['NEW', 'UNKNOWN'] },
-  barsBySymbol: bars, symbolHistory, pitUniverse: pit,
+  barsBySymbol: bars, symbolHistory, symbolSpans, pitUniverse: pit,
   evidenceBySymbol: { NEW: evidence, UNKNOWN: evidence } });
 assert.equal(audit.schema, 't1-historical-universe-audit-v1');
 assert.equal(audit.coverage.candidates, 2);
+assert.equal(audit.sources.symbolSpans.spans, 2);
 assert.equal(audit.coverage.identityResolved, 1);
 assert.equal(audit.coverage.membershipResolved, 1);
 assert.equal(audit.coverage.priceResolved, 1);
