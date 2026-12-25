@@ -64,6 +64,8 @@ jobs:
       - run: python3 -m pip install -r alpha/requirements.txt
       - name: Test the actual production EOD patch and lazy local-history path
         run: python3 scripts/test_apply_eod.py
+      - name: Test deferred external application assets
+        run: python3 scripts/test_apply_upgrade_assets.py
       - run: |
           python3 scripts/test_concalls.py
           python3 alpha/test_alpha.py
