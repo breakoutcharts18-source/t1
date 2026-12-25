@@ -2,9 +2,13 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const hub = fs.readFileSync('scripts/research_hub.js', 'utf8');
+const fundamentals = fs.readFileSync('ui/views/fundamentals.js', 'utf8');
 assert.ok(hub.includes("const safeGithubSummaryUrl = u => (typeof u === 'string' && /^https:\\/\\/github\\.com\\/prasoonvj-del\\/concalls\\/blob\\/[0-9a-f]{40}\\/summaries\\//.test(u) ? u : '')"), 'Summary URLs must be pinned to the approved GitHub provider and commit');
 assert.ok(hub.includes('External published summary · not independently verified'), 'Third-party summary provenance must be explicit');
 assert.ok(hub.includes('Provider summary ↗'), 'External summary link must be visible');
 assert.ok(hub.includes('Official filing ↗'), 'Official BSE filing must remain available alongside summary');
 assert.ok(hub.includes('rel="noopener noreferrer"'), 'External links must be isolated from the opener');
-console.log('External concall summary provenance and official filing links verified.');
+assert.ok(fundamentals.includes('https://github.com/0vatsa/corporate_disclosures'), 'Historical disclosure archive source must be discoverable in the Docs tab');
+assert.ok(fundamentals.includes('https://drive.google.com/drive/folders/1OKb3jaq743xG2H53y9A6H5GP1y2rMDO0?usp=drive_link'), 'Original archive must be linked rather than mirrored');
+assert.ok(fundamentals.includes('does not declare a reuse licence'), 'Unlicensed historical documents must remain link-only');
+console.log('External concall provenance, official filing links, and historical archive link-only policy verified.');
