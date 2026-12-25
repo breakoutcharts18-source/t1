@@ -105,6 +105,7 @@ jobs:
           node validation/test_performance.cjs index.html
       - run: python3 -m py_compile validation/sources.py scripts/sync_stock_screener_company_master.py scripts/export_adjusted_eod.py scripts/production_data_audit.py scripts/import_published_market_feeds.py scripts/import_published_listing_dates.py scripts/import_published_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/audit_production_html.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py && python3 scripts/test_prepare_eod.py && python3 scripts/test_prepare_eod_picker_bridge.py && python3 scripts/test_import_published_market_feeds.py && python3 scripts/test_production_data_audit.py && python3 scripts/test_nse_health.py && python3 scripts/test_import_published_security_master.py && python3 scripts/test_stock_screener_company_master.py && python3 scripts/test_export_adjusted_eod.py && python3 validation/test_sources.py
       - run: python3 -m py_compile scripts/import_published_listing_dates.py && python3 scripts/test_import_published_listing_dates.py && python3 -m py_compile scripts/import_nse_symbol_history.py && python3 scripts/test_import_nse_symbol_history.py
+      - run: python3 -m py_compile scripts/import_nse_symbol_spans.py && python3 scripts/test_import_nse_symbol_spans.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
       - run: node --check scripts/nse_isin_universe_history.cjs && node scripts/test_nse_isin_universe_history.cjs
       - run: node --check scripts/historical_universe_guard.cjs && node --check scripts/build_suite_snapshots.mjs && node --check validation/build_performance.cjs && node scripts/test_historical_universe_guard.cjs && node -e "const b=require('./validation/build_performance.cjs'); const d=b.withUniverseDisclosure({}).universeBasis; if(d.pointInTimeMembership!==false||d.survivorshipSafe!==false||!d.warning) process.exit(1); console.log('Legacy performance survivorship disclosure verified.')"
@@ -202,6 +203,25 @@ jobs:
           python3 -c 'import json; p=json.load(open("/tmp/nse-symbol-history.json")); assert p["schema"] == "t1-nse-isin-symbol-history-v1"; assert p["source"]["license"] == "MIT"; assert p["coverage"]["securities"] == 400 and p["coverage"]["events"] == 401 and p["coverage"]["excludedIsinChains"] == 18; print("Verified pinned NSE symbol history", p["coverage"])'
       - name: Test dated NSE historical symbol resolver
         run: node --check scripts/nse_symbol_history.cjs && node scripts/test_nse_symbol_history.cjs
+      - name: Test pinned PIT ISIN symbol-span resolver
+        run: node --check scripts/nse_symbol_spans.cjs && node scripts/test_nse_symbol_spans.cjs
+      - name: Checkout pinned MIT PIT ISIN symbol-span archive
+        uses: actions/checkout@v7
+        with:
+          repository: marketcalls/india-index-pit-universe
+          ref: 10bd1e25f93327b8b2d5f199ffcdc23bfe4c9b97
+          path: _sources/india-index-pit-universe
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            symbol_map.csv
+            LICENSE
+            README.md
+            broad/coverage.md
+      - name: Validate pinned PIT ISIN symbol spans
+        run: |
+          python3 scripts/import_nse_symbol_spans.py --csv _sources/india-index-pit-universe/symbol_map.csv --commit 10bd1e25f93327b8b2d5f199ffcdc23bfe4c9b97 --as-of-date 2026-12-02 --output /tmp/nse-symbol-spans.json
+          python3 -c 'import json; p=json.load(open("/tmp/nse-symbol-spans.json")); assert p["coverage"]["spans"] >= 1000 and p["coverage"]["uniqueIsins"] >= 1000 and p["source"]["license"] == "MIT"; print("Verified pinned PIT symbol spans", p["coverage"])'
       - name: Checkout latest published MIT NSE security master
         uses: actions/checkout@v7
         with:
@@ -245,6 +265,10 @@ jobs:
           cp /tmp/index-membership-history.json _site/data/index-membership-history.json
           cp /tmp/pit-nifty500-history.json _site/data/pit-nifty500-history.json
           cp /tmp/nse-symbol-history.json _site/data/nse-symbol-history.json
+          cp /tmp/nse-symbol-spans.json _site/data/nse-symbol-spans.json
+          mkdir -p _site/third-party-licenses/marketcalls-india-index-pit-universe
+          cp _sources/india-index-pit-universe/LICENSE _site/third-party-licenses/marketcalls-india-index-pit-universe/LICENSE
+          test -s _site/third-party-licenses/marketcalls-india-index-pit-universe/LICENSE
           test -s _site/data/index-membership-history.json
           cp index.html _site/v1.html
           # Install the complete application shell and register its route modules.
