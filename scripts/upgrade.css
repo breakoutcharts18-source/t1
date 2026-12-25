@@ -2785,22 +2785,19 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
 .td-dot-list li::before { content: ""; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--dot-col, var(--bc-pos)); }
 .td-dot-list.dont li::before { --dot-col: var(--bc-neg); }
 
-/* Sync control: one action, visible status beneath it, mobile-safe placement. */
+/* Sync control: hold only the Sync button visually; keep live status accessible for SR & tooltip. */
 #bcSyncControl {
   position:relative;
   display:flex;
-  flex-direction:column;
   align-items:center;
   justify-content:center;
-  gap:2px;
-  min-width:72px;
-  max-width:210px;
+  min-width:0;
 }
 .desk header #bcSyncControl #syncEod {
   display:inline-flex!important;
   align-items:center;
   justify-content:center;
-  min-width:66px;
+  min-width:74px;
   height:30px;
   padding:0 13px!important;
   border-radius:8px!important;
@@ -2812,19 +2809,17 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
 }
 .desk header #bcSyncControl #syncEod:disabled { opacity:.72!important; }
 .desk header #bcSyncControl #syncInfo {
-  display:block;
-  width:100%;
-  max-width:200px;
-  min-height:11px;
+  position:absolute;
+  width:1px;
+  height:1px;
+  margin:0;
   padding:0;
   overflow:hidden;
-  text-overflow:ellipsis;
+  clip:rect(0,0,0,0);
+  clip-path:inset(50%);
   white-space:nowrap;
-  text-align:center;
-  font:9px/1.2 var(--bc-font);
-  color:var(--bc-muted);
+  border:0;
 }
-.desk header #bcSyncControl #syncInfo:empty { display:none; }
 #bcMobileSyncDock { display:none; }
 @media(max-width:760px) {
   .desk header { min-height:58px!important; height:auto!important; padding:8px 10px!important; gap:8px!important; flex-wrap:wrap!important; }
@@ -2836,28 +2831,30 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
     z-index:90;
     right:12px;
     bottom:calc(70px + env(safe-area-inset-bottom));
-    width:min(238px,calc(100vw - 24px));
+    width:auto;
     flex-direction:column;
     align-items:stretch;
-    gap:4px;
-    padding:7px;
+    gap:0;
+    padding:4px;
     border:1px solid #283141;
-    border-radius:14px;
+    border-radius:12px;
     background:rgba(24,31,42,.95);
-    box-shadow:0 12px 36px rgba(0,0,0,.42);
+    box-shadow:0 10px 28px rgba(0,0,0,.38);
     backdrop-filter:blur(14px);
     -webkit-backdrop-filter:blur(14px);
   }
-  body:has(#quickTour) #bcMobileSyncDock { display:none!important; }
+  body:has(#quickTour:not([hidden])) #bcMobileSyncDock { display:none!important; }
   #bcMobileSync {
     display:flex;
     align-items:center;
     justify-content:center;
-    gap:8px;
-    width:100%;
-    min-height:38px;
+    gap:6px;
+    width:auto;
+    min-width:86px;
+    min-height:36px;
+    padding:0 14px;
     border:1px solid #38d388;
-    border-radius:10px;
+    border-radius:9px;
     background:#1f8a62;
     color:#f4fff9;
     font:650 12px var(--bc-font);
@@ -2865,66 +2862,23 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
   }
   #bcMobileSync:disabled { opacity:.7; }
   #bcMobileSyncStatus {
-    display:block;
-    min-height:0;
-    max-height:34px;
+    position:absolute;
+    width:1px;
+    height:1px;
     overflow:hidden;
-    padding:0 5px;
-    color:#a9b4c4;
-    font:9.5px/1.35 var(--bc-font);
-    text-align:center;
-    overflow-wrap:anywhere;
+    clip:rect(0,0,0,0);
+    clip-path:inset(50%);
+    white-space:nowrap;
   }
-  #bcMobileSyncStatus:empty { display:none; }
   #bcMobileSyncStatus[data-kind=error] { color:#ef6461; }
   #bcMobileSyncStatus[data-kind=ok] { color:#38d388; }
 }
 
 
-/* Sync-stage disclosure follows the same engine on desktop and mobile. */
+/* Sync-stage disclosure stays wired for tests/events & Tools -> Data, hidden from main chrome. */
 #bcSyncControl #syncLevel {
-  position:absolute;
-  top:calc(100% + 8px);
-  right:0;
-  z-index:120;
-  width:max-content!important;
-  min-width:148px;
-  max-width:300px;
-  margin-top:0;
-  padding:3px 9px;
-  border-radius:8px;
-  border:1px solid var(--bc-line);
-  background:var(--bc-surface);
-  box-shadow:var(--bc-shadow-sm);
-  font:9.5px/1.35 var(--bc-font);
-  color:var(--bc-muted);
-  white-space:nowrap;
+  display:none!important;
 }
-#bcSyncControl #syncLevel[open] {
-  width:280px!important;
-  max-width:calc(100vw - 24px);
-  padding:9px 12px;
-  border-color:var(--bc-line-strong);
-  box-shadow:var(--bc-shadow-md);
-  white-space:normal;
-}
-#bcSyncControl #syncLevel summary {
-  cursor:pointer;
-  padding:2px 3px;
-  text-align:center;
-  color:var(--bc-ink-2);
-  white-space:nowrap;
-  overflow:hidden;
-  text-overflow:ellipsis;
-}
-#bcSyncControl #syncLevel[open] summary {
-  white-space:normal;
-  color:var(--bc-ink);
-  font-weight:600;
-  margin-bottom:4px;
-}
-#bcSyncControl #syncLevel[data-kind=error] summary { color:var(--bc-neg); }
-#bcSyncControl #syncLevel[data-kind=ok] summary { color:var(--bc-pos); }
 #bcSyncControl #syncLevel progress,
 #bcMobileSyncLevel progress {
   display:block;
@@ -2932,31 +2886,9 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
   height:5px;
   accent-color:#38d388;
 }
-#bcSyncControl #syncLevel #syncLevelText {
-  display:block;
-  margin-top:4px;
-  overflow-wrap:anywhere;
-  color:var(--bc-ink-2);
-}
 @media(max-width:760px) {
   #bcMobileSyncLevel {
-    display:block;
-    padding:2px 5px 3px;
-    color:#a9b4c4;
-    font:9.5px/1.4 var(--bc-font);
-  }
-  #bcMobileSyncLevel summary {
-    cursor:pointer;
-    padding:3px 0;
-    color:#eef2f6;
-    text-align:center;
-    font-weight:600;
-  }
-  #bcMobileSyncLevel progress { margin:3px 0; }
-  #bcMobileSyncText {
-    display:block;
-    overflow-wrap:anywhere;
-    text-align:center;
+    display:none!important;
   }
   #bcMobileSyncLevel[data-kind=error] { color:#ef6461; }
   #bcMobileSyncLevel[data-kind=ok] { color:#38d388; }
