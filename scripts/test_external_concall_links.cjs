@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const hub = fs.readFileSync('scripts/research_hub.js', 'utf8');
 const fundamentals = fs.readFileSync('ui/views/fundamentals.js', 'utf8');
+const sourceAudit = fs.readFileSync('docs/EXTERNAL_DATA_SOURCE_AUDIT.md', 'utf8');
 assert.ok(hub.includes("const safeGithubSummaryUrl = u => (typeof u === 'string' && /^https:\\/\\/github\\.com\\/prasoonvj-del\\/concalls\\/blob\\/[0-9a-f]{40}\\/summaries\\//.test(u) ? u : '')"), 'Summary URLs must be pinned to the approved GitHub provider and commit');
 assert.ok(hub.includes('External published summary · not independently verified'), 'Third-party summary provenance must be explicit');
 assert.ok(hub.includes('Provider summary ↗'), 'External summary link must be visible');
@@ -15,4 +16,8 @@ assert.ok(fundamentals.includes('https://github.com/PhdSatyam/Phddata/tree/51a69
 assert.ok(fundamentals.includes('https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c/downloads'), 'Bulk annual financial and BRSR CSV downloads must be linked');
 assert.ok(fundamentals.includes('CC BY 4.0'), 'Financial and BRSR dataset licence must be visible');
 assert.ok(fundamentals.includes('approximately 7% of company-year financial records flagged'), 'Extracted-data quality caveat must remain visible');
-console.log('External concall provenance, official filing links, and historical archive link-only policy verified.');
+assert.ok(sourceAudit.includes('DalalOS') && sourceAudit.includes('Do not put a user key in browser code'), 'Authenticated provider credentials must remain server-side');
+assert.ok(sourceAudit.includes('Official NSE MCP') && sourceAudit.includes('Do not wire this feed into the public T1 product without written permission'), 'NSE MCP commercial-use boundary must be documented');
+assert.ok(sourceAudit.includes('MR20 is excluded'), 'Explicit MR20 exclusion must remain documented');
+assert.ok(sourceAudit.includes('dataset licence'), 'Code licences must not be confused with data redistribution rights');
+console.log('External data source provenance, reuse boundaries, credential safety, and archive links verified.');
