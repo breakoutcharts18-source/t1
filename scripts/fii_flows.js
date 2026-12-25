@@ -41,9 +41,24 @@ const search=el('input');search.placeholder='Search stock';search.setAttribute('
 const side=el('select');side.setAttribute('aria-label','Ownership change');
 for(const [key,text] of [['up','FII increased'],['both','FII and DII increased'],['down','FII decreased'],['all','All stocks']])side.add(new Option(text,key));
 controls.append(side,search);
-let snapshot={},limit=100,rows=[],request=0;
-try{snapshot=JSON.parse(document.getElementById('fiiOwnershipData')?.textContent||'{}')}catch{}
-const names=snapshot.m||{};
+let snapshot={},names={},snapshotLoaded=false,snapshotPromise=null,limit=100,rows=[],request=0;
+async function loadOwnershipSnapshot(){
+ if(snapshotLoaded)return snapshot;
+ if(snapshotPromise)return snapshotPromise;
+ snapshotPromise=(async()=>{
+  try{
+   const response=await fetch('./data/live-fundamentals.json',{cache:'no-store',credentials:'same-origin'});
+   if(!response.ok)throw new Error('HTTP '+response.status);
+   const payload=await response.json();
+   snapshot={h:payload.h||{}};
+   names=Object.fromEntries(Object.entries(payload.meta||{}).map(([symbol,meta])=>[symbol,[meta?.name||symbol]]));
+  }catch(error){
+   snapshot={h:{}};names={};
+  }finally{snapshotLoaded=true;}
+  return snapshot;
+ })();
+ return snapshotPromise;
+}
 const number=(n,d=2)=>n===null||n===undefined?'—':n.toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d});
 const signed=n=>n===null?'—':(n>0?'+':'')+number(n);
 function table(headers,records){const t=el('table'),head=el('thead'),tr=el('tr'),body=el('tbody');for(const x of headers)tr.append(el('th',x));head.append(tr);for(const r of records){const tr=el('tr');for(const x of r){const td=el('td');if(x instanceof Node)td.append(x);else td.textContent=x;tr.append(td)}body.append(tr)}t.append(head,body);return t}
@@ -120,6 +135,8 @@ async function loadDailyFlows(){
 }
 async function refresh(){
   const id=++request;
+  await loadOwnershipSnapshot();
+  if(id!==request||!d.open)return;
   const live=await window.filingDesk?.comparison().catch(()=>null);
   if(id!==request||!d.open)return;
   let period=live?.dates[0];
