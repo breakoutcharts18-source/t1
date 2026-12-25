@@ -5,6 +5,7 @@ const source = fs.readFileSync('scripts/eod_client.js', 'utf8');
 assert.ok(source.includes("wrap.id='syncControl'"), 'Sync control must have a dedicated wrapper');
 assert.ok(source.includes("level.id='syncLevel'"), 'Sync-level disclosure must appear below the button');
 assert.ok(source.includes('syncLevelProgress'), 'Sync-level progress bar must be present');
+assert.ok(source.includes("new CustomEvent('bc-sync-level'"), 'Actual sync stages must publish progress events for the mobile dock');
 assert.ok(source.includes("setSyncLevel(1,'1 / 3 · Fetching'"), 'Fetch stage must be reported');
 assert.ok(source.includes("setSyncLevel(2,'2 / 3 · Validating'"), 'Validation stage must be reported');
 assert.ok(source.includes("setSyncLevel(3,'3 / 3 · Activating'"), 'Activation stage must be reported');
