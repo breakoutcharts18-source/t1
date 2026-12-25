@@ -16,4 +16,6 @@ assert.ok(source.includes("status('Server EOD switch cancelled"), 'Cancelled con
 assert.ok(source.includes("setSyncLevel(0,'Cancelled'"), 'Cancelled confirmation must leave a terminal progress state');
 assert.ok(source.includes("status('Local import retained"), 'Automatic local-history preservation must update the status text');
 assert.ok(source.includes("setSyncLevel(0,'Not switched'"), 'Automatic sync that preserves local history must leave a terminal progress state');
+assert.ok(source.includes("await loadDB();if(Object.keys(actual).length)setMode('actual')"), 'Local history must load only when server EOD fails');
+assert.ok(source.includes("await loadDB();backupHandler();"), 'Explicit local-history backup must hydrate IndexedDB on demand');
 console.log('EOD sync progress UI checks passed.');
