@@ -13,7 +13,12 @@ def bars_with_gap():
         opn=close-0.15
         high=close+0.5
         low=close-0.5
-        if i==220:
+        if i==210:
+            close=out[-1][4]-5.0
+            opn=close+0.1
+            low=close-0.4
+            high=opn+0.3
+        elif i==220:
             close=out[-1][4]+3.0
             opn=close-0.1
             low=out[-3][2]+1.0
