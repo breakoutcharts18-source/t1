@@ -53,6 +53,9 @@ if 'src="./scripts/company_encyclopedia.js"' in html:
     raise SystemExit("Company encyclopedia is eagerly injected; shell should lazy-load it once")
 
 module_tags = re.findall(r'<script defer data-bc-mod="([^"]+)" src="./scripts/([^"?]+)\?v=([a-f0-9]{12})"></script>', html)
+build_version = (re.search(r'window.__bcBuildVersion="([a-f0-9]{12})"', html) or [None, None])[1]
+if not build_version or any(version != build_version for _, _, version in module_tags):
+    raise SystemExit("External app modules do not match the HTML build version")
 if len(module_tags) != 25:
     raise SystemExit(f"Expected 25 versioned deferred app modules, found {len(module_tags)}")
 module_bytes = 0
@@ -63,5 +66,12 @@ for name, filename, version in module_tags:
     module_bytes += asset.stat().st_size
 if not re.search(r'<script defer src="./fii_flows\.js\?v=[a-f0-9]{12}"></script>', html):
     raise SystemExit("FII flows module must be versioned and deferred")
+fii_tag = re.search(r'<script defer src="./fii_flows\\.js\\?v=([a-f0-9]{12})"></script>', html)
+if not fii_tag or fii_tag.group(1) != build_version:
+    raise SystemExit("FII flows module does not match the HTML build version")
+sw_path = page.parent / "sw.js"
+sw = sw_path.read_text(encoding="utf-8")
+if "bc-shell-v20" not in sw or "url.searchParams.has('v')" not in sw or "html.matchAll(" not in sw:
+    raise SystemExit("Service worker is missing versioned cache-first modules or offline module precaching")
 print(f"External app modules: {len(module_tags)} files, {module_bytes:,} bytes; cache-first versioned URLs.")
 print(f"Production shell audit passed: {size:,} bytes ({size / 1024:.1f} KiB); server EOD sync + desktop/mobile progress verified.")
