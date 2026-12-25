@@ -475,10 +475,13 @@
 
   function getFiiOwnershipSnapshot() {
     if (_fiiOwnershipLoaded) return _fiiOwnershipCache;
+    const element = document.getElementById('fiiOwnershipData');
+    // The payload is appended after the legacy app script at build time. Do
+    // not memoize "not present yet" if an early view asks before it is parsed.
+    if (!element) return null;
     _fiiOwnershipLoaded = true;
     try {
-      const raw = document.getElementById('fiiOwnershipData')?.textContent;
-      _fiiOwnershipCache = raw ? JSON.parse(raw) : null;
+      _fiiOwnershipCache = element.textContent ? JSON.parse(element.textContent) : null;
     } catch {
       _fiiOwnershipCache = null;
     }
