@@ -19,4 +19,5 @@ assert(css.includes('#bcMobileSyncDock') && css.includes('@media(max-width:760px
 assert(css.includes('#bcMobileSyncLevel progress'), 'Mobile dock must render the progress bar');
 assert(css.includes('#bcSyncControl #syncEod') && css.includes('#bcSyncControl #syncInfo'), 'Desktop sync control must show a compact status beneath the action');
 assert(css.includes('#bcMobileSyncStatus[data-kind=error]') && css.includes('#bcMobileSyncStatus[data-kind=ok]'), 'Sync status must distinguish errors and success');
+assert(shell.includes("company_encyclopedia.js?v=' + encodeURIComponent(window.__bcBuildVersion"), 'Lazy company encyclopedia URL must be versioned for cache-first loading');
 console.log('Terminal sync visibility and status checks passed');
