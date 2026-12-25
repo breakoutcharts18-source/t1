@@ -52,6 +52,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      - name: Test consolidated terminal shell and offline cache
+        run: node scripts/test_upgrade.cjs
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -245,12 +247,9 @@ jobs:
           mkdir -p _site/scripts
           cp scripts/company_encyclopedia.js _site/scripts/company_encyclopedia.js
           sed -i 's#</body>#<script src="./scripts/company_encyclopedia.js" defer></script></body>#' _site/v1.html
-          if [ -f v2.html ] && [ -d ui ]; then
-            cp v2.html _site/v2.html
-            cp -a ui _site/ui
-            cp scripts/upgrade_core.js _site/scripts/upgrade_core.js
-            cp scripts/trade_lab.js _site/scripts/trade_lab.js
-          fi
+          # Publish one terminal only. The upgraded legacy shell below is the
+          # consolidated application; V2 source modules remain in Git for
+          # controlled feature migration, but no second app is exposed in Pages.
           if [ -d data ]; then cp -a data/. _site/data/; fi
           if [ -f manifest.webmanifest ]; then cp manifest.webmanifest _site/manifest.webmanifest; fi
           if [ -f sw.js ]; then cp sw.js _site/sw.js; fi
@@ -262,14 +261,11 @@ jobs:
           done
           if [ -f nse-test.html ]; then cp nse-test.html _site/nse-test.html; fi
           python3 scripts/nse_health.py _site/nse-health.json public-market
-          node scripts/inject_v2_entrypoint.cjs _site/v1.html
       - name: Preserve adjusted price source licence
         run: |
           mkdir -p _site/third-party-licenses/aswinv90-indian-market-historical-data
           cp _sources/nifty500-benchmark/LICENSE _site/third-party-licenses/aswinv90-indian-market-historical-data/LICENSE
           test -s _site/third-party-licenses/aswinv90-indian-market-historical-data/LICENSE
-      - name: Add v2 terminal entry point to legacy v1 page
-        run: node scripts/inject_v2_entrypoint.cjs _site/v1.html
       - name: Checkout published Stock Screener India company reference
         uses: actions/checkout@v7
         with:
@@ -539,24 +535,18 @@ jobs:
           python3 -c 'from pathlib import Path; p=Path("_site/v1.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script src=\"./fii_flows.js\"></script></body></html>"))'
       - name: Publish production data-quality manifest
         run: python3 scripts/production_data_audit.py _site
-      - name: Finalize legacy v1 link and promote unified terminal to root index.html
+      - name: Publish one consolidated terminal at the root
         run: |
-          node scripts/inject_v2_entrypoint.cjs _site/v1.html
-          cp v2.html _site/index.html
-          cat > _site/v2.html <<'HTML'
-          <!doctype html>
-          <html lang="en">
-          <head>
-            <meta charset="utf-8">
-            <title>Redirecting to Breakout Charts…</title>
-            <meta http-equiv="refresh" content="0;url=./">
-            <script>location.replace('./' + location.search + location.hash);</script>
-          </head>
-          <body><p>Redirecting to <a href="./">Breakout Charts Terminal</a>…</p></body>
-          </html>
-          HTML
+          set -euo pipefail
+          cp _site/v1.html _site/index.html
+          rm -f _site/v1.html _site/v2.html
           test -s _site/index.html
-          test -s _site/v1.html
+          test ! -e _site/v1.html
+          test ! -e _site/v2.html
+          if grep -Eqi 'Open v2 Terminal|Open v1' _site/index.html; then
+            echo "::error::A duplicate-terminal navigation link remains in the production app."
+            exit 1
+          fi
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
