@@ -81,8 +81,9 @@ hydrate = r"""
     if(!liveFundamentalsPromise) liveFundamentalsPromise=(async()=>{
       try{
         const r=await fetch('./data/live-fundamentals.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
-        return r.ok?await r.json():null;
-      }catch{return null;}
+        if(!r.ok){liveFundamentalsPromise=null;return null;}
+        return await r.json();
+      }catch{liveFundamentalsPromise=null;return null;}
     })();
     return liveFundamentalsPromise;
   }
@@ -103,8 +104,9 @@ hydrate = r"""
     if(!quarterlyPromise) quarterlyPromise=(async()=>{
       try{
         const r=await fetch('./data/quarterly.json',{credentials:'omit',signal:AbortSignal.timeout(7000)});
-        return r.ok?await r.json():null;
-      }catch{return null;}
+        if(!r.ok){quarterlyPromise=null;return null;}
+        return await r.json();
+      }catch{quarterlyPromise=null;return null;}
     })();
     return quarterlyPromise;
   }
