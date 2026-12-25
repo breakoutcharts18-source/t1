@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 import math
 from statistics import mean
+from smc import enrich_smc
 
 MIN_BARS = 200
 DEFAULT_PRO = {"rs_min": 80.0, "rally_volume_min": 1.5, "pause_range_max": 6.0}
@@ -112,7 +113,7 @@ def inspect(bars, rs_rank=None):
     }
     result = {
         "symbol": "", "date": rows[-1][0], "close": round(close, 2),
-        "match": all(checks.values()), "checks": checks,
+        "match": all(checks.values()), "checks": checks, "smc": enrich_smc(rows),
         "ema10": round(emas[10], 2) if emas[10] is not None else None,
         "ema20": round(emas[20], 2) if emas[20] is not None else None,
         "ema50": round(emas[50], 2) if emas[50] is not None else None,
