@@ -2689,6 +2689,10 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
   box-shadow:0 2px 10px rgba(20,122,96,.18);
 }
 .desk header #bcSyncControl #syncEod:disabled { opacity:.72!important; }
+#bcSyncControl #syncLevel { width:100%; font:9px/1.3 var(--bc-font); color:var(--bc-muted); }
+#bcSyncControl #syncLevel summary { cursor:pointer; padding:2px 1px; }
+#bcSyncControl #syncLevel progress { display:block; width:100%; height:5px; accent-color:#20c997; }
+#bcSyncControl #syncLevel div { overflow-wrap:anywhere; }
 .desk header #bcSyncControl #syncInfo {
   display:block;
   width:100%;
@@ -2754,4 +2758,16 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
   #bcMobileSyncStatus:empty { display:none; }
   #bcMobileSyncStatus[data-kind=error] { color:#ff9a9e; }
   #bcMobileSyncStatus[data-kind=ok] { color:#68dcb2; }
+  #bcMobileSyncLevel {
+    display:block;
+    border-top:1px solid rgba(255,255,255,.1);
+    padding:3px 5px 1px;
+    color:#aab8c5;
+    font:9.5px/1.35 var(--bc-font);
+  }
+  #bcMobileSyncLevel summary { cursor:pointer; padding:2px 0 4px; }
+  #bcMobileSyncLevel progress { display:block; width:100%; height:5px; accent-color:#20c997; }
+  #bcMobileSyncText { padding:3px 0 2px; overflow-wrap:anywhere; }
+  #bcMobileSyncLevel[data-kind=error] { color:#ff9a9e; }
+  #bcMobileSyncLevel[data-kind=ok] { color:#68dcb2; }
 }
