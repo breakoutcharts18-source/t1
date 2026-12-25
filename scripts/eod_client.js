@@ -6,7 +6,7 @@ const level=document.createElement('details');level.id='syncLevel';level.style.c
 level.innerHTML='<summary id="syncLevelSummary" style="cursor:pointer;list-style:disclosure-closed;padding:2px 1px">Sync level · waiting</summary><div style="padding:3px 2px 5px"><progress id="syncLevelProgress" max="3" value="0" style="width:100%;height:5px"></progress><div id="syncLevelText" style="line-height:1.4">Market snapshot → validation → activation</div><div style="margin-top:3px">Scope: EOD radar. Fundamentals, events, deals and FII/DII refresh on their own schedules.</div><div style="margin-top:3px">Stock chart history: loaded on demand when a chart is opened.</div></div>';
 wrap.append(level);
 const info=document.createElement('span');info.id='syncInfo';info.setAttribute('role','status');info.setAttribute('aria-live','polite');info.style.cssText='font-size:10px;white-space:normal;max-width:230px';wrap.append(info);
-const cacheKey='breakouts-server-radar-v1';let busy=false,lastAttempt=0;
+const cacheKey='breakouts-server-radar-v1',attemptKey='breakouts-server-radar-next-auto-v1';let busy=false,nextAutoAt=0;try{nextAutoAt=Number(localStorage.getItem(attemptKey))||0}catch{}
 const status=(s,kind='')=>{info.textContent=s;info.title=s;info.dataset.kind=kind;};
 const setSyncLevel=(step,label,detail,kind='')=>{const summary=$('syncLevelSummary'),bar=$('syncLevelProgress'),text=$('syncLevelText');if(summary)summary.textContent='Sync level · '+label;if(bar)bar.value=step;if(text)text.textContent=detail||'';level.dataset.kind=kind;if(busy&&step>0)level.open=true;window.dispatchEvent(new CustomEvent('bc-sync-level',{detail:{step,label,detail,kind}}));};
 function validate(j){
@@ -23,7 +23,7 @@ function sourceDetail(j){const published=new Date(j.generatedAt).toLocaleString(
 function activate(j){if(remoteSnapshot?.version!==j.version){remoteCharts=Object.create(null);remoteSnapshot=j;}else remoteSnapshot=j;if(mode==='actual'){data=remoteCharts;scan()}else setMode('actual');status(sourceDetail(j),eodFreshness(j.latest)?'error':j.provenance.official_refresh?'ok':'warning');info.title=sourceDetail(j);}
 function localLatest(){return Object.values(actual).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');}
 async function sync(manual=false){
- if(busy)return;busy=true;lastAttempt=Date.now();button.disabled=true;button.textContent='↻ Syncing…';setSyncLevel(1,'1 / 3 · Fetching','Requesting the latest published EOD radar and market universe.','busy');status('Checking server EOD…','busy');
+ if(busy)return;busy=true;nextAutoAt=Date.now()+30*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}button.disabled=true;button.textContent='↻ Syncing…';setSyncLevel(1,'1 / 3 · Fetching','Requesting the latest published EOD radar and market universe.','busy');status('Checking server EOD…','busy');
  try{
   const response=await fetch('./eod/radar.json',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error('Server radar HTTP '+response.status);
@@ -37,15 +37,15 @@ async function sync(manual=false){
   if(!old&&Object.keys(actual).length&&!manual){status('Local import retained; automatic server switch skipped.','warning');setSyncLevel(0,'Not switched','Local imported history remains active. Use Sync to explicitly switch to the server EOD dataset.','warning');return;}
   setSyncLevel(3,'3 / 3 · Activating','Publishing validated market metrics to this session and refreshing the local radar cache.','busy');
   if(old?.version!==j.version){try{localStorage.setItem(cacheKey,raw)}catch{notice('Radar loaded; offline radar cache unavailable. Local history retained.');}}
-  activate(j);setSyncLevel(3,'Complete · '+j.count.toLocaleString()+' stocks','EOD snapshot '+j.latest+' is active. Chart histories load individually when opened.','ok');
- }catch(e){const cached=remoteSnapshot||stored();status(cached?sourceDetail(cached)+' · refresh failed':localLatest()?'Saved '+localLatest()+' · server unavailable':'Server EOD unavailable','error');info.title=e.message;setSyncLevel(0,'Stopped · '+e.message,'No new snapshot was activated. Previously validated data is retained.','error');if(manual)notice('Server EOD refresh failed: '+e.message+'. Existing prices and watchlist retained.');}
+  activate(j);nextAutoAt=Date.now()+30*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}setSyncLevel(3,'Complete · '+j.count.toLocaleString()+' stocks','EOD snapshot '+j.latest+' is active. Chart histories load individually when opened.','ok');
+ }catch(e){nextAutoAt=Date.now()+5*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}const cached=remoteSnapshot||stored();status(cached?sourceDetail(cached)+' · refresh failed':localLatest()?'Saved '+localLatest()+' · server unavailable':'Server EOD unavailable','error');info.title=e.message;setSyncLevel(0,'Stopped · '+e.message,'No new snapshot was activated. Previously validated data is retained.','error');if(manual)notice('Server EOD refresh failed: '+e.message+'. Existing prices and watchlist retained.');}
  finally{busy=false;button.disabled=false;button.textContent='↻ Sync';}
 }
 button.onclick=()=>sync(true);$('scanBtn').hidden=true;
 const dataDialogHandler=$('dataBtn').onclick;$('dataBtn').onclick=()=>{dataDialogHandler();if(mode==='actual'&&remoteSnapshot)$('dataDetails').textContent=sourceDetail(remoteSnapshot)+' · Provenance: '+(remoteSnapshot.provenance.official_refresh?'Official NSE archive URL: '+(remoteSnapshot.provenance.official_url||'not recorded'):'No successful official NSE archive download for this refresh.')+' · '+remoteSnapshot.provenance.symbols_with_274_sessions+' symbols have at least 274 sessions · Server radar; charts downloaded individually. Existing local price history remains separate.';};
 const backupHandler=$('backupData').onclick;$('backupData').onclick=async()=>{if(remoteSnapshot&&!confirm('Export the separate locally imported history, not the server dataset?'))return;if(!Object.keys(actual).length&&db)await loadDB();backupHandler();};
 const clearHandler=$('clearActual').onclick;$('clearActual').onclick=()=>{if(remoteSnapshot){notice('Local history is protected while using server prices.');return;}clearHandler();};
-const auto=()=>{if(!storageReady||document.hidden||busy||document.querySelector('dialog[open]'))return;if(Date.now()-lastAttempt>=30*60*1000)sync(false)};
-let attempts=0;const start=()=>{if(!storageReady&&attempts++<30){setTimeout(start,500);return;}const j=stored();if(j&&(!localLatest()||j.latest>=localLatest()))activate(j);else if(localLatest())status((metadata.source||'Local import')+' · '+localLatest());auto();};setTimeout(start,0);
+const auto=()=>{if(!storageReady||document.hidden||busy||document.querySelector('dialog[open]'))return;if(Date.now()>=nextAutoAt)sync(false)};
+let attempts=0;const start=()=>{if(!storageReady&&attempts++<30){setTimeout(start,500);return;}const j=stored();if(j&&(!localLatest()||j.latest>=localLatest())){activate(j);if(!eodFreshness(j.latest)&&!nextAutoAt){nextAutoAt=Date.now()+30*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}}}else if(localLatest()){status((metadata.source||'Local import')+' · '+localLatest());if(!nextAutoAt){nextAutoAt=Date.now()+30*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}}}auto();};setTimeout(start,0);
 window.addEventListener('focus',auto);document.addEventListener('visibilitychange',auto);setInterval(auto,30*60*1000);
 })();
