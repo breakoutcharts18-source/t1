@@ -2,8 +2,12 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = fs.readFileSync('scripts/eod_client.js', 'utf8');
+const apply = fs.readFileSync('scripts/apply_eod.py', 'utf8');
 assert.ok(source.includes("wrap.id='syncControl'"), 'Sync control must have a dedicated wrapper');
 assert.ok(source.includes("level.id='syncLevel'"), 'Sync-level disclosure must appear below the button');
+assert.ok(source.includes('window.__t1HasCachedServerEod=()=>!!stored()'), 'Startup must detect an existing validated server snapshot');
+assert.ok(source.includes('setTimeout(start,0)'), 'Server snapshot activation must not add a fixed one-second delay');
+assert.ok(apply.includes("if(Object.keys(actual).length&&!window.__t1HasCachedServerEod?.())setMode('actual')"), 'A cached server snapshot must prevent an expensive redundant local full-universe scan');
 assert.ok(source.includes('syncLevelProgress'), 'Sync-level progress bar must be present');
 assert.ok(source.includes("new CustomEvent('bc-sync-level'"), 'Actual sync stages must publish progress events for the mobile dock');
 assert.ok(source.includes("setSyncLevel(1,'1 / 3 · Fetching'"), 'Fetch stage must be reported');
