@@ -124,12 +124,12 @@ hydrate = r"""
         q:baseline.q||{},h:baseline.h||{},m:baseline.m||{},
         p:baseline.p||{},s:baseline.s||{},i:Array.isArray(baseline.i)?baseline.i:[]
       };
-      const h=d?.h||{},meta=d?.meta||{},q=d?.q||{},m={...(baseMc.m||{})},qOut={};
-      if(quarterly){qIngest(quarterly);lastKey='';refreshProvider();}
+      const h=d?.h&&typeof d.h==='object'&&!Array.isArray(d.h)?d.h:{},meta=d?.meta&&typeof d.meta==='object'&&!Array.isArray(d.meta)?d.meta:{},q=d?.q&&typeof d.q==='object'&&!Array.isArray(d.q)?d.q:{},m={...(baseMc.m||{})},qOut={};
+      if(quarterly){try{qIngest(quarterly);lastKey='';refreshProvider();}catch(error){console.warn('Quarterly snapshot:',error);}}
       const symbols=new Set([...Object.keys(meta),...Object.keys(h)]);
       for(const sym of symbols){
         const v=meta[sym]||{};
-        const rows=(q[sym]||[]).filter(x=>Array.isArray(x)&&x.length>=6);
+        const rows=(Array.isArray(q[sym])?q[sym]:[]).filter(x=>Array.isArray(x)&&x.length>=6);
         if(rows.length){
           qOut[sym]=rows;
           qRecords.set(sym,{mc:false,basis:v.basis||'As filed',filed:v.filed||'',note:'Automatically refreshed NSE XBRL filing. '+(v.url||''),rows:rows.map(x=>({end:x[0],revenue:x[1],pat:x[2],eps:x[3],operatingProfit:x[4],operatingMargin:x[5],source:v.url||''}))});
@@ -138,7 +138,7 @@ hydrate = r"""
         const shares=Number(v.shares),eps=Number(v.ttm_eps);
         const marketCap=Number.isFinite(price)&&price>0&&Number.isFinite(shares)&&shares>0?price*shares/1e7:null;
         const pe=Number.isFinite(price)&&price>0&&Number.isFinite(eps)&&eps>0?price/eps:null;
-        const holding=(h[sym]||[]).slice().sort((a,b)=>String(b[0]).localeCompare(String(a[0])))[0];
+        const holding=(Array.isArray(h[sym])?h[sym]:[]).slice().sort((a,b)=>String(b[0]).localeCompare(String(a[0])))[0];
         const row=Array.isArray(m[sym])?[...m[sym]]:[v.name||sym,null,null,null,null,null,null,null,null,null];
         if(v.name)row[0]=v.name;
         if(Number.isFinite(marketCap))row[1]=marketCap;
@@ -148,7 +148,7 @@ hydrate = r"""
       }
       const qMerged={...(baseMc.q||{})};
       for(const [sym,liveRows] of Object.entries(qOut)){
-        const byPeriod=new Map((qMerged[sym]||[]).filter(r=>Array.isArray(r)&&r[0]).map(r=>[String(r[0]),r]));
+        const byPeriod=new Map((Array.isArray(qMerged[sym])?qMerged[sym]:[]).filter(r=>Array.isArray(r)&&r[0]).map(r=>[String(r[0]),r]));
         for(const row of liveRows)if(Array.isArray(row)&&row[0])byPeriod.set(String(row[0]),row);
         qMerged[sym]=[...byPeriod.values()].sort((a,b)=>String(b[0]).localeCompare(String(a[0]))).slice(0,20);
       }
