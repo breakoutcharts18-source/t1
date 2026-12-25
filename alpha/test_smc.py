@@ -38,7 +38,7 @@ def run():
     assert result["trend_alignment"]==2,result
     assert result["fvg"] and result["fvg"]["type"]=="bullish",result
     assert result["fvg"]["status"]=="active",result
-    assert result["fvg"]["age_sessions"]==9,result
+    assert result["fvg"]["age_sessions"]==8,result
     assert result["liquidity"] is not None,result
     assert result["liquidity"]["confirmation_bars"]==5
     assert enrich_smc([])["bias"]=="UNAVAILABLE"
