@@ -76,13 +76,19 @@
     const patti = p?.three_patti || {};
     const pattiRows = Array.isArray(patti.candidates) ? patti.candidates : [];
     const pattiSymbols = pattiRows.map(x => x.symbol).filter(Boolean);
-    const pattiCards = pattiRows.slice(0, 8).map(x =>
-      '<button type="button" class="alpha-candidate" data-alpha-stock="' + BC.esc(x.symbol) + '" data-alpha-group="patti">' +
-      '<span class="alpha-candidate-top"><strong>' + BC.esc(x.symbol) + '</strong><span class="bc-pill ' + (x.pro_match ? 'pos' : '') + '">' + (x.pro_match ? '3 Patti Pro' : '3 Patti') + '</span></span>' +
-      '<span class="alpha-candidate-name">₹' + BC.fmt(x.close, 2) + ' · Rally +' + BC.fmt(x.rally_gain_pct, 1) + '% · ' + x.rally_age + ' sessions ago</span>' +
-      '<span class="alpha-candidate-why">Rally volume ' + BC.fmt(x.rally_volume_multiple, 2) + '× · Pause range ' + BC.fmt(x.pause_range_pct, 1) + '% · RSI ' + BC.fmt(x.rsi14, 0) + ' · RS rank ' + BC.fmt(x.rs_rank, 0) + '</span>' +
-      '<span class="alpha-candidate-evidence">EMA200 ₹' + BC.fmt(x.ema200, 2) + ' · Prior-week pivot ₹' + BC.fmt(x.previous_week_pivot, 2) + '</span></button>'
-    ).join('');
+    const pattiCards = pattiRows.slice(0, 8).map(x => {
+      const smc = x.smc || {};
+      const fvg = smc.fvg ? (smc.fvg.type + ' FVG · ' + smc.fvg.status) : 'No recent FVG';
+      const liquidity = Number.isFinite(smc.liquidity?.distance_pct)
+        ? ('Nearest confirmed liquidity ' + BC.fmt(smc.liquidity.distance_pct, 2) + '% away')
+        : 'Confirmed liquidity level unavailable';
+      return '<button type="button" class="alpha-candidate" data-alpha-stock="' + BC.esc(x.symbol) + '" data-alpha-group="patti">' +
+        '<span class="alpha-candidate-top"><strong>' + BC.esc(x.symbol) + '</strong><span class="bc-pill ' + (x.pro_match ? 'pos' : '') + '">' + (x.pro_match ? '3 Patti Pro' : '3 Patti') + '</span></span>' +
+        '<span class="alpha-candidate-name">₹' + BC.fmt(x.close, 2) + ' · Rally +' + BC.fmt(x.rally_gain_pct, 1) + '% · ' + x.rally_age + ' sessions ago</span>' +
+        '<span class="alpha-candidate-why">Rally volume ' + BC.fmt(x.rally_volume_multiple, 2) + '× · Pause range ' + BC.fmt(x.pause_range_pct, 1) + '% · RSI ' + BC.fmt(x.rsi14, 0) + ' · RS rank ' + BC.fmt(x.rs_rank, 0) + '</span>' +
+        '<span class="alpha-candidate-evidence">EMA200 ₹' + BC.fmt(x.ema200, 2) + ' · Prior-week pivot ₹' + BC.fmt(x.previous_week_pivot, 2) + '</span>' +
+        '<span class="alpha-candidate-evidence">SMC ' + BC.esc(smc.bias || 'UNAVAILABLE') + ' · ' + BC.esc(fvg) + ' · ' + BC.esc(liquidity) + '</span></button>';
+    }).join('');
     const asOf = p?.session_date || '—';
     const healthAge = p?.data_health?.age_days;
     const freshness = p?.data_status || 'UNAVAILABLE';
