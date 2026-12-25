@@ -52,7 +52,7 @@ print(f"External FII ownership archive: {ownership_path.stat().st_size:,} bytes 
 if 'src="./scripts/company_encyclopedia.js"' in html:
     raise SystemExit("Company encyclopedia is eagerly injected; shell should lazy-load it once")
 
-module_tags = re.findall(r'<script defer data-bc-mod="([^"]+)" src="./scripts/([^"?]+)\\?v=([a-f0-9]{12})"></script>', html)
+module_tags = re.findall(r'<script defer data-bc-mod="([^"]+)" src="./scripts/([^"?]+)\?v=([a-f0-9]{12})"></script>', html)
 if len(module_tags) != 25:
     raise SystemExit(f"Expected 25 versioned deferred app modules, found {len(module_tags)}")
 module_bytes = 0
@@ -61,7 +61,7 @@ for name, filename, version in module_tags:
     if not asset.is_file() or not asset.stat().st_size:
         raise SystemExit(f"Missing external app module: {filename}")
     module_bytes += asset.stat().st_size
-if not re.search(r'<script defer src="./fii_flows\\.js\\?v=[a-f0-9]{12}"></script>', html):
+if not re.search(r'<script defer src="./fii_flows\.js\?v=[a-f0-9]{12}"></script>', html):
     raise SystemExit("FII flows module must be versioned and deferred")
 print(f"External app modules: {len(module_tags)} files, {module_bytes:,} bytes; cache-first versioned URLs.")
 print(f"Production shell audit passed: {size:,} bytes ({size / 1024:.1f} KiB); server EOD sync + desktop/mobile progress verified.")
