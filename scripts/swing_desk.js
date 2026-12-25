@@ -58,6 +58,11 @@
     if(mode==='demo')return {title:'Sample only',note:'These are example prices. Sync to see the market condition for the latest close.'};
     if(!latest)return {title:'No prices',note:'Sync to load end-of-day prices.'};
     if(stale)return {title:'Stale data',note:eodFreshness(latest)+' · Sync to check for a newer close. Figures below are historical.'};
+    const pr=typeof window!=='undefined'&&window.BCRegime?.getPrimary&&window.BC?.snapshot?window.BCRegime.getPrimary(window.BC.snapshot()):null;
+    if(pr&&pr.label&&pr.label!=='Unknown'){
+      const tone=pr.tone==='pos'?'strong':pr.tone==='neg'?'weak':'mixed';
+      return {tone,title:pr.displayTitle||pr.label,primary:pr};
+    }
     return conditions[view.state]||{title:'Limited sample',note:'Too few stocks or sessions to classify the market. The available figures are shown below.'};
   }
   function market(){
@@ -91,27 +96,32 @@
     }).join('');
     explain();
   }
+  if(typeof window!=='undefined'){
+    window.addEventListener('bc-regime-ready',()=>{if(typeof metrics!=='undefined'&&metrics.length)market()});
+  }
   function conditionReport(){
-    const {tone='neutral',title,note}=condition();
-    const {today,delta,delta50,stats}=view;
+    const {tone='neutral',title,note,primary}=condition();
+    const {today,delta,delta50,stats,eligible}=view;
     const extremes=stats[21];
     const trend=delta>0?'rose':delta<0?'fell':'was unchanged';
     const balance=extremes?.hi>extremes?.lo?'More stocks made new monthly highs than lows.':
       extremes?.hi<extremes?.lo?'More stocks made new monthly lows than highs.':'Monthly highs and lows were equal.';
     const reason=tone==='mixed'?' The readings fall short of a full match for either direction.':'';
+    const loadedLabel=marketLabel(view.state);
+    const primNote=primary?`<p class="sw-note" style="margin-top:6px"><b>Primary regime (${esc(primary.universe)}):</b> ${esc(primary.adaptiveState||primary.label)} · Cap ${primary.exposureCapPct??'—'}% (${esc(primary.source)}). Supporting loaded-tape breadth (${eligible} stocks): <b>${esc(loadedLabel)}</b>${primary.supporting?.marketHealth?.healthScore!=null?` · Market Health Score: <b>${primary.supporting.marketHealth.healthScore}/100</b> (${esc(primary.supporting.marketHealth.exposurePosture)})`:''}. Broader tape includes smaller/less-liquid stocks and can read weaker than Liquid-500.</p>`:'';
     return `<section id="conditionReport" data-condition="${tone}">
       <div class="sw-row sw-between"><strong>${title}</strong>
         ${!note&&window.marketStudies?.openConditionEvidence?'<button id="conditionEvidence" class="sw-link">Compare setups →</button>':''}</div>
       <p>${note?esc(note):`The share of stocks above their 20-day average ${trend} over five sessions. ${balance}${reason}`}</p>
+      ${primNote}
       ${note?'':`<div class="conditionReadings">
         <div>Above SMA 20<b>${pct(today.p20)} ${change(delta)}</b></div>
         <div>Above SMA 50<b>${pct(today.p50)} ${change(delta50)}</b></div>
         <div>1M highs / lows<b>${extremes.hi} / ${extremes.lo}</b></div>
       </div>`}
       <details><summary>How the market is classified</summary>
-        <p><b>Strong Market</b> · At least 55% above the 20-day average and 50% above the 50-day average. The 20-day share is flat or rising over five sessions, and 1M highs exceed lows.</p>
-        <p><b>Weak Market</b> · Below 40% and 45% respectively, with a falling 20-day share over five sessions and more 1M lows than highs.</p>
-        <p><b>Mixed Market</b> · All other qualifying readings. Both the 50-day average and monthly highs and lows (21 sessions) need at least 30 stocks. We also need a five-session comparison. Changes are in percentage points (pp).</p>
+        <p><b>Primary Regime (Overview, Chart &amp; Radar)</b> · Liquid-500 proxy causal breadth (≥₹2 cr turnover, ≥₹30 price, top 500) matching the pre-2024 historical research universe.</p>
+        <p><b>Loaded-Tape Supporting Read</b> · Strong ≥55% above 20D &amp; ≥50% above 50D; Weak &lt;40% and &lt;45% respectively with falling 20D share and more 1M lows than highs; Mixed otherwise.</p>
       </details>
     </section>`;
   }

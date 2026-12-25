@@ -320,7 +320,7 @@
   setInterval(checkClose,30000);
   function route(){
     if(['#insights','#markets'].includes(location.hash))open();
-    if(location.hash==='#radar')open('daily');
+    if(location.hash==='#radar'&&!window.BCHub)open('daily');
     if(location.hash==='#entries')open('entries');
     if(['#performance','#evidence'].includes(location.hash)){evidenceMode=location.hash==='#evidence';chosenBreadth='';open('setups')}
   }

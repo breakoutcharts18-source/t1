@@ -270,15 +270,16 @@
     const activeFilterCount = (state.sector ? 1 : 0) + (state.minRs > 0 ? 1 : 0) + (state.minRvol > 0 ? 1 : 0);
 
     const I = window.BCIntel;
+    const primaryReg = window.BCRegime?.getPrimary ? window.BCRegime.getPrimary(snap) : null;
     const regime = I?.classifyRegime ? I.classifyRegime(snap) : null;
-    const regimeStrip = regime ? `<section class="bc-panel" style="padding:10px 14px">
+    const regimeStrip = primaryReg ? `<section class="bc-panel" style="padding:10px 14px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--bc-muted)">Market Regime (6-State)</span>
-          <span class="bc-pill ${regime.tone}">${BC.esc(regime.label)}</span>
-          <span class="bc-panel-meta">Evidence ${regime.evidenceScore}/100 · Adv/Dec ${regime.advCount}/${regime.decCount} · Med Vol ${BC.finite(regime.medVol) ? BC.fmt(regime.medVol, 1) + '%' : '—'}</span>
+          <span style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--bc-muted)">Primary Regime (${BC.esc(primaryReg.universe)})</span>
+          <span class="bc-pill ${primaryReg.tone}">${BC.esc(primaryReg.displayTitle || primaryReg.label)}</span>
+          <span class="bc-panel-meta">Cap ${primaryReg.exposureCapPct ?? '—'}% · ${BC.esc(primaryReg.adaptiveState || primaryReg.label)}${primaryReg.supporting?.marketHealth?.healthScore != null ? ` · Health ${primaryReg.supporting.marketHealth.healthScore}/100` : ''}${regime ? ` · Supporting full tape (${snap.active.length}): A/D ${regime.advCount}/${regime.decCount}${BC.finite(snap.breadth?.above20) ? ` · &gt;20D ${BC.fmt(snap.breadth.above20, 0)}%` : ''}${BC.finite(snap.breadth?.above50) ? ` · &gt;50D ${BC.fmt(snap.breadth.above50, 0)}%` : ''}${BC.finite(regime.medVol) ? ` · Vol ${BC.fmt(regime.medVol, 1)}%` : ''}` : ''}</span>
         </div>
-        <span class="bc-panel-meta">Leading: ${BC.esc(regime.leadingSectors.slice(0, 3).join(', ') || 'None')} · Weak: ${BC.esc(regime.weakeningSectors.slice(0, 2).join(', ') || 'None')}</span>
+        ${regime ? `<span class="bc-panel-meta">Leading: ${BC.esc(regime.leadingSectors.slice(0, 3).join(', ') || 'None')} · Weak: ${BC.esc(regime.weakeningSectors.slice(0, 2).join(', ') || 'None')}</span>` : ''}
       </div>
     </section>` : '';
 
@@ -482,6 +483,7 @@
 
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => {
       e.stopPropagation();
+      try { sessionStorage.setItem('bc-radar-scroll', String(host.scrollTop || 0)); } catch {}
       const ordered = [...new Set(filtered.slice(0, 200).map(r => r.symbol))];
       BC.openStock(b.dataset.open, {
         list: ordered.length ? ordered : [b.dataset.open],
@@ -490,6 +492,14 @@
         originTitle: 'Radar',
       });
     });
+    try {
+      const savedScroll = sessionStorage.getItem('bc-radar-scroll');
+      if (savedScroll !== null && window.BCHub?.current?.() === 'radar') {
+        const y = Number(savedScroll);
+        sessionStorage.removeItem('bc-radar-scroll');
+        if (Number.isFinite(y) && y > 0) requestAnimationFrame(() => { host.scrollTop = y; });
+      }
+    } catch {}
     host.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { state.selected = el.dataset.pick; render(host); });
     host.querySelectorAll('[data-rsec]').forEach(b => b.onclick = () => { state.sector = b.dataset.rsec; state.limit = 60; render(host); });
     host.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { state.view = b.dataset.rview; render(host); });
@@ -528,6 +538,11 @@
     const sr = host.querySelector('#smrSearch');
     if (sr) sr.oninput = () => { state.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#smrSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
   }
+
+  window.addEventListener('bc-regime-ready', () => {
+    const hv = document.getElementById('hubView');
+    if (hv && window.BCHub?.current?.() === 'radar') render(hv);
+  });
 
   BC.register('radar', { render, title: 'Smart Money Radar' });
 })();

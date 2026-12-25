@@ -389,6 +389,7 @@ const groupsPayload = {
     activeUniverse: active.length,
     radarActiveUniverse: radarActive.length,
     excludedEtfSymbols: assetUniverse.etfs.length,
+    heuristicEtfSymbols: assetUniverse.heuristicEtfCount || 0,
     excludedOtherInstruments: assetUniverse.otherExcluded.length,
     unverifiedSecurityMasterSymbols: assetUniverse.unverified.length,
     groupsRanked: full.groups.length,

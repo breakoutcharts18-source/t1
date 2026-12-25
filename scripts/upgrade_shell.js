@@ -706,6 +706,31 @@
     document.querySelectorAll('#deskNav button').forEach(b => b.addEventListener('click', () => close(true)));
 
     const isEditable = el => !!(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)));
+    // Bug B Fix: unify Chart #prev/#next and ArrowLeft/ArrowRight with originating BC.ctx list
+    // so navigating from a filtered Radar/Discover list never diverges from #bcCtxBar.
+    const stepCtxFromChart = (e, delta) => {
+      const c = BC.ctx?.get?.();
+      if (!c?.list || c.list.length <= 1) return false;
+      if (activeRoute && activeRoute !== 'scan') return false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      BC.ctx.step(delta, 'scan');
+      return true;
+    };
+    document.addEventListener('click', e => {
+      const btn = e.target.closest?.('#prev, #next');
+      if (!btn) return;
+      stepCtxFromChart(e, btn.id === 'next' ? 1 : -1);
+    }, true);
+    document.addEventListener('click', e => {
+      const row = e.target.closest?.('#list [data-symbol]');
+      if (!row || !row.dataset.symbol) return;
+      const sym = String(row.dataset.symbol).trim().toUpperCase();
+      const c = BC.ctx?.get?.();
+      if (c && c.list?.includes(sym)) BC.ctx.set({ symbol: sym });
+      else if (c?.symbol) BC.ctx.set({ symbol: sym, list: [...document.querySelectorAll('#list [data-symbol]')].map(el => el.dataset.symbol).slice(0, 200), label: 'Chart list', originRoute: 'scan', originTitle: 'Chart' });
+    }, false);
+
     document.addEventListener('keydown', e => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -718,6 +743,10 @@
       }
       if (isEditable(e.target) || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey) return;
       const c = BC.ctx?.get?.();
+      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && (!activeRoute || activeRoute === 'scan') && c?.list?.length > 1) {
+        stepCtxFromChart(e, e.key === 'ArrowRight' ? 1 : -1);
+        return;
+      }
       if (e.key === '[' && c?.list?.length > 1) {
         e.preventDefault();
         BC.ctx.step(-1, activeRoute === 'hub' ? 'hub' : 'scan');
@@ -731,7 +760,7 @@
         e.preventDefault();
         BC.openStock(c.symbol, { keepCtx: true, forceChart: true, targetRoute: 'scan' });
       }
-    });
+    }, true);
 
     window.addEventListener('resize', () => {
       applyRailState();
@@ -771,7 +800,9 @@
     window.addEventListener('bc-live-data', rerenderActive);
     window.addEventListener('bc-taxonomy-ready', rerenderActive);
     window.addEventListener('bc-groups-ready', rerenderActive);
+    window.addEventListener('bc-regime-ready', rerenderActive);
     window.BCGroups?.ensureTaxonomy?.();
+    window.BCRegime?.ensureLoaded?.();
 
     let baselinePromise = null;
     const ensureBaselineMetrics = () => {
