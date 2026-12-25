@@ -8,7 +8,7 @@
 #recovery button{margin:4px}
 #recovery #clearActual{color:var(--red)}
 .desk .tourHighlight{outline:2px solid var(--key);outline-offset:-3px;border-radius:8px;background-color:var(--tint)}
-#quickTour{position:fixed;z-index:75;right:24px;bottom:24px;width:min(365px,calc(100vw - 24px));box-sizing:border-box;max-height:calc(100dvh - 40px);overflow:auto;padding:15px 18px 18px;background:var(--pane);color:var(--fg);border:1px solid var(--edge);border-radius:16px;box-shadow:0 15px 65px #0003,0 2px 10px #0001;font-size:13px;text-align:left}
+#quickTour{position:fixed;z-index:110;right:24px;bottom:24px;width:min(365px,calc(100vw - 24px));box-sizing:border-box;max-height:calc(100dvh - 40px);overflow:auto;padding:15px 18px 18px;background:var(--pane);color:var(--fg);border:1px solid var(--edge);border-radius:16px;box-shadow:0 15px 65px #0003,0 2px 10px #0001;font-size:13px;text-align:left}
 #quickTour[data-step="1"],#quickTour[data-step="2"]{left:24px;right:auto}
 #quickTour .guideRow,.guideSteps{display:flex;align-items:center;gap:7px}
 #quickTour .guideSteps{gap:3px}

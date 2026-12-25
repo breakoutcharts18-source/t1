@@ -2848,6 +2848,7 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
     backdrop-filter:blur(14px);
     -webkit-backdrop-filter:blur(14px);
   }
+  body:has(#quickTour) #bcMobileSyncDock { display:none!important; }
   #bcMobileSync {
     display:flex;
     align-items:center;
@@ -2883,12 +2884,12 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
 /* Sync-stage disclosure follows the same engine on desktop and mobile. */
 #bcSyncControl #syncLevel {
   position:absolute;
-  top:calc(100% + 9px);
+  top:calc(100% + 8px);
   right:0;
   z-index:120;
-  width:max-content;
-  min-width:136px;
-  max-width:260px;
+  width:max-content!important;
+  min-width:148px;
+  max-width:300px;
   margin-top:0;
   padding:3px 9px;
   border-radius:8px;
@@ -2900,9 +2901,9 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
   white-space:nowrap;
 }
 #bcSyncControl #syncLevel[open] {
-  width:260px;
+  width:280px!important;
   max-width:calc(100vw - 24px);
-  padding:8px 11px;
+  padding:9px 12px;
   border-color:var(--bc-line-strong);
   box-shadow:var(--bc-shadow-md);
   white-space:normal;

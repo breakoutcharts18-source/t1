@@ -26,4 +26,51 @@ assert.ok(source.includes("status('Server EOD switch cancelled"), 'Cancelled con
 assert.ok(source.includes("setSyncLevel(0,'Cancelled'"), 'Cancelled confirmation must leave a terminal progress state');
 assert.ok(source.includes("status('Local import retained"), 'Automatic local-history preservation must update the status text');
 assert.ok(source.includes("setSyncLevel(0,'Not switched'"), 'Automatic sync that preserves local history must leave a terminal progress state');
-console.log('EOD sync progress UI checks passed.');
+const buildSrc = fs.readFileSync('scripts/build_eod.mjs', 'utf8');
+assert.ok(buildSrc.includes("latest_source:provenance.official_refresh?'NSE official archive':'GitHub-published EOD mirror'"), 'Producer latest_source must match official_refresh');
+assert.ok(buildSrc.includes("n:rows.length,name:'',industry:''"), 'Excluded radar rows must emit empty name and industry strings');
+assert.ok(source.includes('finally{busy=false;manualSync=false;level.open=false;'), 'Sync details popover must close automatically once sync completes');
+
+const vm = require('node:vm');
+const vStart = source.indexOf('function validate(j){');
+const vEnd = source.indexOf('\nconst stored=', vStart);
+assert.ok(vStart >= 0 && vEnd > vStart, 'validate() anchor missing');
+const ctx = {
+  Date,
+  eodDateError: d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? '' : 'Invalid date',
+};
+vm.runInNewContext(source.slice(vStart, vEnd) + '\nglobalThis.validate=validate;', ctx);
+const base = () => ({
+  schema: 1,
+  version: 'a'.repeat(24),
+  source: 'SandeepMandhan/ekdost-nse-data published GitHub mirror',
+  adjusted: true,
+  latest: '2026-12-24',
+  generatedAt: '2026-12-25T10:00:00.000Z',
+  provenance: {
+    latest_session: '2026-12-24',
+    latest_source: 'GitHub-published EOD mirror',
+    official_refresh: false,
+    official_url: null,
+    history_source: 'mirror',
+    history_sessions: 280,
+    symbols_with_274_sessions: 1200,
+  },
+  count: 2,
+  metrics: [
+    { symbol: 'RELIANCE', date: '2026-12-24', close: 1250, n: 280, name: 'Reliance', industry: 'Energy' },
+    { symbol: 'SPLITCO', date: '2026-12-24', close: 500, n: 280, excluded: true },
+  ],
+});
+assert.doesNotThrow(() => ctx.validate(base()), 'GitHub-published EOD mirror + excluded row without name/industry must validate');
+const legacy = base(); legacy.provenance.latest_source = 'Public NSE-report mirror fallback';
+assert.doesNotThrow(() => ctx.validate(legacy), 'Legacy fallback label must stay accepted');
+const official = base(); official.provenance.official_refresh = true; official.provenance.latest_source = 'NSE official archive';
+assert.doesNotThrow(() => ctx.validate(official), 'Official NSE archive label must validate');
+const badSource = base(); badSource.provenance.latest_source = 'Unknown source';
+assert.throws(() => ctx.validate(badSource), /Invalid source provenance/);
+const badOfficial = base(); badOfficial.provenance.official_refresh = true; badOfficial.provenance.latest_source = 'GitHub-published EOD mirror';
+assert.throws(() => ctx.validate(badOfficial), /Invalid source provenance/);
+const badRow = base(); delete badRow.metrics[0].name;
+assert.throws(() => ctx.validate(badRow), /Invalid radar row/);
+console.log('EOD sync progress UI and provenance contract checks passed.');

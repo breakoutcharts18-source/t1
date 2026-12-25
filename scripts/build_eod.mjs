@@ -55,7 +55,7 @@ for(const [s,rows] of Object.entries(input.data).sort(([a],[b])=>a.localeCompare
   histories[s]=rows;
   latest=prev>latest?prev:latest;
   const excluded=unresolvedSymbols.has(s);
-  const computed=excluded?{symbol:s,date:prev,close:rows.at(-1)[4],n:rows.length}:sandbox.compute(s,rows);
+  const computed=excluded?{symbol:s,date:prev,close:rows.at(-1)[4],n:rows.length,name:'',industry:''}:sandbox.compute(s,rows);
   metrics.push({...computed,excluded,adjustmentStatus:excluded?'unresolved':'resolved',
     exclusionReason:excluded?'Unresolved corporate action; no derived indicators computed':null,
     swing:excluded?null:Swing.enrich(rows),study:excluded?null:Lab.signals(rows)});
@@ -82,7 +82,7 @@ assert(Number.isInteger(provenance.symbols_with_274_sessions)&&provenance.symbol
 if(provenance.official_refresh)assert(typeof provenance.official_url==='string'&&provenance.official_url.startsWith('https://'), 'Official refresh URL missing');
 const snapshot={schema:1,version,source:input.source,provenance:{
  latest_session:latest,
- latest_source:'GitHub-published EOD mirror',
+ latest_source:provenance.official_refresh?'NSE official archive':'GitHub-published EOD mirror',
  official_refresh:provenance.official_refresh,
  official_url:provenance.official_refresh?provenance.official_url:null,
  history_source:provenance.history_source,
