@@ -2957,6 +2957,10 @@ html[data-theme="dark"] .bc-btn.primary:hover {
   html body.desk #xFocus { height: 24px; padding: 0 5px; font-size: 14px; }
 }
 
+.bc-cmd-hint { padding: 7px 14px; font-size: 11px; color: var(--bc-muted); border-bottom: 1px solid var(--bc-line); }
+.bc-warn-txt { color: #d97706; }
+html[data-theme="dark"] .bc-warn-txt { color: #f5b961; }
+
 /* Phase 1: Global search bar, red-flag banner, and transcript keyword highlight */
 .bc-gsearch-wrap { position: relative; margin: 12px 0; }
 .bc-gsearch-row { display: flex; gap: 8px; align-items: center; }

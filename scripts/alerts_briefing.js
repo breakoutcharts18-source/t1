@@ -4,7 +4,7 @@
   const BC = window.BC;
   const SCREENS_KEY = 'breakouts-custom-screens-v1';
   const ALERTS_KEY = 'breakouts-alerts-v1';
-  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below']);
+  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below', 'pledge_above', 'bulk_deal']);
   const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
   const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
 
@@ -13,12 +13,49 @@
     { id: 'builtin-inst', name: 'Institutional Accumulators', builtin: true, rule: { minRS: 65, minTurn: 2, above50: true, setup: 'all', fii: 'both' } },
     { id: 'builtin-vol', name: 'Fresh Volume Breaks', builtin: true, rule: { minRS: 70, minVol: 1.5, minGap: 0, maxGap: 6, above50: true, setup: 'all', fii: '' } },
     { id: 'builtin-trend', name: 'Low-ADR Trend Leaders', builtin: true, rule: { minRS: 80, maxADR: 4.2, maxNear: 12, above20: true, above50: true, above200: true, setup: 'all', fii: '' } },
+    { id: 'builtin-quality', name: 'Quality Compounders', builtin: true, rule: { minRS: 65, minRoe: 15, maxDe: 0.8, maxRisk: 20, above50: true, setup: 'all', fii: '' } },
+    { id: 'builtin-clean', name: 'Clean High-RS Leaders', builtin: true, rule: { minRS: 80, maxRisk: 10, minPatYoy: 10, above50: true, above200: true, setup: 'all', fii: '' } },
   ];
 
   let alertsTab = 'screener';
-  let draftRule = { name: '', minRS: 75, maxRS: '', minClose: 30, maxClose: '', minTurn: 2, maxNear: 15, minGap: '', maxGap: '', maxADR: '', minVol: '', above20: false, above50: true, above200: false, sector: '', setup: 'all', fii: '' };
+  let draftRule = { name: '', minRS: 75, maxRS: '', minClose: 30, maxClose: '', minTurn: 2, maxNear: 15, minGap: '', maxGap: '', maxADR: '', minVol: '', above20: false, above50: true, above200: false, sector: '', setup: 'all', fii: '', minRoe: '', maxPe: '', minSalesYoy: '', minPatYoy: '', maxDe: '', maxPledge: '', maxRisk: '' };
   let selectedScreenId = 'builtin-vcp';
   let lastNotified = new Set();
+
+  function qYoY(mc, sym, colIdx) {
+    const q = (mc?.q?.[sym] || []).filter(r => Array.isArray(r) && r[0]).sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+    if (q.length < 2) return NaN;
+    const lp = String(q[0][0]);
+    const prev = lp.length >= 7 ? q.find(r => String(r[0]).slice(0, 7) === `${Number(lp.slice(0, 4)) - 1}${lp.slice(4, 7)}`) : null;
+    if (!prev || !Number.isFinite(Number(q[0][colIdx])) || !Number.isFinite(Number(prev[colIdx])) || Number(prev[colIdx]) <= 0) return NaN;
+    return ((Number(q[0][colIdx]) / Number(prev[colIdx])) - 1) * 100;
+  }
+
+  function passesFundRule(x, rule, mc, evBySym, dealsBySym) {
+    const sym = x.symbol;
+    const mRow = mc?.m?.[sym];
+    const plRow = mc?.pledge?.[sym];
+    const pledge = Array.isArray(plRow) && Number.isFinite(Number(plRow[1])) ? Number(plRow[1]) : NaN;
+    const checks = [
+      ['minRoe', 'min', mRow?.[5] != null && Number.isFinite(Number(mRow[5])) ? Number(mRow[5]) : NaN],
+      ['maxPe', 'max', mRow?.[2] != null && Number.isFinite(Number(mRow[2])) && Number(mRow[2]) > 0 ? Number(mRow[2]) : NaN],
+      ['maxDe', 'max', mRow?.[7] != null && Number.isFinite(Number(mRow[7])) ? Number(mRow[7]) : NaN],
+      ['maxPledge', 'max', pledge],
+      ['minSalesYoy', 'min', qYoY(mc, sym, 1)],
+      ['minPatYoy', 'min', qYoY(mc, sym, 2)],
+    ];
+    for (const [k, dir, v] of checks) {
+      if (!hasNumeric(rule[k])) continue;
+      const th = Number(rule[k]);
+      if (!Number.isFinite(v)) return false;
+      if (dir === 'min' ? v < th : v > th) return false;
+    }
+    if (hasNumeric(rule.maxRisk) && window.BCRedFlags?.analyze) {
+      const rf = window.BCRedFlags.analyze(sym, { mc, tech: x, events: evBySym.get(sym) || [], deals: dealsBySym.get(sym) || [] });
+      if (rf.score > Number(rule.maxRisk)) return false;
+    }
+    return true;
+  }
 
   const loadScreens = () => {
     const user = BC.readStore(SCREENS_KEY, []);
@@ -40,13 +77,29 @@
     if (THRESHOLD_TYPES.has(a.type) && !hasNumeric(a.value)) return { triggered: false, note: 'Missing numeric threshold' };
     const baseTypes = new Set(['price_above', 'price_below', 'pivot_cross', 'rs_above', 'vol_above', 'screen']);
     if (baseTypes.has(a.type)) return BC.evaluateAlert(a, snap.metricsMap, sMap);
+    const mc = BC.getMcSnapshot();
+    const th = hasNumeric(a.value) ? Number(a.value) : null;
+    if (a.type === 'risk_filing') {
+      const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === a.symbol);
+      const hit = evs.find(e => window.BCRedFlags?.isRiskFiling?.(e));
+      return { triggered: !!hit, note: hit ? `${hit.date || ''} ${(hit.summary || hit.title || '').slice(0, 72)}` : 'No risk filings found' };
+    }
+    if (a.type === 'bulk_deal') {
+      const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(a.symbol) || (BC.getModule('flows')?.getAllDeals?.() || []).filter(d => d.symbol === a.symbol);
+      const hit = deals.find(d => Number.isFinite(Number(d.valueCr)) && Number(d.valueCr) >= (th ?? 25));
+      return { triggered: !!hit, note: hit ? `${hit.date || ''} ${String(hit.side || '').toUpperCase()} ₹${BC.fmt(hit.valueCr, 1)} cr (${hit.investor || ''})` : `No deal ≥ ₹${th ?? 25} cr` };
+    }
+    if (a.type === 'pledge_above') {
+      const pl = mc?.pledge?.[a.symbol];
+      const pct = Array.isArray(pl) && Number.isFinite(Number(pl[1])) ? Number(pl[1]) : NaN;
+      return { triggered: Number.isFinite(pct) && pct >= th, note: Number.isFinite(pct) ? `Promoter pledge ${BC.fmt(pct, 2)}% (≥ ${th}%)` : 'No pledge reported' };
+    }
     const m = snap.metricsMap.get(a.symbol);
     if (!m) return { triggered: false, note: 'Symbol not in loaded tape' };
     if (m.excluded) return { triggered: false, note: 'Excluded: unresolved corporate action' };
     if (a.watchOnly && !snap.watchlist.has(a.symbol)) return { triggered: false, note: 'Not in watchlist' };
     const I = window.BCIntel;
     const ind = I?.indicatorSnapshot ? I.indicatorSnapshot(snap.series(a.symbol)) : null;
-    const th = hasNumeric(a.value) ? Number(a.value) : null;
     if (a.type === 'breakdown_20d') {
       const ok = ind && BC.finite(ind.lo20Prev) && m.close < ind.lo20Prev;
       return { triggered: !!ok, note: ind && BC.finite(ind.lo20Prev) ? `Close ₹${BC.fmt(m.close, 2)} vs 20D low ₹${BC.fmt(ind.lo20Prev, 2)}` : 'Need ≥21 bars' };
@@ -98,12 +151,15 @@
     return { evaluated, triggeredCount, history: hist };
   }
 
-  function buildBriefingMarkdown(snap, triggered, topSectors, candidates, events, deals) {
+  function buildBriefingMarkdown(snap, triggered, topSectors, candidates, events, deals, rfPulse, wlDigest, highConv) {
     const lines = [
       `# Daily Market Briefing — ${snap.latest || 'Sample Session'}`,
       `Regime: **${snap.breadth.regime}** | Active: ${snap.breadth.total} | Above 20D: ${BC.fmt(snap.breadth.above20, 0)}% | 50D: ${BC.fmt(snap.breadth.above50, 0)}% | 200D: ${BC.fmt(snap.breadth.above200, 0)}%`,
       `Near 52W High (≤2%): ${snap.breadth.highs} | Down ≥30%: ${snap.breadth.lows} | Median 21D: ${BC.fmtSigned(snap.universe.med21, 1, '%')}`,
       '',
+      ...(rfPulse?.total ? [`## Market Red-Flag Pulse`, `Critical: **${rfPulse.crit}** | High: **${rfPulse.high}** | Total Flagged: **${rfPulse.total}**`, ...rfPulse.top.map(r => `- **${r.symbol}** (${r.level} ${r.score}): ${r.flags.slice(0, 2).map(f => f.label).join(', ')}`), ''] : []),
+      ...(highConv?.length ? ['## High-Conviction Intersection (RS ≥ 75 · Clean Risk ≤ 15)', ...highConv.map(x => `- **${x.symbol}** · ₹${BC.fmt(x.close, 2)} · RS ${x.rs} · Risk ${x.riskScore} · PAT YoY ${BC.fmtSigned(x.patYoy, 1, '%')}`), ''] : []),
+      ...(wlDigest?.length ? ['## Watchlist Risk & Catalyst Digest', ...wlDigest.map(w => `- **${w.symbol}**: Risk ${w.rf.level} ${w.rf.score}${w.ev ? ` · Filing ${w.ev.date}: ${w.ev.summary.slice(0, 70)}` : ''}`), ''] : []),
       '## Top Leading Sectors (21D)',
       ...topSectors.map(g => `- **${g.name}** (${g.quadrant}): 21D ${BC.fmtSigned(g.r21, 1, '%')}, 5D ${BC.fmtSigned(g.r5, 1, '%')}, ${BC.fmt(g.above50, 0)}% > 50D`),
       '',
@@ -125,7 +181,9 @@
   }
 
   function renderBriefing(host) {
+    BC.ensureLiveOverlays?.();
     const snap = BC.snapshot();
+    const mc = BC.getMcSnapshot();
     const { evaluated } = evaluateAllAlerts();
     const triggered = evaluated.filter(a => a.triggered);
     const topSectors = snap.sectors.slice(0, 4);
@@ -139,18 +197,57 @@
       .sort((a, b) => sortNumber(b.rs) - sortNumber(a.rs))
       .slice(0, 6);
     const eventsData = BC.getModule('hub')?.loadEvents?.().events || [];
+    const evBySym = new Map();
+    for (const ev of eventsData) {
+      if (!evBySym.has(ev.symbol)) evBySym.set(ev.symbol, []);
+      evBySym.get(ev.symbol).push(ev);
+    }
+    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || new Map();
     const notableEvents = eventsData
       .filter(e => (Array.isArray(e.tags) && (e.tags.includes('order_win') || e.tags.includes('capacity_expansion'))) || snap.watchlist.has(e.symbol))
       .slice(0, 6);
     const deals = (BC.getModule('flows')?.getAllDeals?.() || []).slice(0, 5);
     const regCls = snap.breadth.regime === 'Broad strength' ? 'pos' : snap.breadth.regime === 'Weak breadth' ? 'neg' : 'warn';
 
+    // Phase 3: Market Red-Flag Pulse
+    const rfAll = window.BCRedFlags?.scanAll
+      ? window.BCRedFlags.scanAll({ mc, events: eventsData, dealsBySym, metricsMap: snap.metricsMap || new Map() })
+      : [];
+    const rfPulse = {
+      total: rfAll.length,
+      crit: rfAll.filter(r => r.level === 'CRITICAL').length,
+      high: rfAll.filter(r => r.level === 'HIGH').length,
+      top: rfAll.slice(0, 6),
+    };
+    const rfMap = new Map(rfAll.map(r => [r.symbol, r]));
+
+    // Phase 3: High-Conviction Intersection (RS >= 75, near high >= -15%, clean risk <= 15, positive YoY when reported)
+    const highConv = [...snap.active]
+      .filter(x => !x.stale && !x.failed && !x.excluded && (x.rs ?? 0) >= 75 && (x.near ?? -100) >= -15)
+      .map(x => {
+        const rf = rfMap.get(x.symbol) || { score: 0, level: 'CLEAN' };
+        const salesYoy = qYoY(mc, x.symbol, 1);
+        const patYoy = qYoY(mc, x.symbol, 2);
+        return { ...x, riskScore: rf.score, riskLevel: rf.level, salesYoy, patYoy };
+      })
+      .filter(x => x.riskScore <= 15 && (!Number.isFinite(x.patYoy) || x.patYoy > 0) && (!Number.isFinite(x.salesYoy) || x.salesYoy > 0))
+      .sort((a, b) => sortNumber(b.rs) - sortNumber(a.rs))
+      .slice(0, 8);
+
+    // Phase 3: Watchlist Catalyst & Risk Digest
+    const wlDigest = [...snap.watchlist].map(sym => {
+      const rf = rfMap.get(sym) || (window.BCRedFlags?.analyze ? window.BCRedFlags.analyze(sym, { mc, tech: snap.metricsMap.get(sym), events: evBySym.get(sym) || [], deals: dealsBySym.get(sym) || [] }) : { score: 0, level: 'CLEAN', flags: [] });
+      const ev = (evBySym.get(sym) || [])[0] || null;
+      const deal = (dealsBySym.get(sym) || [])[0] || null;
+      return { symbol: sym, rf, ev, deal };
+    }).sort((a, b) => b.rf.score - a.rf.score).slice(0, 8);
+
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">Daily Digest ${snap.isDemo ? '· Sample prices (NOT live market)' : '· ' + BC.esc(snap.latest)}</div>
           <h1>Market Briefing</h1>
-          <p class="bc-sub">Executive snapshot combining breadth regime, sector rotation, priority setups (failed breakouts strictly excluded), triggered alerts, corporate filings, and institutional deals.</p>
+          <p class="bc-sub">Executive snapshot combining breadth regime, sector rotation, priority setups (failed breakouts strictly excluded), market-wide red-flag pulse, high-conviction intersections, watchlist digest, filings, and institutional deals.</p>
         </div>
         <div class="bc-head-actions bc-no-print">
           <button class="bc-btn" id="bcBriefBackOverview">← Overview</button>
@@ -179,6 +276,48 @@
           ${hasNumeric(snap.breadth.above50) ? `<div class="bc-breadth-meter"><div class="pos" style="width:${Math.max(0,Math.min(100,Number(snap.breadth.above50)))}%"></div><div class="neg" style="width:${100-Math.max(0,Math.min(100,Number(snap.breadth.above50)))}%"></div></div>` : '<div class="bc-note">50 DMA breadth unavailable</div>'}
         </div>
       </section>
+
+      <div class="bc-grid-2">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Market Red-Flag Pulse</h2><span class="bc-panel-meta">${rfPulse.crit} critical · ${rfPulse.high} high · ${rfPulse.total} flagged</span></div>
+          ${rfPulse.top.length ? `<div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Symbol</th><th>Severity</th><th class="num">Score</th><th>Top Triggers</th></tr></thead>
+            <tbody>${rfPulse.top.map(r => `<tr>
+              <td><button class="bc-link-sym" data-br-hub="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
+              <td><span class="bc-pill ${r.level === 'CRITICAL' ? 'neg' : 'warn'}">${BC.esc(r.level)}</span></td>
+              <td class="num"><strong>${r.score}</strong></td>
+              <td style="font-size:11.2px">${BC.esc(r.flags.slice(0, 2).map(f => f.label).join(' · '))}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>` : '<div class="bc-empty">Load fundamentals/filings in Research Hub to populate market-wide red flags.</div>'}
+        </section>
+
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>High-Conviction Intersection</h2><span class="bc-panel-meta">RS ≥ 75 · Risk ≤ 15 · near high</span></div>
+          ${highConv.length ? `<div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Symbol</th><th class="num">RS</th><th class="num">Off Hi</th><th class="num">PAT YoY</th><th class="num">Risk</th></tr></thead>
+            <tbody>${highConv.map(x => `<tr>
+              <td><button class="bc-link-sym" data-br-hub="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button></td>
+              <td class="num"><strong>${x.rs}</strong></td>
+              <td class="num">${BC.fmtSigned(x.near, 1, '%')}</td>
+              <td class="num ${BC.clsSign(x.patYoy)}">${Number.isFinite(x.patYoy) ? BC.fmtSigned(x.patYoy, 1, '%') : '—'}</td>
+              <td class="num"><span class="bc-pill pos">${x.riskScore}</span></td>
+            </tr>`).join('')}</tbody>
+          </table></div>` : '<div class="bc-empty">No stocks currently meet both strong RS (≥75) and clean risk (≤15) filters.</div>'}
+        </section>
+      </div>
+
+      ${wlDigest.length ? `<section class="bc-panel">
+        <div class="bc-panel-head"><h2>Watchlist Risk &amp; Catalyst Digest (${wlDigest.length})</h2><span class="bc-panel-meta">Starred symbols only</span></div>
+        <div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Symbol</th><th>Risk</th><th>Latest Filing</th><th>Latest Deal</th></tr></thead>
+          <tbody>${wlDigest.map(w => `<tr>
+            <td><button class="bc-link-sym" data-br-hub="${BC.esc(w.symbol)}">${BC.esc(w.symbol)}</button></td>
+            <td><span class="bc-pill ${w.rf.level === 'CRITICAL' ? 'neg' : w.rf.level === 'HIGH' ? 'warn' : w.rf.score > 0 ? 'info' : 'pos'}">${BC.esc(w.rf.level)} ${w.rf.score}</span></td>
+            <td style="font-size:11.5px">${w.ev ? `${BC.esc(w.ev.date)} · ${BC.esc((w.ev.summary || w.ev.title || '').slice(0, 72))}` : '<span class="muted">—</span>'}</td>
+            <td style="font-size:11.5px">${w.deal ? `${BC.esc(String(w.deal.side || '').toUpperCase())} ₹${BC.fmt(w.deal.valueCr, 1)} cr (${BC.esc(w.deal.date || '')})` : '<span class="muted">—</span>'}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+      </section>` : ''}
 
       <div class="bc-grid-2">
         <section class="bc-panel">
@@ -226,25 +365,36 @@
     </div>`;
 
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (b.dataset.open) BC.openStock(b.dataset.open); });
+    host.querySelectorAll('[data-br-hub]').forEach(b => b.onclick = () => { if (b.dataset.brHub) BC.openStock(b.dataset.brHub, { targetRoute: 'hub' }); });
     host.querySelector('#bcBriefBackOverview')?.addEventListener('click', () => window.BCHub?.open('today'));
     host.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => window.BCHub?.open(b.dataset.nav));
     const goA = host.querySelector('#bcBriefGoAlerts'); if (goA) goA.onclick = () => { alertsTab = 'alerts'; window.BCHub?.open('alerts'); };
     host.querySelector('#bcBriefPrint').onclick = () => window.print();
     host.querySelector('#bcBriefCopy').onclick = () => {
-      const md = buildBriefingMarkdown(snap, triggered, topSectors, candidates, notableEvents, deals);
+      const md = buildBriefingMarkdown(snap, triggered, topSectors, candidates, notableEvents, deals, rfPulse, wlDigest, highConv);
       navigator.clipboard?.writeText(md).then(() => BC.toast('Briefing copied as Markdown')).catch(() => BC.downloadFile('briefing.md', md, 'text/markdown'));
     };
   }
 
   function renderAlertsDesk(host) {
+    BC.ensureLiveOverlays?.();
     const snap = BC.snapshot();
+    const mc = BC.getMcSnapshot();
+    const eventsData = BC.getModule('hub')?.loadEvents?.()?.events || [];
+    const evBySym = new Map();
+    for (const ev of eventsData) {
+      if (!evBySym.has(ev.symbol)) evBySym.set(ev.symbol, []);
+      evBySym.get(ev.symbol).push(ev);
+    }
+    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || new Map();
     const screens = loadScreens();
     const ownMap = BC.getOwnershipDeltaMap();
     const { evaluated, triggeredCount } = evaluateAllAlerts();
     const activeScreen = screens.find(s => s.id === selectedScreenId);
     const activeRule = activeScreen ? activeScreen.rule : draftRule;
 
-    const matches = snap.active.filter(x => BC.evaluateRule(x, activeRule, ownMap.get(x.symbol)))
+    const matches = snap.active
+      .filter(x => BC.evaluateRule(x, activeRule, ownMap.get(x.symbol)) && passesFundRule(x, activeRule, mc, evBySym, dealsBySym))
       .sort((a, b) => (b.rs || 0) - (a.rs || 0));
 
     let body = '';
@@ -267,6 +417,8 @@
             <div class="bc-controls">
               <button class="bc-btn sm" id="bcScStarAll" ${!matches.length ? 'disabled' : ''}>Star Top 10</button>
               <button class="bc-btn sm" id="bcScCsv" ${!matches.length ? 'disabled' : ''}>Export CSV</button>
+              <button class="bc-btn sm" id="bcAlertsExport">Backup JSON</button>
+              <label class="bc-btn sm" style="cursor:pointer">Restore JSON<input type="file" id="bcAlertsImport" accept=".json,application/json" hidden></label>
               ${activeScreen && !activeScreen.builtin ? `<button class="bc-btn sm danger" id="bcScDel">Delete Screen</button>` : ''}
             </div>
           </div>
@@ -281,6 +433,13 @@
             <div class="bc-field"><label>Min / Max Pivot Gap %</label><div style="display:flex;gap:4px"><input class="bc-input" id="rMinGap" type="number" step="0.5" placeholder="min" value="${activeRule.minGap ?? ''}" style="width:50%"><input class="bc-input" id="rMaxGap" type="number" step="0.5" placeholder="max" value="${activeRule.maxGap ?? ''}" style="width:50%"></div></div>
             <div class="bc-field"><label>Ownership</label><select class="bc-select" id="rFii"><option value="">Any</option><option value="up" ${activeRule.fii === 'up' ? 'selected' : ''}>FII increased</option><option value="both" ${activeRule.fii === 'both' ? 'selected' : ''}>FII &amp; DII ↑</option></select></div>
             <div class="bc-field"><label>Sector</label><select class="bc-select" id="rSector"><option value="">All sectors</option>${snap.sectors.map(g => `<option value="${BC.esc(g.name)}" ${activeRule.sector === g.name ? 'selected' : ''}>${BC.esc(g.name)}</option>`).join('')}</select></div>
+            <div class="bc-field"><label>Min ROE %</label><input class="bc-input" id="rMinRoe" type="number" step="1" placeholder="Any" value="${activeRule.minRoe ?? ''}"></div>
+            <div class="bc-field"><label>Max P/E</label><input class="bc-input" id="rMaxPe" type="number" step="1" placeholder="Any" value="${activeRule.maxPe ?? ''}"></div>
+            <div class="bc-field"><label>Min Sales YoY %</label><input class="bc-input" id="rMinSalesYoy" type="number" step="1" placeholder="Any" value="${activeRule.minSalesYoy ?? ''}"></div>
+            <div class="bc-field"><label>Min PAT YoY %</label><input class="bc-input" id="rMinPatYoy" type="number" step="1" placeholder="Any" value="${activeRule.minPatYoy ?? ''}"></div>
+            <div class="bc-field"><label>Max D/E</label><input class="bc-input" id="rMaxDe" type="number" step="0.1" placeholder="Any" value="${activeRule.maxDe ?? ''}"></div>
+            <div class="bc-field"><label>Max Pledge %</label><input class="bc-input" id="rMaxPledge" type="number" step="1" placeholder="Any" value="${activeRule.maxPledge ?? ''}"></div>
+            <div class="bc-field"><label>Max Risk Score</label><input class="bc-input" id="rMaxRisk" type="number" step="5" min="0" max="100" placeholder="Any" value="${activeRule.maxRisk ?? ''}"></div>
           </div>
           <div class="bc-controls" style="margin-top:12px">
             <label style="font-size:12.2px"><input type="checkbox" id="rA20" ${activeRule.above20 ? 'checked' : ''}> &gt; SMA 20</label>
@@ -292,7 +451,7 @@
 
         <section class="bc-panel">
           <div class="bc-panel-head"><h2>Matching Stocks (${matches.length})</h2><span class="bc-panel-meta">Sorted by RS rating</span></div>
-          ${!matches.length ? `<div class="bc-empty">No stocks satisfy every active rule right now. Try relaxing RS, ADR, or ownership filters.</div>` : `<div class="bc-table-wrap"><table class="bc-table">
+          ${!matches.length ? `<div class="bc-empty">No stocks satisfy every active rule right now. Try relaxing RS, ADR, valuation, risk, or ownership filters.</div>` : `<div class="bc-table-wrap"><table class="bc-table">
             <thead><tr><th>Symbol</th><th>Sector</th><th>Trend</th><th class="num">Close ₹</th><th class="num">RS</th><th class="num">Gap %</th><th class="num">ADR %</th><th class="num">Vol ×</th><th class="num">Turn ₹cr</th></tr></thead>
             <tbody>${matches.slice(0, 100).map(x => `<tr>
               <td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button></td>
@@ -313,7 +472,11 @@
         <section class="bc-panel">
           <div class="bc-panel-head">
             <h2>Create Alert Rule</h2>
-            <button class="bc-btn sm" id="bcNotifyPerm">${typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'Browser alerts ON' : 'Enable Browser Notifications'}</button>
+            <div class="bc-controls">
+              <button class="bc-btn sm" id="bcAlertsExport">Backup JSON</button>
+              <label class="bc-btn sm" style="cursor:pointer">Restore JSON<input type="file" id="bcAlertsImport" accept=".json,application/json" hidden></label>
+              <button class="bc-btn sm" id="bcNotifyPerm">${typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'Browser alerts ON' : 'Enable Browser Notifications'}</button>
+            </div>
           </div>
           <form id="bcAlertForm" class="bc-form-grid">
             <div class="bc-field"><label>Condition</label><select class="bc-select" id="alType">
@@ -339,11 +502,14 @@
               <option value="mfi_below">MFI(14) ≤</option>
               <option value="obv_60d_div">OBV 60D High Divergence</option>
               <option value="ext_atr_above">Extended vs SMA50 ≥ (ATR)</option>
+              <option value="risk_filing">Risk / Governance Filing</option>
+              <option value="bulk_deal">Bulk / Block Deal ≥ ₹ cr</option>
+              <option value="pledge_above">Promoter Pledge ≥ %</option>
               <option value="screen">Custom Multi-Condition Screen</option>
             </select></div>
             <div class="bc-field" id="alSymWrap"><label>Symbol</label><input class="bc-input" id="alSym" list="alSymList" value="${BC.esc(snap.selected || '')}" placeholder="RELIANCE"><datalist id="alSymList">${snap.active.slice(0, 400).map(x => `<option value="${BC.esc(x.symbol)}"></option>`).join('')}</datalist></div>
             <div class="bc-field" id="alScrWrap" hidden><label>Screen</label><select class="bc-select" id="alScr">${screens.map(s => `<option value="${BC.esc(s.id)}">${BC.esc(s.name)}</option>`).join('')}</select></div>
-            <div class="bc-field" id="alValWrap"><label>Threshold</label><input class="bc-input" id="alVal" type="number" step="0.05" placeholder="e.g. 1500 or 60"></div>
+            <div class="bc-field" id="alValWrap"><label>Threshold</label><input class="bc-input" id="alVal" type="number" step="0.05" placeholder="e.g. 1500 or 25"></div>
             <div class="bc-field"><label style="display:flex;align-items:center;gap:6px;margin-top:18px;cursor:pointer"><input type="checkbox" id="alWatchOnly"> Watchlist only</label></div>
             <div class="bc-field"><button class="bc-btn primary" type="submit">+ Add Alert</button></div>
           </form>
@@ -382,7 +548,7 @@
         <div>
           <div class="bc-eyebrow">Automation &amp; Scanning</div>
           <h1>Custom Screener &amp; Alerts</h1>
-          <p class="bc-sub">Build reusable multi-factor technical + institutional screens and set persistent browser alerts evaluated locally on every sync.</p>
+          <p class="bc-sub">Build reusable multi-factor technical, fundamental, ownership, and red-flag screens and set persistent browser alerts evaluated locally on every sync.</p>
         </div>
       </div>
 
@@ -417,9 +583,16 @@
       above200: !!host.querySelector('#rA200')?.checked,
       fii: host.querySelector('#rFii')?.value ?? '',
       sector: host.querySelector('#rSector')?.value ?? '',
+      minRoe: host.querySelector('#rMinRoe')?.value ?? '',
+      maxPe: host.querySelector('#rMaxPe')?.value ?? '',
+      minSalesYoy: host.querySelector('#rMinSalesYoy')?.value ?? '',
+      minPatYoy: host.querySelector('#rMinPatYoy')?.value ?? '',
+      maxDe: host.querySelector('#rMaxDe')?.value ?? '',
+      maxPledge: host.querySelector('#rMaxPledge')?.value ?? '',
+      maxRisk: host.querySelector('#rMaxRisk')?.value ?? '',
       setup: 'all',
     });
-    ['#rMinRS', '#rMinClose', '#rMinTurn', '#rMaxNear', '#rMaxADR', '#rMinVol', '#rMinGap', '#rMaxGap', '#rFii', '#rSector', '#rA20', '#rA50', '#rA200'].forEach(sel => {
+    ['#rMinRS', '#rMinClose', '#rMinTurn', '#rMaxNear', '#rMaxADR', '#rMinVol', '#rMinGap', '#rMaxGap', '#rFii', '#rSector', '#rA20', '#rA50', '#rA200', '#rMinRoe', '#rMaxPe', '#rMinSalesYoy', '#rMinPatYoy', '#rMaxDe', '#rMaxPledge', '#rMaxRisk'].forEach(sel => {
       const el = host.querySelector(sel);
       if (el) el.onchange = () => { selectedScreenId = 'custom'; draftRule = { ...draftRule, ...readRule(), name: host.querySelector('#rName')?.value || '' }; renderAlertsDesk(host); };
     });
@@ -446,9 +619,31 @@
       BC.downloadFile('custom-screen.csv', csv, 'text/csv');
       BC.toast('Screener CSV exported');
     };
+    host.querySelector('#bcAlertsExport')?.addEventListener('click', () => {
+      const payload = { schema: 't1-screens-alerts-v1', exportedAt: new Date().toISOString(), screens: loadScreens().filter(s => !s.builtin), alerts: loadAlerts() };
+      BC.downloadFile('t1-screens-alerts-backup.json', JSON.stringify(payload, null, 2), 'application/json');
+      BC.toast(`Backed up ${payload.screens.length} screen(s) & ${payload.alerts.length} alert(s)`);
+    });
+    host.querySelector('#bcAlertsImport')?.addEventListener('change', async e => {
+      const f = e.target.files?.[0];
+      if (!f || f.size > 2 * 1024 * 1024) return;
+      try {
+        const parsed = JSON.parse(await f.text());
+        if (!parsed || parsed.schema !== 't1-screens-alerts-v1' || !Array.isArray(parsed.screens) || !Array.isArray(parsed.alerts)) {
+          throw new Error('Invalid screens/alerts backup schema');
+        }
+        saveUserScreens(parsed.screens);
+        saveAlerts(parsed.alerts);
+        window.BCHub?.updateBadge();
+        BC.toast(`Restored ${parsed.screens.length} screen(s) & ${parsed.alerts.length} alert(s)`);
+        renderAlertsDesk(host);
+      } catch (err) {
+        BC.toast('Restore failed: ' + (err.message || 'invalid file'), 'warn');
+      }
+    });
 
     const alType = host.querySelector('#alType');
-    const noValTypes = new Set(['screen', 'pivot_cross', 'breakdown_20d', 'macd_bull', 'macd_bear', 'ma_cross_up', 'ma_cross_dn', 'squeeze_on', 'squeeze_release', 'pocket_pivot', 'obv_60d_div']);
+    const noValTypes = new Set(['screen', 'pivot_cross', 'breakdown_20d', 'macd_bull', 'macd_bear', 'ma_cross_up', 'ma_cross_dn', 'squeeze_on', 'squeeze_release', 'pocket_pivot', 'obv_60d_div', 'risk_filing']);
     if (alType) alType.onchange = () => {
       const isScr = alType.value === 'screen';
       host.querySelector('#alSymWrap').hidden = isScr;

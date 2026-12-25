@@ -363,6 +363,24 @@
                 <td class="num"><strong>${x.rs ?? '—'}</strong></td>
               </tr>`).join('')}</tbody>
             </table></div>` : `<div class="bc-note">No starred symbols yet in the active browser tape. Star stocks in Chart or Radar to track them here.</div>`}
+            ${(() => {
+              if (!watchRows.length || !window.BCRedFlags?.analyze) return '';
+              const mcSnap = BC.getMcSnapshot();
+              const evAll = BC.getModule('hub')?.loadEvents?.()?.events || [];
+              const dMap = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+              const flagged = watchRows.map(w => {
+                const rf = window.BCRedFlags.analyze(w.symbol, { mc: mcSnap, tech: w, events: evAll.filter(e => e.symbol === w.symbol), deals: dMap.get(w.symbol) || [] });
+                return { symbol: w.symbol, rf };
+              }).filter(x => x.rf.score > 0).sort((a, b) => b.rf.score - a.rf.score);
+              if (!flagged.length) return `<div style="margin-top:8px;font-size:11.5px" class="bc-pos">Watchlist Risk Check: 0 red flags across ${watchRows.length} starred stock(s).</div>`;
+              return `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--bc-line)">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:4px">
+                  <strong class="bc-muted">WATCHLIST RISK FLAGS (${flagged.length})</strong>
+                  <button type="button" class="bc-btn sm" id="tdOpenBriefing2" style="height:22px;font-size:10px">Briefing →</button>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:5px">${flagged.slice(0, 6).map(x => `<button type="button" class="bc-pill ${x.rf.level === 'CRITICAL' ? 'neg' : x.rf.level === 'HIGH' ? 'warn' : ''}" data-td-hub="${BC.esc(x.symbol)}" style="cursor:pointer;border:0">${BC.esc(x.symbol)} · ${x.rf.level} ${x.rf.score}</button>`).join('')}</div>
+              </div>`;
+            })()}
           </section>
 
           <section class="bc-panel">
@@ -462,6 +480,8 @@
     host.querySelector('#tdOpenChart')?.addEventListener('click', () => window.BCHub?.close(true));
     host.querySelector('#tdOpenRadar')?.addEventListener('click', () => window.BCHub?.open('radar'));
     host.querySelector('#tdOpenBriefing')?.addEventListener('click', () => window.BCHub?.open('briefing'));
+    host.querySelector('#tdOpenBriefing2')?.addEventListener('click', () => window.BCHub?.open('briefing'));
+    host.querySelectorAll('[data-td-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.tdHub, { targetRoute: 'hub' }));
     host.querySelector('#tdOpenAlpha')?.addEventListener('click', () => window.BCHub?.open('alpha'));
     host.querySelector('#tdOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
   }

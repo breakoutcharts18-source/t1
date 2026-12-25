@@ -66,6 +66,10 @@ if n != 1:
     raise SystemExit("Expected static company-story seed not found")
 s = re.sub(r"fetch\('./data/quarterly\.json'.*?\.catch\(\(\)=>\{\}\);", "", s, count=1, flags=re.S)
 s = re.sub(r"fetch\('./data/business-story\.json'.*?\.catch\(\(\)=>\{\}\);", "", s, count=1, flags=re.S)
+s = s.replace(
+    "function activityLoad(sym){if(activityCache.has(sym))return activityCache.get(sym);const p=(async()=>{",
+    "function activityLoad(sym){if(!sym||/^DEMO-/i.test(sym))return Promise.resolve(null);if(activityCache.has(sym))return activityCache.get(sym);const p=(async()=>{",
+)
 
 # Hydrate all company-level fundamentals and events after the page's own data structures exist.
 # Keep the large company feeds out of the startup waterfall. The dossier, story tab,
@@ -182,13 +186,8 @@ hydrate = r"""
   };
 
   async function loadBusinessStory(){
-    if(storiesReady)return storyRecords;
-    if(!businessStoryPromise)businessStoryPromise=(async()=>{
-      const r=await fetch('./data/business-story.json',{credentials:'omit',signal:AbortSignal.timeout(7000)});
-      if(!r.ok)throw Error('Business-story feed HTTP '+r.status);
-      const payload=await r.json();ingestStories(payload);storiesReady=true;return storyRecords;
-    })().finally(()=>{businessStoryPromise=null;});
-    return businessStoryPromise;
+    storiesReady=true;
+    return storyRecords;
   }
   const renderStoryNow=renderBusinessStory;
   renderBusinessStory=function(sym){
@@ -209,9 +208,12 @@ if 'id="liveNseFundamentals"' not in s:
     # mcapitalData, storyRecords, and renderBusinessStory are directly in lexical scope.
     marker = '// Automatic sector reference, separated from official security classifications.'
     iife_close = s.rfind('})();', 0, s.index(marker)) if marker in s else -1
-    if iife_close < 0:
+    if iife_close >= 0:
+        s = s[:iife_close] + '\n/* id="liveNseFundamentals" */\n' + inner + '\n' + s[iife_close:]
+    elif s.count("</body></html>") == 1:
+        s = s.replace("</body></html>", hydrate + "</body></html>")
+    else:
         raise SystemExit("Expected v0.7 adapter IIFE closing anchor before sector reference")
-    s = s[:iife_close] + '\n/* id="liveNseFundamentals" */\n' + inner + '\n' + s[iife_close:]
 if "MCapital" in s:
     raise SystemExit("Legacy market-metrics branding remains in published HTML")
 if "const qSeed={schema" not in s or "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};" not in s:

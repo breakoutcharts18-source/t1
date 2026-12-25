@@ -178,14 +178,79 @@
       { label: 'Sector', fn: s => snap.metricsMap.get(s)?.industry || '', fmt: v => BC.esc(v || '—'), best: null },
       { label: 'FII % (Δ QoQ)', fn: s => own.get(s)?.current, fmt: (v, s) => BC.finite(v) ? BC.fmt(v, 2) + '% (' + BC.fmtSigned(own.get(s)?.change, 2) + ')' : '—', best: null },
       { label: 'DII % (Δ QoQ)', fn: s => own.get(s)?.diiCurrent, fmt: (v, s) => BC.finite(v) ? BC.fmt(v, 2) + '% (' + BC.fmtSigned(own.get(s)?.dii, 2) + ')' : '—', best: null },
+      { label: 'Promoter Holding %', fn: s => {
+        const h = Array.isArray(mc.h?.[s]) ? mc.h[s] : [];
+        const v = h[0]?.[1];
+        return v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : NaN;
+      }, fmt: v => BC.fmt(v, 2) + '%', best: 'max' },
+      { label: 'Promoter Pledge %', fn: s => {
+        const pl = mc.pledge?.[s];
+        return Array.isArray(pl) && Number.isFinite(Number(pl[1])) ? Number(pl[1]) : NaN;
+      }, fmt: v => BC.fmt(v, 2) + '%', best: 'min' },
+      { label: 'Red-Flag Risk Score', fn: s => {
+        if (!window.BCRedFlags?.analyze) return NaN;
+        const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s);
+        const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(s) || [];
+        return window.BCRedFlags.analyze(s, { mc, tech: snap.metricsMap.get(s), events: evs, deals }).score;
+      }, fmt: (v, s) => {
+        if (!BC.finite(v) || !window.BCRedFlags?.analyze) return '—';
+        const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s);
+        const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(s) || [];
+        const rf = window.BCRedFlags.analyze(s, { mc, tech: snap.metricsMap.get(s), events: evs, deals });
+        const cls = rf.level === 'CRITICAL' ? 'neg' : rf.level === 'HIGH' ? 'warn' : rf.level === 'WATCH' ? 'info' : 'pos';
+        return `<span class="bc-pill ${cls}">${BC.esc(rf.level)} ${rf.score}</span>`;
+      }, best: 'min' },
+      { label: 'Risk Flag Triggers', fn: s => {
+        if (!window.BCRedFlags?.analyze) return NaN;
+        const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s);
+        const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(s) || [];
+        return window.BCRedFlags.analyze(s, { mc, tech: snap.metricsMap.get(s), events: evs, deals }).flags.length;
+      }, fmt: v => BC.fmt(v, 0), best: 'min' },
+      { label: 'Filings / Deals Count', fn: s => {
+        const evC = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s).length;
+        const dC = (BC.getModule('hub')?.getDealsBySym?.()?.get(s) || []).length;
+        return evC + dC;
+      }, fmt: (_, s) => {
+        const evC = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s).length;
+        const dC = (BC.getModule('hub')?.getDealsBySym?.()?.get(s) || []).length;
+        return `${evC} / ${dC}`;
+      }, best: null },
     ];
+
+    const scatterPts = syms.map((s, i) => {
+      const pe = Number(mc.m?.[s]?.[2]);
+      const roe = Number(mc.m?.[s]?.[5]);
+      if (!(mc.m?.[s]?.[2] != null && Number.isFinite(pe) && pe > 0 && mc.m?.[s]?.[5] != null && Number.isFinite(roe))) return null;
+      return { s, pe: Math.min(pe, 180), rawPe: pe, roe, col: palette[i % palette.length] };
+    }).filter(Boolean);
+    const scatterSvg = scatterPts.length >= 2 ? (() => {
+      const W = 420, H = 220, p = { l: 44, r: 22, t: 18, b: 32 };
+      const iw = W - p.l - p.r, ih = H - p.t - p.b;
+      const maxPe = Math.max(40, ...scatterPts.map(x => x.pe)) * 1.12;
+      const minRoe = Math.min(0, ...scatterPts.map(x => x.roe)) - 2;
+      const maxRoe = Math.max(25, ...scatterPts.map(x => x.roe)) * 1.12;
+      const xOf = v => p.l + (v / maxPe) * iw;
+      const yOf = v => p.t + ih - ((v - minRoe) / Math.max(1, maxRoe - minRoe)) * ih;
+      const dark = document.documentElement.dataset.theme === 'dark';
+      const grid = dark ? '#243341' : '#e2e9ef';
+      const txt = dark ? '#93a7b8' : '#586c7b';
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="P/E versus ROE comparison scatter" style="width:100%;height:auto">
+        <rect x="${p.l}" y="${p.t}" width="${iw}" height="${ih}" fill="none" stroke="${grid}"/>
+        <line x1="${p.l}" y1="${yOf(15).toFixed(1)}" x2="${p.l + iw}" y2="${yOf(15).toFixed(1)}" stroke="${grid}" stroke-dasharray="3,3"/>
+        <text x="${p.l + iw / 2}" y="${H - 8}" text-anchor="middle" font-size="10" fill="${txt}">P/E Multiple (capped at 180× for scale)</text>
+        <text x="12" y="${p.t + ih / 2}" transform="rotate(-90 12 ${p.t + ih / 2})" text-anchor="middle" font-size="10" fill="${txt}">ROE %</text>
+        <text x="${p.l - 5}" y="${(yOf(15) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="${txt}">15%</text>
+        <text x="${p.l}" y="${H - 18}" font-size="9.5" fill="${txt}">0×</text>
+        <text x="${p.l + iw}" y="${H - 18}" text-anchor="end" font-size="9.5" fill="${txt}">${Math.round(maxPe)}×</text>
+        ${scatterPts.map(pt => `<circle cx="${xOf(pt.pe).toFixed(1)}" cy="${yOf(pt.roe).toFixed(1)}" r="6" fill="${pt.col}" opacity="0.9"/><text x="${(xOf(pt.pe) + 8).toFixed(1)}" y="${(yOf(pt.roe) + 3.5).toFixed(1)}" font-size="10" font-weight="650" fill="${pt.col}">${BC.esc(pt.s)} (${BC.fmt(pt.rawPe, 0)}×, ${BC.fmt(pt.roe, 0)}%)</text>`).join('')}
+      </svg>`; })() : '<div class="bc-empty">Need ≥ 2 symbols with valid positive P/E and ROE data to plot valuation vs quality.</div>';
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">Relative Analysis ${snap.isDemo ? '· Sample prices' : '· ' + BC.esc(snap.latest)}</div>
           <h1>Multi-Stock Comparison &amp; Correlation</h1>
-          <p class="bc-sub">Overlay up to five stocks, measure daily return correlation to avoid clustered risk, and compare technical &amp; fundamental metrics side by side.</p>
+          <p class="bc-sub">Overlay up to five stocks, measure daily return correlation to avoid clustered risk, and compare technical, fundamental, ownership, and red-flag metrics side by side.</p>
         </div>
         <div class="bc-head-actions">
           <button class="bc-btn" id="bcCmpCsv">Export Table CSV</button>
@@ -243,28 +308,38 @@
           </div>
         </section>
 
-        <section class="bc-panel">
-          <div class="bc-panel-head">
-            <h2>Daily Return Correlation</h2>
-            <span class="bc-panel-meta">${state.lookback ? state.lookback + ' sessions' : 'Full overlap'} · Pearson r</span>
-          </div>
-          ${syms.length < 2 ? `<div class="bc-empty">Add at least 2 stocks to compute correlation.</div>` : `
-          <div class="bc-table-wrap">
-            <table class="bc-table bc-corr">
-              <thead><tr><th></th>${syms.map(s => `<th style="text-align:center">${BC.esc(s)}</th>`).join('')}</tr></thead>
-              <tbody>
-                ${syms.map((s, i) => `<tr><td><strong>${BC.esc(s)}</strong></td>${syms.map((t, j) => {
-                  const r = corr[i][j];
-                  return `<td class="corr-cell" style="${corrStyle(r)}">${BC.finite(r) ? BC.fmt(r, 2) : '—'}</td>`;
-                }).join('')}</tr>`).join('')}
-              </tbody>
-            </table>
-          </div>
-          <div class="bc-note" style="margin-top:12px">
-            ${lowPair ? `<strong>Lowest correlation (best diversifier):</strong> ${BC.esc(lowPair.a)} &amp; ${BC.esc(lowPair.b)} (${BC.fmt(lowPair.r, 2)})<br>` : ''}
-            ${highPair ? `<strong>Highest correlation (clustered risk):</strong> ${BC.esc(highPair.a)} &amp; ${BC.esc(highPair.b)} (${BC.fmt(highPair.r, 2)})` : ''}
-          </div>`}
-        </section>
+        <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+          <section class="bc-panel">
+            <div class="bc-panel-head">
+              <h2>Valuation vs Quality (P/E vs ROE)</h2>
+              <span class="bc-panel-meta">Top-left = higher quality, lower multiple</span>
+            </div>
+            <div class="bc-svg-box">${scatterSvg}</div>
+          </section>
+
+          <section class="bc-panel">
+            <div class="bc-panel-head">
+              <h2>Daily Return Correlation</h2>
+              <span class="bc-panel-meta">${state.lookback ? state.lookback + ' sessions' : 'Full overlap'} · Pearson r</span>
+            </div>
+            ${syms.length < 2 ? `<div class="bc-empty">Add at least 2 stocks to compute correlation.</div>` : `
+            <div class="bc-table-wrap">
+              <table class="bc-table bc-corr">
+                <thead><tr><th></th>${syms.map(s => `<th style="text-align:center">${BC.esc(s)}</th>`).join('')}</tr></thead>
+                <tbody>
+                  ${syms.map((s, i) => `<tr><td><strong>${BC.esc(s)}</strong></td>${syms.map((t, j) => {
+                    const r = corr[i][j];
+                    return `<td class="corr-cell" style="${corrStyle(r)}">${BC.finite(r) ? BC.fmt(r, 2) : '—'}</td>`;
+                  }).join('')}</tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="bc-note" style="margin-top:12px">
+              ${lowPair ? `<strong>Lowest correlation (best diversifier):</strong> ${BC.esc(lowPair.a)} &amp; ${BC.esc(lowPair.b)} (${BC.fmt(lowPair.r, 2)})<br>` : ''}
+              ${highPair ? `<strong>Highest correlation (clustered risk):</strong> ${BC.esc(highPair.a)} &amp; ${BC.esc(highPair.b)} (${BC.fmt(highPair.r, 2)})` : ''}
+            </div>`}
+          </section>
+        </div>
       </div>
     </div>`;
 

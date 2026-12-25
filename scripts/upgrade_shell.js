@@ -532,6 +532,8 @@
         { group: 'Action', label: 'Open Legacy Data Health Dialog', meta: 'Tools', run: () => { close(); document.getElementById('healthOpen')?.click(); } },
         { group: 'Action', label: 'Open Markets Tape', meta: 'Markets', run: () => { close(); document.getElementById('insights')?.click(); } },
         { group: 'Action', label: 'Sync EOD Prices', meta: 'Data', run: () => { close(); document.getElementById('syncEod')?.click(); } },
+        { group: 'Action', label: 'Export Workspace Backup (JSON)', meta: 'Backup', run: () => exportWorkspaceBackup() },
+        { group: 'Action', label: 'Import Workspace Backup (JSON)', meta: 'Restore', run: () => importWorkspaceBackup() },
       ];
       const matches = [];
       for (const e of entries) {
@@ -574,7 +576,7 @@
 
       // Stocks: live tape first, then full MCapital/NSE 3,309 universe (never fabricated!)
       const addedSyms = new Set();
-      const stockLimit = query ? 16 : 6;
+      const stockLimit = query ? 12 : 6;
       let sc = 0;
       for (const x of snap.active) {
         if (query && !(x.symbol + ' ' + (x.name || '') + ' ' + (x.industry || '')).toLowerCase().includes(query)) continue;
@@ -601,6 +603,32 @@
           if (++sc >= stockLimit) break;
         }
       }
+
+      // Cross-dataset search over prebuilt search-index.json (filings, concalls, bulk/block deals)
+      const idx = window.__t1SearchIndexCache;
+      if (query && query.length >= 2 && idx?.schema === 't1-search-index-v1' && Array.isArray(idx.items)) {
+        const terms = query.split(/\s+/).filter(Boolean);
+        let ic = 0;
+        for (const it of idx.items) {
+          if (!it || !it.s || it.k === 'company') continue;
+          const hay = it.k === 'filing'
+            ? `${it.s} ${it.x || ''} ${it.ti || ''} ${(it.t || []).join(' ')}`
+            : it.k === 'concall'
+              ? `${it.s} ${it.c || ''} ${it.p || ''} concall summary`
+              : `${it.s} ${it.cl || ''} ${it.side || ''} ${it.dt || ''} deal`;
+          const low = hay.toLowerCase();
+          if (!terms.every(t => low.includes(t))) continue;
+          if (it.k === 'filing') {
+            const label = `${it.s} · ${(it.x || it.ti || 'Exchange filing').slice(0, 62)}`;
+            matches.push({ group: 'Filing', kind: 'filing', label, meta: it.d || '', run: () => BC.openStock(it.s, { targetRoute: 'hub' }) });
+          } else if (it.k === 'concall') {
+            matches.push({ group: 'Concall', kind: 'concall', label: `${it.s} · ${it.p || 'Earnings Call'}${it.c ? ' — ' + it.c.slice(0, 30) : ''}`, meta: it.d || '', run: () => BC.openStock(it.s, { targetRoute: 'hub' }) });
+          } else if (it.k === 'deal') {
+            matches.push({ group: 'Deal', kind: 'deal', label: `${it.s} · ${String(it.side || '').toUpperCase()} ₹${BC.fmt(it.val, 1)} cr — ${(it.cl || 'Investor').slice(0, 32)}`, meta: it.d || '', run: () => BC.openStock(it.s, { targetRoute: 'hub' }) });
+          }
+          if (++ic >= 12) break;
+        }
+      }
       return matches;
     }
 
@@ -610,11 +638,15 @@
       cmdItems = buildCmdEntries(inp.value);
       cmdIndex = Math.min(cmdIndex, Math.max(0, cmdItems.length - 1));
       if (!cmdItems.length) {
-        list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--bc-muted);font-size:12.5px">No matching workspaces, sectors, or symbols.</div>';
+        list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--bc-muted);font-size:12.5px">No matching workspaces, sectors, filings, or symbols.</div>';
         return;
       }
-      list.innerHTML = cmdItems.map((it, i) => `<button type="button" class="bc-cmd-item ${i === cmdIndex ? 'selected' : ''}" data-ci="${i}">
-        <span>${BC.esc(it.label)}</span><small>${BC.esc(it.group)} · ${BC.esc(it.meta)}</small>
+      const idxTotal = window.__t1SearchIndexCache?.total;
+      const hint = !inp.value.trim() && idxTotal
+        ? `<div class="bc-cmd-hint">Indexed across ${idxTotal.toLocaleString('en-IN')} filings, concalls, deals &amp; companies — type 2+ characters to search all.</div>`
+        : '';
+      list.innerHTML = hint + cmdItems.map((it, i) => `<button type="button" class="bc-cmd-item ${i === cmdIndex ? 'selected' : ''}" data-ci="${i}" ${it.kind ? `data-k="${it.kind}"` : ''}>
+        <span>${it.kind ? `<i class="bc-gsearch-badge bc-k-${it.kind}">${BC.esc(it.group)}</i> ` : ''}${BC.esc(it.label)}</span><small>${BC.esc(it.group)} · ${BC.esc(it.meta)}</small>
       </button>`).join('');
       list.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => {
         const it = cmdItems[+b.dataset.ci];
@@ -630,6 +662,9 @@
       renderCmd();
       cmd.showModal();
       cmd.querySelector('#bcCmdInput').focus();
+      if (typeof window.__t1GetSearchIndex === 'function' && !window.__t1SearchIndexCache) {
+        window.__t1GetSearchIndex().then(() => { if (cmd.open) renderCmd(); }).catch(() => {});
+      }
     }
 
     /* ---------- Wire Events ---------- */
@@ -785,6 +820,80 @@
       return baselinePromise;
     };
     window.__t1EnsureBaselineMetrics = ensureBaselineMetrics;
+
+    let searchIdxPromise = null;
+    window.__t1GetSearchIndex = () => {
+      if (window.__t1SearchIndexCache?.schema === 't1-search-index-v1') return Promise.resolve(window.__t1SearchIndexCache);
+      if (searchIdxPromise) return searchIdxPromise;
+      searchIdxPromise = fetch('./data/search-index.json', { cache: 'no-store' })
+        .then(r => {
+          if (!r.ok) return r.status === 404 ? { _missing: true } : null;
+          return r.json();
+        })
+        .then(data => {
+          if (data?.schema === 't1-search-index-v1' && Array.isArray(data.items)) {
+            window.__t1SearchIndexCache = data;
+            return data;
+          }
+          return data;
+        })
+        .catch(() => null)
+        .finally(() => { searchIdxPromise = null; });
+      return searchIdxPromise;
+    };
+
+    const BACKUP_KEYS = [
+      'breakouts-watchlist-v1',
+      'breakouts-research-v1',
+      'breakouts-portfolios-v2',
+      'breakouts-portfolio-v1',
+      'breakouts-custom-screens-v1',
+      'breakouts-alerts-v1',
+      'breakouts-alert-history-v1',
+    ];
+    function exportWorkspaceBackup() {
+      const store = {};
+      for (const k of BACKUP_KEYS) {
+        try {
+          const raw = localStorage.getItem(k);
+          if (raw !== null) store[k] = JSON.parse(raw);
+        } catch {}
+      }
+      const payload = { schema: 't1-workspace-backup-v1', exportedAt: new Date().toISOString(), keys: store };
+      BC.downloadFile(`t1-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(payload, null, 2), 'application/json');
+      BC.toast(`Workspace backup exported (${Object.keys(store).length} sections)`);
+    }
+    function importWorkspaceBackup() {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.json,application/json';
+      input.onchange = async () => {
+        const f = input.files?.[0];
+        if (!f || f.size > 5 * 1024 * 1024) { BC.toast('Select a JSON backup under 5 MB', 'warn'); return; }
+        try {
+          const parsed = JSON.parse(await f.text());
+          if (!parsed || parsed.schema !== 't1-workspace-backup-v1' || !parsed.keys || typeof parsed.keys !== 'object') {
+            throw new Error('Invalid workspace backup schema');
+          }
+          let restored = 0;
+          for (const k of BACKUP_KEYS) {
+            if (Object.hasOwn(parsed.keys, k) && parsed.keys[k] !== undefined) {
+              localStorage.setItem(k, JSON.stringify(parsed.keys[k]));
+              restored++;
+            }
+          }
+          if (!restored) throw new Error('Backup contains no recognized workspace sections');
+          BC.toast(`Restored ${restored} workspace section(s) — reload to apply all views`);
+          updateBadge();
+          rerenderActive();
+        } catch (err) {
+          BC.toast('Backup restore failed: ' + (err.message || 'invalid file'), 'warn');
+        }
+      };
+      input.click();
+    }
+    window.__t1ExportWorkspaceBackup = exportWorkspaceBackup;
+    window.__t1ImportWorkspaceBackup = importWorkspaceBackup;
 
     const rawOpen = open;
     const wrappedOpen = (route, pushHash = true) => {

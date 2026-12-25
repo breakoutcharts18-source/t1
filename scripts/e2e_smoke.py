@@ -109,6 +109,39 @@ def main(argv: list[str]) -> int:
             gen_text = page.inner_text("#hubView")
             assert "2X Winner Discovery Engine" in gen_text, "Genesis did not render"
             assert "No companies match the active filters." not in gen_text, "Genesis rendered empty default state"
+            assert page.locator("#genNoRisk").count() == 1, "Genesis red-flag filter missing"
+            assert page.locator("#genCmpTop3").count() == 1, "Genesis Compare Top 3 button missing"
+
+            # 4b. Portfolio Risk X-Ray (#portfolio)
+            page.goto(f"{base_url}/#portfolio", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1000)
+            assert "Risk X-Ray" in page.inner_text("#hubView"), "Portfolio Risk X-Ray tab missing"
+            page.get_by_role("button", name="Risk X-Ray").click()
+            page.wait_for_timeout(600)
+
+            # 4c. Screener & Alerts (#alerts) + Morning Briefing 2.0 (#briefing) + Compare 2.0 (#compare)
+            page.goto(f"{base_url}/#alerts", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1000)
+            assert page.locator("#rMaxRisk").count() == 1, "Alerts fundamental/risk filter missing"
+            page.goto(f"{base_url}/#briefing", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1200)
+            br_text = page.inner_text("#hubView").lower()
+            assert "market red-flag pulse" in br_text, "Briefing 2.0 Red-Flag Pulse missing"
+            assert "high-conviction intersection" in br_text, "Briefing 2.0 High-Conviction Intersection missing"
+            page.goto(f"{base_url}/#compare", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1000)
+            cmp_text = page.inner_text("#hubView").lower()
+            assert "red-flag risk score" in cmp_text, "Compare 2.0 Risk Score row missing"
+            assert "valuation vs quality" in cmp_text, "Compare 2.0 Valuation vs Quality scatter missing"
+
+            # 4d. Global Command Palette (Ctrl+K) indexed search
+            page.keyboard.press("Control+k")
+            page.wait_for_timeout(600)
+            assert page.locator("#bcCmdDialog[open]").count() == 1, "Cmd+K palette failed to open"
+            page.locator("#bcCmdInput").fill("Backup")
+            page.wait_for_timeout(300)
+            assert "Workspace Backup" in page.inner_text("#bcCmdList"), "Workspace backup action missing in Cmd+K"
+            page.keyboard.press("Escape")
 
             # 5. Chart Terminal: Events pin button & single-row Expand button at 1280px
             page.goto(f"{base_url}/#scan", wait_until="domcontentloaded", timeout=30000)

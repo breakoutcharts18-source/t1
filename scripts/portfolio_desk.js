@@ -148,8 +148,11 @@
                 <th>Symbol</th><th class="num">Qty</th><th class="num">Entry ₹</th><th class="num">LTP ₹</th><th class="num">Stop ₹</th><th class="num">Weight</th><th class="num">P&amp;L ₹</th><th class="num">R-Mult</th><th class="num">Days</th><th class="num">Manage</th>
               </tr></thead>
               <tbody>
-                ${rows.map(r => `<tr>
-                  <td><button class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button>${r.tag ? `<div class="muted">${BC.esc(r.tag)}</div>` : ''}</td>
+                ${rows.map(r => {
+                  const rf = window.BCRedFlags?.analyze ? window.BCRedFlags.analyze(r.symbol, { mc: BC.getMcSnapshot(), tech: snap.metricsMap.get(r.symbol), events: (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === r.symbol), deals: (BC.getModule('hub')?.getDealsBySym?.()?.get(r.symbol) || []) }) : null;
+                  const rfBadge = rf && rf.score > 0 ? ` <span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : rf.level === 'HIGH' ? 'warn' : ''}" title="${BC.esc(rf.flags.map(f => f.label).join(' · '))}" style="font-size:9.5px;padding:1px 5px">${BC.esc(rf.level)} ${rf.score}</span>` : '';
+                  return `<tr>
+                  <td><button class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button>${rfBadge}${r.tag ? `<div class="muted">${BC.esc(r.tag)}</div>` : ''}</td>
                   <td class="num">${r.qty}</td>
                   <td class="num">${BC.fmt(r.entry, 2)}</td>
                   <td class="num">${BC.fmt(r.ltp, 2)}${r.hasLive ? '' : '<div class="muted">at cost</div>'}</td>
@@ -162,7 +165,8 @@
                     <button class="bc-btn sm" data-close-pos="${r.idx}" data-ltp="${r.ltp}">Close</button>
                     <button class="bc-btn sm danger" data-del-pos="${r.idx}" aria-label="Delete ${BC.esc(r.symbol)}">×</button>
                   </td>
-                </tr>`).join('')}
+                </tr>`;
+                }).join('')}
               </tbody>
             </table>
           </div>`}
@@ -297,10 +301,129 @@
       </div>`;
   }
 
+  function renderRiskXRay(store, snap) {
+    BC.ensureLiveOverlays?.();
+    const mc = BC.getMcSnapshot();
+    const eventsData = BC.getModule('hub')?.loadEvents?.()?.events || [];
+    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+    const allDeals = BC.getModule('flows')?.getAllDeals?.() || [];
+    const posBySym = new Map();
+    let totalVal = 0;
+    for (const pos of store.positions) {
+      const m = snap.metricsMap.get(pos.symbol);
+      const ltp = BC.finite(m?.close) ? m.close : pos.entry;
+      const val = ltp * pos.qty;
+      totalVal += val;
+      const prev = posBySym.get(pos.symbol) || { symbol: pos.symbol, val: 0, qty: 0, sec: m?.industry || 'Unmapped' };
+      prev.val += val;
+      prev.qty += pos.qty;
+      posBySym.set(pos.symbol, prev);
+    }
+    const holdings = [...posBySym.values()].sort((a, b) => b.val - a.val);
+    const weights = holdings.map(h => totalVal > 0 ? h.val / totalVal : 0);
+    const hhi = weights.reduce((a, w) => a + w * w, 0);
+    const effN = hhi > 0 ? 1 / hhi : 0;
+    const top1Pct = weights.length ? weights[0] * 100 : 0;
+    const top3Pct = weights.slice(0, 3).reduce((a, w) => a + w, 0) * 100;
+
+    const cutoffMs = Date.now() - 35 * 86400000;
+    const analyzed = holdings.map((h, i) => {
+      const symEvents = eventsData.filter(e => e.symbol === h.symbol);
+      const symDeals = dealsBySym.get(h.symbol) || allDeals.filter(d => d.symbol === h.symbol);
+      const rf = window.BCRedFlags?.analyze
+        ? window.BCRedFlags.analyze(h.symbol, { mc, tech: snap.metricsMap.get(h.symbol), events: symEvents, deals: symDeals })
+        : { symbol: h.symbol, score: 0, level: 'CLEAN', flags: [] };
+      const plRow = mc?.pledge?.[h.symbol];
+      const pledge = Array.isArray(plRow) && Number.isFinite(Number(plRow[1])) ? Number(plRow[1]) : null;
+      const de = mc.m?.[h.symbol]?.[7];
+      return { ...h, wt: weights[i] * 100, rf, pledge, de, symEvents, symDeals };
+    });
+
+    const weightedRisk = analyzed.reduce((sum, x) => sum + (x.wt / 100) * (x.rf?.score || 0), 0);
+    const critCount = analyzed.filter(x => x.rf?.level === 'CRITICAL').length;
+    const highCount = analyzed.filter(x => x.rf?.level === 'HIGH').length;
+    const recentEvents = analyzed.flatMap(x => x.symEvents.filter(e => !e.date || Date.parse(e.date) >= cutoffMs).slice(0, 4))
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 12);
+    const recentDeals = analyzed.flatMap(x => x.symDeals.slice(0, 4))
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 10);
+
+    // Pairwise correlation matrix across top 6 holdings (real overlapping EOD returns only)
+    const corrSyms = holdings.slice(0, 6).map(h => h.symbol);
+    const corrMat = corrSyms.length >= 2 ? BC.correlationMatrix(corrSyms, snap.seriesMap, 126) : null;
+
+    if (!holdings.length) {
+      return '<section class="bc-panel"><div class="bc-empty">Add open positions (or click "Add from Watchlist") to run Portfolio Risk X-Ray, Red-Flag Audit, and Holding Catalysts.</div></section>';
+    }
+
+    return `
+      <div class="bc-kpis">
+        <div class="bc-kpi"><small>Weighted Red-Flag Score</small><strong class="${weightedRisk >= 45 ? 'bc-neg' : weightedRisk >= 20 ? 'bc-warn-txt' : 'bc-pos'}">${BC.fmt(weightedRisk, 1)} / 100</strong><span>${critCount} critical · ${highCount} high holdings</span></div>
+        <div class="bc-kpi"><small>Effective Holdings (1/Σw²)</small><strong>${BC.fmt(effN, 2)}</strong><span>of ${holdings.length} unique positions</span></div>
+        <div class="bc-kpi"><small>Top-1 / Top-3 Weight</small><strong>${BC.fmt(top1Pct, 1)}% / ${BC.fmt(top3Pct, 1)}%</strong><span>% of deployed MTM value</span></div>
+        <div class="bc-kpi"><small>Holding Catalysts (35D)</small><strong>${recentEvents.length} / ${recentDeals.length}</strong><span>filings / bulk &amp; block deals</span></div>
+      </div>
+
+      ${(critCount > 0 || top1Pct > 35) ? `<div class="bc-note warn"><strong>Concentration / Governance Check:</strong> ${critCount > 0 ? `${critCount} position(s) carry CRITICAL red flags. ` : ''}${top1Pct > 35 ? `Largest holding (${BC.esc(holdings[0].symbol)}) represents ${BC.fmt(top1Pct, 1)}% of deployed capital.` : ''}</div>` : ''}
+
+      <section class="bc-panel">
+        <div class="bc-panel-head"><h2>Per-Holding Red-Flag &amp; Balance-Sheet Audit</h2><span class="bc-panel-meta">Deterministic checks via BCRedFlags (zero fabricated scores)</span></div>
+        <div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Symbol</th><th class="num">Weight</th><th>Risk Level</th><th class="num">Score</th><th class="num">D/E</th><th>Active Red-Flag Triggers</th><th class="num">Actions</th></tr></thead>
+          <tbody>${analyzed.map(x => {
+            const cls = x.rf.level === 'CRITICAL' ? 'neg' : x.rf.level === 'HIGH' ? 'warn' : x.rf.level === 'WATCH' ? 'info' : 'pos';
+            return `<tr>
+              <td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button><div class="muted" style="font-size:10.5px">${BC.esc(x.sec)}</div></td>
+              <td class="num">${BC.fmt(x.wt, 1)}%</td>
+              <td><span class="bc-pill ${cls}">${BC.esc(x.rf.level)}</span></td>
+              <td class="num"><strong>${x.rf.score}</strong></td>
+              <td class="num">${BC.finite(x.de) ? BC.fmt(x.de, 2) + '×' : '—'}</td>
+              <td style="font-size:11.5px;max-width:340px">${x.rf.flags.length ? x.rf.flags.map(f => BC.esc(f.label)).join(' · ') : '<span class="muted">No active flags in loaded datasets</span>'}</td>
+              <td class="num"><button class="bc-btn sm" data-pf-hub="${BC.esc(x.symbol)}">Deep Dive →</button></td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>
+      </section>
+
+      <div class="bc-grid-2">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Recent Filings for Your Holdings</h2><span class="bc-panel-meta">Last 35 days</span></div>
+          ${recentEvents.length ? recentEvents.map(ev => {
+            const isRisk = window.BCRedFlags?.isRiskFiling?.(ev);
+            return `<div class="bc-event" style="padding:8px 0;border-bottom:1px solid var(--bc-line)">
+              <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+                <span><button class="bc-link-sym" data-pf-hub="${BC.esc(ev.symbol)}">${BC.esc(ev.symbol)}</button>${isRisk ? ' <span class="bc-pill neg" style="font-size:9.5px">RISK</span>' : ''}</span>
+                <span class="muted" style="font-size:11px">${BC.esc(ev.date || '')}</span>
+              </div>
+              <div style="font-size:12px;margin-top:2px">${BC.esc(ev.summary || ev.title || '')}</div>
+            </div>`;
+          }).join('') : '<div class="bc-empty">No recent filings matched your open holdings in the loaded archive.</div>'}
+        </section>
+
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Holdings Return Correlation (126D)</h2><span class="bc-panel-meta">Pearson r (top 6 by weight)</span></div>
+          ${corrMat ? `<div class="bc-table-wrap"><table class="bc-table bc-corr">
+            <thead><tr><th></th>${corrSyms.map(s => `<th style="text-align:center">${BC.esc(s)}</th>`).join('')}</tr></thead>
+            <tbody>${corrSyms.map((s, i) => `<tr><td><strong>${BC.esc(s)}</strong></td>${corrSyms.map((t, j) => {
+              const r = corrMat[i][j];
+              const hi = i !== j && BC.finite(r) && r >= 0.7;
+              return `<td class="corr-cell ${hi ? 'bc-neg' : ''}" style="text-align:center;font-weight:${hi ? '700' : '500'}">${BC.finite(r) ? BC.fmt(r, 2) : '—'}</td>`;
+            }).join('')}</tr>`).join('')}</tbody>
+          </table></div>` : '<div class="bc-empty">Need ≥ 2 open positions with loaded price histories to compute correlation.</div>'}
+          ${recentDeals.length ? `<div style="margin-top:12px"><div class="td-subhead">Bulk / Block Deals in Holdings</div>${recentDeals.map(d => `<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--bc-line);font-size:11.5px">
+            <span><strong>${BC.esc(d.symbol)}</strong> · ${BC.esc(d.investor || '')}</span>
+            <span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${BC.esc(String(d.side || '').toUpperCase())} ₹${BC.fmt(d.valueCr, 1)} cr</span>
+          </div>`).join('')}</div>` : ''}
+        </section>
+      </div>`;
+  }
+
   function render(host) {
     const multi = loadAllPortfolios();
     const store = multi.list.find(p => p.id === activePortId) || multi.list[0];
     const snap = BC.snapshot();
+    if (tab === 'risk' && !Object.keys(window.__bcMc?.mc?.m || {}).length && typeof window.__t1EnsureBaselineMetrics === 'function') {
+      window.__t1EnsureBaselineMetrics();
+    }
     const posSyms = [...new Set(store.positions.map(p => p.symbol))].slice(0, 5);
     let corrNote = '';
     if (posSyms.length >= 2) {
@@ -312,14 +435,17 @@
       }
       if (hi) corrNote = `<div class="bc-note ${hi.r > 0.7 ? 'warn' : 'info'}" style="margin-bottom:10px"><strong>Overlapping exposure check (126D):</strong> Highest pairwise correlation in open positions is <strong>${BC.esc(hi.a)} &amp; ${BC.esc(hi.b)}</strong> (r = ${BC.fmt(hi.r, 2)})${hi.r > 0.7 ? ' — elevated cluster risk.' : ' — diversified.'} <em>Benchmark note: Nifty 50 TRI is not bundled; all data is strictly manual/local.</em></div>`;
     }
-    const body = tab === 'positions' ? corrNote + renderPositions(host, store, snap) : tab === 'sizer' ? renderSizer(host, store, snap) : renderEquity(host, store);
+    const body = tab === 'positions' ? corrNote + renderPositions(host, store, snap)
+      : tab === 'risk' ? renderRiskXRay(store, snap)
+      : tab === 'sizer' ? renderSizer(host, store, snap)
+      : renderEquity(host, store);
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">Risk &amp; Execution · Manually Entered Local Data</div>
           <h1>Portfolio Intelligence &amp; Risk Desk</h1>
-          <p class="bc-sub">Manage multiple portfolios, track open swing heat and overlapping correlation, size positions with Indian charges, and monitor closed equity drawdown.</p>
+          <p class="bc-sub">Manage multiple portfolios, audit red-flag &amp; governance exposure, track open swing heat and overlapping correlation, size positions with Indian charges, and monitor closed equity drawdown.</p>
         </div>
         <div class="bc-head-actions">
           <button class="bc-btn sm" id="bcPortExport">Export JSON</button>
@@ -341,6 +467,7 @@
 
       <div class="bc-tabs">
         <button class="${tab === 'positions' ? 'active' : ''}" data-ptab="positions">Open Positions (${store.positions.length})</button>
+        <button class="${tab === 'risk' ? 'active' : ''}" data-ptab="risk">Risk X-Ray</button>
         <button class="${tab === 'sizer' ? 'active' : ''}" data-ptab="sizer">Position Sizer &amp; R-Multiple</button>
         <button class="${tab === 'equity' ? 'active' : ''}" data-ptab="equity">Equity &amp; Drawdown (${store.closed.length})</button>
       </div>
@@ -350,6 +477,7 @@
 
     host.querySelectorAll('[data-ptab]').forEach(b => b.onclick = () => { tab = b.dataset.ptab; render(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
+    host.querySelectorAll('[data-pf-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.pfHub, { targetRoute: 'hub' }));
     host.querySelector('#bcPortPick')?.addEventListener('change', e => {
       activePortId = e.target.value;
       multi.activeId = activePortId;

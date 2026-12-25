@@ -121,14 +121,26 @@
   }
 
   async function ensureSearchIndex(host) {
+    if (window.__t1SearchIndexCache?.schema === 't1-search-index-v1') {
+      searchIndex = window.__t1SearchIndexCache;
+      searchIndexFetched = true;
+      return;
+    }
     if (searchIndexFetched) return;
     searchIndexFetched = true;
     try {
-      const r = await fetch('./data/search-index.json', { cache: 'no-store' });
-      if (!r.ok) { if (r.status !== 404) searchIndexFetched = false; return; }
-      const data = await r.json();
+      const loader = typeof window.__t1GetSearchIndex === 'function'
+        ? window.__t1GetSearchIndex
+        : async () => {
+            const r = await fetch('./data/search-index.json', { cache: 'no-store' });
+            if (!r.ok) { if (r.status !== 404) return null; return { _missing: true }; }
+            return await r.json();
+          };
+      const data = await loader();
+      if (data?._missing) return;
       if (data?.schema === 't1-search-index-v1' && Array.isArray(data.items)) {
         searchIndex = data;
+        window.__t1SearchIndexCache = data;
         if (globalQuery.trim()) rerenderIfActive(host);
       } else searchIndexFetched = false;
     } catch { searchIndexFetched = false; }
@@ -1251,5 +1263,8 @@
     window.BCHub?.open('hub');
   }
 
-  BC.register('hub', { render, loadEvents, openCompany, title: 'Research Hub' });
+  function getDealsBySym() { return dealsBySym; }
+  function getConcallsMap() { return concalls; }
+
+  BC.register('hub', { render, loadEvents, openCompany, getDealsBySym, getConcallsMap, title: 'Research Hub' });
 })();

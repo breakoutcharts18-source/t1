@@ -336,6 +336,7 @@
     minPatYoy: '',
     maxPe: '',
     maxDe: '',
+    excludeRisk: false,
     sortKey: 'score',
     sortDir: -1,
     limit: 60,
@@ -359,6 +360,7 @@
     return rows.filter(r => {
       if (st.preset === 'excluded') { if (!r.hardExclude) return false; }
       else if (r.hardExclude) return false;
+      if (st.excludeRisk && r._rf && (r._rf.level === 'CRITICAL' || r._rf.level === 'HIGH')) return false;
       if (st.preset === 'accel' && !((r.patYoy ?? -999) >= 20 && (r.salesYoy ?? -999) >= 12)) return false;
       if (st.preset === 'quality' && !((r.roce ?? -1) >= 18 && (r.de ?? 99) <= 0.6 && (r.pledgePct ?? 0) <= 5)) return false;
       if (st.preset === 'turnaround' && !(r.isTurnaround && (r.pledgePct ?? 0) <= 10)) return false;
@@ -459,6 +461,18 @@
     const mc = BC.getMcSnapshot();
     const weights = readWeights();
     const allRows = buildUniverse(mc, snap, weights);
+    if (window.BCRedFlags?.analyze) {
+      const evAll = BC.getModule('hub')?.loadEvents?.()?.events || [];
+      const evBySym = new Map();
+      for (const ev of evAll) {
+        if (!evBySym.has(ev.symbol)) evBySym.set(ev.symbol, []);
+        evBySym.get(ev.symbol).push(ev);
+      }
+      const dMap = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+      for (const r of allRows) {
+        r._rf = window.BCRedFlags.analyze(r.symbol, { mc, tech: snap.metricsMap.get(r.symbol), events: evBySym.get(r.symbol) || [], deals: dMap.get(r.symbol) || [] });
+      }
+    }
     const filtered = sortRows(applyFilters(allRows));
     const orderedSyms = filtered.slice(0, 200).map(r => r.symbol);
     const lmFn = BC.getLiveMeta?.()?.fundamentals;
@@ -554,7 +568,9 @@
             <input class="bc-input" id="genMinPat" value="${BC.esc(st.minPatYoy)}" placeholder="Min PAT %" style="width:94px" inputmode="decimal">
             <input class="bc-input" id="genMaxPe" value="${BC.esc(st.maxPe)}" placeholder="Max P/E" style="width:82px" inputmode="decimal">
             <input class="bc-input" id="genMaxDe" value="${BC.esc(st.maxDe)}" placeholder="Max D/E" style="width:82px" inputmode="decimal">
+            <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="genNoRisk" ${st.excludeRisk ? 'checked' : ''}> No High/Crit Flags</label>
             <div class="bc-controls" style="margin-left:auto">
+              <button type="button" class="bc-btn sm" id="genCmpTop3" ${filtered.length >= 2 ? '' : 'disabled'}>Compare Top 3</button>
               <button type="button" class="bc-btn sm" id="genWeightTog">${st.showWeights ? 'Hide Weights' : 'Weights'}</button>
               <button type="button" class="bc-btn sm" id="genSaveScrTop">Save Screen</button>
               <button type="button" class="bc-btn sm" id="genCsv">CSV</button>
@@ -583,9 +599,12 @@
                   <th>Conf.</th>
                 </tr></thead>
                 <tbody>
-                  ${filtered.slice(0, st.limit).map(r => `<tr data-gpick="${BC.esc(r.symbol)}" class="${r.symbol === st.selected ? 'is-selected' : ''}" style="cursor:pointer">
+                  ${filtered.slice(0, st.limit).map(r => {
+                    const rf = r._rf;
+                    const rfTag = rf && (rf.level === 'CRITICAL' || rf.level === 'HIGH') ? ` <span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : 'warn'}" title="${BC.esc(rf.flags.map(f => f.label).join(' · '))}" style="font-size:9px;padding:0 4px">${BC.esc(rf.level === 'CRITICAL' ? 'CRIT' : 'HIGH')}</span>` : '';
+                    return `<tr data-gpick="${BC.esc(r.symbol)}" class="${r.symbol === st.selected ? 'is-selected' : ''}" style="cursor:pointer">
                     <td>
-                      <button type="button" class="bc-link-sym" data-gopen="${BC.esc(r.symbol)}" data-gdest="hub">${BC.esc(r.symbol)}</button>
+                      <button type="button" class="bc-link-sym" data-gopen="${BC.esc(r.symbol)}" data-gdest="hub">${BC.esc(r.symbol)}</button>${rfTag}
                       <div class="muted" style="max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${BC.esc(r.name)}</div>
                     </td>
                     <td class="num"><strong class="${r.hardExclude ? 'bc-neg' : r.score >= 70 ? 'bc-pos' : ''}">${r.score !== null ? BC.fmt(r.score, 1) : '—'}</strong></td>
@@ -598,7 +617,8 @@
                     <td class="num">${r.roce !== null ? BC.fmt(r.roce, 1) + '%' : '—'}</td>
                     <td class="num">${r.pe !== null && r.pe > 0 ? BC.fmt(r.pe, 1) + '×' : '—'}</td>
                     <td><span class="bc-pill ${r.hardExclude ? 'neg' : r.availPillars >= 4 ? 'pos' : 'warn'}">${r.hardExclude ? 'Excl' : `${r.availPillars}/5`}</span></td>
-                  </tr>`).join('') || '<tr><td colspan="11" class="muted" style="text-align:center;padding:22px">No companies match the active filters.</td></tr>'}
+                  </tr>`;
+                  }).join('') || '<tr><td colspan="11" class="muted" style="text-align:center;padding:22px">No companies match the active filters.</td></tr>'}
                 </tbody>
               </table>
             </div>
@@ -664,6 +684,14 @@
     host.querySelector('#genCap')?.addEventListener('change', e => { st.cap = e.target.value; st.limit = 60; render(host); });
     host.querySelector('#genMinMcap')?.addEventListener('change', e => { st.minMcap = e.target.value; st.limit = 60; render(host); });
     host.querySelector('#genConf')?.addEventListener('change', e => { st.minConf = e.target.value; st.limit = 60; render(host); });
+    host.querySelector('#genNoRisk')?.addEventListener('change', e => { st.excludeRisk = e.target.checked; st.limit = 60; render(host); });
+    host.querySelector('#genCmpTop3')?.addEventListener('click', () => {
+      const top = filtered.slice(0, 3).map(r => r.symbol);
+      if (top.length < 2) return;
+      BC.getModule('compare')?.setSymbols?.(top);
+      BC.toast(`Loaded ${top.join(', ')} into Compare`);
+      window.BCHub?.open('compare');
+    });
     host.querySelector('#genWeightTog')?.addEventListener('click', () => { st.showWeights = !st.showWeights; render(host); });
     host.querySelectorAll('[data-gw]').forEach(rng => rng.onchange = () => {
       const next = { ...readWeights(), [rng.dataset.gw]: Number(rng.value) };
