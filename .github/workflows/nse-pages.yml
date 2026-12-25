@@ -531,12 +531,14 @@ jobs:
           source = Path("_site/data/live-fundamentals.json")
           data = json.loads(source.read_text()) if source.is_file() else {}
           names = {k: [v.get("name") or k] for k, v in data.get("meta", {}).items()}
-          payload = json.dumps({"h": data.get("h", {}), "m": names, "date": data.get("holdings_qe", "")}, separators=(",", ":")).replace("<", "\\u003c")
-          p = Path("_site/v1.html")
-          s = p.read_text()
-          assert s.count("</body></html>") == 1
-          p.write_text(s.replace("</body></html>", '<script type="application/json" id="fiiOwnershipData">'+payload+'</script></body></html>'))
+          payload = {"schema": 1, "h": data.get("h", {}), "m": names, "date": data.get("holdings_qe", "")}
+          target = Path("_site/data/fii-ownership.json")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+          assert json.loads(target.read_text()).get("schema") == 1
+          print("Externalized FII ownership archive:", target.stat().st_size, "bytes")
           PY
+          test -s _site/data/fii-ownership.json
           cp scripts/fii_flows.js _site/fii_flows.js
           python3 -c 'from pathlib import Path; p=Path("_site/v1.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script src=\"./fii_flows.js\"></script></body></html>"))'
       - name: Publish production data-quality manifest
