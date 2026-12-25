@@ -136,32 +136,48 @@
     `;
     header.after(bar);
 
-    // Keep the EOD action visible on narrow screens and expose honest sync progress.
+    // Preserve the original sync wrapper: it owns the button, progress disclosure and status.
+    // Moving only the button/status orphaned #syncLevel and made progress appear detached.
+    const syncControl = document.getElementById('syncControl');
     const syncButton = document.getElementById('syncEod');
     const syncInfo = document.getElementById('syncInfo');
-    if (syncButton && syncInfo && !document.getElementById('bcSyncControl')) {
-      const syncControl = document.createElement('div');
+    if (syncControl && syncButton && syncInfo && !document.getElementById('bcSyncControl')) {
       syncControl.id = 'bcSyncControl';
       syncControl.setAttribute('aria-label', 'End-of-day data sync');
-      syncButton.parentNode.insertBefore(syncControl, syncButton);
-      syncControl.append(syncButton, syncInfo);
+      syncControl.removeAttribute('style');
+      syncInfo.removeAttribute('style');
+      syncButton.style.width = '';
 
       const mobileDock = document.createElement('div');
       mobileDock.id = 'bcMobileSyncDock';
-      mobileDock.innerHTML = '<button type="button" id="bcMobileSync" aria-label="Sync end-of-day market data">↻ <span>Sync</span></button><span id="bcMobileSyncStatus" role="status" aria-live="polite"></span>';
+      mobileDock.innerHTML = '<button type="button" id="bcMobileSync" aria-label="Sync end-of-day market data">↻ <span>Sync</span></button><span id="bcMobileSyncStatus" role="status" aria-live="polite"></span><details id="bcMobileSyncLevel"><summary id="bcMobileSyncSummary">Sync level · waiting</summary><progress id="bcMobileSyncProgress" max="3" value="0"></progress><div id="bcMobileSyncText">Market snapshot → validation → activation</div></details>';
       document.body.append(mobileDock);
       const mobileButton = mobileDock.querySelector('#bcMobileSync');
       const mobileStatus = mobileDock.querySelector('#bcMobileSyncStatus');
+      const mobileLevel = mobileDock.querySelector('#bcMobileSyncLevel');
+      const mobileSummary = mobileDock.querySelector('#bcMobileSyncSummary');
+      const mobileProgress = mobileDock.querySelector('#bcMobileSyncProgress');
+      const mobileText = mobileDock.querySelector('#bcMobileSyncText');
       mobileButton.addEventListener('click', () => syncButton.click());
       const syncMirror = () => {
         mobileButton.disabled = syncButton.disabled;
-        mobileButton.querySelector('span').textContent = syncButton.textContent.replace(/^↻\s*/, '').trim() || 'Sync';
+        mobileButton.querySelector('span').textContent = syncButton.textContent.replace(/^↻\\s*/, '').trim() || 'Sync';
         mobileButton.setAttribute('aria-label', syncButton.title || 'Sync end-of-day market data');
         mobileStatus.textContent = syncInfo.textContent || '';
         mobileStatus.dataset.kind = syncInfo.dataset.kind || '';
+        const level = syncControl.querySelector('#syncLevel');
+        const summary = syncControl.querySelector('#syncLevelSummary');
+        const progress = syncControl.querySelector('#syncLevelProgress');
+        const detail = syncControl.querySelector('#syncLevelText');
+        if (level && summary && progress && detail) {
+          mobileSummary.textContent = summary.textContent;
+          mobileProgress.value = progress.value;
+          mobileText.textContent = detail.textContent;
+          mobileLevel.dataset.kind = level.dataset.kind || '';
+          mobileLevel.open = level.open;
+        }
       };
-      new MutationObserver(syncMirror).observe(syncButton, { attributes: true, childList: true, subtree: true, characterData: true });
-      new MutationObserver(syncMirror).observe(syncInfo, { attributes: true, childList: true, subtree: true, characterData: true });
+      new MutationObserver(syncMirror).observe(syncControl, { attributes: true, childList: true, subtree: true, characterData: true });
       syncMirror();
     }
 
