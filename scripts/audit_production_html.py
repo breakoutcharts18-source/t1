@@ -38,7 +38,7 @@ for marker in (
     "mcFilterBox.addEventListener('toggle'",
     "window.__t1GetLiveFundamentals=getLiveFundamentals",
     "window.__t1GetLiveEvents=getLiveEvents",
-    "Promise.all([loadBusinessStory(),getLiveEvents()])",
+    "Promise.allSettled([loadBusinessStory(),getLiveEvents()])",
 ):
     if marker not in html:
         raise SystemExit("Company data is not fully lazy-loaded: " + marker)
