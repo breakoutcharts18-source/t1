@@ -507,6 +507,28 @@
         </div>
 
         <div class="card">
+          <div class="card-head"><h2 class="card-title">Open Annual Financials &amp; BRSR Dataset</h2><span class="card-meta">1,270 companies · FY2008–FY2026</span></div>
+          <p class="card-meta" style="margin:0 0 10px">The connected PhdSatyam/Phddata source publishes annual profit &amp; loss, balance sheet and cash-flow extracts for 1,270 NSE companies, plus BRSR tables for 1,234 companies (FY2022–FY2026). T1 already reads per-company annual statements and BRSR from this pinned provider. Bulk CSV downloads are available from the provider's own site.</p>
+          <div class="row">
+            <a class="btn btn-sm" href="https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c" target="_blank" rel="noopener noreferrer">Dataset &amp; methodology ↗</a>
+            <a class="btn btn-sm" href="https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c/downloads" target="_blank" rel="noopener noreferrer">Bulk CSV downloads ↗</a>
+            <a class="btn btn-sm" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a>
+            <a class="btn btn-sm" href="https://github.com/breakoutcharts18-source/t1/blob/main/docs/EXTERNAL_DATA_SOURCE_AUDIT.md" target="_blank" rel="noopener noreferrer">Source audit ↗</a>
+          </div>
+          <p class="card-meta" style="margin:8px 0 0;color:var(--warning)">Provider reports approximately 7% of company-year financial records flagged by plausibility checks. These are extracted, unaudited figures; verify important values against the issuer's original report. Underlying reports remain issuer property.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Historical Corporate Disclosure Archive</h2><span class="card-meta">2011–2023 · external archive</span></div>
+          <p class="card-meta" style="margin:0 0 10px">A separate GitHub-published research archive documents quarterly investor presentations and conference-call transcripts for NSE-listed companies from January 2011 to December 2023. Its README describes approximately 75 GB across 25 SQLite databases. The repository does not declare a reuse licence, so T1 does not download, mirror, parse or redistribute these files.</p>
+          <div class="row">
+            <a class="btn btn-sm" href="https://github.com/0vatsa/corporate_disclosures" target="_blank" rel="noopener noreferrer">Archive documentation ↗</a>
+            <a class="btn btn-sm" href="https://drive.google.com/drive/folders/1OKb3jaq743xG2H53y9A6H5GP1y2rMDO0?usp=drive_link" target="_blank" rel="noopener noreferrer">Open original archive ↗</a>
+          </div>
+          <p class="card-meta" style="margin:8px 0 0">Coverage is historical and not a complete or current company filing feed. Documents remain subject to their original issuer and provider rights.</p>
+        </div>
+
+        <div class="card">
           <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; Published Summaries</h2></div>
           <p class="card-meta" style="margin:0 0 10px">T1 does not generate concall summaries or call an AI model. It links to summaries already published by external GitHub providers at a pinned source revision, alongside official BSE transcripts. Published summary text is loaded into the T1 reader from its pinned GitHub source when opened; it is not mirrored into T1's repository because the provider has not declared a redistribution licence.</p>
           ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 6).map(c => {
