@@ -9,6 +9,8 @@ assert.ok(source.includes('window.__t1HasCachedServerEod=()=>!!stored()'), 'Star
 assert.ok(source.includes('setTimeout(start,0)'), 'Server snapshot activation must not add a fixed one-second delay');
 assert.ok(apply.includes("if(Object.keys(actual).length&&!window.__t1HasCachedServerEod?.())setMode('actual')"), 'A cached server snapshot must prevent an expensive redundant local full-universe scan');
 assert.ok(source.includes('syncLevelProgress'), 'Sync-level progress bar must be present');
+assert.ok(source.includes("typeof j.generatedAt!=='string'||!Number.isFinite(Date.parse(j.generatedAt))"), 'Published timestamp must be validated before activation');
+assert.ok(source.includes("' · Published: '+published"), 'Sync status must expose when the server snapshot was generated');
 assert.ok(source.includes("new CustomEvent('bc-sync-level'"), 'Actual sync stages must publish progress events for the mobile dock');
 assert.ok(source.includes("setSyncLevel(1,'1 / 3 · Fetching'"), 'Fetch stage must be reported');
 assert.ok(source.includes("setSyncLevel(2,'2 / 3 · Validating'"), 'Validation stage must be reported');
