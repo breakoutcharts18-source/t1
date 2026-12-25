@@ -117,6 +117,7 @@ def main(argv: list[str]) -> int:
             focus_box = page.locator("#xFocus").bounding_box()
             draw_box = page.locator("#xDraw").bounding_box()
             assert focus_box and draw_box and abs(focus_box["y"] - draw_box["y"]) < 10, "Expand chart button wrapped off toolbar row"
+            assert focus_box["x"] + focus_box["width"] <= 1280, f"Expand chart button clipped off right edge at 1280px (right={focus_box['x'] + focus_box['width']:.1f}px)"
 
             # 6. Mobile viewport overflow check
             mobile = browser.new_context(viewport={"width": 390, "height": 844})

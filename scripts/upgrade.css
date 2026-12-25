@@ -2941,12 +2941,19 @@ html[data-theme="dark"] .bc-btn.primary:hover {
 .bc-md-summary code { font-family: var(--bc-mono, monospace); font-size: 11px; padding: 1px 4px; border-radius: 4px; background: var(--bc-hover, rgba(127,127,127,.14)); }
 .bc-md-summary hr { border: 0; border-top: 1px solid var(--bc-line, var(--edge)); margin: 10px 0; }
 
-/* Prevent chart expand button wrap and stats strip label clipping around 1280px. */
+/* Prevent chart expand button wrap/clip and stats strip label clipping around 1280px. */
 @media(min-width:980px) {
   .desk .charttools { flex-wrap: nowrap !important; overflow-x: auto; gap: 3px; }
   .desk .charttools .spacer { flex: 1 1 0; min-width: 0; }
   .desk .charttools button { padding: 0 7px; flex: 0 0 auto; white-space: nowrap; }
   #summary.sw-band small { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+@media(min-width:980px) and (max-width:1440px) {
+  .desk .charttools { padding: 4px 6px; gap: 2px; }
+  .desk .charttools .x-group { gap: 1px; }
+  .desk .charttools .x-sep { margin: 0 2px; }
+  .desk .charttools button { height: 24px; padding: 0 5px; font-size: 10.6px; }
+  .desk .charttools button.bc-panel-toggle { width: 24px; padding: 0; }
 }
 
 /* Phase 1: Global search bar, red-flag banner, and transcript keyword highlight */
