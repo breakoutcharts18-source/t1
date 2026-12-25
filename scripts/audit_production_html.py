@@ -66,7 +66,7 @@ for name, filename, version in module_tags:
     module_bytes += asset.stat().st_size
 if not re.search(r'<script defer src="./fii_flows\.js\?v=[a-f0-9]{12}"></script>', html):
     raise SystemExit("FII flows module must be versioned and deferred")
-fii_tag = re.search(r'<script defer src="./fii_flows\\.js\\?v=([a-f0-9]{12})"></script>', html)
+fii_tag = re.search(r'<script defer src="./fii_flows\.js\?v=([a-f0-9]{12})"></script>', html)
 if not fii_tag or fii_tag.group(1) != build_version:
     raise SystemExit("FII flows module does not match the HTML build version")
 sw_path = page.parent / "sw.js"
