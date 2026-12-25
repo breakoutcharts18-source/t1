@@ -510,8 +510,8 @@
           <div class="card-head"><h2 class="card-title">Open Annual Financials &amp; BRSR Dataset</h2><span class="card-meta">1,270 companies · FY2008–FY2026</span></div>
           <p class="card-meta" style="margin:0 0 10px">The connected PhdSatyam/Phddata source publishes annual profit &amp; loss, balance sheet and cash-flow extracts for 1,270 NSE companies, plus BRSR tables for 1,234 companies (FY2022–FY2026). T1 already reads per-company annual statements and BRSR from this pinned provider. Bulk CSV downloads are available from the provider's own site.</p>
           <div class="row">
-            <a class="btn btn-sm" href="https://github.com/PhdSatyam/Phddata" target="_blank" rel="noopener noreferrer">Dataset &amp; methodology ↗</a>
-            <a class="btn btn-sm" href="https://phdsatyam.github.io/Phddata/downloads.html" target="_blank" rel="noopener noreferrer">Bulk CSV downloads ↗</a>
+            <a class="btn btn-sm" href="https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c" target="_blank" rel="noopener noreferrer">Dataset &amp; methodology ↗</a>
+            <a class="btn btn-sm" href="https://github.com/PhdSatyam/Phddata/tree/51a6909436220536e7aedf91bcf1d3624b80776c/downloads" target="_blank" rel="noopener noreferrer">Bulk CSV downloads ↗</a>
             <a class="btn btn-sm" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a>
           </div>
           <p class="card-meta" style="margin:8px 0 0;color:var(--warning)">Provider reports approximately 7% of company-year financial records flagged by plausibility checks. These are extracted, unaudited figures; verify important values against the issuer's original report. Underlying reports remain issuer property.</p>
