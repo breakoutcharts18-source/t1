@@ -16,9 +16,6 @@ required = (
     "button.id='syncEod'",
     "level.id='syncLevel'",
     'id="syncLevelProgress"',
-    "mobileDock.id = 'bcMobileSyncDock'",
-    'id="bcMobileSyncLevel"',
-    'id="bcMobileSyncProgress"',
     "new CustomEvent('bc-sync-level'",
     "remoteSnapshot",
     "window.__t1HasCachedServerEod=()=>!!stored()",
@@ -32,6 +29,19 @@ missing = [marker for marker in required if marker not in html]
 if missing:
     raise SystemExit("Production sync integration missing: " + ", ".join(missing))
 
+shell_path = page.parent / "scripts" / "upgrade_shell.js"
+if not shell_path.is_file():
+    raise SystemExit("External upgrade shell module is missing")
+shell = shell_path.read_text(encoding="utf-8")
+shell_required = (
+    "mobileDock.id = 'bcMobileSyncDock'",
+    'id="bcMobileSyncLevel"',
+    'id="bcMobileSyncProgress"',
+    "window.addEventListener('bc-sync-level'",
+)
+missing_shell = [marker for marker in shell_required if marker not in shell]
+if missing_shell:
+    raise SystemExit("External mobile sync UI missing: " + ", ".join(missing_shell))
 if "One-button EOD sync v3" in html:
     raise SystemExit("Legacy personal-import sync is still present in production HTML")
 if '<script type="application/json" id="mcapitalData">{}</script>' not in html:
