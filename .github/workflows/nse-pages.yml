@@ -530,7 +530,7 @@ jobs:
       - name: Add lazy-loaded FII flows module
         run: |
           cp scripts/fii_flows.js _site/fii_flows.js
-          python3 -c 'from pathlib import Path; p=Path("_site/v1.html"); s=p.read_text(); assert s.count("</body></html>")==1; p.write_text(s.replace("</body></html>", "<script defer src=\\"./fii_flows.js\\"></script></body></html>"))'
+          python3 -c 'from pathlib import Path; p=Path("_site/v1.html"); s=p.read_text(); assert s.count("</body></html>")==1; tag="<script defer src="+chr(34)+"./fii_flows.js"+chr(34)+"></script></body></html>"; p.write_text(s.replace("</body></html>", tag))'
       - name: Publish production data-quality manifest
         run: python3 scripts/production_data_audit.py _site
       - name: Publish one consolidated terminal at the root
