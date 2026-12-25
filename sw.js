@@ -3,9 +3,23 @@ const CACHE = 'bc-shell-v20';
 const STATIC_ASSETS = ['./index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE).then(cache => Promise.allSettled(STATIC_ASSETS.map(url => cache.add(url)))).then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.allSettled(STATIC_ASSETS.map(url => cache.add(url)));
+    // The app shell references versioned modules. Cache those during install so
+    // a first successful visit also becomes a complete offline-ready visit.
+    try {
+      const shell = await cache.match(new URL('index.html', self.registration.scope).href);
+      if (shell) {
+        const html = await shell.clone().text();
+        const modules = [...html.matchAll(/<script\\b[^>]*\\bsrc=["']([^"']+\\?v=[^"']+)["']/g)].map(match => match[1]);
+        const version = (html.match(/__bcBuildVersion=["']([a-f0-9]{12})["']/) || [])[1];
+        if (version) modules.push('./scripts/company_encyclopedia.js?v=' + version);
+        await Promise.allSettled([...new Set(modules)].map(url => cache.add(url)));
+      }
+    } catch {}
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
