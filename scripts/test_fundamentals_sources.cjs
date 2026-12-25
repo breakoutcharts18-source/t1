@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 global.window = {};
 require('../ui/core/data_adapter.js');
@@ -117,6 +118,28 @@ const screener = fs.readFileSync(path.join(__dirname, '../ui/views/screener.js')
 const charts = fs.readFileSync(path.join(__dirname, '../ui/views/charts.js'), 'utf8');
 const adapter = fs.readFileSync(path.join(__dirname, '../ui/core/data_adapter.js'), 'utf8');
 const concalls = fs.readFileSync(path.join(__dirname, 'concalls.py'), 'utf8');
+const hydrator = fs.readFileSync(path.join(__dirname, 'apply_live_fundamentals.py'), 'utf8');
+const dossier = fs.readFileSync(path.join(__dirname, 'company_encyclopedia.js'), 'utf8');
+const hydrationStart = hydrator.indexOf('hydrate = r"""');
+const hydrationEnd = hydrator.indexOf('\n"""', hydrationStart);
+assert.ok(hydrationStart >= 0 && hydrationEnd > hydrationStart, 'production lazy hydration block must be extractable');
+const hydrationBlock = hydrator.slice(hydrationStart, hydrationEnd);
+const scriptStart = hydrationBlock.indexOf('>') + 1;
+const scriptEnd = hydrationBlock.lastIndexOf('</script>');
+assert.ok(scriptStart > 0 && scriptEnd > scriptStart, 'lazy hydration script tags must be balanced');
+const hydrationJs = hydrationBlock.slice(scriptStart, scriptEnd);
+assert.doesNotThrow(() => new vm.Script(hydrationJs), 'production lazy hydration JavaScript must parse');
+
+assert.ok(hydrator.includes("mcFilterBox.addEventListener('toggle'"), 'Legacy company metrics must load only when the fundamentals filter is opened');
+assert.ok(hydrator.includes("$('fundamentalFilter').addEventListener('change'"), 'Quarterly data must load only when the quarterly filter is used');
+assert.ok(hydrator.includes('window.__t1GetLiveFundamentals=getLiveFundamentals'), 'Company dossier and filters must share one lazy fundamentals request');
+assert.ok(hydrator.includes('window.__t1GetLiveEvents=getLiveEvents'), 'Company dossier and business story must share one lazy events request');
+assert.ok(hydrator.includes('Promise.allSettled([loadBusinessStory(),getLiveEvents()])'), 'Business story and events must load only when the Business tab is opened');
+assert.ok(hydrator.includes('industryBtn.onclick=async event'), 'Industry aggregates must load on demand');
+assert.ok(!hydrator.includes('const [fr,er,br]=await Promise.all'), 'No three-feed startup hydration may remain');
+assert.ok(dossier.includes('window.__t1GetLiveFundamentals'), 'Company dossier must reuse the shared fundamentals loader');
+assert.ok(dossier.includes('window.__t1GetLiveEvents'), 'Company dossier must reuse the shared events loader');
+
 assert.ok(adapter.includes('sourceLastModified'), 'online annual source freshness metadata must be retained');
 assert.ok(adapter.includes('Phddata/51a6909436220536e7aedf91bcf1d3624b80776c'), 'fundamentals must use the pinned CC BY GitHub revision');
 assert.ok(!adapter.includes('Phddata/main'), 'fundamentals must not float on an unpinned upstream branch');
