@@ -91,6 +91,7 @@ jobs:
           node --check scripts/build_suite_snapshots.mjs
           node --check scripts/suite_snapshot_audit.cjs
           node scripts/test_eod_client_sync_level.cjs
+          node scripts/test_eod_client_manifest.cjs
           node scripts/test_fii_flows.cjs
           node scripts/test_apply_insights_sync_anchor.cjs
           node scripts/test_market_live_quotes.cjs
