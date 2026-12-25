@@ -51,7 +51,7 @@ def install(html, asset_dir=None):
         html = html.replace(mc_anchor, mc_anchor + 'window.__bcMc={mc:mcFull,date:mcDate};', 1)
     if asset_dir is None:
         scripts = ''.join(
-            f'<script data-bc-mod="{name}">\\n{(folder / name).read_text(encoding="utf-8")}\\n</script>'
+            f'<script data-bc-mod="{name}">{chr(10)}{(folder / name).read_text(encoding="utf-8")}{chr(10)}</script>'
             for name in ASSETS_JS
         )
     else:
