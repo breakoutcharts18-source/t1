@@ -55,7 +55,13 @@ def main(argv: list[str]) -> int:
 
             def on_console(msg):
                 if msg.type == "error":
-                    console_errors.append(msg.text)
+                    loc_url = (msg.location or {}).get("url") or ""
+                    if (
+                        "status of 404" in msg.text
+                        and loc_url.startswith("https://raw.githubusercontent.com/PhdSatyam/Phddata/")
+                    ):
+                        return
+                    console_errors.append(f"{msg.text} [{loc_url}]" if loc_url else msg.text)
 
             def on_response(resp):
                 if resp.url.startswith(base_url) and resp.status >= 400:
