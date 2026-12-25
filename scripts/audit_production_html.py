@@ -22,6 +22,9 @@ required = (
     "remoteSnapshot",
     "window.__t1HasCachedServerEod=()=>!!stored()",
     "setTimeout(start,0)",
+    "attemptKey='breakouts-server-radar-next-auto-v1'",
+    "Date.now()>=nextAutoAt",
+
     "Chart histories load individually when opened",
 )
 missing = [marker for marker in required if marker not in html]
