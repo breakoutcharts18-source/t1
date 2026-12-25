@@ -58,5 +58,5 @@ if report.exists():
     payload=json.dumps(calendar,separators=(',',':')).replace('<','\\u003c')
     out=out.replace('</head>','<script>window.exchangeSessions='+payload+'</script></head>',1)
 from apply_upgrade import install as install_upgrade
-p.write_text(install_upgrade(install(out)),encoding="utf-8")
+p.write_text(install_upgrade(install(out), asset_dir=p.parent/'scripts'),encoding="utf-8")
 print("Dark mode and upgrade suite applied")
