@@ -21,3 +21,16 @@ assert.equal(accepted.length,1);assert.equal(accepted[0].classification,'Unclass
 const bulk={date:'2026-12-21',symbol:'ABC',investor:'Fund A',side:'buy',quantity:100,price:10,valueCr:0.001,exchange:'NSE',dealType:'BULK'};
 const block={...bulk,dealType:'BLOCK',quantity:200,valueCr:0.002};
 assert.equal(mergeDeals(bulk,block,{...bulk}).length,2,'only exact duplicate disclosures should collapse');
+
+const fs=require('node:fs');
+const ui=fs.readFileSync('scripts/fii_flows.js','utf8');
+const workflow=fs.readFileSync('.github/workflows/nse-pages.yml','utf8');
+assert.ok(ui.includes("fetch('./data/fii-ownership.json'"),'Ownership archive must be a separate JSON resource');
+assert.ok(ui.includes('async function loadOwnershipSnapshot()'),'Ownership loader must cache the fetched archive');
+assert.ok(ui.includes('loadOwnershipSnapshot().catch(()=>null)'),'Ownership archive must load from the FII refresh path');
+assert.ok(!ui.includes("document.getElementById('fiiOwnershipData')"),'No inline FII ownership blob may be parsed');
+assert.ok(ui.includes("open.onclick=()=>{")&&ui.includes("d.showModal();loadDailyFlows();refresh();"),
+  'Ownership archive loading must be triggered by opening the FII dialog');
+assert.ok(workflow.includes('data/fii-ownership.json'),'Build must publish the external ownership JSON');
+assert.ok(!workflow.includes('id="fiiOwnershipData"'),'Build must not inject ownership data into HTML');
+console.log('FII ownership lazy-load checks passed');
