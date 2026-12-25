@@ -108,6 +108,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             data/f
+            data/c/3MINDIA.json
             README.md
             about.html
       - name: Validate actual pinned annual-report EPS dataset
@@ -118,6 +119,8 @@ jobs:
             --as-of-date 2026-12-23 \
             --output /tmp/annual-eps-history.json
           python3 -c 'import json; p=json.load(open("/tmp/annual-eps-history.json")); assert p["count"] >= 500 and p["source"]["license"] == "CC BY 4.0"; print("Verified actual annual EPS source", p["count"], p["basisCounts"])'
+      - name: Validate actual pinned BRSR disclosure source
+        run: node scripts/test_phd_brsr_dataset.cjs _sources/phddata-test/data/c/3MINDIA.json
       - name: Checkout pinned CC0 PIT index membership for validation
         uses: actions/checkout@v7
         with:

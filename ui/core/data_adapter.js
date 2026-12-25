@@ -7,6 +7,8 @@
 
   const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
   const ANNUAL_CACHE_TTL_MS = 60 * 60 * 1000;
+  const BRSR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+  const BRSR_SOURCE_COMMIT = '51a6909436220536e7aedf91bcf1d3624b80776c';
 
   const FEEDS = [
     { id: 'companyMaster', label: 'Company master', url: './data/company-master.json', source: 'CI · xang1234/stock-screener (Apache-2.0 code; data rights not independently verified)', group: 'Core' },
@@ -39,6 +41,8 @@
   const inflight = new Map();
   const annualCache = new Map();
   const annualInflight = new Map();
+  const brsrCache = new Map();
+  const brsrInflight = new Map();
 
   const ANNUAL_FIELDS = {
     'Annual profit & loss': [
@@ -175,6 +179,87 @@
     };
   }
 
+  function normalizePhdBRSR(payload, symbol) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym || payload?.symbol !== sym || typeof payload.name !== 'string' ||
+        !payload.name.trim() || !payload.years || typeof payload.years !== 'object' ||
+        Array.isArray(payload.years)) return null;
+    const yearKeys = Object.keys(payload.years);
+    if (!yearKeys.length || yearKeys.length > 20) return null;
+    const years = {};
+    for (const year of yearKeys) {
+      if (!/^20\d{2}-20\d{2}$/.test(year) ||
+          Number(year.slice(5)) !== Number(year.slice(0, 4)) + 1) continue;
+      const source = payload.years[year];
+      if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+      const sections = {};
+      for (const key of ['A','B',...Array.from({length:9},(_,i)=>'P'+(i+1))]) {
+        const tables = source[key];
+        if (!Array.isArray(tables)) continue;
+        const valid = [];
+        for (const table of tables.slice(0,160)) {
+          if (!table || !Number.isInteger(table.n) || table.n < 1 ||
+              !/^\d{1,4}$/.test(String(table.p || '')) ||
+              !Array.isArray(table.r) || !table.r.length || table.r.length > 300) continue;
+          const rows = [];
+          let invalid = false;
+          for (const row of table.r) {
+            if (!Array.isArray(row) || !row.length || row.length > 40) { invalid = true; break; }
+            const cells = [];
+            for (const cell of row) {
+              if (cell === null || cell === undefined) cells.push('');
+              else if (typeof cell === 'string' && cell.length <= 8000) cells.push(cell);
+              else if (typeof cell === 'number' && Number.isFinite(cell)) cells.push(String(cell));
+              else { invalid = true; break; }
+            }
+            if (invalid) break;
+            rows.push(cells);
+          }
+          if (invalid) continue;
+          valid.push({ number:table.n, page:String(table.p), level:['Essential','Leadership'].includes(table.i) ? table.i : '',
+            rows });
+        }
+        if (valid.length) sections[key] = valid;
+      }
+      if (Object.keys(sections).length) years[year] = sections;
+    }
+    if (!Object.keys(years).length) return null;
+    return { symbol:sym, name:payload.name.trim().slice(0,200), years,
+      meta: {
+        source:'PhdSatyam/Phddata', license:'CC BY 4.0',
+        licenseUrl:'https://creativecommons.org/licenses/by/4.0/',
+        sourceRevision:BRSR_SOURCE_COMMIT,
+        sourceUrl:'https://github.com/PhdSatyam/Phddata/blob/'+BRSR_SOURCE_COMMIT+'/data/c/'+encodeURIComponent(sym)+'.json',
+        rawUrl:'https://raw.githubusercontent.com/PhdSatyam/Phddata/'+BRSR_SOURCE_COMMIT+'/data/c/'+encodeURIComponent(sym)+'.json',
+        qualityNote:'Provider-published BRSR tables are extracted from issuer reports. Values and units may contain extraction errors; reporting boundary can be standalone or consolidated and must be checked in the report. Missing cells are not zero. Underlying issuer reports remain company property.'
+      }};
+  }
+
+  async function getCompanyBRSR(symbol) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym || !/^[A-Z0-9][A-Z0-9&_.-]{0,39}$/.test(sym)) return null;
+    const cached = brsrCache.get(sym);
+    if (cached && Date.now() - cached.at < BRSR_CACHE_TTL_MS) return cached.value;
+    if (brsrInflight.has(sym)) return brsrInflight.get(sym);
+    const pending = (async () => {
+      try {
+        const url = 'https://raw.githubusercontent.com/PhdSatyam/Phddata/'+BRSR_SOURCE_COMMIT+'/data/c/'+encodeURIComponent(sym)+'.json';
+        const response = await fetch(url,{cache:'force-cache',credentials:'omit',signal:AbortSignal.timeout(12000)});
+        if (!response.ok) return null;
+        const normalized = normalizePhdBRSR(await response.json(),sym);
+        if (normalized) {
+          normalized.meta.retrievedAt = new Date().toISOString();
+          normalized.meta.sourceLastModified = response.headers.get('last-modified') || null;
+          brsrCache.set(sym,{at:Date.now(),value:normalized});
+        }
+        return normalized;
+      } catch { return null; }
+      finally { brsrInflight.delete(sym); }
+    })();
+    brsrInflight.set(sym,pending);
+    return pending;
+  }
+
   function selectAnnualStatementSource(annualHistory, baselineStatements) {
     const baselinePeriodMeta = statementPeriodMeta(baselineStatements);
     const baselineMeta = baselineStatements ? {
@@ -212,7 +297,7 @@
         if (!response.ok) return null;
         const normalized = normalizePhdAnnual(await response.json(),sym);
         if (normalized) {
-          normalized.meta.sourceRevision = 'main';
+          normalized.meta.sourceRevision = '51a6909436220536e7aedf91bcf1d3624b80776c';
           normalized.meta.retrievedAt = new Date().toISOString();
           normalized.meta.sourceETag = response.headers.get('etag') || null;
           normalized.meta.sourceLastModified = response.headers.get('last-modified') || null;
@@ -879,6 +964,8 @@
     loadEmbeddedBaseline,
     isFinancialCompany,
     normalizePhdAnnual,
+    normalizePhdBRSR,
+    getCompanyBRSR,
     statementPeriodMeta,
     selectAnnualStatementSource,
     getCompanyBundle,

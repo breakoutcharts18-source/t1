@@ -80,6 +80,34 @@ malformed.b.consolidated.x = {};
 malformed.b.standalone = { k: {}, x: {}, o: [] };
 assert.equal(normalize(malformed, 'TESTCO'), null, 'misaligned source arrays must not be joined by index');
 
+const brsr = global.window.T1Data.normalizePhdBRSR;
+assert.equal(typeof brsr, 'function', 'BRSR normalizer must be exported');
+assert.equal(typeof global.window.T1Data.getCompanyBRSR, 'function', 'BRSR loader must be exported');
+const brsrSample = {
+  symbol: 'TESTCO', name: 'Test Company Limited',
+  years: {
+    '2024-2025': {
+      A: [{ n: 1, p: '4', i: '', r: [['Disclosure', 'Value'], ['Reporting boundary', 'Standalone']] }],
+      P6: [{ n: 64, p: '27', i: 'Essential', r: [['Parameter', 'Unit', 'FY24-25'], ['Scope 1 emissions', 'tCO2e', '1,250']] }]
+    }
+  }
+};
+const normalizedBRSR = brsr(brsrSample, 'TESTCO');
+assert.ok(normalizedBRSR, 'valid BRSR tables should normalize');
+assert.equal(normalizedBRSR.years['2024-2025'].P6[0].page, '27');
+assert.equal(normalizedBRSR.years['2024-2025'].P6[0].level, 'Essential');
+assert.equal(normalizedBRSR.years['2024-2025'].P6[0].rows[1][2], '1,250');
+assert.equal(normalizedBRSR.meta.license, 'CC BY 4.0');
+assert.ok(normalizedBRSR.meta.sourceUrl.includes('51a6909436220536e7aedf91bcf1d3624b80776c'));
+assert.equal(brsr({ ...brsrSample, symbol: 'OTHER' }, 'TESTCO'), null, 'symbol mismatch must be rejected');
+const malformedBRSR = structuredClone(brsrSample);
+malformedBRSR.years['2024-2025'].P6[0].r[1][2] = { injected: true };
+assert.equal(brsr(malformedBRSR, 'TESTCO').years['2024-2025'].P6, undefined, 'non-primitive cells must be rejected');
+const badYearBRSR = structuredClone(brsrSample);
+badYearBRSR.years['2024-2026'] = badYearBRSR.years['2024-2025'];
+delete badYearBRSR.years['2024-2025'];
+assert.equal(brsr(badYearBRSR, 'TESTCO'), null, 'non-consecutive financial year labels must be rejected');
+
 const ui = fs.readFileSync(path.join(__dirname, '../ui/views/fundamentals.js'), 'utf8');
 const market = fs.readFileSync(path.join(__dirname, '../ui/views/market.js'), 'utf8');
 assert.ok(!market.includes('MR20'), 'MR20 must be absent from the Market UI');
@@ -122,6 +150,11 @@ assert.ok(charts.includes('Corporate action unresolved for'), 'Charts must warn 
 assert.ok(concalls.includes('note_license_status') && concalls.includes("'unverified'"), 'external note rights status must be explicit');
 assert.ok(ui.includes("v === null || v === undefined || v === ''"), 'statement renderer must preserve nulls');
 assert.ok(ui.includes('meta.sourceUrl'), 'annual source URL must be displayed');
+assert.ok(ui.includes('ESG / BRSR'), 'Fundamentals must expose the ESG/BRSR tab');
+assert.ok(ui.includes('report page numbers are retained'), 'BRSR disclosures must preserve report page references');
+assert.ok(ui.includes('does not create an ESG rating'), 'BRSR view must not fabricate an ESG score');
+assert.ok(adapter.includes('BRSR_SOURCE_COMMIT'), 'BRSR source revision must be pinned');
+assert.ok(adapter.includes('BRSR_CACHE_TTL_MS'), 'BRSR data must use a bounded cache');
 assert.ok(ui.includes('qAsc.map(x => numOrNaN(x[1]))'), 'missing quarterly sales must not be charted as zero');
 assert.ok(!ui.includes('qAsc.map(x => Number(x[1]))'), 'quarterly chart must not coerce null to zero');
 assert.ok(ui.includes('Total Borrowings (current + non-current'), 'derived debt chart must be labelled');

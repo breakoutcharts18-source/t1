@@ -93,11 +93,23 @@
     const starred = State.isStarred(sym);
     const research = State.getResearchForSymbol(sym);
     const commitments = State.getCommitments(sym);
+    const brsrState = { data:null, status:'idle', year:'', section:'P6', query:'' };
+    const paintCurrent = () => paintSection(host.querySelector('#fnBody'), b, State.getResearchForSymbol(sym), commitments, brsrState);
+    const loadBRSR = async () => {
+      if (brsrState.status !== 'idle') return;
+      brsrState.status = 'loading';
+      paintCurrent();
+      const data = await Data.getCompanyBRSR(sym);
+      brsrState.data = data;
+      brsrState.status = data ? 'ready' : 'unavailable';
+      if (activeSub === 'esg' && State.getSymbol() === sym) paintCurrent();
+    };
 
     const SUBTABS = [
       ['overview', 'Overview & Trends'],
       ['quarterly', 'Quarterly'],
       ['annual', 'Annual (P&L / BS / CF)'],
+      ['esg', 'ESG / BRSR'],
       ['ownership', 'Shareholding & P/E'],
       ['peers', `Peers (${b.peers.length})`],
       ['docs', `Docs & Concalls (${b.announcements.length + b.concalls.length})`],
@@ -139,7 +151,7 @@
       <div id="fnBody"></div>
     `;
 
-    paintSection(host.querySelector('#fnBody'), b, research, commitments);
+    paintCurrent();
 
     host.querySelector('#fnStarBtn')?.addEventListener('click', () => {
       const next = State.toggleStar(sym);
@@ -155,12 +167,13 @@
           x.classList.toggle('active', act);
           x.setAttribute('aria-selected', String(act));
         });
-        paintSection(host.querySelector('#fnBody'), b, State.getResearchForSymbol(sym), commitments);
+        paintCurrent();
+        if (activeSub === 'esg') loadBRSR();
       });
     });
   }
 
-  function paintSection(body, b, research, commitments) {
+  function paintSection(body, b, research, commitments, brsrState = null) {
     if (!body) return;
     const r = b.ratios;
 
@@ -322,6 +335,59 @@
         const html = statementTable(b.statements[k]);
         return html ? `<div class="card"><div class="card-head"><h2 class="card-title">${esc(title)}</h2><span class="card-meta">${esc(meta?.latestFY || 'Available periods')} · ${esc(meta?.basis || 'Basis not tagged')}</span></div>${html}</div>` : '';
       }).join('')}</div>`;
+      return;
+    }
+
+    // ESG / BRSR disclosures from the pinned CC BY 4.0 public dataset.
+    if (activeSub === 'esg') {
+      if (!brsrState || brsrState.status === 'idle' || brsrState.status === 'loading') {
+        body.innerHTML = renderLoading(`Loading ${b.symbol} ESG disclosures`, 'Fetching the issuer BRSR tables from the pinned public GitHub dataset.');
+        return;
+      }
+      const data = brsrState.data;
+      if (!data) {
+        body.innerHTML = renderEmpty('No validated BRSR record available',
+          `The configured dataset has no usable BRSR record for ${b.symbol}, or the source is temporarily unavailable. This is not an ESG score and missing disclosures are not treated as zero.`);
+        return;
+      }
+      const years = Object.keys(data.years).sort((a,b) => b.localeCompare(a));
+      const year = years.includes(brsrState.year) ? brsrState.year : years[0];
+      brsrState.year = year;
+      const labels = {A:'General disclosures',B:'Management & leadership',P1:'Principle 1 · Ethics',P2:'Principle 2 · Sustainable products',P3:'Principle 3 · Employee wellbeing',P4:'Principle 4 · Stakeholder engagement',P5:'Principle 5 · Human rights',P6:'Principle 6 · Environment',P7:'Principle 7 · Public policy',P8:'Principle 8 · Inclusive growth',P9:'Principle 9 · Consumer responsibility'};
+      const keys = Object.keys(labels);
+      if (!keys.includes(brsrState.section)) brsrState.section = 'P6';
+      const tables = data.years[year]?.[brsrState.section] || [];
+      const query = String(brsrState.query || '').trim().toLowerCase();
+      const filtered = tables.filter(table => !query || table.rows.some(row => row.join(' ').toLowerCase().includes(query)));
+      const renderTable = table => `<details class="card" style="margin-bottom:10px">
+        <summary style="cursor:pointer;font-weight:650;padding:4px 0">Disclosure ${esc(table.number)} · Report page ${esc(table.page)} · ${esc(table.level || 'Disclosure')}</summary>
+        <div class="table-wrap" style="margin-top:10px"><table class="table"><tbody>
+          ${table.rows.map((row,index) => `<tr>${row.slice(0,24).map(cell => index === 0 ? `<th>${esc(cell)}</th>` : `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}
+        </tbody></table></div>
+        ${table.rows.some(row => row.length > 24) ? '<p class="card-meta">Only the first 24 columns are shown in this view.</p>' : ''}
+      </details>`;
+      body.innerHTML = `
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Business Responsibility & Sustainability Report</h2><span class="card-meta">${esc(data.name)}</span></div>
+          <p class="card-meta">Provider: PhdSatyam/Phddata · CC BY 4.0 · pinned revision ${esc(data.meta.sourceRevision.slice(0,12))}. Tables are extracted from issuer-published BRSR reports; this view preserves the source wording and report page references and does not create an ESG rating.</p>
+          <div class="row" style="gap:10px;flex-wrap:wrap;margin:10px 0">
+            <label class="field" style="min-width:150px;margin:0"><span>Financial year</span><select class="select" id="brsrYear">${years.map(y => `<option value="${esc(y)}" ${y === year ? 'selected' : ''}>FY ${esc(y.replace('-', '–'))}</option>`).join('')}</select></label>
+            <label class="field" style="min-width:220px;flex:1;margin:0"><span>Search disclosures</span><input class="input" id="brsrSearch" value="${esc(brsrState.query)}" placeholder="Search emissions, water, safety, governance…"></label>
+          </div>
+          <div class="subtabs" role="tablist" aria-label="BRSR disclosure principles">
+            ${keys.map(key => `<button type="button" class="subtab-btn ${key === brsrState.section ? 'active' : ''}" data-brsr-section="${key}" role="tab" aria-selected="${key === brsrState.section}">${esc(key)}</button>`).join('')}
+          </div>
+          <p class="card-meta">${esc(labels[brsrState.section])} · ${filtered.length} of ${tables.length} tables · report page numbers are retained.</p>
+        </div>
+        <p class="card-meta">${esc(data.meta.qualityNote)} <a href="${esc(data.meta.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open source JSON ↗</a> · <a href="${esc(data.meta.licenseUrl)}" target="_blank" rel="noopener noreferrer">CC BY 4.0 licence ↗</a></p>
+        ${filtered.length ? filtered.map(renderTable).join('') : renderEmpty('No matching disclosures', 'Try another principle, year, or search term.')}
+      `;
+      body.querySelector('#brsrYear')?.addEventListener('change', event => { brsrState.year = event.target.value; paintSection(body,b,research,commitments,brsrState); });
+      body.querySelector('#brsrSearch')?.addEventListener('input', event => { brsrState.query = event.target.value; const pos = event.target.selectionStart; paintSection(body,b,research,commitments,brsrState); const input = body.querySelector('#brsrSearch'); input?.focus(); input?.setSelectionRange(pos,pos); });
+      body.querySelectorAll('[data-brsr-section]').forEach(button => button.addEventListener('click', () => {
+        brsrState.section = button.dataset.brsrSection;
+        paintSection(body,b,research,commitments,brsrState);
+      }));
       return;
     }
 
