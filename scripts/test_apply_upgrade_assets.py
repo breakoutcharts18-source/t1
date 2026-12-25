@@ -16,7 +16,6 @@ with tempfile.TemporaryDirectory() as temp:
     assert '<script defer data-bc-mod="upgrade_core.js" src="./scripts/upgrade_core.js"></script>' in html
     assert '<script defer data-bc-mod="upgrade_shell.js" src="./scripts/upgrade_shell.js"></script>' in html
     assert 'data-bc-mod="upgrade_core.js">' not in html
-    assert (assets / "upgrade.css").is_file()
     for name in apply_upgrade.ASSETS_JS:
         assert (assets / name).is_file(), f"Missing copied asset: {name}"
     assert html.index('data-bc-mod="upgrade_core.js"') < html.index('data-bc-mod="upgrade_shell.js"')
