@@ -188,7 +188,7 @@
     if (!yearKeys.length || yearKeys.length > 20) return null;
     const years = {};
     for (const year of yearKeys) {
-      if (!/^20\\d{2}-20\\d{2}$/.test(year) ||
+      if (!/^20\d{2}-20\d{2}$/.test(year) ||
           Number(year.slice(5)) !== Number(year.slice(0, 4)) + 1) continue;
       const source = payload.years[year];
       if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
@@ -199,7 +199,7 @@
         const valid = [];
         for (const table of tables.slice(0,160)) {
           if (!table || !Number.isInteger(table.n) || table.n < 1 ||
-              !/^\\d{1,4}$/.test(String(table.p || '')) ||
+              !/^\d{1,4}$/.test(String(table.p || '')) ||
               !Array.isArray(table.r) || !table.r.length || table.r.length > 300) continue;
           const rows = [];
           let invalid = false;
