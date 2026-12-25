@@ -420,7 +420,7 @@
       <div class="rh-header">
         <div class="rh-title">
           <h2>${BC.esc(sym)}</h2>
-          <span>${BC.esc(mRow?.[0] || ind || 'NSE Cash Equity')}</span>
+          ${mRow?.[0] && mRow[0] !== classification ? `<span>${BC.esc(mRow[0])}</span>` : (!ind || ind !== classification ? `<span>${BC.esc(ind || 'NSE Cash Equity')}</span>` : '')}
           <span class="bc-pill">${BC.esc(classification)}</span>
         </div>
         <div class="bc-controls">
@@ -513,6 +513,40 @@
       BC.toast(next ? sym + ' starred' : sym + ' unstarred');
       render(host);
     });
+    function renderInlineMd(target, text) {
+      const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+      let last = 0, m;
+      while ((m = re.exec(text)) !== null) {
+        if (m.index > last) target.append(document.createTextNode(text.slice(last, m.index)));
+        const tok = m[0];
+        if (tok.startsWith('**')) { const b = document.createElement('strong'); b.textContent = tok.slice(2, -2); target.append(b); }
+        else if (tok.startsWith('`')) { const c = document.createElement('code'); c.textContent = tok.slice(1, -1); target.append(c); }
+        else { const em = document.createElement('em'); em.textContent = tok.slice(1, -1); target.append(em); }
+        last = re.lastIndex;
+      }
+      if (last < text.length) target.append(document.createTextNode(text.slice(last)));
+    }
+    function renderMdBox(md) {
+      const box = document.createElement('div');
+      box.className = 'bc-md-summary';
+      let listEl = null;
+      for (const rawLine of String(md || '').replace(/\r\n/g, '\n').split('\n')) {
+        const line = rawLine.trim();
+        if (!line) { listEl = null; continue; }
+        if (/^[-*_]{3,}$/.test(line)) { listEl = null; box.append(document.createElement('hr')); continue; }
+        const h = line.match(/^(#{1,4})\s+(.*)$/);
+        if (h) { listEl = null; const el = document.createElement('h' + Math.min(5, h[1].length + 2)); renderInlineMd(el, h[2]); box.append(el); continue; }
+        const ul = line.match(/^[-*•]\s+(.*)$/);
+        const ol = !ul && line.match(/^\d+\.\s+(.*)$/);
+        if (ul || ol) {
+          const tag = ul ? 'ul' : 'ol';
+          if (!listEl || listEl.tagName.toLowerCase() !== tag) { listEl = document.createElement(tag); box.append(listEl); }
+          const li = document.createElement('li'); renderInlineMd(li, (ul || ol)[1]); listEl.append(li); continue;
+        }
+        listEl = null; const p = document.createElement('p'); renderInlineMd(p, line); box.append(p);
+      }
+      return box;
+    }
     host.querySelectorAll('[data-read-summary]').forEach(b => b.onclick = async () => {
       const raw = safeGithubRawSummaryUrl(b.dataset.readSummary || '');
       const row = b.closest('tr');
@@ -528,10 +562,10 @@
       readerRow.className = 'bc-summary-row';
       const td = document.createElement('td');
       td.colSpan = 5;
-      const pre = document.createElement('pre');
-      pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:11.5px;line-height:1.6;margin:4px 0;padding:10px;border-radius:8px;border:1px solid var(--bc-line,var(--edge));background:var(--bc-panel-2,var(--pad));color:var(--bc-ink,var(--fg));max-height:420px;overflow:auto';
-      pre.textContent = 'Loading published summary…';
-      td.append(pre);
+      const box = document.createElement('div');
+      box.className = 'bc-md-summary';
+      box.textContent = 'Loading published summary…';
+      td.append(box);
       readerRow.append(td);
       row.after(readerRow);
       b.disabled = true;
@@ -541,10 +575,10 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const text = await res.text();
         if (!text.trim() || text.length > 250000) throw new Error('Invalid summary length');
-        pre.textContent = text;
+        td.replaceChildren(renderMdBox(text));
         b.textContent = 'Hide';
       } catch {
-        pre.textContent = 'Could not load the published summary right now. Use Provider summary ↗ or Official filing ↗.';
+        box.textContent = 'Could not load the published summary right now. Use Provider summary ↗ or Official filing ↗.';
         readerRow.dataset.failed = '1';
         b.textContent = 'Retry';
       } finally {

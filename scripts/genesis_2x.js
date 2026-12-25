@@ -354,6 +354,8 @@
     const maxPe = st.maxPe !== '' ? Number(st.maxPe) : null;
     const maxDe = st.maxDe !== '' ? Number(st.maxDe) : null;
     const minMc = st.minMcap !== 'all' && st.minMcap !== '' ? Number(st.minMcap) : null;
+    const hasAnyMcap = rows.some(r => r.mcap !== null && r.mcap !== undefined);
+    const hasHighConf = rows.some(r => !r.hardExclude && r.availPillars >= 4);
     return rows.filter(r => {
       if (st.preset === 'excluded') { if (!r.hardExclude) return false; }
       else if (r.hardExclude) return false;
@@ -362,8 +364,8 @@
       if (st.preset === 'turnaround' && !(r.isTurnaround && (r.pledgePct ?? 0) <= 10)) return false;
       if (st.preset === 'aligned' && !(r.inTape && (r.pillars.technical ?? 0) >= 60 && (r.pillars.growth ?? 0) >= 55)) return false;
       if (st.cap !== 'all' && r.cap !== st.cap) return false;
-      if (st.preset !== 'excluded' && minMc !== null && finite(minMc) && !((r.mcap ?? -1) >= minMc)) return false;
-      if (st.preset !== 'excluded' && st.minConf === 'high' && r.availPillars < 4) return false;
+      if (st.preset !== 'excluded' && minMc !== null && finite(minMc) && hasAnyMcap && !((r.mcap ?? -1) >= minMc)) return false;
+      if (st.preset !== 'excluded' && st.minConf === 'high' && hasHighConf && r.availPillars < 4) return false;
       if (st.preset !== 'excluded' && st.minConf === 'med' && r.availPillars < 3) return false;
       if (minPat !== null && finite(minPat) && !((r.patYoy ?? -999) >= minPat)) return false;
       if (maxPe !== null && finite(maxPe) && !(r.pe !== null && r.pe > 0 && r.pe <= maxPe)) return false;

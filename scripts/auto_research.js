@@ -128,7 +128,7 @@
       }
       paint();
       window.refreshCallIndex?.().then(paint).catch(()=>{});
-      const [status,info]=await Promise.all([json(root+'main/status.json').catch(()=>null),json('./data/research-health.json').catch(()=>null)]);
+      const [status,info]=await Promise.all([json(root+'main/status.json').catch(()=>null),json('./research-health.json').catch(()=>null)]);
       if(info?.schema===2){
         manifest=info;
         if($('tp-daily')?.getAttribute('aria-pressed')==='true')window.marketStudies?.render();

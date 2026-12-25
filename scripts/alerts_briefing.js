@@ -297,7 +297,7 @@
             <tbody>${matches.slice(0, 100).map(x => `<tr>
               <td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button></td>
               <td class="muted">${BC.esc(x.industry || '—')}</td>
-              <td>${BC.sparkSVG(snap.series(x.symbol))}</td>
+              <td>${(() => { const s = snap.series(x.symbol); if (Array.isArray(s) && s.length >= 2) return BC.sparkSVG(s); if (BC.finite(x.ret21)) return `<span class="bc-pill ${x.ret21 >= 0 ? 'pos' : 'neg'}">${BC.fmtSigned(x.ret21, 1, '%')}</span>`; return '<span class="muted">—</span>'; })()}</td>
               <td class="num">${BC.fmt(x.close, 2)}</td>
               <td class="num"><strong>${x.rs ?? '—'}</strong></td>
               <td class="num ${BC.clsSign(x.gap)}">${BC.fmtSigned(x.gap, 1, '%')}</td>

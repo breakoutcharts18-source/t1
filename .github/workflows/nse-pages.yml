@@ -295,7 +295,6 @@ jobs:
           if [ -f manifest.webmanifest ]; then cp manifest.webmanifest _site/manifest.webmanifest; fi
           if [ -f sw.js ]; then cp sw.js _site/sw.js; fi
           if [ -d icons ]; then cp -a icons _site/icons; fi
-          if [ -f alpha-lab.html ]; then cp alpha-lab.html _site/alpha-lab.html; fi
           mkdir -p _site/alpha/reports
           for f in discovery_summary.json data_health.json analogues_index.json; do
             if [ -f "alpha/reports/$f" ]; then cp "alpha/reports/$f" "_site/alpha/reports/$f"; fi

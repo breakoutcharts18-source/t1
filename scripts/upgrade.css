@@ -2893,3 +2893,57 @@ html:not([data-theme="dark"]) .td-gauge-needle { background: #141a26; box-shadow
   #bcMobileSyncLevel[data-kind=error] { color:#ef6461; }
   #bcMobileSyncLevel[data-kind=ok] { color:#38d388; }
 }
+
+/* Fix dark-mode contrast conflict between apply_theme.py's html[data-theme="dark"] .primary and .bc-btn.primary. */
+html[data-theme="dark"] .bc-btn.primary {
+  background: var(--bc-accent);
+  color: var(--bc-accent-ink);
+  border-color: var(--bc-accent);
+}
+html[data-theme="dark"] .bc-btn.primary:hover {
+  background: var(--bc-accent-hover);
+  color: var(--bc-accent-ink);
+  border-color: var(--bc-accent-hover);
+}
+
+/* Never leave the Tools dropdown floating open over modals once [open] is cleared. */
+.utilityMenu:not([open]) .utilityItems {
+  display: none !important;
+}
+
+/* Formatted inline Markdown concall summary reader (both Companies hub & dossier). */
+.bc-md-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 4px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--bc-line, var(--edge));
+  background: var(--bc-panel-2, var(--pad));
+  color: var(--bc-ink, var(--fg));
+  max-height: 440px;
+  overflow: auto;
+}
+.bc-md-summary h3, .bc-md-summary h4, .bc-md-summary h5 {
+  margin: 12px 0 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--bc-ink, var(--fg));
+}
+.bc-md-summary > :first-child { margin-top: 0; }
+.bc-md-summary > :last-child { margin-bottom: 0; }
+.bc-md-summary p { margin: 6px 0; }
+.bc-md-summary ul, .bc-md-summary ol { margin: 5px 0 8px 18px; padding: 0; }
+.bc-md-summary li { margin: 3px 0; }
+.bc-md-summary code { font-family: var(--bc-mono, monospace); font-size: 11px; padding: 1px 4px; border-radius: 4px; background: var(--bc-hover, rgba(127,127,127,.14)); }
+.bc-md-summary hr { border: 0; border-top: 1px solid var(--bc-line, var(--edge)); margin: 10px 0; }
+
+/* Prevent chart expand button wrap and stats strip label clipping around 1280px. */
+@media(min-width:980px) {
+  .desk .charttools { flex-wrap: nowrap; gap: 4px; }
+  .desk .charttools button { padding: 4px 7px; }
+  #summary.sw-band small { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

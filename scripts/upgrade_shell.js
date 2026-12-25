@@ -471,8 +471,9 @@
 
     function showRouteError(route, err) {
       console.error('[T1 workspace]', route, err);
+      const label = CRUMBS[route]?.[1] || route || 'Workspace';
       view.hidden = false;
-      view.innerHTML = '<div class="bc-panel" style="margin:24px;padding:24px"><div style="font-size:11px;letter-spacing:1px;color:var(--bc-muted);text-transform:uppercase">Workspace diagnostic</div><h2 style="margin:8px 0">Companies workspace could not render</h2><p style="color:var(--bc-muted);line-height:1.6">The navigation click reached the application, but the research module failed to initialize. The error has been logged in the browser console.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:#b45353;font-size:12px"></pre><button type="button" class="bc-btn" id="bcRouteRetry">Retry Companies</button></div>';
+      view.innerHTML = `<div class="bc-panel" style="margin:24px;padding:24px"><div style="font-size:11px;letter-spacing:1px;color:var(--bc-muted);text-transform:uppercase">Workspace diagnostic</div><h2 style="margin:8px 0">${BC.esc(label)} could not render</h2><p style="color:var(--bc-muted);line-height:1.6">The navigation click reached the application, but this workspace module failed to initialize. The error has been logged in the browser console.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:#b45353;font-size:12px"></pre><button type="button" class="bc-btn" id="bcRouteRetry">Retry ${BC.esc(label)}</button></div>`;
       const pre = view.querySelector('pre');
       if (pre) pre.textContent = String(err?.stack || err?.message || err || 'Unknown error');
       view.querySelector('#bcRouteRetry')?.addEventListener('click', () => open(route, false));
@@ -717,6 +718,18 @@
       renderCtxBar();
       if (activeRoute && !view.hidden) BC.getModule(activeRoute)?.render(view);
     };
+    const closeToolsMenu = () => {
+      const um = document.getElementById('utilityMenu');
+      if (um) um.open = false;
+    };
+    document.addEventListener('click', ev => {
+      const um = document.getElementById('utilityMenu');
+      if (um?.open && um.contains(ev.target) && ev.target.closest?.('.utilityItems button, .utilityItems a')) {
+        setTimeout(() => { um.open = false; }, 0);
+      }
+    }, true);
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeToolsMenu(); });
+    document.addEventListener('t1:fundamentals-updated', rerenderActive);
     document.addEventListener('breakouts-theme-change', rerenderActive);
     window.addEventListener('prices-ready', rerenderActive);
     window.addEventListener('prices-active', rerenderActive);
@@ -725,7 +738,15 @@
     window.addEventListener('bc-groups-ready', rerenderActive);
     window.BCGroups?.ensureTaxonomy?.();
 
-    window.BCHub = { open, close, openCmd, updateBadge, current: () => activeRoute };
+    const rawOpen = open;
+    const wrappedOpen = (route, pushHash = true) => {
+      closeToolsMenu();
+      if ((route === 'hub' || route === 'genesis') && !Object.keys(window.__bcMc?.mc?.m || {}).length) {
+        window.__t1LoadCompanyMetricsBaseline?.().catch(() => {});
+      }
+      return rawOpen(route, pushHash);
+    };
+    window.BCHub = { open: wrappedOpen, close, openCmd, updateBadge, current: () => activeRoute };
     updateBadge();
     renderCtxBar();
     updateActiveButtons();
@@ -733,12 +754,12 @@
     // Respect deep link or land on Overview (#today) when daily_picks.json is available.
     const initHash = resolveHash(location.hash.slice(1));
     if (ROUTES.includes(initHash)) {
-      setTimeout(() => open(initHash, false), 60);
+      setTimeout(() => wrappedOpen(initHash, false), 60);
     } else if (!initHash) {
       fetch('./data/daily_picks.json', { cache: 'no-store' })
         .then(r => (r.ok ? r.json() : null))
         .then(d => {
-          if (d && d.schema === 2 && !activeRoute && !location.hash) open('today', false);
+          if (d && d.schema === 2 && !activeRoute && !location.hash) wrappedOpen('today', false);
         })
         .catch(() => {});
     }

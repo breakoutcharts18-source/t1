@@ -364,7 +364,9 @@
                 <button type="button" class="bc-btn sm" id="tdOpenSectors">RRG →</button>
               </div>
             </div>
-            ${secList.length ? `<div class="bc-table-wrap"><table class="bc-table">
+            ${(() => {
+              if (secList.length) {
+                return `<div class="bc-table-wrap"><table class="bc-table">
               <thead><tr><th>Industry</th><th class="num">Cos</th><th class="num">Sales</th><th class="num">PAT</th><th class="num">P/E</th></tr></thead>
               <tbody>${secList.slice(0, 8).map(s => `<tr>
                 <td><strong>${BC.esc(s.name)}</strong></td>
@@ -373,7 +375,24 @@
                 <td class="num ${BC.clsSign(s.medianProfitGrowth)}">${BC.fmtSigned(s.medianProfitGrowth, 1, '%')}</td>
                 <td class="num">${BC.fmt(s.medianPe, 1)}×</td>
               </tr>`).join('')}</tbody>
-            </table></div>` : '<div class="bc-empty">No industry groups available.</div>'}
+            </table></div>`;
+              }
+              const srv = (window.BCGroupsServer?.sectors || []).filter(s => s && s.name && s.name !== 'Unknown sector' && Number.isFinite(Number(s.r21)));
+              if (srv.length) {
+                const sorted = srv.slice().sort((a, b) => ui.sectorTab === 'weakening' ? Number(a.r21) - Number(b.r21) : Number(b.r21) - Number(a.r21)).slice(0, 8);
+                return `<div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Sector (price mom.)</th><th class="num">Cos</th><th class="num">1M</th><th class="num">3M</th><th class="num">RS</th></tr></thead>
+              <tbody>${sorted.map(s => `<tr>
+                <td><strong>${BC.esc(s.name)}</strong></td>
+                <td class="num muted">${s.count ?? s.companies ?? '—'}</td>
+                <td class="num ${BC.clsSign(s.r21)}">${BC.fmtSigned(s.r21, 1, '%')}</td>
+                <td class="num ${BC.clsSign(s.r63)}">${BC.fmtSigned(s.r63, 1, '%')}</td>
+                <td class="num">${Number.isFinite(Number(s.rs)) ? BC.fmt(s.rs, 0) : '—'}</td>
+              </tr>`).join('')}</tbody>
+            </table></div>`;
+              }
+              return '<div class="bc-empty">No industry groups available.</div>';
+            })()}
           </section>
 
           <section class="bc-panel">

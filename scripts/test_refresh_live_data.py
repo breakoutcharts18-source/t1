@@ -139,7 +139,7 @@ class TestRefreshLiveData(unittest.TestCase):
 
     def test_hydrator_accepts_ownership_when_quarterly_results_are_unavailable(self):
         source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
-        self.assertIn("!Object.keys(d.q||{}).length&&!Object.keys(d.h||{}).length", source)
+        self.assertIn("!companies&&!Object.keys(qMerged).length&&!Object.keys(h).length", source)
         core = (Path(__file__).resolve().parent / "upgrade_core.js").read_text(encoding="utf-8")
         self.assertIn("const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };", core)
         self.assertIn("...(liveMc?.h || {})", core)
@@ -147,11 +147,11 @@ class TestRefreshLiveData(unittest.TestCase):
     def test_live_hydrator_refreshes_shared_snapshot_reference(self):
         source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
         self.assertIn('baseline_path = p.parent / "data" / "company-metrics-baseline.json"', source)
-        self.assertIn('const qMerged={...(baseline.q||{})}', source)
+        self.assertIn('const qMerged={...(baseMc.q||{})}', source)
         self.assertIn('byPeriod.set(String(row[0]),row)', source)
-        self.assertIn('h:{...(baseline.h||{}),...h}', source)
-        self.assertIn('p:baseline.p||{}', source)
-        self.assertIn('s:baseline.s||{}', source)
+        self.assertIn('h:{...(baseMc.h||{}),...h}', source)
+        self.assertIn('p:baseMc.p||{}', source)
+        self.assertIn('s:baseMc.s||{}', source)
         self.assertIn("fundamentalsDate,baselineSource", source)
         self.assertNotIn("mcDate=d.holdings_qe", source)
 

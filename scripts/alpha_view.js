@@ -53,7 +53,6 @@
     const headerActions = `
       <div class="bc-head-actions">
         <button class="bc-btn" id="bcOpenEdgeLab">Open Edge Lab (Loaded Prices)</button>
-        <a class="bc-btn primary" href="./alpha-lab.html" style="text-decoration:none">Full Report Page ↗</a>
       </div>`;
 
     if (loadError || !cachedReport) {
@@ -139,6 +138,9 @@
           <div><small>Forward records</small><strong>${Number(p.selection_history?.total_recorded || 0).toLocaleString('en-IN')}</strong><span>Immutable dated selections</span></div>
         </div>` : `<div class="bc-note warn">Live daily shortlist unavailable (${BC.esc(picksError)}). Advanced historical research remains available below. No stale candidate list is presented as live.</div>`}
         ${p && candidateCards ? `<div class='alpha-candidate-grid'>${candidateCards}</div>` : ''}
+        ${p && invalidated.length ? `<details class="alpha-failures"><summary>Failed / invalidated setups · ${invalidated.length} · inspect what did not work</summary><div class="alpha-failure-list">${invalidated.slice(0, 8).map(x => `<button type="button" data-alpha-stock="${BC.esc(x.symbol)}"><strong>${BC.esc(x.symbol)}</strong><span>${BC.esc(x.reason || 'Setup invalidated')}</span></button>`).join('')}</div></details>` : ''}
+        ${p ? `<div class="alpha-live-foot"><span>Selection model ${BC.esc(p.model_version || '—')} · ${Number(p.sessions_loaded || 0).toLocaleString('en-IN')} sessions · ${Number(p.eq_symbols_latest || 0).toLocaleString('en-IN')} EQ symbols</span><button type="button" class="bc-btn sm" id="bcAlphaOpenScanner">Open full 5-pillar scanner →</button></div>` : ''}
+        <p class="alpha-caveat">Historical +100% figures are analogue touch rates, not predicted returns or guaranteed executable gains. Sample size and drawdown distribution matter; inspect each candidate's risks and invalidation.</p>
       </section>
       ${p ? `<section class='bc-panel alpha-patti'>
         <div class='bc-panel-head'><div><div class='bc-eyebrow'>PRICE-ACTION SCAN · SEPARATE FROM 5-PILLAR RANKING</div><h2>3 Patti · Rally &amp; low-volume pause</h2></div>
@@ -152,10 +154,6 @@
         ${pattiCards ? `<div class='alpha-candidate-grid'>${pattiCards}</div>` : `<div class='bc-note ${patti.status === 'STALE' || patti.status === 'UNAVAILABLE' ? 'warn' : 'info'}'>${BC.esc(patti.reason || (patti.status === 'EMPTY' ? 'No stocks passed all five base conditions on this session.' : 'No current 3 Patti candidates are published.'))}</div>`}
         <p class='bc-sub'>Base rules: 5%+ rally 2–5 sessions ago, two low-volume pause sessions, price above EMA 10/20/50/200, RSI ≥55, controlled volume and prior-week pivot confirmation. Pro defaults: RS rank ≥80, rally volume ≥1.5× its prior 20-session average, pause range ≤6%. Technical watchlist only—not a buy signal or a forecast.</p>
       </section>` : ''}
-        ${p && invalidated.length ? `<details class="alpha-failures"><summary>Failed / invalidated setups · ${invalidated.length} · inspect what did not work</summary><div class="alpha-failure-list">${invalidated.slice(0, 8).map(x => `<button type="button" data-alpha-stock="${BC.esc(x.symbol)}"><strong>${BC.esc(x.symbol)}</strong><span>${BC.esc(x.reason || 'Setup invalidated')}</span></button>`).join('')}</div></details>` : ''}
-        ${p ? `<div class="alpha-live-foot"><span>Selection model ${BC.esc(p.model_version || '—')} · ${Number(p.sessions_loaded || 0).toLocaleString('en-IN')} sessions · ${Number(p.eq_symbols_latest || 0).toLocaleString('en-IN')} EQ symbols</span><button type="button" class="bc-btn sm" id="bcAlphaOpenScanner">Open full 5-pillar scanner →</button></div>` : ''}
-        <p class="alpha-caveat">Historical +100% figures are analogue touch rates, not predicted returns or guaranteed executable gains. Sample size and drawdown distribution matter; inspect each candidate's risks and invalidation.</p>
-      </section>
       <section class="bc-panel alpha-command">
         <div class="bc-eyebrow">THE DISCOVERY WORKFLOW</div>
         <h2 style="margin:5px 0 7px">Find candidates. Understand the setup. Verify the evidence.</h2>

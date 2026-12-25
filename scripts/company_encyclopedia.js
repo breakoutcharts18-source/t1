@@ -160,6 +160,10 @@
     return matches.find(row => row.exchange === 'XNSE') || matches[0] || null;
   }
 
+  function isDemoSymbol(sym) {
+    return /^DEMO-/i.test(String(sym || ''));
+  }
+
   function currentSymbol() {
     const raw = $('rightSymbol')?.textContent?.trim().toUpperCase() || '';
     return /^[A-Z0-9&_.-]{1,40}$/.test(raw) && raw !== '—' ? raw : '';
@@ -314,6 +318,7 @@
   }
 
   async function annual(sym) {
+    if (!sym || isDemoSymbol(sym)) return null;
     if (cache.has(sym)) return cache.get(sym);
     const urls = [`./data/annual/${encodeURIComponent(sym)}.json`, `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`];
     const attempts = await Promise.all(urls.map(async url => {
@@ -468,8 +473,10 @@
 
   async function render() {
     const sym = currentSymbol();
-    if (!sym) {
-      pane.innerHTML = '<div class="encIntro"><strong>Company dossier</strong>Select a stock to view its filings, financial history and ownership.</div>';
+    if (!sym || isDemoSymbol(sym)) {
+      activeSymbol = sym;
+      pane.dataset.rendered = '';
+      pane.innerHTML = '<div class="encIntro"><strong>Company dossier</strong>Select a real NSE stock to view its filings, financial history and ownership.</div>';
       return;
     }
     if (sym === activeSymbol && pane.dataset.rendered === sym) return;
@@ -499,6 +506,67 @@
     }));
   }
 
+  function renderInlineMd(target, text) {
+    const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+    let last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) target.append(document.createTextNode(text.slice(last, m.index)));
+      const tok = m[0];
+      if (tok.startsWith('**')) {
+        const b = document.createElement('strong');
+        b.textContent = tok.slice(2, -2);
+        target.append(b);
+      } else if (tok.startsWith('`')) {
+        const c = document.createElement('code');
+        c.textContent = tok.slice(1, -1);
+        target.append(c);
+      } else {
+        const em = document.createElement('em');
+        em.textContent = tok.slice(1, -1);
+        target.append(em);
+      }
+      last = re.lastIndex;
+    }
+    if (last < text.length) target.append(document.createTextNode(text.slice(last)));
+  }
+
+  function renderMarkdownBox(md) {
+    const box = document.createElement('div');
+    box.className = 'encConcallText bc-md-summary';
+    let listEl = null;
+    for (const rawLine of String(md || '').replace(/\r\n/g, '\n').split('\n')) {
+      const line = rawLine.trim();
+      if (!line) { listEl = null; continue; }
+      if (/^[-*_]{3,}$/.test(line)) { listEl = null; box.append(document.createElement('hr')); continue; }
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) {
+        listEl = null;
+        const el = document.createElement('h' + Math.min(5, h[1].length + 2));
+        renderInlineMd(el, h[2]);
+        box.append(el);
+        continue;
+      }
+      const ul = line.match(/^[-*•]\s+(.*)$/);
+      const ol = !ul && line.match(/^\d+\.\s+(.*)$/);
+      if (ul || ol) {
+        const tag = ul ? 'ul' : 'ol';
+        if (!listEl || listEl.tagName.toLowerCase() !== tag) {
+          listEl = document.createElement(tag);
+          box.append(listEl);
+        }
+        const li = document.createElement('li');
+        renderInlineMd(li, (ul || ol)[1]);
+        listEl.append(li);
+        continue;
+      }
+      listEl = null;
+      const p = document.createElement('p');
+      renderInlineMd(p, line);
+      box.append(p);
+    }
+    return box;
+  }
+
   pane.addEventListener('click', async ev => {
     const btn = ev.target.closest?.('.encReadBtn');
     if (!btn || !pane.contains(btn)) return;
@@ -516,8 +584,8 @@
     readerRow.className = 'encReaderRow';
     const td = document.createElement('td');
     td.colSpan = 4;
-    const pre = document.createElement('pre');
-    pre.className = 'encConcallText';
+    const pre = document.createElement('div');
+    pre.className = 'encConcallText bc-md-summary';
     pre.textContent = 'Loading published summary…';
     td.append(pre);
     readerRow.append(td);
@@ -529,7 +597,7 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const text = await res.text();
       if (!text.trim() || text.length > 250000) throw new Error('Invalid summary length');
-      pre.textContent = text;
+      td.replaceChildren(renderMarkdownBox(text));
       btn.textContent = 'Hide summary';
     } catch {
       pre.textContent = 'Could not load the published summary right now. Use Provider summary ↗ or the official BSE PDF link above.';

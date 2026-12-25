@@ -1,5 +1,5 @@
 /* Breakout Charts — Offline-resilient, version-aware application shell. */
-const CACHE = 'bc-shell-v20';
+const CACHE = 'bc-shell-v21';
 const STATIC_ASSETS = ['./index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -68,8 +68,10 @@ self.addEventListener('fetch', event => {
   }
 
   // Serve the last verified shell immediately on repeat visits and refresh in
-  // the background. The root URL falls back to the one cached index file.
+  // the background. Only root / index.html falls back to the cached index file.
   if (isHtmlOrNav) {
+    const scopePath = new URL(self.registration.scope).pathname;
+    const isRootShell = url.pathname === scopePath || url.pathname === scopePath + 'index.html' || url.pathname.endsWith('/');
     const update = fetch(req, { cache: 'no-cache' }).then(res => {
       if (res.ok) {
         const copy = res.clone();
@@ -81,7 +83,7 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       const cached = await caches.match(req, { ignoreSearch: true });
       if (cached) return cached;
-      const shell = await caches.match(new URL('index.html', self.registration.scope).href);
+      const shell = isRootShell ? await caches.match(new URL('index.html', self.registration.scope).href) : null;
       return shell || update;
     })());
     return;

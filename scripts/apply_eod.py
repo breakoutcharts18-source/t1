@@ -44,15 +44,18 @@ async function remoteChart(sym){
   const rows=await response.clone().json();if(!Array.isArray(rows)||rows.length!==expected.n||rows.at(-1)?.[0]!==expected.date||rows.at(-1)?.[4]!==expected.close)throw Error('Chart does not match radar');
   let prev='';for(const row of rows){if(!Array.isArray(row)||row.length!==6||eodDateError(row[0])||row[0]<=prev||!valid(sym,row[0],row.slice(1)))throw Error('Invalid chart history');prev=row[0];}
   if(cached)try{await cached.put(url,response.clone());}catch{}
-  if(remoteSnapshot?.version===snap.version&&mode==='actual'){remoteCharts[sym]=rows;if(selected===sym)draw();}
+  if(remoteSnapshot?.version===snap.version&&mode==='actual'){remoteCharts[sym]=rows;if(selected===sym)draw();if(selected===sym)document.dispatchEvent(new Event('terminal:data-ready'));}
  })();
  remotePending.set(key,task);
  try{await task}catch(e){if(remoteSnapshot?.version===snap.version&&selected===sym&&mode==='actual')notice('Chart unavailable: '+e.message+'. Radar retained. Select the stock again to retry.');}finally{remotePending.delete(key);}
 }
 let storageReady=false;""")
-replace("function scan(){const latest=Object.values(data).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');metrics=Object.entries(data).filter(([s,a])=>a.length).map(([s,a])=>calc(s,a));","function scan(){const remote=mode==='actual'&&remoteSnapshot;const latest=remote?remote.latest:Object.values(data).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');metrics=remote?remoteMetrics():Object.entries(data).filter(([s,a])=>a.length).map(([s,a])=>calc(s,a));if(remote){$('mode').textContent='EOD · '+remote.source+' · '+remote.latest;}")
+replace("function scan(){const latest=Object.values(data).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');metrics=Object.entries(data).filter(([s,a])=>a.length).map(([s,a])=>calc(s,a));","function scan(){const remote=mode==='actual'&&remoteSnapshot;const latest=remote?remote.latest:Object.values(data).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');metrics=remote?remoteMetrics():Object.entries(data).filter(([s,a])=>a.length).map(([s,a])=>calc(s,a));if(remote){$('mode').textContent='EOD · '+remote.source+' · '+remote.latest;notice('EOD session '+remote.latest+' loaded ('+remote.count+' symbols). Charts load individually when opened.');}")
 replace("const flagged=mode==='actual'&&metadata.bridgeIssues||{};","const flagged=!remote&&mode==='actual'&&metadata.bridgeIssues||{};")
 replace("if(!data[selected])select(filtered[0]?.symbol||'');else renderStock()","if(!(remote?metrics.some(x=>x.symbol===selected):data[selected]))select(filtered[0]?.symbol||'');else renderStock()")
 replace("data=m==='demo'?demo:actual;","data=m==='demo'?demo:remoteSnapshot?remoteCharts:actual;")
 replace("renderEarnings();risk();draw()}","renderEarnings();risk();draw();remoteChart(selected)}")
+if "const ticker = current.actual ? yahooSymbol(current.symbol) : '';" in s:
+    # Production EOD build uses GitHub-published data only; disable failing live Yahoo worker requests.
+    replace("const ticker = current.actual ? yahooSymbol(current.symbol) : '';", "const ticker = '';")
 p.write_text(s,encoding='utf8')
