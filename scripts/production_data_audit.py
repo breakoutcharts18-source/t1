@@ -87,6 +87,8 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     historical_universe = read_json(data / "historical-universe-audit.json")
     if historical_universe and historical_universe.get("schema") == "t1-historical-universe-audit-v1":
         coverage = historical_universe.get("coverage") or {}
+        sources = historical_universe.get("sources") or {}
+        symbol_spans = sources.get("symbolSpans") or {}
         candidates = int(coverage.get("candidates") or 0)
         eligible = int(coverage.get("fullyEligible") or 0)
         items["historical_universe_guard"] = dataset(
@@ -98,6 +100,13 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             exact_price_resolved=coverage.get("priceResolved", 0),
             fully_eligible=eligible,
             eligible_pct=coverage.get("eligiblePct"),
+            identity_span_provider=symbol_spans.get("repository"),
+            identity_span_revision=symbol_spans.get("revision"),
+            identity_span_license=symbol_spans.get("license"),
+            identity_span_count=symbol_spans.get("spans"),
+            identity_span_unique_isins=symbol_spans.get("uniqueIsins"),
+            identity_span_first_date=symbol_spans.get("firstDate"),
+            identity_span_latest_date=symbol_spans.get("latestDate"),
             rejection_reasons=coverage.get("reasonCounts", {}),
             notes=[
                 "Strict fail-closed Nifty 500 sample requires dated ISIN identity, available PIT membership, exact-date prices, resolved corporate actions and verified adjustments.",

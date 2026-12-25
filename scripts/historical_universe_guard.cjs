@@ -2,6 +2,7 @@
 
 const Symbols = require('./nse_symbol_history.cjs');
 const Daily = require('./nse_isin_universe_history.cjs');
+const SpanSymbols = require('./nse_symbol_spans.cjs');
 
 function validDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
@@ -39,11 +40,21 @@ function validPriceBar(bar, date) {
     bar[3] <= Math.min(bar[1], bar[4]) && bar[2] >= Math.max(bar[1], bar[4]);
 }
 
-function assess({ symbol, date, bar, dailyArchive, symbolHistory, pitUniverse,
+function resolveIdentityAt({ symbol, date, dailyArchive, symbolHistory, symbolSpans }) {
+  if (dailyArchive?.schema === 't1-nse-isin-universe-history-v1' &&
+      date >= dailyArchive.firstDate && date <= dailyArchive.latest) {
+    return Symbols.resolveSymbolIdentityAt(dailyArchive, symbolHistory, symbol, date);
+  }
+  if (dailyArchive?.schema === 't1-nse-isin-universe-history-v1' && date > dailyArchive.latest) return null;
+  return SpanSymbols.resolveSymbolAt(symbolSpans, symbol, date) ||
+    Symbols.resolveSymbolIdentityAt(dailyArchive, symbolHistory, symbol, date);
+}
+
+function assess({ symbol, date, bar, dailyArchive, symbolHistory, symbolSpans, pitUniverse,
   evidence = {}, maxMembershipAgeDays = 62, requireMembership = true }) {
   const reasons = [];
   if (!validDate(date)) return { eligible: false, reasons: ['invalid_date'], identity: null, membership: null };
-  const identity = Symbols.resolveSymbolIdentityAt(dailyArchive, symbolHistory, symbol, date);
+  const identity = resolveIdentityAt({ symbol, date, dailyArchive, symbolHistory, symbolSpans });
   if (!identity?.isin) reasons.push('identity_unresolved');
   let membership = null;
   if (requireMembership) {
@@ -73,7 +84,7 @@ function selectAuditDates(pitUniverse, sessions, { maxDates = 12, maxMembershipA
   return [...unique.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-maxDates);
 }
 
-function buildAudit({ dates, symbolsByDate, barsBySymbol, dailyArchive, symbolHistory, pitUniverse,
+function buildAudit({ dates, symbolsByDate, barsBySymbol, dailyArchive, symbolHistory, symbolSpans, pitUniverse,
   evidenceBySymbol = {}, maxMembershipAgeDays = 62 }) {
   if (!Array.isArray(dates) || !barsBySymbol || typeof barsBySymbol !== 'object') {
     throw new TypeError('Dated sessions and price histories are required');
@@ -96,7 +107,7 @@ function buildAudit({ dates, symbolsByDate, barsBySymbol, dailyArchive, symbolHi
     for (const symbol of symbols) {
       candidates++;
       const verdict = assess({
-        symbol, date, bar: barMaps.get(symbol)?.get(date), dailyArchive, symbolHistory, pitUniverse,
+        symbol, date, bar: barMaps.get(symbol)?.get(date), dailyArchive, symbolHistory, symbolSpans, pitUniverse,
         evidence: evidenceBySymbol[symbol] || {}, maxMembershipAgeDays,
       });
       if (verdict.identity) { identityResolved++; sessionIdentity++; }
@@ -117,7 +128,7 @@ function buildAudit({ dates, symbolsByDate, barsBySymbol, dailyArchive, symbolHi
     generatedAt: new Date().toISOString(),
     scope: 'Nifty 500 point-in-time eligibility sample; not the all-NSE universe',
     policy: {
-      identity: 'ISIN resolved at the requested date; daily official NSE MII archive takes precedence.',
+      identity: 'ISIN resolved at the requested date; daily official NSE MII archive takes precedence, then pinned observed ISIN ticker spans, then validated event-chain history.',
       membership: 'Latest Nifty 500 snapshot whose pit_available_date is not later than the requested date; maximum age 62 days.',
       price: 'Exact-date OHLCV bar required; no forward-fill or nearest-date substitution.',
       corporateActions: 'Explicit resolved evidence required.',
@@ -129,6 +140,11 @@ function buildAudit({ dates, symbolsByDate, barsBySymbol, dailyArchive, symbolHi
         schema: dailyArchive.schema } : null,
       symbolHistory: symbolHistory ? { asOfDate: symbolHistory.asOfDate,
         securities: symbolHistory.coverage?.securities ?? null, schema: symbolHistory.schema } : null,
+      symbolSpans: symbolSpans ? { asOfDate: symbolSpans.asOfDate,
+        spans: symbolSpans.coverage?.spans ?? null, uniqueIsins: symbolSpans.coverage?.uniqueIsins ?? null,
+        firstDate: symbolSpans.coverage?.firstDate ?? null, latestDate: symbolSpans.coverage?.latestDate ?? null,
+        schema: symbolSpans.schema, revision: symbolSpans.source?.revision ?? null,
+        repository: symbolSpans.source?.repository ?? null, license: symbolSpans.source?.license ?? null } : null,
       pitNifty500: pitUniverse ? { firstDate: pitUniverse.firstDate, latest: pitUniverse.latest,
         months: pitUniverse.coverage?.months ?? null, schema: pitUniverse.schema } : null,
     },
@@ -147,7 +163,7 @@ function buildAudit({ dates, symbolsByDate, barsBySymbol, dailyArchive, symbolHi
     },
     limitations: [
       'The Nifty 500 feed is monthly and reconstructed by a third party; it is not an exchange-certified daily all-equity archive.',
-      'Historical symbol changes are only resolved for the validated ISIN-linked source coverage; all other identities remain unresolved.',
+      'PIT symbol spans cover only observed securities in the source tracked index universes from 2014-08-01; unkeyed aliases and all other identities remain unresolved.',
       'The official daily NSE MII archive starts at its first retained snapshot and cannot reconstruct earlier dates.',
       'This audit does not infer delisting outcomes, missing terminal prices, or corporate-action adjustment factors.',
     ],

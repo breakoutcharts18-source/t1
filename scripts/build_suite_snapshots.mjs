@@ -275,12 +275,15 @@ const dataDir = path.resolve(outDir, '..', 'data');
 const pitPath = path.join(dataDir, 'pit-nifty500-history.json');
 const symbolHistoryPath = path.join(dataDir, 'nse-symbol-history.json');
 const dailyIsinPath = path.join(dataDir, 'nse-isin-universe-history.json');
+const symbolSpansPath = path.join(dataDir, 'nse-symbol-spans.json');
 const pitUniverse = fs.existsSync(pitPath) ? JSON.parse(fs.readFileSync(pitPath, 'utf8')) : null;
 const symbolHistory = fs.existsSync(symbolHistoryPath) ? JSON.parse(fs.readFileSync(symbolHistoryPath, 'utf8')) : null;
 const dailyIsinArchive = fs.existsSync(dailyIsinPath) ? JSON.parse(fs.readFileSync(dailyIsinPath, 'utf8')) : null;
+const symbolSpans = fs.existsSync(symbolSpansPath) ? JSON.parse(fs.readFileSync(symbolSpansPath, 'utf8')) : null;
 assert(pitUniverse?.schema === 't1-pit-index-universe-v1', 'PIT Nifty 500 membership archive is required for strict consumer audit');
 assert(symbolHistory?.schema === 't1-nse-isin-symbol-history-v1', 'Validated ISIN symbol-history archive is required for strict consumer audit');
 assert(dailyIsinArchive?.schema === 't1-nse-isin-universe-history-v1', 'Daily NSE ISIN universe archive is required for strict consumer audit');
+assert(symbolSpans?.schema === 't1-nse-isin-symbol-spans-v1' && symbolSpans.source?.license === 'MIT', 'Pinned PIT ISIN symbol-span archive is required for strict consumer audit');
 const sessionReference = Object.values(seriesMap).sort((a, b) => (b?.length || 0) - (a?.length || 0))[0] || [];
 const strictAuditDates = HUG.selectAuditDates(pitUniverse, sessionReference.map(r => r[0]), { maxDates: 12, maxMembershipAgeDays: 62 });
 const barDateMaps = new Map(Object.entries(seriesMap).map(([symbol, bars]) => [symbol, new Map((bars || []).map(bar => [bar[0], bar]))]));
@@ -304,6 +307,7 @@ const historicalUniverseAudit = HUG.buildAudit({
   barsBySymbol: seriesMap,
   dailyArchive: dailyIsinArchive,
   symbolHistory,
+  symbolSpans,
   pitUniverse,
   evidenceBySymbol: strictEvidenceBySymbol,
   maxMembershipAgeDays: 62,
