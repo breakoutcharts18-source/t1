@@ -15,6 +15,10 @@ def replace(old, new):
 start = s.index('/* One-button EOD sync v3')
 end = s.index('// Company research records, independent of price database.',start)
 s = s[:start] + client + '\n' + s[end:]
+replace("function loadDB(){return new Promise((resolve,reject)=>{const t=db.transaction(['symbols','meta']),r=t.objectStore('symbols').getAll(),m=t.objectStore('meta').get('config');t.oncomplete=()=>{actual=Object.fromEntries(r.result.map(x=>[x.symbol,x.rows]));metadata=m.result||{adjusted:null};resolve()};t.onerror=()=>reject(t.error)})}",
+        "function loadDB(includeRows=true){return new Promise((resolve,reject)=>{const t=db.transaction(['symbols','meta']),store=t.objectStore('symbols'),r=includeRows?store.getAll():null,m=t.objectStore('meta').get('config');t.oncomplete=()=>{if(r)actual=Object.fromEntries(r.result.map(x=>[x.symbol,x.rows]));metadata=m.result||{adjusted:null};resolve()};t.onerror=()=>reject(t.error)})}");
+replace("(async()=>{setMode('demo');try{db=await openDB();await loadDB();storageReady=true;if(Object.keys(actual).length)setMode('actual')}catch(e){storeError='Local data storage unavailable: '+e.message;notice(storeError)}})();",
+        "(async()=>{setMode('demo');try{db=await openDB();await loadDB(false);storageReady=true;}catch(e){storeError='Local data storage unavailable: '+e.message;notice(storeError)}})();");
 replace("let storageReady=false;", """let remoteSnapshot=null,remoteCharts=Object.create(null),remotePending=new Map();
 function remoteMetrics(){
  const nums=['change','near','high','adr','turn','s20','s50','s200','vol','rvol','r1','r2','r3','pivot','gap','ret21','ret63','raw','rawPast'];
