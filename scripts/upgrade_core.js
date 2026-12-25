@@ -407,7 +407,9 @@
   let _liveFundLoaded = false;
   let _liveLoading = false;
   let _mergedMcCache = null;
-  let _mergedBaseRef = null;
+  let _mergedBaseKey = null;
+  let _ownDeltaCache = null;
+  let _ownDeltaSrc = null;
 
   function ensureLiveOverlays() {
     if (typeof fetch !== 'function' || _liveLoading || (_liveEventsLoaded && _liveFundLoaded)) return;
@@ -426,6 +428,8 @@
       _liveFundLoaded ? Promise.resolve(false) : loadOne('./data/live-fundamentals.json', d => !!d && typeof d === 'object' && (!!d.q || !!d.h), d => {
         _liveFund = d;
         _mergedMcCache = null;
+        _mergedBaseKey = null;
+        _ownDeltaCache = null;
       }),
     ]).then(flags => {
       if (flags[0]) _liveEventsLoaded = true;
@@ -468,24 +472,39 @@
     return _mcdCache;
   }
 
+  let _fiiRawLen = -1;
+  let _fiiParsed = null;
   function getMcSnapshot() {
     try {
       ensureLiveOverlays();
-      const raw = document.getElementById('fiiOwnershipData')?.textContent;
-      const fiiData = raw ? JSON.parse(raw) : null;
+      const raw = document.getElementById('fiiOwnershipData')?.textContent || '';
+      if (raw.length !== _fiiRawLen) {
+        _fiiRawLen = raw.length;
+        _fiiParsed = raw ? JSON.parse(raw) : null;
+        _mergedMcCache = null;
+      }
+      const fiiData = _fiiParsed;
       const liveMc = window.__bcMc?.mc || (typeof mcFull !== 'undefined' ? mcFull : null);
       const liveDt = window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
-      // Merge the embedded fallback with the live shared object. The latter
-      // can exist before hydration and still be empty; it must not mask filings.
+      const keyMatch = _mergedBaseKey &&
+        _mergedBaseKey.m === liveMc?.m &&
+        _mergedBaseKey.h === liveMc?.h &&
+        _mergedBaseKey.q === liveMc?.q &&
+        _mergedBaseKey.fii === fiiData &&
+        _mergedBaseKey.live === _liveFund &&
+        _mergedBaseKey.dt === liveDt;
+      if (_mergedMcCache && keyMatch) return _mergedMcCache;
+
       const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };
       const baseM = { ...(fiiData?.m || {}), ...(liveMc?.m || {}) };
       const baseQ = { ...(liveMc?.q || {}) };
       const baseDt = liveDt || fiiData?.date || '';
       const baseInd = Array.isArray(liveMc?.i) ? liveMc.i : [];
       if (!_liveFund) {
-        return { h: baseH, m: baseM, q: baseQ, i: baseInd, pledge: {}, date: baseDt, ownershipArchive: null, liveMeta: null };
+        _mergedBaseKey = { m: liveMc?.m, h: liveMc?.h, q: liveMc?.q, fii: fiiData, live: _liveFund, dt: liveDt };
+        _mergedMcCache = { h: baseH, m: baseM, q: baseQ, i: baseInd, pledge: {}, date: baseDt, ownershipArchive: null, liveMeta: null };
+        return _mergedMcCache;
       }
-      if (_mergedMcCache && _mergedBaseRef === baseM) return _mergedMcCache;
       const mergedQ = { ...baseQ };
       for (const [sym, lRows] of Object.entries(_liveFund.q || {})) {
         if (!Array.isArray(lRows) || !lRows.length) continue;
@@ -504,7 +523,7 @@
         for (const r of incoming) if (Array.isArray(r) && typeof r[0] === 'string' && r[0]) byQe.set(r[0], r); // Live official SHP XBRL wins on same/newer QE
         mergedH[sym] = [...byQe.values()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
       }
-      _mergedBaseRef = baseM;
+      _mergedBaseKey = { m: liveMc?.m, h: liveMc?.h, q: liveMc?.q, fii: fiiData, live: _liveFund, dt: liveDt };
       _mergedMcCache = {
         h: mergedH,
         m: baseM,
@@ -522,6 +541,7 @@
 
   function getOwnershipDeltaMap() {
     const snap = getMcSnapshot();
+    if (_ownDeltaCache && _ownDeltaSrc === snap) return _ownDeltaCache;
     const out = new Map();
     const h = snap.h || {};
     const valid = v => typeof v === 'number' && finite(v) && v >= 0 && v <= 100;
@@ -534,6 +554,8 @@
       const diiChg = valid(a[3]) && valid(b[3]) ? Math.round((a[3] - b[3]) * 100) / 100 : null;
       out.set(sym, { current: a[2], prev: b[2], change: fiiChg, diiCurrent: a[3], dii: diiChg, quarter: a[0], prevQuarter: b[0], hist: sorted });
     }
+    _ownDeltaSrc = snap;
+    _ownDeltaCache = out;
     return out;
   }
 
@@ -620,38 +642,63 @@
     },
   };
 
+  let _snapCache = null;
   function snapshot() {
     const curMode = typeof mode !== 'undefined' ? mode : 'demo';
     const list = typeof metrics !== 'undefined' && Array.isArray(metrics) ? metrics : [];
     const seriesMap = typeof data !== 'undefined' && data ? data : {};
-    const latest = list.reduce((d, x) => (x?.date && x.date > d ? x.date : d), '') || (typeof metadata !== 'undefined' ? metadata?.latest || '' : '');
-    const active = list.filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
-    const above20 = active.length ? (active.filter(x => finite(x.s20) && x.close > x.s20).length / active.length) * 100 : NaN;
-    const above50 = active.length ? (active.filter(x => finite(x.s50) && x.close > x.s50).length / active.length) * 100 : NaN;
-    const above200 = active.length ? (active.filter(x => finite(x.s200) && x.close > x.s200).length / active.length) * 100 : NaN;
-    const highs = active.filter(x => finite(x.near) && x.near >= -2).length;
-    const lows = active.filter(x => finite(x.near) && x.near <= -30).length;
-    const regime = !active.length
-      ? 'No data'
-      : above50 >= 55 && above20 >= 50
-      ? 'Broad strength'
-      : above50 < 40 && above20 < 40
-      ? 'Weak breadth'
-      : 'Mixed breadth';
-    const { sectors, universe } = computeSectorRotation(list, seriesMap, curMode === 'demo' ? fallbackDemoSector : null);
+    const firstDate = list[0]?.date || '';
+    const lastDate = list.length ? (list[list.length - 1]?.date || '') : '';
+    const taxReady = typeof window !== 'undefined' && typeof window.BCGroups?.resolveTaxonomy === 'function' ? 1 : 0;
+    const seriesCount = Object.keys(seriesMap).length;
+    const now = Date.now();
+    if (
+      !_snapCache ||
+      _snapCache.mode !== curMode ||
+      _snapCache.list !== list ||
+      _snapCache.len !== list.length ||
+      _snapCache.firstDate !== firstDate ||
+      _snapCache.lastDate !== lastDate ||
+      _snapCache.seriesMap !== seriesMap ||
+      _snapCache.seriesCount !== seriesCount ||
+      _snapCache.taxReady !== taxReady ||
+      now - _snapCache.at > 1500
+    ) {
+      const latest = list.reduce((d, x) => (x?.date && x.date > d ? x.date : d), '') || (typeof metadata !== 'undefined' ? metadata?.latest || '' : '');
+      const active = list.filter(x => x && !x.excluded && finite(x.close) && x.close > 0);
+      const above20 = active.length ? (active.filter(x => finite(x.s20) && x.close > x.s20).length / active.length) * 100 : NaN;
+      const above50 = active.length ? (active.filter(x => finite(x.s50) && x.close > x.s50).length / active.length) * 100 : NaN;
+      const above200 = active.length ? (active.filter(x => finite(x.s200) && x.close > x.s200).length / active.length) * 100 : NaN;
+      const highs = active.filter(x => finite(x.near) && x.near >= -2).length;
+      const lows = active.filter(x => finite(x.near) && x.near <= -30).length;
+      const regime = !active.length
+        ? 'No data'
+        : above50 >= 55 && above20 >= 50
+        ? 'Broad strength'
+        : above50 < 40 && above20 < 40
+        ? 'Weak breadth'
+        : 'Mixed breadth';
+      const { sectors, universe } = computeSectorRotation(list, seriesMap, curMode === 'demo' ? fallbackDemoSector : null);
+      _snapCache = {
+        mode: curMode, list, len: list.length, firstDate, lastDate, seriesMap, seriesCount, taxReady, at: now,
+        latest, active, metricsMap: new Map(list.map(x => [x.symbol, x])),
+        breadth: { above20, above50, above200, highs, lows, regime, total: active.length },
+        sectors, universe,
+      };
+    }
     return {
       mode: curMode,
       isDemo: curMode === 'demo',
-      latest,
+      latest: _snapCache.latest,
       selected: typeof selected !== 'undefined' ? selected : '',
       metrics: list,
-      active,
-      metricsMap: new Map(list.map(x => [x.symbol, x])),
+      active: _snapCache.active,
+      metricsMap: _snapCache.metricsMap,
       series: sym => seriesMap[sym] || [],
       seriesMap,
-      breadth: { above20, above50, above200, highs, lows, regime, total: active.length },
-      sectors,
-      universe,
+      breadth: _snapCache.breadth,
+      sectors: _snapCache.sectors,
+      universe: _snapCache.universe,
       watchlist: getWatchlist(),
     };
   }

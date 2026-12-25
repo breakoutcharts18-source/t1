@@ -42,9 +42,14 @@
   const periodText = value => String(value ?? '');
   const comparePeriod = (a, b) => periodText(a).localeCompare(periodText(b), undefined, { numeric: true });
 
+  let _rerenderTimer = 0;
   function rerenderIfActive(host) {
-    const target = host || document.getElementById('hubView');
-    if (target && window.BCHub?.current() === 'hub') render(target);
+    if (_rerenderTimer) return;
+    _rerenderTimer = setTimeout(() => {
+      _rerenderTimer = 0;
+      const target = host || document.getElementById('hubView');
+      if (target && window.BCHub?.current() === 'hub') render(target);
+    }, 80);
   }
 
   function loadEvents() {
