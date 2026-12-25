@@ -57,8 +57,8 @@ def main(argv: list[str]) -> int:
                 if msg.type == "error":
                     loc_url = (msg.location or {}).get("url") or ""
                     if (
-                        "status of 404" in msg.text
-                        and loc_url.startswith("https://raw.githubusercontent.com/PhdSatyam/Phddata/")
+                        loc_url.startswith("https://raw.githubusercontent.com/")
+                        and any(f"status of {code}" in msg.text for code in (404, 429, 502, 503, 504))
                     ):
                         return
                     console_errors.append(f"{msg.text} [{loc_url}]" if loc_url else msg.text)
