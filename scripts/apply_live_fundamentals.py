@@ -74,7 +74,7 @@ hydrate = r"""
 <script id="liveNseFundamentals">
 (()=>{
   const status=(msg)=>{window.__t1FundamentalsStatus=msg;};
-  let baselinePromise=null, liveFundamentalsPromise=null, liveEventsPromise=null;
+  let baselinePromise=null, liveFundamentalsPromise=null, liveEventsPromise=null, liveEventsPayload=null;
   let quarterlyPromise=null, businessStoryPromise=null, eventsReady=false, storiesReady=false;
 
   async function getLiveFundamentals(){
@@ -87,14 +87,14 @@ hydrate = r"""
     return liveFundamentalsPromise;
   }
   async function getLiveEvents(){
-    if(eventsReady)return {events:[]};
+    if(eventsReady)return liveEventsPayload;
     if(!liveEventsPromise) liveEventsPromise=(async()=>{
       const r=await fetch('./data/live-events.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
       if(!r.ok)throw Error('NSE event feed HTTP '+r.status);
       const payload=await r.json(), map={};
       for(const x of payload.events||[])if(x?.symbol)
         (map[x.symbol]??=[]).push([x.date,x.tags||[],x.summary||x.title||'',x.url||'']);
-      mcapitalData=map;eventsReady=true;
+      mcapitalData=map;eventsReady=true;liveEventsPayload=payload;
       return payload;
     })().finally(()=>{liveEventsPromise=null;});
     return liveEventsPromise;
