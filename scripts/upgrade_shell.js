@@ -136,6 +136,35 @@
     `;
     header.after(bar);
 
+    // Keep the EOD action visible on narrow screens and expose honest sync progress.
+    const syncButton = document.getElementById('syncEod');
+    const syncInfo = document.getElementById('syncInfo');
+    if (syncButton && syncInfo && !document.getElementById('bcSyncControl')) {
+      const syncControl = document.createElement('div');
+      syncControl.id = 'bcSyncControl';
+      syncControl.setAttribute('aria-label', 'End-of-day data sync');
+      syncButton.parentNode.insertBefore(syncControl, syncButton);
+      syncControl.append(syncButton, syncInfo);
+
+      const mobileDock = document.createElement('div');
+      mobileDock.id = 'bcMobileSyncDock';
+      mobileDock.innerHTML = '<button type="button" id="bcMobileSync" aria-label="Sync end-of-day market data">↻ <span>Sync</span></button><span id="bcMobileSyncStatus" role="status" aria-live="polite"></span>';
+      document.body.append(mobileDock);
+      const mobileButton = mobileDock.querySelector('#bcMobileSync');
+      const mobileStatus = mobileDock.querySelector('#bcMobileSyncStatus');
+      mobileButton.addEventListener('click', () => syncButton.click());
+      const syncMirror = () => {
+        mobileButton.disabled = syncButton.disabled;
+        mobileButton.querySelector('span').textContent = syncButton.textContent.replace(/^↻\\s*/, '').trim() || 'Sync';
+        mobileButton.setAttribute('aria-label', syncButton.title || 'Sync end-of-day market data');
+        mobileStatus.textContent = syncInfo.textContent || '';
+        mobileStatus.dataset.kind = syncInfo.dataset.kind || '';
+      };
+      new MutationObserver(syncMirror).observe(syncButton, { attributes: true, childList: true, subtree: true, characterData: true });
+      new MutationObserver(syncMirror).observe(syncInfo, { attributes: true, childList: true, subtree: true, characterData: true });
+      syncMirror();
+    }
+
     // 2b. Persistent Stock Research Context Strip (#bcCtxBar)
     const ctxBar = document.createElement('div');
     ctxBar.id = 'bcCtxBar';
