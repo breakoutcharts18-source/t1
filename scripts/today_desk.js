@@ -12,10 +12,13 @@
     if (loading) return;
     loading = true;
     try {
-      const [pRes, hRes] = await Promise.allSettled([
+      const reqs = [
         fetch('./data/daily_picks.json', { cache: 'no-store' }),
         fetch('./alpha/reports/data_health.json', { cache: 'no-store' }),
-      ]);
+      ];
+      const needGroups = !window.BCGroupsServer;
+      if (needGroups) reqs.push(fetch('./eod/groups.json', { cache: 'no-store' }));
+      const [pRes, hRes, gRes] = await Promise.allSettled(reqs);
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
         picksData = await pRes.value.json();
         loadErr = '';
@@ -24,6 +27,15 @@
       }
       if (hRes.status === 'fulfilled' && hRes.value.ok) {
         healthData = await hRes.value.json();
+      }
+      if (gRes && gRes.status === 'fulfilled' && gRes.value.ok) {
+        const j = await gRes.value.json();
+        if (j && j.schema === 1 && Array.isArray(j.sectors)) {
+          const stockBySym = new Map((j.matrix?.stocks || []).map(s => [s.symbol, { ...s, p30: j.sparks?.[s.symbol] || null }]));
+          const hyd = arr => (arr || []).map(b => ({ ...b, members: Array.isArray(b.members) ? b.members : (b.memberSyms || []).map(sym => stockBySym.get(sym)).filter(Boolean) }));
+          window.BCGroupsServer = { ...j, groups: hyd(j.groups), sectors: hyd(j.sectors), matrix: { ...j.matrix, stocks: [...stockBySym.values()] } };
+          window.dispatchEvent(new CustomEvent('bc-groups-ready', { detail: { latest: j.latest, version: j.version } }));
+        }
       }
     } finally {
       loading = false;

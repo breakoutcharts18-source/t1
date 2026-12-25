@@ -57,7 +57,7 @@
     if (hv && window.BCHub?.current() === 'hub') render(hv);
   };
   window.addEventListener('bc-live-data', refreshHubFromLiveData);
-  window.addEventListener('t1:fundamentals-updated', refreshHubFromLiveData);
+  document.addEventListener('t1:fundamentals-updated', refreshHubFromLiveData);
 
   async function ensureConcalls(host) {
     if (concallFetched) return;

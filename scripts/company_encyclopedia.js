@@ -320,7 +320,7 @@
   async function annual(sym) {
     if (!sym || isDemoSymbol(sym)) return null;
     if (cache.has(sym)) return cache.get(sym);
-    const urls = [`./data/annual/${encodeURIComponent(sym)}.json`, `https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`];
+    const urls = [`https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`];
     const attempts = await Promise.all(urls.map(async url => {
       try {
         const response = await fetch(url, {cache:'no-cache', credentials:'omit', signal:AbortSignal.timeout(10000)});
@@ -472,6 +472,7 @@
   }
 
   async function render() {
+    if (pane.hidden) return;
     const sym = currentSymbol();
     if (!sym || isDemoSymbol(sym)) {
       activeSymbol = sym;

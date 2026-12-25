@@ -102,14 +102,7 @@ hydrate = r"""
     return liveEventsPromise;
   }
   async function getQuarterlySnapshot(){
-    if(!quarterlyPromise) quarterlyPromise=(async()=>{
-      try{
-        const r=await fetch('./data/quarterly.json',{credentials:'omit',signal:AbortSignal.timeout(7000)});
-        if(!r.ok){quarterlyPromise=null;return null;}
-        return await r.json();
-      }catch{quarterlyPromise=null;return null;}
-    })();
-    return quarterlyPromise;
+    return null;
   }
   window.__t1GetLiveFundamentals=getLiveFundamentals;
   window.__t1GetLiveEvents=getLiveEvents;

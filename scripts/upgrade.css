@@ -2943,7 +2943,8 @@ html[data-theme="dark"] .bc-btn.primary:hover {
 
 /* Prevent chart expand button wrap and stats strip label clipping around 1280px. */
 @media(min-width:980px) {
-  .desk .charttools { flex-wrap: nowrap; gap: 4px; }
-  .desk .charttools button { padding: 4px 7px; }
+  .desk .charttools { flex-wrap: nowrap !important; overflow-x: auto; gap: 3px; }
+  .desk .charttools .spacer { flex: 1 1 0; min-width: 0; }
+  .desk .charttools button { padding: 0 7px; flex: 0 0 auto; white-space: nowrap; }
   #summary.sw-band small { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
