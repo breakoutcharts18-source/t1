@@ -7,22 +7,22 @@
 :root,
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0B0E14;
-  --card: #131823;
-  --card-subtle: #0F131C;
-  --border: #222938;
-  --text: #E8ECF4;
-  --muted: #8A94A8;
-  --accent: #6C8CFF;
-  --accent-soft: rgba(108, 140, 255, 0.14);
-  --up: #2EBD85;
-  --up-soft: rgba(46, 189, 133, 0.13);
-  --down: #F6465D;
-  --down-soft: rgba(246, 70, 93, 0.13);
-  --caution: #F0A23B;
-  --caution-soft: rgba(240, 162, 59, 0.14);
-  --on-accent: #0B0E14;
-  --overlay: rgba(5, 7, 11, 0.72);
+  --bg: #0F131A;
+  --card: #181F2A;
+  --card-subtle: #131822;
+  --border: #283141;
+  --text: #EEF2F6;
+  --muted: #8391A6;
+  --accent: #EEF2F6;
+  --accent-soft: rgba(238, 242, 246, 0.12);
+  --up: #38D388;
+  --up-soft: rgba(56, 211, 136, 0.14);
+  --down: #EF6461;
+  --down-soft: rgba(239, 100, 97, 0.14);
+  --caution: #F59042;
+  --caution-soft: rgba(245, 144, 66, 0.14);
+  --on-accent: #0F131A;
+  --overlay: rgba(8, 11, 17, 0.74);
 }
 
 html[data-theme="light"] {

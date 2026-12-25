@@ -1,5 +1,5 @@
 .desk #tape[open]{width:min(1030px,96vw);background:var(--pane);color:var(--fg);border-color:var(--edge)}
-.desk #tape.travel::backdrop{background:#0e151c;backdrop-filter:none}
+.desk #tape.travel::backdrop{background:#0c1017;backdrop-filter:none}
 #tape .sw-head{flex:none}
 #tape .sw-head h2{font-size:17px;letter-spacing:-.4px}
 #tape .sw-main{padding:15px 20px 21px}
@@ -14,7 +14,7 @@
 #tape h3,.liveResearch h4{font-size:13px;margin:14px 0 5px;color:var(--fg)}
 .tpBar{display:inline-block;width:38px;height:5px;border-radius:4px;background:var(--edge);overflow:hidden;vertical-align:middle}
 .tpBar i{display:block;background:var(--key);height:100%}
-.tpAlert:after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:5px;vertical-align:middle;background:#e5a348}
+.tpAlert:after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:5px;vertical-align:middle;background:#f59042}
 #tpChart svg{display:block;width:100%;max-height:52vh;background:var(--pane);margin:9px 0 13px}
 #tpChart text{font-size:11px;fill:var(--faint)}
 #tpRead,#tpNote{font-size:12px;color:var(--faint);line-height:1.7}

@@ -483,14 +483,14 @@
       const titleTxt = `${g.name} (${g.quadrant}${g.isProvisional ? ' · provisional' : ''}) · Rank #${g.rank} · RS ${BC.fmt(g.avgRs, 1)} · Ratio ${g.current.x.toFixed(1)} · Mom ${g.current.y.toFixed(1)} · ${g.numStocks} stocks`;
       return `<g class="ss-rrg-series" data-rrg-name="${BC.esc(g.name)}" style="opacity:${op};cursor:${state.rrgScope === 'groups' ? 'pointer' : 'default'}" clip-path="url(#ssRrgClip)">
         ${pathEl}${arrowsEl}${dotsEl}
-        <circle cx="${head.x.toFixed(1)}" cy="${head.y.toFixed(1)}" r="${headR.toFixed(1)}" fill="${col}" fill-opacity="${g.isProvisional ? '0.45' : '0.92'}" stroke="${isHov ? '#C9CCD1' : (dark ? '#0b0d12' : '#ffffff')}" stroke-width="${isHov ? '3' : '1.4'}">
+        <circle cx="${head.x.toFixed(1)}" cy="${head.y.toFixed(1)}" r="${headR.toFixed(1)}" fill="${col}" fill-opacity="${g.isProvisional ? '0.45' : '0.92'}" stroke="${isHov ? '#eef2f6' : (dark ? '#131822' : '#ffffff')}" stroke-width="${isHov ? '3' : '1.4'}">
           <title>${BC.esc(titleTxt)}</title>
         </circle>
       </g>`;
     }).join('');
 
     const labels = state.rrgLabels ? G.layoutRrgLabels(heads, { l: pad.l, r: pad.l + iw, t: pad.t, b: pad.t + ih }) : [];
-    const labelSVG = labels.map(lb => `<text x="${lb.lx.toFixed(1)}" y="${lb.ly.toFixed(1)}" text-anchor="${lb.anchor}" font-size="10" font-weight="600" fill="${dark ? '#e7e9ee' : '#111827'}" style="pointer-events:none;paint-order:stroke;stroke:${dark ? '#0b0d12' : '#ffffff'};stroke-width:3px">${BC.esc(lb.text)}</text>`).join('');
+    const labelSVG = labels.map(lb => `<text x="${lb.lx.toFixed(1)}" y="${lb.ly.toFixed(1)}" text-anchor="${lb.anchor}" font-size="10" font-weight="600" fill="${dark ? '#eef2f6' : '#111827'}" style="pointer-events:none;paint-order:stroke;stroke:${dark ? '#131822' : '#ffffff'};stroke-width:3px">${BC.esc(lb.text)}</text>`).join('');
 
     const qCounts = { Improving: 0, Leading: 0, Weakening: 0, Lagging: 0 };
     for (const r of raw) if (qCounts[r.quadrant] !== undefined) qCounts[r.quadrant]++;
@@ -794,7 +794,7 @@
           const y = cy + Math.sin(ang) * ring;
           const mvVal = BC.finite(m[mapRange]) ? m[mapRange] : 0;
           const r = 13 + Math.min(13, Math.abs(mvVal) * 1.4);
-          const col = mvVal >= 0 ? (dark ? '#2ebd85' : '#0c7d56') : (dark ? '#f6465d' : '#c92a37');
+          const col = mvVal >= 0 ? (dark ? '#38d388' : '#0c7d56') : (dark ? '#ef6461' : '#c92a37');
           const abv50 = BC.finite(m.s50) && m.close > m.s50;
           return `<g data-mapstock="${BC.esc(m.symbol)}" style="cursor:pointer">
             <line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--bc-line-strong)" stroke-width="1"/>
@@ -846,7 +846,7 @@
     const runY = yOf(baseMove + 1);
     const colW = iw / groupsDef.length;
     const maxN = Math.max(1, ...items.map(x => x.numStocks));
-    const halo = dark ? '#090b10' : '#ffffff';
+    const halo = dark ? '#131822' : '#ffffff';
 
     const nodes = items.map((s, idx) => {
       const gi = Math.max(0, groupsDef.indexOf(s.macroGroup));
@@ -887,7 +887,7 @@
     const bubblesSVG = nodes.map(n => {
       const { s, x, y, r } = n;
       const beat = s.vsBase >= 0;
-      const col = beat ? (dark ? '#2ebd85' : '#0c7d56') : (dark ? '#f6465d' : '#c92a37');
+      const col = beat ? (dark ? '#38d388' : '#0c7d56') : (dark ? '#ef6461' : '#c92a37');
       const maxChars = Math.max(4, Math.floor((r * 1.75) / 5.4));
       const lbl = s.name.length > maxChars ? s.name.slice(0, maxChars - 1) + '…' : s.name;
       return `<g data-mapsec="${BC.esc(s.name)}" style="cursor:pointer">
@@ -1016,8 +1016,8 @@
         const uw = (r.upCount / maxTot) * 410;
         const dw = (r.downCount / maxTot) * 410;
         return `<text x="176" y="${y + 13}" text-anchor="end" font-size="11" fill="var(--bc-ink)">${BC.esc(r.group.length > 24 ? r.group.slice(0, 23) + '…' : r.group)}</text>
-          <rect x="184" y="${y + 2}" width="${uw.toFixed(1)}" height="16" fill="${dark ? '#2ebd85' : '#0c7d56'}" rx="2"/>
-          <rect x="${(184 + uw).toFixed(1)}" y="${y + 2}" width="${dw.toFixed(1)}" height="16" fill="${dark ? '#f6465d' : '#c92a37'}" rx="2"/>
+          <rect x="184" y="${y + 2}" width="${uw.toFixed(1)}" height="16" fill="${dark ? '#38d388' : '#0c7d56'}" rx="2"/>
+          <rect x="${(184 + uw).toFixed(1)}" y="${y + 2}" width="${dw.toFixed(1)}" height="16" fill="${dark ? '#ef6461' : '#c92a37'}" rx="2"/>
           <text x="${(190 + uw + dw).toFixed(1)}" y="${y + 13}" font-size="10.5" fill="var(--bc-muted)">+${r.upCount} / −${r.downCount}</text>`;
       }).join('')}
     </svg>`;

@@ -142,7 +142,7 @@
         for (const z of (a.activeFvg || []).slice(0, 3)) {
           const xi = Math.max(0, slice.length - 45);
           const yt = Math.min(yOf(z.high), yOf(z.low)), h = Math.max(2, Math.abs(yOf(z.low) - yOf(z.high)));
-          smcBoxes += `<rect x="${xOf(xi).toFixed(1)}" y="${yt.toFixed(1)}" width="${(pl + iw - xOf(xi)).toFixed(1)}" height="${h.toFixed(1)}" fill="${z.side === 'Bullish' ? 'rgba(16,185,129,0.12)' : 'rgba(244,63,94,0.12)'}" stroke="${z.side === 'Bullish' ? '#10b981' : '#f43f5e'}" stroke-opacity="0.4" stroke-dasharray="2,2"/>`;
+          smcBoxes += `<rect x="${xOf(xi).toFixed(1)}" y="${yt.toFixed(1)}" width="${(pl + iw - xOf(xi)).toFixed(1)}" height="${h.toFixed(1)}" fill="${z.side === 'Bullish' ? 'rgba(56,211,136,0.12)' : 'rgba(239,100,97,0.12)'}" stroke="${z.side === 'Bullish' ? '#38d388' : '#ef6461'}" stroke-opacity="0.45" stroke-dasharray="2,2"/>`;
         }
         for (const ob of (a.allBlocks || []).slice(-2)) {
           const xi = Math.max(0, dateIdx.get(ob.date) ?? 0);
