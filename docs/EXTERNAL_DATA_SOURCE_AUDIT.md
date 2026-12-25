@@ -13,6 +13,7 @@ This register distinguishes reusable code from permission to redistribute the un
 | [Nirav846/myra](https://github.com/Nirav846/myra) | Smart-money-concept calculation ideas | MIT code | Adapted SMC features in T1; no third-party dataset copied. |
 | [aditya-jha/nse-historical-membership](https://github.com/aditya-jha/nse-historical-membership) | Historical index membership | CC0-1.0 data (coverage gaps remain) | Existing PIT membership pipeline; gaps are not silently filled. |
 | [prathmeshgupta/nifty-pit-universe](https://github.com/prathmeshgupta/nifty-pit-universe) and [nse-security-master](https://github.com/prathmeshgupta/nse-security-master) | Monthly Nifty 500 PIT reconstruction and NSE symbol/ISIN identity data | MIT declared by providers | Existing PIT universe and identity pipeline; reconstruction and coverage limits remain disclosed. |
+| [marketcalls/india-index-pit-universe](https://github.com/marketcalls/india-index-pit-universe) | ISIN-linked symbol trading spans for stocks represented in 41 tracked Indian indices; pinned revision contains 1,341 ISIN-linked spans across 1,208 ISINs (2014-08-01–2026-11-27). | MIT declared for dataset and code. | Imported as a separate PIT identity source. Only rows with explicit ISIN and observed inclusive trading dates are used; 188 unkeyed alias rows are excluded from identity resolution. It is not a complete all-NSE archive and does not fill dates outside a verified span. |
 
 ## Existing pipeline inputs with unresolved data-use terms
 
