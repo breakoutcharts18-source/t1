@@ -76,6 +76,7 @@ jobs:
           python3 alpha/test_smc.py
       - name: Test sync progress and GitHub-only EOD pricing
         run: |
+          node --check sw.js
           node --check scripts/eod_client.js
           node --check scripts/fii_flows.js
           node --check ui/views/market.js
