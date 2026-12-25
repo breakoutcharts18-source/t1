@@ -9,7 +9,7 @@ const end = source.indexOf('\nconst stored=', start);
 assert.ok(start >= 0 && end > start, 'EOD manifest validator anchors changed');
 
 const context = {
-  eodDateError: date => /^\\d{4}-\\d{2}-\\d{2}$/.test(date) ? '' : 'invalid date',
+  eodDateError: date => /^\d{4}-\d{2}-\d{2}$/.test(date) ? '' : 'invalid date',
 };
 vm.runInNewContext(source.slice(start, end) + '\nglobalThis.validate=validate;', context);
 
