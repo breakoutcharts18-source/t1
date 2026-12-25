@@ -12,6 +12,15 @@ print(f"Production HTML size: {size:,} bytes ({size / 1024:.1f} KiB)")
 if size > 3_000_000:
     raise SystemExit(f"Production HTML exceeds 3 MB budget: {size:,} bytes")
 
+# The build intentionally ships the application shell as a versioned external
+# asset. Audit the browser-visible bundle, not only the HTML document itself.
+assets = []
+for name in ("upgrade_shell.js", "eod_client.js"):
+    asset = page.parent / "scripts" / name
+    if asset.is_file():
+        assets.append(asset.read_text(encoding="utf-8"))
+production_bundle = html + "\\n" + "\\n".join(assets)
+
 required = (
     "button.id='syncEod'",
     "level.id='syncLevel'",
@@ -25,10 +34,9 @@ required = (
     "setTimeout(start,0)",
     "attemptKey='breakouts-server-radar-next-auto-v1'",
     "Date.now()>=nextAutoAt",
-
     "Chart histories load individually when opened",
 )
-missing = [marker for marker in required if marker not in html]
+missing = [marker for marker in required if marker not in production_bundle]
 if missing:
     raise SystemExit("Production sync integration missing: " + ", ".join(missing))
 
