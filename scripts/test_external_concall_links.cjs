@@ -20,4 +20,6 @@ assert.ok(sourceAudit.includes('DalalOS') && sourceAudit.includes('Do not put a 
 assert.ok(sourceAudit.includes('Official NSE MCP') && sourceAudit.includes('Do not wire this feed into the public T1 product without written permission'), 'NSE MCP commercial-use boundary must be documented');
 assert.ok(sourceAudit.includes('MR20 is excluded'), 'Explicit MR20 exclusion must remain documented');
 assert.ok(sourceAudit.includes('dataset licence'), 'Code licences must not be confused with data redistribution rights');
+assert.ok(sourceAudit.includes('personal/non-commercial/educational research licence only'), 'Non-commercial benchmark dataset restriction must be documented');
+assert.ok(sourceAudit.includes('does not consume or publish its price dataset'), 'Non-commercial benchmark dataset must not be treated as a T1 feed');
 console.log('External data source provenance, reuse boundaries, credential safety, and archive links verified.');
