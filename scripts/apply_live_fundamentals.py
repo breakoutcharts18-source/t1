@@ -68,92 +68,145 @@ s = re.sub(r"fetch\('./data/quarterly\.json'.*?\.catch\(\(\)=>\{\}\);", "", s, c
 s = re.sub(r"fetch\('./data/business-story\.json'.*?\.catch\(\(\)=>\{\}\);", "", s, count=1, flags=re.S)
 
 # Hydrate all company-level fundamentals and events after the page's own data structures exist.
+# Keep the large company feeds out of the startup waterfall. The dossier, story tab,
+# and legacy filters request only the data they actually need.
 hydrate = r"""
 <script id="liveNseFundamentals">
-(async()=>{
+(()=>{
   const status=(msg)=>{window.__t1FundamentalsStatus=msg;};
-  try{
-    const [fr,er,br]=await Promise.all([
-      fetch('./data/live-fundamentals.json',{cache:'no-store'}).catch(()=>null),
-      fetch('./data/live-events.json',{cache:'no-store'}).catch(()=>null),
-      fetch('./data/company-metrics-baseline.json',{cache:'no-store'}).catch(()=>null)
-    ]);
-    // Publish the independent metrics fallback before validating the NSE feed.
-    // A missing/temporarily unavailable NSE feed must never blank otherwise
-    // valid company market-cap and valuation cards.
-    const baseline=br?.ok?await br.json():{};
-    const baseMc={
-      q:baseline.q||{},h:baseline.h||{},m:baseline.m||{},
-      p:baseline.p||{},s:baseline.s||{},i:Array.isArray(baseline.i)?baseline.i:[]
-    };
-    if(Object.keys(baseMc.m).length){
-      mcFull=baseMc;
-      mcDate=baseline.asOf||'';
-      window.__bcMc={mc:baseMc,date:mcDate,fundamentalsDate:'',baselineSource:baseline.source||'Third-party fallback'};
-      document.dispatchEvent(new CustomEvent('t1:fundamentals-updated',{detail:{ok:true,source:'Third-party baseline',companies:Object.keys(baseMc.m).length}}));
-    }
-    if(!fr?.ok)throw Error('NSE XBRL fundamentals feed unavailable; third-party market-metrics fallback remains active');
-    const d=await fr.json();
-    if(!d||(!Object.keys(d.q||{}).length&&!Object.keys(d.h||{}).length))throw Error('NSE XBRL feed has no validated quarterly results or ownership filings; third-party market-metrics fallback remains active');
-    const h=d.h||{}, meta=d.meta||{}, q=d.q||{}, m={...(baseline.m||{})}, qOut={};
-    // Include ownership-only symbols as well as financial-result symbols. The
-    // previous meta-only loop silently omitted ownership coverage for issuers
-    // that had a valid SHP filing but no accepted quarterly-results record.
-    const symbols=new Set([...Object.keys(meta),...Object.keys(h)]);
-    for(const sym of symbols){
-      const v=meta[sym]||{};
-      const rows=(q[sym]||[]).filter(x=>Array.isArray(x)&&x.length>=6);
-      if(rows.length){
-        qOut[sym]=rows;
-        qRecords.set(sym,{mc:false,basis:v.basis||'As filed',filed:v.filed||'',note:'Automatically refreshed NSE XBRL filing. '+(v.url||''),rows:rows.map(x=>({end:x[0],revenue:x[1],pat:x[2],eps:x[3],operatingProfit:x[4],operatingMargin:x[5],source:v.url||''}))});
-      }
-      const price=window.BC?.snapshot?.()?.metricsMap?.get?.(sym)?.close;
-      const shares=Number(v.shares), eps=Number(v.ttm_eps);
-      const marketCap=Number.isFinite(price)&&price>0&&Number.isFinite(shares)&&shares>0?price*shares/1e7:null;
-      const pe=Number.isFinite(price)&&price>0&&Number.isFinite(eps)&&eps>0?price/eps:null;
-      const holding=(h[sym]||[]).slice().sort((a,b)=>String(b[0]).localeCompare(String(a[0])))[0];
-      const row=Array.isArray(m[sym])?[...m[sym]]:[v.name||sym,null,null,null,null,null,null,null,null,null];
-      if(v.name)row[0]=v.name;
-      if(Number.isFinite(marketCap))row[1]=marketCap;
-      if(Number.isFinite(pe))row[2]=pe;
-      if(holding&&row[8]==null)row[8]=holding[1]??null;
-      m[sym]=row;
-    }
-    const qMerged={...(baseline.q||{})};
-    for(const [sym,liveRows] of Object.entries(qOut)){
-      const byPeriod=new Map((qMerged[sym]||[]).filter(r=>Array.isArray(r)&&r[0]).map(r=>[String(r[0]),r]));
-      for(const row of liveRows)if(Array.isArray(row)&&row[0])byPeriod.set(String(row[0]),row);
-      qMerged[sym]=[...byPeriod.values()].sort((a,b)=>String(b[0]).localeCompare(String(a[0]))).slice(0,20);
-    }
-    mcFull={
-      q:qMerged,
-      h:{...(baseline.h||{}),...h},
-      m,
-      p:baseline.p||{},
-      s:baseline.s||{},
-      i:baseline.i||[]
-    };
-    mcDate=baseline.asOf||'';
-    const fundamentalsDate=d.holdings_qe||d.latest_filed||d.results_qe||'';
-    // Market-metrics date and official XBRL filing date are separate fields.
-    window.__bcMc={mc:mcFull,date:mcDate,fundamentalsDate,baselineSource:baseline.source||'Third-party fallback'};
-    window.__bcFundamentalsDate=fundamentalsDate;
-    if(er?.ok){
-      const ev=await er.json(), map={};
-      for(const x of ev.events||[])if(x?.symbol){
-        (map[x.symbol]??=[]).push([x.date,x.tags||[],x.summary||x.title||'',x.url||'']);
-      }
-      mcapitalData=map;
-    }
-    status({ok:true,source:d.source||'NSE XBRL',asOf:mcDate,companies:Object.keys(qOut).length,holdings:Object.keys(h).length});
-    document.dispatchEvent(new CustomEvent('t1:fundamentals-updated',{detail:window.__t1FundamentalsStatus}));
-  }catch(e){
-    status({ok:false,error:String(e),metricsFallbackActive:!!Object.keys(window.__bcMc?.mc?.m||{}).length});
-    console.warn('T1 NSE XBRL refresh:',e);
-    // Refresh the company view even when only the independent fallback loaded.
-    if(Object.keys(window.__bcMc?.mc?.m||{}).length)
-      document.dispatchEvent(new CustomEvent('t1:fundamentals-updated',{detail:window.__t1FundamentalsStatus}));
+  let baselinePromise=null, liveFundamentalsPromise=null, liveEventsPromise=null, liveEventsPayload=null;
+  let quarterlyPromise=null, businessStoryPromise=null, eventsReady=false, storiesReady=false;
+  let legacyMetricsReady=false, liveFundamentalsLoaded=false;
+
+  async function getLiveFundamentals(){
+    if(!liveFundamentalsPromise) liveFundamentalsPromise=(async()=>{
+      try{
+        const r=await fetch('./data/live-fundamentals.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
+        if(!r.ok){liveFundamentalsPromise=null;return null;}
+        return await r.json();
+      }catch{liveFundamentalsPromise=null;return null;}
+    })();
+    return liveFundamentalsPromise;
   }
+  async function getLiveEvents(){
+    if(eventsReady)return liveEventsPayload;
+    if(!liveEventsPromise) liveEventsPromise=(async()=>{
+      const r=await fetch('./data/live-events.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
+      if(!r.ok)throw Error('NSE event feed HTTP '+r.status);
+      const payload=await r.json(), map={};
+      for(const x of payload.events||[])if(x?.symbol)
+        (map[x.symbol]??=[]).push([x.date,x.tags||[],x.summary||x.title||'',x.url||'']);
+      mcapitalData=map;eventsReady=true;liveEventsPayload=payload;
+      return payload;
+    })().finally(()=>{liveEventsPromise=null;});
+    return liveEventsPromise;
+  }
+  async function getQuarterlySnapshot(){
+    if(!quarterlyPromise) quarterlyPromise=(async()=>{
+      try{
+        const r=await fetch('./data/quarterly.json',{credentials:'omit',signal:AbortSignal.timeout(7000)});
+        if(!r.ok){quarterlyPromise=null;return null;}
+        return await r.json();
+      }catch{quarterlyPromise=null;return null;}
+    })();
+    return quarterlyPromise;
+  }
+  window.__t1GetLiveFundamentals=getLiveFundamentals;
+  window.__t1GetLiveEvents=getLiveEvents;
+
+  async function loadLegacyMetrics(){
+    if(legacyMetricsReady&&liveFundamentalsLoaded)return mcFull;
+    if(!baselinePromise) baselinePromise=(async()=>{
+      const [br,d,quarterly]=await Promise.all([
+        fetch('./data/company-metrics-baseline.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)}).catch(()=>null),
+        getLiveFundamentals(),
+        getQuarterlySnapshot()
+      ]);
+      const baseline=br?.ok?await br.json():{};
+      const baseMc={
+        q:baseline.q||{},h:baseline.h||{},m:baseline.m||{},
+        p:baseline.p||{},s:baseline.s||{},i:Array.isArray(baseline.i)?baseline.i:[]
+      };
+      const h=d?.h&&typeof d.h==='object'&&!Array.isArray(d.h)?d.h:{},meta=d?.meta&&typeof d.meta==='object'&&!Array.isArray(d.meta)?d.meta:{},q=d?.q&&typeof d.q==='object'&&!Array.isArray(d.q)?d.q:{},m={...(baseMc.m||{})},qOut={};
+      if(quarterly){try{qIngest(quarterly);lastKey='';refreshProvider();}catch(error){console.warn('Quarterly snapshot:',error);}}
+      const symbols=new Set([...Object.keys(meta),...Object.keys(h)]);
+      for(const sym of symbols){
+        const v=meta[sym]||{};
+        const rows=(Array.isArray(q[sym])?q[sym]:[]).filter(x=>Array.isArray(x)&&x.length>=6);
+        if(rows.length){
+          qOut[sym]=rows;
+          qRecords.set(sym,{mc:false,basis:v.basis||'As filed',filed:v.filed||'',note:'Automatically refreshed NSE XBRL filing. '+(v.url||''),rows:rows.map(x=>({end:x[0],revenue:x[1],pat:x[2],eps:x[3],operatingProfit:x[4],operatingMargin:x[5],source:v.url||''}))});
+        }
+        const price=window.BC?.snapshot?.()?.metricsMap?.get?.(sym)?.close;
+        const shares=Number(v.shares),eps=Number(v.ttm_eps);
+        const marketCap=Number.isFinite(price)&&price>0&&Number.isFinite(shares)&&shares>0?price*shares/1e7:null;
+        const pe=Number.isFinite(price)&&price>0&&Number.isFinite(eps)&&eps>0?price/eps:null;
+        const holding=(Array.isArray(h[sym])?h[sym]:[]).slice().sort((a,b)=>String(b[0]).localeCompare(String(a[0])))[0];
+        const row=Array.isArray(m[sym])?[...m[sym]]:[v.name||sym,null,null,null,null,null,null,null,null,null];
+        if(v.name)row[0]=v.name;
+        if(Number.isFinite(marketCap))row[1]=marketCap;
+        if(Number.isFinite(pe))row[2]=pe;
+        if(holding&&row[8]==null)row[8]=holding[1]??null;
+        m[sym]=row;
+      }
+      const qMerged={...(baseMc.q||{})};
+      for(const [sym,liveRows] of Object.entries(qOut)){
+        const byPeriod=new Map((Array.isArray(qMerged[sym])?qMerged[sym]:[]).filter(r=>Array.isArray(r)&&r[0]).map(r=>[String(r[0]),r]));
+        for(const row of liveRows)if(Array.isArray(row)&&row[0])byPeriod.set(String(row[0]),row);
+        qMerged[sym]=[...byPeriod.values()].sort((a,b)=>String(b[0]).localeCompare(String(a[0]))).slice(0,20);
+      }
+      mcFull={q:qMerged,h:{...(baseMc.h||{}),...h},m,p:baseMc.p||{},s:baseMc.s||{},i:baseMc.i||[]};
+      mcDate=baseline.asOf||'';
+      const fundamentalsDate=d?.holdings_qe||d?.latest_filed||d?.results_qe||'';
+      window.__bcMc={mc:mcFull,date:mcDate,fundamentalsDate,baselineSource:baseline.source||'Third-party fallback'};
+      window.__bcFundamentalsDate=fundamentalsDate;
+      const companies=Object.keys(mcFull.m).length;
+      if(!companies&&!Object.keys(qMerged).length&&!Object.keys(h).length)
+        throw Error('No validated company metrics are available');
+      legacyMetricsReady=true;liveFundamentalsLoaded=!!d;
+      status({ok:true,baselineOnly:!d,source:d?.source||baseline.source||'Third-party baseline',asOf:mcDate,companies,holdings:Object.keys(h).length});
+      document.dispatchEvent(new CustomEvent('t1:fundamentals-updated',{detail:window.__t1FundamentalsStatus}));
+      if(mode==='actual')scan();
+      return mcFull;
+    })().finally(()=>{baselinePromise=null;});
+    return baselinePromise;
+  }
+  window.__t1LoadCompanyMetricsBaseline=loadLegacyMetrics;
+  mcFilterBox.addEventListener('toggle',()=>{
+    if(mcFilterBox.open)loadLegacyMetrics().catch(error=>{
+      $('qCoverage').textContent='Company fundamentals unavailable: '+(error.message||'source error');
+    });
+  });
+  $('fundamentalFilter').addEventListener('change',()=>{
+    if($('fundamentalFilter').value!=='all')loadLegacyMetrics().catch(error=>{
+      $('qCoverage').textContent='Quarterly fundamentals unavailable: '+(error.message||'source error');
+    });
+  });
+  const priorIndustryClick=industryBtn.onclick;
+  industryBtn.onclick=async event=>{
+    try{await loadLegacyMetrics();priorIndustryClick.call(industryBtn,event);}
+    catch(error){$('qCoverage').textContent='Industry fundamentals unavailable: '+(error.message||'source error');}
+  };
+
+  async function loadBusinessStory(){
+    if(storiesReady)return storyRecords;
+    if(!businessStoryPromise)businessStoryPromise=(async()=>{
+      const r=await fetch('./data/business-story.json',{credentials:'omit',signal:AbortSignal.timeout(7000)});
+      if(!r.ok)throw Error('Business-story feed HTTP '+r.status);
+      const payload=await r.json();ingestStories(payload);storiesReady=true;return storyRecords;
+    })().finally(()=>{businessStoryPromise=null;});
+    return businessStoryPromise;
+  }
+  const renderStoryNow=renderBusinessStory;
+  renderBusinessStory=function(sym){
+    const result=renderStoryNow(sym);
+    if(!storiesReady||!eventsReady){
+      Promise.allSettled([loadBusinessStory(),getLiveEvents()]).then(()=>{
+        if(tab==='story'&&selected===sym)renderStoryNow(sym);
+      }).catch(error=>console.warn('Company story enrichment:',error));
+    }
+    return result;
+  };
 })();
 </script>
 """

@@ -182,6 +182,7 @@
     if (!liveEventsPromise) {
       liveEventsPromise = (async () => {
         try {
+          if (typeof window.__t1GetLiveEvents === 'function') return await window.__t1GetLiveEvents();
           const response = await fetch('./data/live-events.json', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(12000)});
           return response.ok ? await response.json() : null;
         } catch { return null; }
@@ -235,6 +236,7 @@
     if (!liveFundamentalsPromise) {
       liveFundamentalsPromise = (async () => {
         try {
+          if (typeof window.__t1GetLiveFundamentals === 'function') return await window.__t1GetLiveFundamentals();
           const response = await fetch('./data/live-fundamentals.json', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(12000)});
           return response.ok ? await response.json() : null;
         } catch { return null; }
