@@ -75,6 +75,7 @@ jobs:
       - name: Test sync progress and GitHub-only EOD pricing
         run: |
           node --check scripts/eod_client.js
+          node --check scripts/fii_flows.js
           node --check ui/views/market.js
           node --check ui/views/charts.js
           node --check ui/core/data_adapter.js
