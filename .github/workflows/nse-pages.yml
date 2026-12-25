@@ -258,7 +258,6 @@ jobs:
           PY
           mkdir -p _site/scripts
           cp scripts/company_encyclopedia.js _site/scripts/company_encyclopedia.js
-          sed -i 's#</body>#<script src="./scripts/company_encyclopedia.js" defer></script></body>#' _site/v1.html
           # Publish one terminal only. The upgraded legacy shell below is the
           # consolidated application; V2 source modules remain in Git for
           # controlled feature migration, but no second app is exposed in Pages.
