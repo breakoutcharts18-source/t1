@@ -12,7 +12,7 @@ self.addEventListener('install', event => {
       const shell = await cache.match(new URL('index.html', self.registration.scope).href);
       if (shell) {
         const html = await shell.clone().text();
-        const modules = [...html.matchAll(/<script\\b[^>]*\\bsrc=["']([^"']+\\?v=[^"']+)["']/g)].map(match => match[1]);
+        const modules = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+\?v=[^"']+)["']/g)].map(match => match[1]);
         const version = (html.match(/__bcBuildVersion=["']([a-f0-9]{12})["']/) || [])[1];
         if (version) modules.push('./scripts/company_encyclopedia.js?v=' + version);
         await Promise.allSettled([...new Set(modules)].map(url => cache.add(url)));
