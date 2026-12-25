@@ -10,6 +10,11 @@
   const ANNUAL_ROOT = 'https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/';
   const annualCache = new Map();
   const simState = new Map(); // symbol -> { growth, pe, spread, years }
+  const SUMMARY_CACHE_MAX = 25;
+  const summaryCache = new Map();
+  const summaryInflight = new Map();
+  const summaryCollapsed = new Set();
+  const summaryAutoFailed = new Set();
   let flowMode = 'pnl'; // 'pnl' | 'peers'
   let capMode = 'cfo'; // 'cfo' | 'rev'
 
@@ -592,7 +597,7 @@
         kind: 'Concall',
         cls: 'info',
         title: `${c.period || 'Earnings call'}${c.note_model ? ' · ' + c.note_model : ''}`,
-        body: rawUrl ? 'Published AI summary ready to read inline.' : 'Official BSE transcript PDF indexed.',
+        body: rawUrl ? 'External published AI summary · not independently verified.' : 'Official BSE transcript PDF indexed.',
         pdf: safeFilingUrl(c.pdf),
         rawUrl,
         srcUrl,
@@ -618,6 +623,11 @@
       });
     }
     feed.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const latestSumIdx = feed.findIndex(f => !!f.rawUrl);
+    if (latestSumIdx > 0) {
+      const [latestCall] = feed.splice(latestSumIdx, 1);
+      feed.unshift(latestCall);
+    }
 
     const qRecent = [...qRows].slice(-6).reverse();
     const qTableHtml = qRecent.length ? `<div class="bc-table-wrap"><table class="bc-table">
@@ -758,7 +768,13 @@
             <span class="apx-meta-inline">${feed.length} recent items</span>
           </div>
           <div class="apx-feed">
-            ${feed.length ? feed.slice(0, 8).map(f => `<div class="apx-feed-item">
+            ${(() => {
+              if (!feed.length) return '<div class="bc-empty">No recent filings, concalls or bulk deals matched for this symbol.</div>';
+              let autoMarked = false;
+              return feed.slice(0, 8).map(f => {
+                const isAuto = !!(f.rawUrl && !autoMarked);
+                if (isAuto) autoMarked = true;
+                return `<div class="apx-feed-item">
               <div class="apx-feed-top">
                 <span class="apx-feed-date">${esc(f.date || '—')}</span>
                 <span class="bc-pill ${f.cls}">${esc(f.kind)}</span>
@@ -766,11 +782,13 @@
               </div>
               <div class="apx-feed-body">${esc(f.body)}</div>
               <div class="apx-feed-actions">
-                ${f.rawUrl ? `<button type="button" class="apx-mini-btn" data-apx-read="${esc(f.rawUrl)}">Read summary</button>` : ''}
+                ${f.rawUrl ? `<button type="button" class="apx-mini-btn" data-apx-read="${esc(f.rawUrl)}"${isAuto ? ' data-apx-auto="1"' : ''}>Read summary</button>` : ''}
                 ${f.srcUrl ? `<a href="${esc(f.srcUrl)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : ''}
                 ${f.pdf ? `<a href="${esc(f.pdf)}" target="_blank" rel="noopener noreferrer">PDF ↗</a>` : ''}
               </div>
-            </div>`).join('') : '<div class="bc-empty">No recent filings, concalls or bulk deals matched for this symbol.</div>'}
+            </div>`;
+              }).join('');
+            })()}
           </div>
         </section>
       </div>
@@ -856,38 +874,78 @@
       const small = root.querySelector('#apxMosCard small'); if (small) small.textContent = `Scenario Median (${sc.years}Y)`;
     }));
 
-    // Inline safe plain-text concall reader
-    root.querySelectorAll('[data-apx-read]').forEach(btn => btn.addEventListener('click', async () => {
+    // Inline safe plain-text concall reader with cache & auto-load for latest call
+    const fetchApexSummary = raw => {
+      if (summaryCache.has(raw)) return Promise.resolve(summaryCache.get(raw));
+      if (summaryInflight.has(raw)) return summaryInflight.get(raw);
+      const p = fetch(raw, { credentials: 'omit', cache: 'no-cache', signal: AbortSignal.timeout(12000) })
+        .then(async res => {
+          if (!res.ok) throw Error('HTTP ' + res.status);
+          const text = await res.text();
+          if (!text.trim() || text.length > 250000) throw Error('Invalid summary');
+          if (summaryCache.size >= SUMMARY_CACHE_MAX) {
+            const oldestKey = summaryCache.keys().next().value;
+            if (oldestKey !== undefined) summaryCache.delete(oldestKey);
+          }
+          summaryCache.set(raw, text);
+          return text;
+        })
+        .finally(() => { summaryInflight.delete(raw); });
+      summaryInflight.set(raw, p);
+      return p;
+    };
+    const loadApexSummary = async (btn, manual = true) => {
       const raw = safeRawSummaryUrl(btn.dataset.apxRead || '');
       const item = btn.closest('.apx-feed-item');
       if (!raw || !item) return;
       const existing = item.querySelector('.apx-summary-pre');
       if (existing && existing.dataset.failed !== '1') {
+        if (!manual) return;
         existing.hidden = !existing.hidden;
+        if (existing.hidden) summaryCollapsed.add(raw);
+        else summaryCollapsed.delete(raw);
         btn.textContent = existing.hidden ? 'Read summary' : 'Hide summary';
         return;
       }
       if (existing) existing.remove();
+      if (manual) {
+        summaryCollapsed.delete(raw);
+        summaryAutoFailed.delete(raw);
+      }
       const pre = document.createElement('pre');
       pre.className = 'apx-summary-pre';
-      pre.textContent = 'Loading published summary…';
       item.append(pre);
+      if (summaryCache.has(raw)) {
+        pre.textContent = summaryCache.get(raw);
+        btn.textContent = 'Hide summary';
+        return;
+      }
+      pre.textContent = 'Loading published summary…';
       btn.disabled = true; btn.textContent = 'Loading…';
       try {
-        const res = await fetch(raw, { credentials: 'omit', cache: 'no-cache', signal: AbortSignal.timeout(12000) });
-        if (!res.ok) throw Error('HTTP ' + res.status);
-        const text = await res.text();
-        if (!text.trim() || text.length > 250000) throw Error('Invalid summary');
+        const text = await fetchApexSummary(raw);
+        if (!btn.isConnected || !pre.isConnected) return;
         pre.textContent = text;
         btn.textContent = 'Hide summary';
       } catch {
+        summaryAutoFailed.add(raw);
+        if (!btn.isConnected || !pre.isConnected) return;
         pre.textContent = 'Could not load published summary right now. Use Source ↗ or PDF ↗.';
         pre.dataset.failed = '1';
         btn.textContent = 'Retry';
       } finally {
-        btn.disabled = false;
+        if (btn.isConnected) btn.disabled = false;
       }
-    }));
+    };
+    root.querySelectorAll('[data-apx-read]').forEach(btn => {
+      btn.addEventListener('click', () => { loadApexSummary(btn, true); });
+    });
+    root.querySelectorAll('[data-apx-read][data-apx-auto="1"]').forEach(btn => {
+      const raw = safeRawSummaryUrl(btn.dataset.apxRead || '');
+      if (raw && !summaryCollapsed.has(raw) && !summaryAutoFailed.has(raw)) {
+        loadApexSummary(btn, false);
+      }
+    });
   }
 
   const api = {

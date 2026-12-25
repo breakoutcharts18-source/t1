@@ -184,7 +184,7 @@ const callReview=(()=>{
         }
         if(noteData?.text){
           const full=e('details',undefined,'callFullWrap');
-          if(!primary&&!rows.length)full.open=true;
+          if(!primary)full.open=true;
           full.append(e('summary','Read full published summary'+(item.note_model?' · '+item.note_model:'')));
           const meta=e('p','External published summary · prasoonvj-del/concalls · licence unverified · verify figures against the official transcript. ','reportSource');
           refLink(meta,'Source note','https://github.com/prasoonvj-del/concalls/blob/'+path);

@@ -31,6 +31,11 @@
   let apexAnnualMap = new Map();
   let apexAnnualRequested = new Set();
   let lastApexCtx = null;
+  const SUMMARY_CACHE_MAX = 40;
+  const summaryTextCache = new Map();
+  const summaryInflight = new Map();
+  const summaryCollapsed = new Set();
+  const summaryAutoFailed = new Set();
 
   const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
   const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
@@ -243,19 +248,22 @@
   function renderConcallRows(items, showSym = false) {
     if (!items.length) return '';
     const cols = showSym ? 5 : 4;
+    let autoMarked = false;
     return `<div class="bc-table-wrap"><table class="bc-table">
       <thead><tr><th>Date</th>${showSym ? '<th>Company</th>' : ''}<th>Period</th><th>Evidence</th><th class="num">Summary / Filing</th></tr></thead>
       <tbody>${items.map(it => {
         const pdf = safeUrl(it.report?.pdf || it.pdf) || safeUrl('https://www.bseindia.com/xml-data/corpfiling/Attach' + (it.bucket || 'His') + '/' + (it.file || ''));
         const summary = safeGithubSummaryUrl(it.note_url);
         const rawSummary = safeGithubRawSummaryUrl(it.note_raw_url);
+        const isAuto = !!(rawSummary && !autoMarked);
+        if (isAuto) autoMarked = true;
         const evCount = it.report?.evidence?.length || 0;
         const gCount = it.report?.goals?.length || 0;
         const modelNote = typeof it.note_model === 'string' && it.note_model ? ' · ' + BC.esc(it.note_model) : '';
         const flagNote = Array.isArray(it.note_unverified) && it.note_unverified.length ? ' · ' + it.note_unverified.length + ' flagged' : '';
         const evidenceLabel = summary ? 'External published summary · not independently verified' + modelNote + flagNote : (evCount ? evCount + ' source excerpts' : 'Official filing indexed');
         const links = [
-          rawSummary ? `<button type="button" class="bc-btn sm primary" data-read-summary="${BC.esc(rawSummary)}" data-read-cols="${cols}" data-read-title="${BC.esc((it.symbol || '') + ' ' + (it.period || ''))}">Read</button>` : '',
+          rawSummary ? `<button type="button" class="bc-btn sm primary" data-read-summary="${BC.esc(rawSummary)}" data-read-cols="${cols}" data-read-title="${BC.esc((it.symbol || '') + ' ' + (it.period || ''))}"${isAuto ? ' data-auto-summary="1"' : ''}>Read</button>` : '',
           summary ? `<a class="bc-btn sm" href="${BC.esc(summary)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Provider summary ↗</a>` : '',
           pdf ? `<a class="bc-btn sm" href="${BC.esc(pdf)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official filing ↗</a>` : ''
         ].filter(Boolean).join(' ');
@@ -686,13 +694,18 @@
 
     const callsBlock = symCalls.length ? `<div style="margin-bottom:12px"><div class="td-subhead">Earnings Call Transcripts &amp; Inline Summaries (${symCalls.length})</div>${renderConcallRows(symCalls.slice(0, 6).map(c => ({ symbol: sym, ...c })), false)}</div>` : '';
 
+    const overviewCallsBlock = symCalls.length
+      ? `<div style="margin-top:14px"><div class="td-subhead" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Latest Earnings Call &amp; AI Summary (${symCalls.length})</span>${symCalls.length > 3 ? `<button type="button" class="bc-btn sm" data-ddsub="filings">All ${symCalls.length} calls →</button>` : ''}</div>${renderConcallRows(symCalls.slice(0, 3).map(c => ({ symbol: sym, ...c })), false)}</div>`
+      : `<div class="bc-note" style="margin-top:14px">No indexed earnings call summary for ${BC.esc(sym)} yet.${filings.length ? ' See exchange notices in Filings &amp; Concalls.' : ''}</div>`;
+
     const notePeers = peers.map(p => ({ symbol: p.symbol, pe: mc?.m?.[p.symbol]?.[2], mcapCr: mc?.m?.[p.symbol]?.[1] }));
     const taxInfo = window.BCGroups?.resolveTaxonomy?.(sym, tech, mRow) || null;
     const srvSec = window.BCGroupsServer?.sectors?.find(s => s.name === (taxInfo?.sector || ind));
     const u63 = window.BCGroupsServer?.benchByH?.['3m'];
     const srvExcess63 = srvSec && BC.finite(srvSec.r63) && BC.finite(u63) ? srvSec.r63 - u63 : undefined;
     const secRow = (ind ? snap.sectors.find(s => s.name === ind) : null) || (taxInfo?.sector ? snap.sectors.find(s => s.name === taxInfo.sector) : null);
-    const plainNoteHtml = (ddSubTab === 'note' && window.BCResearchNote?.buildNote)
+    const isOverview = ddSubTab === 'overview' || ddSubTab === 'note';
+    const plainNoteHtml = (isOverview && window.BCResearchNote?.buildNote)
       ? window.BCResearchNote.renderNoteHTML(window.BCResearchNote.buildNote({
           symbol: sym,
           name: displayName || sym,
@@ -705,30 +718,20 @@
       : '';
 
     const subBody =
-      ddSubTab === 'note'
-        ? `${plainNoteHtml || '<div class="bc-empty">Plain-language research note module unavailable.</div>'}${annualCard}`
-        : ddSubTab === 'financials'
+      ddSubTab === 'financials'
         ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}${qTable}${annualCard}</div>`
         : ddSubTab === 'ownership'
         ? `<div class="bc-grid-even"><div><div class="td-subhead">Shareholding History</div>${hTable}${dealsCard ? `<div style="margin-top:14px"><div class="td-subhead">NSE Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}</div><div><div class="td-subhead">Industry Peers${ind ? ` · ${BC.esc(ind)}` : ''}</div>${pTable}</div></div>`
         : ddSubTab === 'filings'
         ? `${callsBlock}${dealsCard ? `<div style="margin-bottom:14px"><div class="td-subhead">NSE Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}<div class="td-subhead">Exchange Announcements (${filings.length})</div>${fList}`
-        : `<div class="bc-grid-2">
-            <div>
-              <div class="td-subhead">Quarterly Revenue &amp; Profit Trend (${qRows.length} periods)</div>
-              ${qSvg || '<div class="bc-empty">No quarterly financial series available.</div>'}
-              ${annualCard}
-              ${qRows.length ? `<div style="margin-top:10px">${qTable}</div>` : ''}
-            </div>
-            <div style="display:flex;flex-direction:column;gap:12px">
-              ${callsBlock}
-              <div><div class="td-subhead">Shareholding Trend${ownDelta && hasNumeric(ownDelta.change) ? ` · FII ${BC.fmtSigned(ownDelta.change, 2, ' pp')} QoQ` : ''}</div>${hTable}</div>
-              ${dealsCard ? `<div><div class="td-subhead">Recent Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}
-              <div><div class="td-subhead">Recent Exchange Filings (${filings.length})</div>${filings.slice(0, 4).length ? `<div class="bc-timeline">${filings.slice(0, 4).map(ev => {
-                const url = safeUrl(ev.url);
-                return `<article class="bc-event"><div class="bc-event-date">${BC.esc(ev.date)}</div><div><div class="bc-event-title">${BC.esc(ev.summary || ev.title)}</div></div><div class="bc-event-actions">${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}</div></article>`;
-              }).join('')}</div>` : '<div class="bc-note">No recent filings found.</div>'}</div>
-            </div>
+        : `${plainNoteHtml || '<div class="bc-empty">Plain-language research note module unavailable.</div>'}
+          ${overviewCallsBlock}
+          ${annualCard}
+          <div class="bc-controls" style="margin-top:12px">
+            <button type="button" class="bc-btn sm" data-ddsub="financials">Quarterly &amp; Annual (${qRows.length}) →</button>
+            <button type="button" class="bc-btn sm" data-ddsub="ownership">Ownership, Deals &amp; Peers (${peers.length}) →</button>
+            <button type="button" class="bc-btn sm" data-ddsub="filings">Filings &amp; Concalls (${filings.length + symCalls.length}) →</button>
+            <button type="button" class="bc-btn sm" data-go-apex="${BC.esc(sym)}">Apex Fundamentals →</button>
           </div>`;
 
     const allSymSet = new Set([...snap.active.map(x => x.symbol), ...Object.keys(mc?.m || {}), ...masterBySym.keys()]);
@@ -783,8 +786,7 @@
       </div>
 
       <div class="bc-tabs" style="margin-bottom:14px" role="tablist">
-        <button type="button" class="${ddSubTab === 'overview' ? 'active' : ''}" data-ddsub="overview">Overview</button>
-        <button type="button" class="${ddSubTab === 'note' ? 'active' : ''}" data-ddsub="note">Plain-Language Note &amp; SWOT</button>
+        <button type="button" class="${isOverview ? 'active' : ''}" data-ddsub="overview">Overview</button>
         <button type="button" class="${ddSubTab === 'financials' ? 'active' : ''}" data-ddsub="financials">Quarterly &amp; Annual (${qRows.length})</button>
         <button type="button" class="${ddSubTab === 'ownership' ? 'active' : ''}" data-ddsub="ownership">Ownership, Deals &amp; Peers (${peers.length})</button>
         <button type="button" class="${ddSubTab === 'filings' ? 'active' : ''}" data-ddsub="filings">Filings &amp; Concalls (${filings.length + symCalls.length})</button>
@@ -1104,77 +1106,120 @@
       BC.toast(next ? sym + ' starred' : sym + ' unstarred');
       render(host);
     });
-    host.querySelectorAll('[data-read-summary]').forEach(b => b.onclick = async () => {
+    const fetchSummaryText = raw => {
+      if (summaryTextCache.has(raw)) return Promise.resolve(summaryTextCache.get(raw));
+      if (summaryInflight.has(raw)) return summaryInflight.get(raw);
+      const p = fetch(raw, { credentials: 'omit', cache: 'no-cache', signal: AbortSignal.timeout(12000) })
+        .then(async res => {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const text = await res.text();
+          if (!text.trim() || text.length > 250000) throw new Error('Invalid summary length');
+          if (summaryTextCache.size >= SUMMARY_CACHE_MAX) {
+            const oldestKey = summaryTextCache.keys().next().value;
+            if (oldestKey !== undefined) summaryTextCache.delete(oldestKey);
+          }
+          summaryTextCache.set(raw, text);
+          return text;
+        })
+        .finally(() => { summaryInflight.delete(raw); });
+      summaryInflight.set(raw, p);
+      return p;
+    };
+    const mountSummaryReader = (td, text) => {
+      const mdBox = renderMdBox(text);
+      const filterBar = document.createElement('div');
+      filterBar.className = 'bc-md-filter';
+      const fInput = document.createElement('input');
+      fInput.type = 'search';
+      fInput.className = 'bc-input';
+      fInput.placeholder = 'Filter summary (e.g. margin, capex, guidance)…';
+      const fCount = document.createElement('span');
+      fCount.className = 'bc-panel-meta';
+      filterBar.append(fInput, fCount);
+      fInput.addEventListener('input', () => {
+        const kw = fInput.value.trim().toLowerCase();
+        const blocks = mdBox.querySelectorAll('p, li');
+        let hits = 0;
+        blocks.forEach(el => {
+          const orig = el.dataset.origText ?? (el.dataset.origText = el.textContent || '');
+          if (!kw) { el.hidden = false; if (el.querySelector('mark.bc-md-hit')) el.textContent = orig; return; }
+          const lower = orig.toLowerCase();
+          if (!lower.includes(kw)) { el.hidden = true; return; }
+          el.hidden = false;
+          el.replaceChildren();
+          let pos = 0, idx;
+          while ((idx = lower.indexOf(kw, pos)) !== -1) {
+            if (idx > pos) el.append(document.createTextNode(orig.slice(pos, idx)));
+            const mk = document.createElement('mark');
+            mk.className = 'bc-md-hit';
+            mk.textContent = orig.slice(idx, idx + kw.length);
+            el.append(mk);
+            hits += 1;
+            pos = idx + kw.length;
+          }
+          if (pos < orig.length) el.append(document.createTextNode(orig.slice(pos)));
+        });
+        fCount.textContent = kw ? `${hits} match${hits === 1 ? '' : 'es'}` : '';
+      });
+      td.replaceChildren(filterBar, mdBox);
+    };
+    const loadSummaryRow = async (b, manual = true) => {
       const raw = safeGithubRawSummaryUrl(b.dataset.readSummary || '');
       const row = b.closest('tr');
       if (!raw || !row) return;
       const next = row.nextElementSibling;
       if (next?.classList?.contains('bc-summary-row') && next.dataset.failed !== '1') {
+        if (!manual) return;
         next.hidden = !next.hidden;
+        if (next.hidden) summaryCollapsed.add(raw);
+        else summaryCollapsed.delete(raw);
         b.textContent = next.hidden ? 'Read' : 'Hide';
         return;
       }
       if (next?.classList?.contains('bc-summary-row')) next.remove();
+      if (manual) {
+        summaryCollapsed.delete(raw);
+        summaryAutoFailed.delete(raw);
+      }
       const readerRow = document.createElement('tr');
       readerRow.className = 'bc-summary-row';
       const td = document.createElement('td');
       td.colSpan = Number(b.dataset.readCols) || 5;
+      readerRow.append(td);
+      row.after(readerRow);
+      if (summaryTextCache.has(raw)) {
+        mountSummaryReader(td, summaryTextCache.get(raw));
+        b.textContent = 'Hide';
+        return;
+      }
       const box = document.createElement('div');
       box.className = 'bc-md-summary';
       box.textContent = 'Loading published summary…';
       td.append(box);
-      readerRow.append(td);
-      row.after(readerRow);
       b.disabled = true;
       b.textContent = 'Loading…';
       try {
-        const res = await fetch(raw, { credentials: 'omit', cache: 'no-cache', signal: AbortSignal.timeout(12000) });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const text = await res.text();
-        if (!text.trim() || text.length > 250000) throw new Error('Invalid summary length');
-        const mdBox = renderMdBox(text);
-        const filterBar = document.createElement('div');
-        filterBar.className = 'bc-md-filter';
-        const fInput = document.createElement('input');
-        fInput.type = 'search';
-        fInput.className = 'bc-input';
-        fInput.placeholder = 'Filter summary (e.g. margin, capex, guidance)…';
-        const fCount = document.createElement('span');
-        fCount.className = 'bc-panel-meta';
-        filterBar.append(fInput, fCount);
-        fInput.addEventListener('input', () => {
-          const kw = fInput.value.trim().toLowerCase();
-          const blocks = mdBox.querySelectorAll('p, li');
-          let hits = 0;
-          blocks.forEach(el => {
-            const orig = el.dataset.origText ?? (el.dataset.origText = el.textContent || '');
-            if (!kw) { el.hidden = false; if (el.querySelector('mark.bc-md-hit')) el.textContent = orig; return; }
-            const lower = orig.toLowerCase();
-            if (!lower.includes(kw)) { el.hidden = true; return; }
-            el.hidden = false;
-            el.replaceChildren();
-            let pos = 0, idx;
-            while ((idx = lower.indexOf(kw, pos)) !== -1) {
-              if (idx > pos) el.append(document.createTextNode(orig.slice(pos, idx)));
-              const mk = document.createElement('mark');
-              mk.className = 'bc-md-hit';
-              mk.textContent = orig.slice(idx, idx + kw.length);
-              el.append(mk);
-              hits += 1;
-              pos = idx + kw.length;
-            }
-            if (pos < orig.length) el.append(document.createTextNode(orig.slice(pos)));
-          });
-          fCount.textContent = kw ? `${hits} match${hits === 1 ? '' : 'es'}` : '';
-        });
-        td.replaceChildren(filterBar, mdBox);
+        const text = await fetchSummaryText(raw);
+        if (!b.isConnected || !readerRow.isConnected) return;
+        mountSummaryReader(td, text);
         b.textContent = 'Hide';
       } catch {
+        summaryAutoFailed.add(raw);
+        if (!b.isConnected || !readerRow.isConnected) return;
         box.textContent = 'Could not load the published summary right now. Use Provider summary ↗ or Official filing ↗.';
         readerRow.dataset.failed = '1';
         b.textContent = 'Retry';
       } finally {
-        b.disabled = false;
+        if (b.isConnected) b.disabled = false;
+      }
+    };
+    host.querySelectorAll('[data-read-summary]').forEach(b => {
+      b.onclick = () => { loadSummaryRow(b, true); };
+    });
+    host.querySelectorAll('[data-read-summary][data-auto-summary="1"]').forEach(b => {
+      const raw = safeGithubRawSummaryUrl(b.dataset.readSummary || '');
+      if (raw && !summaryCollapsed.has(raw) && !summaryAutoFailed.has(raw)) {
+        loadSummaryRow(b, false);
       }
     });
     const sr = host.querySelector('#bcHubSearch');
