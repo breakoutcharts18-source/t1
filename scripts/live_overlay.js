@@ -380,7 +380,7 @@
     const idx = getAllIndices();
     if (!idx.length) return '';
     const openNow = isNseCashOpen();
-    const stateLabel = openNow ? 'DELAYED · 3–5M' : 'LAST SESSION · YAHOO';
+    const stateLabel = openNow ? 'DELAYED 3–5M' : 'YAHOO · CLOSED';
     const items = idx
       .map(q => {
         const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
