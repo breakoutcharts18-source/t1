@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from daily_picker import generate_daily_picks
+from daily_picker import calc_risk_pct, classify_adaptive_regime, generate_daily_picks, wilson_ci_95
 
 MONTH_ABBR = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 
@@ -94,10 +94,10 @@ def _write_synthetic_market(market_dir: Path, *, weak_regime: bool = False, incl
                     c = max(40.0, 200.0 - idx * 0.45 + (s_i % 5))
                     o, h, l = c * 0.995, c * 1.015, c * 0.985
                 else:
-                    # Realistic noisy uptrend (swings ~10% over 10 days, not a straight line)
-                    wave = ((idx * 3 + s_i) % 7 - 3) * 0.015
+                    # Realistic noisy uptrend (~27% annualized vol, not an 81% panic sawtooth)
+                    wave = ((idx * 3 + s_i) % 7 - 3) * 0.005
                     c = (80.0 + idx * (0.25 + (s_i % 10) * 0.02)) * (1.0 + wave)
-                    o, h, l = c * 0.99, c * 1.025, c * 0.975
+                    o, h, l = c * 0.992, c * 1.015, c * 0.985
                 vol = 250000
                 deliv = 45.0
                 prev_c = c * 0.997
@@ -154,11 +154,14 @@ class DailyPickerTests(unittest.TestCase):
             self.assertEqual(rep['data_status'], 'FRESH')
             self.assertEqual(rep['market_regime']['label'], 'Strong')
             tech_syms = [p['symbol'] for p in rep['technical_alpha']['picks']]
+            bo_syms = [p['symbol'] for p in rep['categories']['breakout_ready']]
             fund_syms = [p['symbol'] for p in rep['fundamental_alpha']['picks']]
             fail_syms = [p['symbol'] for p in rep['recently_invalidated']]
-            self.assertIn('GOODVCP', tech_syms)
+            self.assertIn('GOODVCP', bo_syms, 'GOODVCP must lead Breakout Ready category')
+            self.assertEqual(bo_syms[0], 'GOODVCP')
             self.assertIn('GOODVCP', fund_syms)
             self.assertNotIn('FAILHI', tech_syms, 'Failed breakout must NEVER enter Technical Alpha picks')
+            self.assertNotIn('FAILHI', bo_syms, 'Failed breakout must NEVER enter Breakout Ready')
             self.assertIn('FAILHI', fail_syms, 'Failed breakout should appear in recently_invalidated')
             # Confirm zero raw OHLCV array leaked
             self.assertNotIn('ohlcv', out.read_text().lower())
@@ -185,6 +188,67 @@ class DailyPickerTests(unittest.TestCase):
             rep = generate_daily_picks(t / 'nonexistent', t / 'index.html', t / 'out.json', None, None)
             self.assertEqual(rep['data_status'], 'UNAVAILABLE')
             self.assertEqual(len(rep['technical_alpha']['picks']), 0)
+
+    def test_canonical_risk_calculation_jswsteel_regression(self):
+        # User regression example: JSWSTEEL close 1309.40, pivot 1360.60, stop 1271.66
+        self.assertEqual(calc_risk_pct(1309.40, 1271.66), 2.88)
+        self.assertEqual(calc_risk_pct(1360.60, 1271.66), 6.54)
+        # DIVISLAB: close 12929.0, stop 12023.97 -> 7.00% (old formula falsely returned 7.5%)
+        self.assertEqual(calc_risk_pct(12929.0, 12023.97), 7.00)
+        # Invalid long stops return None
+        self.assertIsNone(calc_risk_pct(100.0, 105.0))
+        self.assertIsNone(calc_risk_pct(0.0, 90.0))
+
+    def test_top_level_quality_score_and_adaptive_regime_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            _write_synthetic_market(t / 'pm', weak_regime=False, include_failed=True, n_days=260)
+            _write_fake_index(t / 'index.html')
+            rep = generate_daily_picks(t / 'pm', t / 'index.html', t / 'out.json', t / 'h.json', None)
+            self.assertIn('adaptive_state', rep['market_regime'])
+            self.assertGreaterEqual(len(rep['market_regime'].get('history_30d', [])), 20)
+            self.assertEqual(set(rep['categories'].keys()), {
+                'early_leaders', 'breakout_ready', 'exceptional_winners',
+                'fundamental_transformations', 'avoid_failure_risk',
+            })
+            for p in rep['technical_alpha']['picks']:
+                self.assertIsNotNone(p.get('quality_score'))
+                self.assertEqual(p['quality_score'], p['rank_components']['quality_score'])
+                self.assertIsNotNone(p.get('risk_from_close_pct'))
+                self.assertEqual(p['risk_pct'], calc_risk_pct(p['close'], p['stop_ref']))
+
+    def test_below_baseline_analogue_is_held_out_not_forced(self):
+        real_analogues = Path(__file__).resolve().parent / 'reports' / 'analogues_index.json'
+        self.assertTrue(real_analogues.is_file())
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            _write_synthetic_market(t / 'pm', weak_regime=False, include_failed=True, n_days=260)
+            _write_fake_index(t / 'index.html')
+            # Inject a deliberately poor Strong-regime bucket for VCP/TIGHT10/etc. via temp analogues copy
+            an = json.loads(real_analogues.read_text(encoding='utf-8'))
+            for k in list(an['by_dna_tier'].keys()):
+                if '|Strong|' in k:
+                    an['by_dna_tier'][k]['hit_20_60d'] = 20.0
+                    an['by_dna_tier'][k]['n'] = 250
+            for k in list(an['by_setup_regime'].keys()):
+                if '|Strong' in k:
+                    an['by_setup_regime'][k]['hit_20_60d'] = 20.0
+                    an['by_setup_regime'][k]['n'] = 250
+            tmp_an = t / 'an.json'
+            tmp_an.write_text(json.dumps(an), encoding='utf-8')
+            rep = generate_daily_picks(t / 'pm', t / 'index.html', t / 'out.json', t / 'h.json', tmp_an)
+            self.assertEqual(len(rep['technical_alpha']['picks']), 0, 'Must NOT force picks when every candidate trails regime baseline')
+            self.assertEqual(rep['technical_alpha']['status'], 'EMPTY')
+            self.assertGreater(len(rep['below_baseline_excluded']), 0)
+            self.assertTrue(any(x['risk_kind'] == 'BELOW_BASELINE_ANALOGUE' for x in rep['categories']['avoid_failure_risk']))
+
+    def test_adaptive_regime_and_wilson_ci(self):
+        det = classify_adaptive_regime(pct_abv20=0.37, pct_abv50=0.508, pct_abv200=0.502, chg_abv20_5d=-0.118, pct_abv50_10=0.55, med_ret5=-1.31)
+        self.assertEqual(det['label'], 'Mixed')
+        self.assertEqual(det['adaptive_state'], 'Deteriorating market')
+        self.assertEqual(det['exposure_cap_pct'], 25)
+        ci = wilson_ci_95(20.8, 197)
+        self.assertTrue(ci and 15.0 <= ci[0] <= 16.5 and 26.0 <= ci[1] <= 27.5)
 
 
 if __name__ == '__main__':

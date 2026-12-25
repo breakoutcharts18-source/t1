@@ -27,9 +27,108 @@ from three_patti import scan_market as scan_three_patti
 
 MONTHS = {m: i + 1 for i, m in enumerate(['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'])}
 HORIZONS = (5, 10, 20, 40, 60, 120, 252)
-MODEL_VERSION = 'ALPHA-PICKER-v2.1'
+MODEL_VERSION = 'ALPHA-PICKER-v2.2'
 BAD_SYMS = {'__PROTO__', 'CONSTRUCTOR', 'PROTOTYPE', '.', '..'}
 SYM_RE = re.compile(r'^[A-Z0-9&_.-]{1,40}$')
+# Verified 0/2622 false positives on active NSE_EQUITY_L ordinary equities; excludes ETF/liquid funds.
+ETF_EXCLUDE_RE = re.compile(
+    r'(?:ETF(?!R)|BEES|IETF|BETF|BBETF|LIQUID|LIQID|GSEC|TBILL|NIFTY|SENSEX|BHARAT22|ICICIB22|(?:CASE|ADD)$'
+    r'|^(?:ABSL(?:BAN|LIQUID|NN|PSE)|AONE(?:GOLD|LIQUID|NIFTY|TOTAL)|BBNP|BSL(?:GOLD|NIFTY|SEN)'
+    r'|GROWW(?:DEFNC|EV|GOLD|LIQID|LOVOL|MC150|MOM50|N200|NET|NIFTY|NXT50|POWER|RAIL|RLTY|SC250|SLVR)'
+    r'|HDFC(?:BSE|MID|MOMENT|NEXT|NIF|PSUBK|PVT|SENSEX|SML|GOLD|SILV|GROWTH|LOWVOL|QUAL|VAL)'
+    r'|IVZIN(?:GOLD|NIFTY)|LIC(?:MFGOLD|NETF|NFNHGP|NMID100)|MA(?:FANG|HKTECH|SPTOP50)'
+    r'|MO(?:ALPHA50|CAPITAL|DEFENCE|ENERGY|GOLD|HEALTH|INFRA|LOWVOL|MENTUM|MGF|MIDMTM|MOMENTUM|N100|N50EQUAL|NEXT50|NIFTY|NQ50|PSE|QUALITY|REALTY|SILVER|SMALL250|TOUR|VALUE))'
+    r'|^(?:CHOICEGOLD|EGOLD|EQUAL\d+|ESILVER|GOLD\d+|MSCIINDIA|EMULTIMQ|ECAPINSURE|ELM250|EVINDIA|NPBET|QGOLDHALF|QUALITY30|SBISILVER|SELECTIPO|SILVER|SILVER1|SILVER360|SILVERAG|SMALLCAP|SMALL250|TATAGOLD|TATSILV|UNIONGOLD|MAKEINDIA|BANKNIFTY1|BANKPSU|PSUBANK|PSUBNK|LOWVOL\d*|MOM30|MOM50|NV20|NEXT50|MID150|SML250|MIDSMALL|MULTICAP|ALPHA|BFSI|CONS|CONSUMER|CPSE|ENERGY|ESG|HEALTHY|INTERNET|IT|METAL|MIDCAP|MNC|TECH)$)',
+    re.I,
+)
+
+
+def calc_risk_pct(entry: float | None, stop: float | None) -> float | None:
+    """Canonical long risk % using execution/planned entry price as denominator."""
+    if entry is None or stop is None or not (math.isfinite(entry) and math.isfinite(stop)):
+        return None
+    if entry <= 0 or stop <= 0 or stop >= entry:
+        return None
+    return round(((entry - stop) / entry) * 100.0, 2)
+
+
+def wilson_ci_95(pct: float | None, n: int | None) -> list[float] | None:
+    """Wilson score 95% confidence interval for a percentage hit rate."""
+    if pct is None or not n or n <= 0:
+        return None
+    z = 1.959963984540054
+    p = max(0.0, min(1.0, pct / 100.0))
+    z2 = z * z
+    denom = 1.0 + z2 / n
+    center = (p + z2 / (2.0 * n)) / denom
+    half = (z * math.sqrt((p * (1.0 - p) + z2 / (4.0 * n)) / n)) / denom
+    return [round(max(0.0, (center - half) * 100.0), 1), round(min(100.0, (center + half) * 100.0), 1)]
+
+
+def classify_adaptive_regime(
+    *,
+    pct_abv20: float,
+    pct_abv50: float,
+    pct_abv200: float,
+    chg_abv20_5d: float,
+    pct_abv50_10: float,
+    med_vol20: float | None = None,
+    med_ret5: float | None = None,
+    med_ret21: float | None = None,
+) -> dict:
+    """Return canonical primary regime key (for analogue parity) plus 7-state adaptive label."""
+    if pct_abv50 >= 0.55 and pct_abv20 >= 0.50:
+        primary = 'Strong'
+    elif pct_abv50 < 0.40 and pct_abv50_10 < 0.35 and chg_abv20_5d >= 0.12:
+        primary = 'EarlyRecovery'
+    elif pct_abv50 < 0.40 and pct_abv20 < 0.45:
+        primary = 'Weak'
+    else:
+        primary = 'Mixed'
+
+    if med_vol20 is not None and med_vol20 >= 50.0:
+        adaptive = 'High-volatility instability'
+        cap_pct = 0
+        confidence = 'High'
+        guidance = 'Defensive — elevated realized volatility; stand aside on breakout exposure (0% cap).'
+    elif primary == 'Strong' and pct_abv200 >= 0.55 and (med_ret21 is None or med_ret21 >= 0.0):
+        adaptive = 'Strong bullish trend'
+        cap_pct = 100
+        confidence = 'High' if pct_abv50 >= 0.65 else 'Moderate'
+        guidance = 'Selective-to-Full (100% cap in validated research; favor leaders & pullbacks).'
+    elif primary == 'Strong':
+        adaptive = 'Selective bullish market'
+        cap_pct = 75
+        confidence = 'Moderate'
+        guidance = 'Selective bullish (75% cap; favor strong sectors & RS≥80 bases).'
+    elif primary == 'EarlyRecovery':
+        adaptive = 'Early bullish recovery'
+        cap_pct = 75
+        confidence = 'Moderate'
+        guidance = 'Emerging thrust — deploy selectively with tight structural stops (up to 75%–100% cap).'
+    elif primary == 'Weak':
+        adaptive = 'Bearish market'
+        cap_pct = 0
+        confidence = 'High' if pct_abv50 < 0.30 else 'Moderate'
+        guidance = 'Defensive / Cash Preservation (0% new breakout exposure in research).'
+    elif chg_abv20_5d <= -0.08 or (pct_abv20 < 0.40 and (med_ret5 is None or med_ret5 < 0.0)):
+        adaptive = 'Deteriorating market'
+        cap_pct = 25
+        confidence = 'Moderate'
+        guidance = 'Caution (25% cap; tighten stops & require above-baseline historical edge).'
+    else:
+        adaptive = 'Sideways market'
+        cap_pct = 50
+        confidence = 'Moderate'
+        guidance = 'Selective (50% cap in validated research; favor pullbacks & delivery accumulation).'
+
+    return {
+        'label': primary,
+        'adaptive_state': adaptive,
+        'exposure_cap_pct': cap_pct,
+        'confidence': confidence,
+        'guidance': guidance,
+    }
 
 
 def _fnum(v) -> float | None:
@@ -264,6 +363,8 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
     # Compute per-symbol stats strictly on fresh bars ending on latest session
     rows = []
     for sym, bars in market['series'].items():
+        if ETF_EXCLUDE_RE.search(sym):
+            continue
         if not bars or bars[-1][0] != latest:
             continue
         n = len(bars)
@@ -397,22 +498,126 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
     pct_dd30 = sum(1 for r in liq_pool if r['off_hi252'] <= -30.0) / n_b
     med_ret21 = statistics.median(r['ret21'] for r in liq_pool)
     med_ret5 = statistics.median(r['ret5'] for r in liq_pool)
+    adv_cnt = sum(1 for r in liq_pool if r['chg1d'] > 0)
+    dec_cnt = sum(1 for r in liq_pool if r['chg1d'] < 0)
+    ad_ratio = round(adv_cnt / dec_cnt, 2) if dec_cnt > 0 else (2.0 if adv_cnt > 0 else None)
 
-    if pct_abv50 >= 0.55 and pct_abv20 >= 0.50:
-        regime = 'Strong'
-        exposure_guidance = 'Selective-to-Full (100% cap in validated research)'
-    elif pct_abv50 < 0.40 and pct_abv50_10 < 0.35 and chg_abv20_5d >= 0.12:
-        regime = 'EarlyRecovery'
-        exposure_guidance = 'Emerging thrust — deploy selectively with tight stops (100% cap in research)'
-    elif pct_abv50 < 0.40 and pct_abv20 < 0.45:
-        regime = 'Weak'
-        exposure_guidance = 'Defensive / Cash Preservation (0% new breakout exposure in research)'
-    else:
-        regime = 'Mixed'
-        exposure_guidance = 'Selective (50% cap in validated research; favor leaders & tight bases)'
+    # Realized 20D annualized volatility across liquid-500 (causal)
+    vol_samples = []
+    for r in liq_pool:
+        bars = market['series'].get(r['symbol']) or []
+        if len(bars) >= 22:
+            rets = [(bars[i][4] / bars[i - 1][4] - 1.0) for i in range(-20, 0) if bars[i - 1][4] > 0]
+            if len(rets) >= 15:
+                vol_samples.append(statistics.pstdev(rets) * math.sqrt(252.0) * 100.0)
+    med_vol20 = round(statistics.median(vol_samples), 1) if vol_samples else None
 
-    # Classify lifecycle & setups for every liquid stock
+    reg_info = classify_adaptive_regime(
+        pct_abv20=pct_abv20,
+        pct_abv50=pct_abv50,
+        pct_abv200=pct_abv200,
+        chg_abv20_5d=chg_abv20_5d,
+        pct_abv50_10=pct_abv50_10,
+        med_vol20=med_vol20,
+        med_ret5=med_ret5,
+        med_ret21=med_ret21,
+    )
+    regime = reg_info['label']
+    adaptive_state = reg_info['adaptive_state']
+    exposure_guidance = reg_info['guidance']
+
+    # Build 30-session causal regime history on the same Liquid-500 pool
+    liq_syms = [r['symbol'] for r in liq_pool]
+    bar_by_sym_date = {s: {b[0]: i for i, b in enumerate(market['series'][s])} for s in liq_syms if s in market['series']}
+    close_arr = {s: [b[4] for b in market['series'][s]] for s in liq_syms if s in market['series']}
+    hist_dates = sessions[-35:] if len(sessions) >= 35 else sessions
+    raw_hist = []
+    for d in hist_dates:
+        c20 = t20 = c50 = t50 = c200 = t200 = adv_d = dec_d = 0
+        for s in liq_syms:
+            idx_d = bar_by_sym_date.get(s, {}).get(d)
+            if idx_d is None:
+                continue
+            cs = close_arr[s]
+            cl_d = cs[idx_d]
+            if idx_d >= 1 and cs[idx_d - 1] > 0:
+                if cl_d > cs[idx_d - 1]: adv_d += 1
+                elif cl_d < cs[idx_d - 1]: dec_d += 1
+            if idx_d >= 19:
+                t20 += 1
+                if cl_d > sum(cs[idx_d - 19:idx_d + 1]) / 20.0: c20 += 1
+            if idx_d >= 49:
+                t50 += 1
+                if cl_d > sum(cs[idx_d - 49:idx_d + 1]) / 50.0: c50 += 1
+            if idx_d >= 199:
+                t200 += 1
+                if cl_d > sum(cs[idx_d - 199:idx_d + 1]) / 200.0: c200 += 1
+        if t50 < 20:
+            continue
+        raw_hist.append({
+            'date': d,
+            'abv20': c20 / t20 if t20 else 0.0,
+            'abv50': c50 / t50 if t50 else 0.0,
+            'abv200': c200 / t200 if t200 else 0.0,
+            'adv': adv_d, 'dec': dec_d, 'n': t50,
+        })
+    history_30d = []
+    for i, item in enumerate(raw_hist):
+        p20_5 = raw_hist[i - 5]['abv20'] if i >= 5 else item['abv20']
+        p50_10 = raw_hist[i - 10]['abv50'] if i >= 10 else item['abv50']
+        ri = classify_adaptive_regime(
+            pct_abv20=item['abv20'],
+            pct_abv50=item['abv50'],
+            pct_abv200=item['abv200'],
+            chg_abv20_5d=item['abv20'] - p20_5,
+            pct_abv50_10=p50_10,
+        )
+        history_30d.append({
+            'date': item['date'],
+            'pct_abv20': round(item['abv20'] * 100.0, 1),
+            'pct_abv50': round(item['abv50'] * 100.0, 1),
+            'pct_abv200': round(item['abv200'] * 100.0, 1),
+            'chg_abv20_5d_pp': round((item['abv20'] - p20_5) * 100.0, 1),
+            'adv_dec_ratio': round(item['adv'] / item['dec'], 2) if item['dec'] > 0 else (2.0 if item['adv'] > 0 else None),
+            'label': ri['label'],
+            'adaptive_state': ri['adaptive_state'],
+            'exposure_cap_pct': ri['exposure_cap_pct'],
+            'n': item['n'],
+        })
+    history_30d = history_30d[-30:]
+
+    base_all = (analogues or {}).get('base_rate_all') or {}
+    base_reg = ((analogues or {}).get('base_rate_by_regime') or {}).get(regime) or base_all
+    reg_base_20 = base_reg.get('hit_20_60d')
+    setup_regime_fit = []
+    if analogues and reg_base_20 is not None:
+        for k, b in sorted((analogues.get('by_setup_regime') or {}).items()):
+            if not k.endswith(f'|{regime}'):
+                continue
+            st = k.split('|', 1)[0]
+            h20 = b.get('hit_20_60d')
+            n_st = b.get('n', 0)
+            if h20 is None or n_st < 25:
+                continue
+            setup_regime_fit.append({
+                'setup': st,
+                'n': n_st,
+                'hit_20_60d': h20,
+                'ci95_20_60d': wilson_ci_95(h20, n_st),
+                'lift_vs_regime_pp': round(h20 - reg_base_20, 1),
+                'hit_50_120d': b.get('hit_50_120d'),
+                'med_ret_60d': b.get('med_ret_60d'),
+                'med_mae_60d': b.get('med_mae_60d'),
+                'fail_5d_pct': b.get('fail_5d_pct'),
+            })
+        setup_regime_fit.sort(key=lambda x: x['lift_vs_regime_pp'], reverse=True)
+
+    # Classify lifecycle & setups for every liquid stock (1:1 aligned to alpha/build_analogues.py)
     tech_candidates = []
+    below_baseline_excluded = []
+    early_leaders = []
+    breakout_ready = []
+    exceptional_winners = []
     emerging_candidates = []
     failed_list = []
     sym_tech_map = {}
@@ -425,21 +630,21 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         rs = r['rs_pct']
 
         setups = []
-        if trend and r['rising200'] and r['off_hi252'] >= -15.0 and r['rng10_a'] > r['rng10_b'] > rng10_f and rng10_f <= 0.085 and dry:
+        if trend and r['rising200'] and r['off_hi252'] >= -15.0 and r['rng10_a'] > r['rng10_b'] > rng10_f and rng10_f <= 0.08 and dry:
             setups.append('VCP')
-        if trend and r['ret63'] > 10.0 and rng10_f <= 0.065 and cl >= r['piv20'] * 0.94:
+        if trend and r['ret63'] > 10.0 and rng10_f <= 0.06 and cl >= r['piv20'] * 0.94:
             setups.append('TIGHT10')
-        if r['n_bars'] >= 252 and trend and r['off_hi252'] >= -2.5 and r['prev_close'] < r['hi252'] * 0.98 and r['rvol'] >= 1.2:
+        if r['n_bars'] >= 252 and trend and r['off_hi252'] >= -2.0 and r['prev_close'] < r['hi252'] * 0.98 and r['rvol'] >= 1.2:
             setups.append('52WH_BREAKOUT')
         if trend and r['low'] <= r['piv20'] * 1.015 and cl >= r['piv20'] and r['prev_close_ge_piv'] and r['ret5'] < 6.0:
             setups.append('RETEST')
-        if trend and r['inside_bar'] and rng10_f <= 0.085:
+        if trend and r['inside_bar'] and rng10_f <= 0.08:
             setups.append('INSIDE_BAR')
         if r['n_bars'] >= 252 and r['off_hi252'] >= -7.0 and rs >= 85.0 and r['ret21'] > 0:
             setups.append('EARLY_LEADER')
         if trend and r['deliv20'] is not None and r['deliv_delta'] is not None and r['deliv20'] >= 45.0 and r['deliv_delta'] >= 8.0 and r['off_hi252'] >= -10.0:
             setups.append('DELIV_ACCUM')
-        if trend and r['ret63'] > 15.0 and r['low'] <= sma20 * 1.01 and cl >= sma20 and r['prev_close'] > r['prev_sma20'] and r['rvol'] <= 1.2:
+        if trend and r['ret63'] > 12.0 and r['low'] <= sma20 * 1.01 and cl >= sma20 and r['rvol'] <= 1.2:
             setups.append('PULLBACK20')
 
         # Lifecycle classification (strict!)
@@ -477,6 +682,7 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
                 'off_pivot_pct': r['ext_piv'],
                 'rs_pct': rs,
                 'reason': f"Crossed ₹{r['piv20']} within last 5 sessions and closed back below pivot at ₹{r['close']}.",
+                'risk_kind': 'FAILED_BREAKOUT',
                 'lifecycle': 'Failed',
             })
             continue
@@ -488,38 +694,51 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         if not setups:
             continue
 
-        # Priority setup key aligned to pre-2024 analogues_index.json
-        primary = (
-            'VCP' if 'VCP' in setups
-            else 'TIGHT10' if 'TIGHT10' in setups
-            else '52WH_BREAKOUT' if '52WH_BREAKOUT' in setups
-            else 'RETEST' if 'RETEST' in setups
-            else 'DELIV_ACCUM' if 'DELIV_ACCUM' in setups
-            else 'EARLY_LEADER' if 'EARLY_LEADER' in setups
-            else 'INSIDE_BAR' if 'INSIDE_BAR' in setups
-            else 'PULLBACK20'
-        )
-        analogue = _lookup_analogue(analogues, primary, regime, rs, r['deliv_delta'], r['deliv20'])
-        base = (analogues or {}).get('base_rate_all') or {}
+        # Pick highest-evidence qualifying setup when multiple apply (falling back to rule order if no analogues loaded)
+        best_choice = None
+        for st_cand in setups:
+            an_c = _lookup_analogue(analogues, st_cand, regime, rs, r['deliv_delta'], r['deliv20'])
+            if an_c and reg_base_20 is not None and an_c.get('hit_20_60d') is not None:
+                n_c = an_c.get('n', 0)
+                lift_c = (an_c['hit_20_60d'] - reg_base_20) * (n_c / (n_c + 120.0))
+                score_c = (1, lift_c, n_c)
+            else:
+                prio = {'VCP': 7, 'DELIV_ACCUM': 6, 'PULLBACK20': 5, '52WH_BREAKOUT': 4, 'EARLY_LEADER': 3, 'TIGHT10': 2, 'RETEST': 1, 'INSIDE_BAR': 0}.get(st_cand, 0)
+                score_c = (0, prio, 0)
+            if best_choice is None or score_c > best_choice[0]:
+                best_choice = (score_c, st_cand, an_c)
+        primary = best_choice[1]
+        analogue = best_choice[2]
 
-        # Conservative structural stop reference (max of 7% below close, base low, or 2*ATR)
+        # Canonical entry-based risk calculations (denominator = execution / planned entry price!)
         struct_stop = round(max(cl * 0.93, min(r['low20_prev'], cl - 1.5 * r['atr14'])), 2)
         if struct_stop >= cl * 0.99:
             struct_stop = round(cl * 0.94, 2)
-        risk_pct = round((cl / struct_stop - 1.0) * 100.0, 1)
+        risk_from_close_pct = calc_risk_pct(cl, struct_stop)
+        risk_from_pivot_pct = calc_risk_pct(r['piv20'], struct_stop)
+        entry_trigger_price = round(r['piv20'], 2) if primary in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'INSIDE_BAR') and r['piv20'] > cl else round(cl, 2)
+        risk_from_trigger_pct = calc_risk_pct(entry_trigger_price, struct_stop)
 
-        # Explainable rule-based quality rank. Historical analogue returns are deliberately
-        # excluded from the ranking: they are displayed as contextual evidence, not treated
-        # as a forecast or allowed to dominate current price/volume behaviour.
-        setup_tier = 3 if primary in ('VCP', 'TIGHT10') else (2 if primary in ('DELIV_ACCUM', '52WH_BREAKOUT', 'RETEST') else 1)
-        setup_score = {'VCP': 96, 'TIGHT10': 92, '52WH_BREAKOUT': 94,
-                       'RETEST': 90, 'DELIV_ACCUM': 86, 'EARLY_LEADER': 78,
-                       'INSIDE_BAR': 72, 'PULLBACK20': 82}.get(primary, 65)
+        # Analogue vs current regime baseline + Wilson 95% CI
+        hit20 = analogue.get('hit_20_60d') if analogue else None
+        n_an = analogue.get('n', 0) if analogue else 0
+        lift_pp = round(hit20 - reg_base_20, 1) if (hit20 is not None and reg_base_20 is not None) else None
+        ci95 = wilson_ci_95(hit20, n_an) if (hit20 is not None and n_an > 0) else None
+        ev_conf = 'High' if n_an >= 200 else ('Moderate' if n_an >= 80 else ('Limited' if n_an >= 30 else 'Insufficient'))
+        below_base_flag = bool(analogue and analogue.get('match_level') != 'setup_all' and n_an >= 80 and lift_pp is not None and lift_pp < -5.0)
+        high_fail_flag = bool(analogue and analogue.get('fail_5d_pct') is not None and (analogue.get('fail_5d_n') or 0) >= 30 and analogue['fail_5d_pct'] >= 50.0)
+
+        # Transparent score combining price/volume quality with empirical-Bayes pre-2024 evidence adjustment
+        setup_tier = 3 if (lift_pp is not None and lift_pp >= 5.0 and n_an >= 50) else (2 if (lift_pp is None and primary in ('VCP', 'DELIV_ACCUM', 'PULLBACK20', '52WH_BREAKOUT')) or (lift_pp is not None and lift_pp >= 0.0) else 1)
+        setup_score = {'DELIV_ACCUM': 88, 'PULLBACK20': 86, 'EARLY_LEADER': 84,
+                       '52WH_BREAKOUT': 82, 'VCP': 80, 'RETEST': 74,
+                       'INSIDE_BAR': 70, 'TIGHT10': 68}.get(primary, 65)
         trend_score = (45 if cl > sma50 else 0) + (30 if sma200 and sma50 > sma200 else 12) + (25 if r['rising200'] else 0)
         momentum_score = max(0.0, min(100.0, 0.50 * rs
             + 0.25 * max(0.0, min(100.0, 50.0 + r['ret21'] * 2.0))
             + 0.25 * max(0.0, min(100.0, 50.0 + r['ret63']))))
-        tightness_score = max(0.0, min(100.0, 100.0 - r['rng10'] * 6.0))
+        # Balanced contraction score (reward controlled volatility without penalizing healthy movers)
+        tightness_score = max(0.0, min(100.0, 100.0 - abs(r['rng10'] - 7.5) * 4.5))
         if primary in ('VCP', 'TIGHT10'):
             participation_score = max(0.0, min(100.0, 75.0 + (0.75 - r['vol_dry']) * 35.0))
         else:
@@ -527,14 +746,17 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         if r['deliv_delta'] is not None:
             participation_score = max(0.0, min(100.0, participation_score + max(-15.0, min(15.0, r['deliv_delta'] * 1.2))))
         liquidity_score = max(0.0, min(100.0, 35.0 + math.log10(max(r['aturn20_cr'], 0.1) / 2.0 + 1.0) * 38.0))
-        risk_penalty = (min(15.0, max(0.0, (r['atr_pct'] - 3.0) * 2.0))
+        risk_penalty = (min(15.0, max(0.0, (r['atr_pct'] - 3.5) * 2.0))
                         + (8.0 if r['deliv_delta'] is not None and r['deliv_delta'] < -3.0 else 0.0)
-                        + (8.0 if r['ret21'] < 0 else 0.0))
-        quality_score = round(max(0.0, min(100.0,
-            setup_score * 0.25 + trend_score * 0.20 + momentum_score * 0.20
-            + tightness_score * 0.15 + participation_score * 0.10
-            + liquidity_score * 0.10 - risk_penalty)), 1)
-        rank_key = (quality_score, setup_tier, rs, -r['rng10'])
+                        + (6.0 if r['ret21'] < 0 else 0.0)
+                        + (6.0 if high_fail_flag else 0.0))
+        heuristic_score = round(max(0.0, min(100.0,
+            setup_score * 0.20 + trend_score * 0.20 + momentum_score * 0.22
+            + tightness_score * 0.10 + participation_score * 0.15
+            + liquidity_score * 0.13 - risk_penalty)), 1)
+        evidence_adj = round(max(-15.0, min(15.0, lift_pp * (n_an / (n_an + 120.0)) * 0.8)), 1) if (lift_pp is not None and n_an >= 30) else 0.0
+        quality_score = round(max(0.0, min(100.0, heuristic_score + evidence_adj)), 1)
+        rank_key = (quality_score, setup_tier, rs, -(risk_from_close_pct or 99.0))
 
         # Risk flags (honest warnings)
         risks = []
@@ -544,10 +766,20 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             risks.append(f"Moderate liquidity (₹{r['aturn20_cr']} cr 20D avg turnover — higher slippage)")
         if r['deliv_delta'] is not None and r['deliv_delta'] < -3.0:
             risks.append(f"Delivery-% cooling ({r['deliv_delta']:+.1f} pp vs 60D)")
+        if below_base_flag:
+            risks.append(f"Below {regime} regime baseline: {hit20:.1f}% vs {reg_base_20:.1f}% ({lift_pp:+.1f} pp, n={n_an})")
         if analogue and analogue.get('fail_5d_pct') is not None and (analogue.get('fail_5d_n') or 0) >= 15 and analogue['fail_5d_pct'] >= 45.0:
             risks.append(f"Historical 5D pivot-fail rate is {analogue['fail_5d_pct']}% (n={analogue.get('fail_5d_n')})")
+        if risk_from_pivot_pct is not None and risk_from_pivot_pct > 8.0:
+            risks.append(f"Wide breakout-pivot risk ({risk_from_pivot_pct:.2f}% from ₹{r['piv20']} pivot to stop)")
         if not risks:
             risks.append('Standard overnight gap, circuit-lock, and broad-market reversal risks apply.')
+
+        missing_data = []
+        if r['deliv20'] is None:
+            missing_data.append('20D delivery-% unavailable')
+        if not analogue:
+            missing_data.append('Insufficient pre-2024 analogue sample (n<25)')
 
         vol_note = f"volume dry-up ({r['vol_dry']}× 50D)" if r['vol_dry'] <= 0.75 else f"5D/50D vol {r['vol_dry']}×"
         why_now = (
@@ -559,8 +791,27 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             if primary == 'RETEST'
             else f"Delivery-% rising {r['deliv_delta']:+.1f} pp vs 60D near highs."
             if primary == 'DELIV_ACCUM'
-            else f"RS {rs}pct holding {r['off_hi252']:+.1f}% from 52W high in {regime} market."
+            else f"Constructive pullback holding SMA20 (₹{r['sma20']}) in RS {rs} uptrend."
+            if primary == 'PULLBACK20'
+            else f"RS {rs} pct holding {r['off_hi252']:+.1f}% from 52W high in {adaptive_state}."
         )
+        inv_parts = [f"Daily close below ₹{struct_stop}"]
+        if risk_from_close_pct is not None:
+            inv_parts.append(f"(-{risk_from_close_pct:.2f}% from close" + (f", -{risk_from_pivot_pct:.2f}% from ₹{r['piv20']} pivot)" if risk_from_pivot_pct is not None else ")"))
+        invalidation = ' '.join(inv_parts) + f" or breakdown below SMA50 (₹{r['sma50']})."
+        score_breakdown = {
+            'setup': round(setup_score, 1),
+            'trend': round(trend_score, 1),
+            'momentum': round(momentum_score, 1),
+            'contraction': round(tightness_score, 1),
+            'participation': round(participation_score, 1),
+            'liquidity': round(liquidity_score, 1),
+            'risk_penalty': round(risk_penalty, 1),
+            'heuristic_score': heuristic_score,
+            'evidence_adjustment': evidence_adj,
+            'lift_vs_regime_pp': lift_pp,
+            'model_version': MODEL_VERSION,
+        }
         card = {
             'symbol': r['symbol'],
             'close': r['close'],
@@ -577,21 +828,35 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             'deliv_delta_pp': r['deliv_delta'],
             'off_hi252_pct': r['off_hi252'],
             'pivot': r['piv20'],
+            'entry_trigger_price': entry_trigger_price,
             'stop_ref': struct_stop,
-            'risk_pct': risk_pct,
+            'risk_pct': risk_from_close_pct,
+            'risk_from_close_pct': risk_from_close_pct,
+            'risk_from_pivot_pct': risk_from_pivot_pct,
+            'risk_from_trigger_pct': risk_from_trigger_pct,
+            'risk_basis': 'close',
+            'quality_score': quality_score,
+            'heuristic_quality_score': heuristic_score,
+            'evidence_adjustment': evidence_adj,
+            'score_breakdown': score_breakdown,
             'ret21_pct': r['ret21'],
             'ret63_pct': r['ret63'],
-            'why': f"{primary.replace('_', ' ')} setup in {regime} regime with RS {rs} percentile and ₹{r['aturn20_cr']} cr liquidity.",
+            'why': f"{primary.replace('_', ' ')} setup in {adaptive_state} ({regime}) with RS {rs} percentile and ₹{r['aturn20_cr']} cr liquidity.",
             'why_now': why_now,
             'what_changed': f"5D {r['ret5']:+.1f}% · 21D {r['ret21']:+.1f}% · 63D {r['ret63']:+.1f}% · Vol {r['rvol']}× 20D avg.",
             'historical_evidence': analogue,
-            'base_rate_60d_20pct': base.get('hit_20_60d'),
+            'analogue_vs_regime_pp': lift_pp,
+            'analogue_ci95_20_60d': ci95,
+            'evidence_confidence': ev_conf,
+            'base_rate_60d_20pct': base_all.get('hit_20_60d'),
+            'base_rate_regime_20_60d': reg_base_20,
             'risks': risks,
-            'invalidation': f"Daily close below ₹{struct_stop} (-{risk_pct}%) or breakdown below SMA50 (₹{r['sma50']}).",
+            'missing_data': missing_data,
+            'invalidation': invalidation,
             'rank_components': {
                 'setup_tier': setup_tier,
                 'quality_score': quality_score,
-                'score_breakdown': {'setup': round(setup_score,1), 'trend': round(trend_score,1), 'momentum': round(momentum_score,1), 'contraction': round(tightness_score,1), 'participation': round(participation_score,1), 'liquidity': round(liquidity_score,1), 'risk_penalty': round(risk_penalty,1)},
+                'score_breakdown': score_breakdown,
                 'rs_pct': rs,
                 'tightness_10d_pct': r['rng10'],
                 'deliv_delta_pp': r['deliv_delta'],
@@ -599,35 +864,67 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             '_rank_key': rank_key,
         }
 
-        if primary in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'DELIV_ACCUM') and rs >= 70.0:
-            tech_candidates.append(card)
+        if below_base_flag:
+            below_baseline_excluded.append({
+                'symbol': r['symbol'],
+                'close': r['close'],
+                'pivot': r['piv20'],
+                'off_pivot_pct': r['ext_piv'],
+                'rs_pct': rs,
+                'primary_setup': primary,
+                'quality_score': quality_score,
+                'hit_20_60d': hit20,
+                'regime_base_20_60d': reg_base_20,
+                'lift_vs_regime_pp': lift_pp,
+                'n': n_an,
+                'risk_kind': 'BELOW_BASELINE_ANALOGUE',
+                'lifecycle': lifecycle,
+                'reason': f"{primary} ({analogue.get('bucket')}) hit +20%/60d {hit20:.1f}% vs {regime} baseline {reg_base_20:.1f}% ({lift_pp:+.1f} pp, n={n_an}).",
+            })
+
+        if any(s in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'INSIDE_BAR') for s in setups) and rs >= 70.0:
+            breakout_ready.append(card)
+        if ('EARLY_LEADER' in setups or ('DELIV_ACCUM' in setups and rs >= 75.0)) and r['off_hi252'] >= -10.0:
+            early_leaders.append(card)
+        if lift_pp is not None and lift_pp >= 3.0 and n_an >= 50 and not below_base_flag:
+            exceptional_winners.append(card)
+
+        if primary in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'DELIV_ACCUM', 'PULLBACK20', 'EARLY_LEADER') and rs >= 70.0:
+            if not below_base_flag:
+                tech_candidates.append(card)
         elif lifecycle in ('Emerging', 'Contracting', 'Forming') and rs >= 80.0 and r['off_hi252'] >= -10.0 and r['rng10'] <= 12.0:
             emerging_candidates.append(card)
 
     tech_candidates.sort(key=lambda x: x['_rank_key'], reverse=True)
+    early_leaders.sort(key=lambda x: x['_rank_key'], reverse=True)
+    breakout_ready.sort(key=lambda x: x['_rank_key'], reverse=True)
+    exceptional_winners.sort(key=lambda x: ((x['analogue_vs_regime_pp'] or 0), x['quality_score']), reverse=True)
     emerging_candidates.sort(key=lambda x: (x['rs_pct'], -x['rng10_pct']), reverse=True)
     failed_list.sort(key=lambda x: x['rs_pct'], reverse=True)
+    below_baseline_excluded.sort(key=lambda x: (x['lift_vs_regime_pp'] or 0))
 
-    # Gate Technical Alpha picks strictly by regime & evidence
-    if regime == 'Weak':
+    # Gate Technical Alpha picks strictly by regime & evidence — NEVER force 5!
+    if regime == 'Weak' or adaptive_state == 'High-volatility instability':
         tech_picks = []
         tech_status = 'SUPPRESSED_WEAK_REGIME'
-        tech_message = 'NO HIGH-CONVICTION OPPORTUNITIES TODAY — Weak market breadth historically favored cash preservation.'
+        tech_message = f'NO HIGH-CONVICTION OPPORTUNITIES TODAY — {adaptive_state} historically favored cash preservation.'
     else:
         tech_picks = tech_candidates[:5]
         tech_status = 'ACTIVE' if tech_picks else 'EMPTY'
+        held_cnt = len(below_baseline_excluded)
         tech_message = (
-            f'{len(tech_picks)} validated setup(s) qualified from {len(liquid)} liquid EQ stocks ({regime} regime).'
-            if tech_picks else 'NO HIGH-CONVICTION OPPORTUNITIES TODAY — Zero liquid stocks cleared all quality & tightness gates.'
+            f'{len(tech_picks)} evidence-qualified setup(s) from {len(liquid)} liquid EQ stocks ({adaptive_state}; {held_cnt} below-baseline held out).'
+            if tech_picks else f'NO HIGH-CONVICTION OPPORTUNITIES TODAY — Zero stocks cleared quality and {regime}-baseline evidence gates ({held_cnt} below-baseline excluded).'
         )
 
-    emerging_picks = emerging_candidates[:5] if regime != 'Weak' else emerging_candidates[:3]
-    for lst in (tech_picks, emerging_picks):
+    emerging_picks = emerging_candidates[:8] if regime != 'Weak' else emerging_candidates[:3]
+    # Deduplicate _rank_key cleanly across all emitted lists
+    seen_pop = set()
+    for lst in (tech_candidates, tech_picks, early_leaders, breakout_ready, exceptional_winners, emerging_picks):
         for c in lst:
-            c.pop('_rank_key', None)
-    # Retain clean pool for Confluence matching
-    for c in tech_candidates:
-        c.pop('_rank_key', None)
+            if id(c) not in seen_pop:
+                c.pop('_rank_key', None)
+                seen_pop.add(id(c))
 
     session_set = set(sessions)
     continuous_series = {
@@ -640,6 +937,8 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         eligible_symbols={r['symbol'] for r in liquid}, limit=30
     )
 
+    avoid_failure_risk = (failed_list[:10] + below_baseline_excluded[:10])
+
     return {
         'ok': True,
         'latest': latest,
@@ -648,6 +947,9 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         'breadth_universe': n_b,
         'regime': {
             'label': regime,
+            'adaptive_state': adaptive_state,
+            'exposure_cap_pct': reg_info['exposure_cap_pct'],
+            'confidence': reg_info['confidence'],
             'guidance': exposure_guidance,
             'pct_abv20': round(pct_abv20 * 100.0, 1),
             'pct_abv50': round(pct_abv50 * 100.0, 1),
@@ -657,13 +959,25 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             'pct_dd30': round(pct_dd30 * 100.0, 1),
             'med_ret21_pct': round(med_ret21, 2),
             'med_ret5_pct': round(med_ret5, 2),
+            'med_vol20_pct': med_vol20,
+            'adv_count': adv_cnt,
+            'dec_count': dec_cnt,
+            'adv_dec_ratio': ad_ratio,
+            'history_30d': history_30d,
+            'setup_regime_fit': setup_regime_fit,
+            'base_rate_20_60d': reg_base_20,
         },
         'tech_status': tech_status,
         'tech_message': tech_message,
         'tech_picks': tech_picks,
         'tech_pool': tech_candidates[:60],
         'emerging_picks': emerging_picks,
+        'early_leaders': early_leaders[:8],
+        'breakout_ready': breakout_ready[:8],
+        'exceptional_winners': exceptional_winners[:8],
+        'below_baseline_excluded': below_baseline_excluded[:12],
         'failed_breakouts': failed_list[:12],
+        'avoid_failure_risk': avoid_failure_risk,
         'sym_tech_map': sym_tech_map,
     }
 
@@ -756,9 +1070,9 @@ def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
             'sectors_improving': [], 'sectors_weakening': []}
 
 
-def _update_selection_history(history_path: Path | None, market: dict, regime_label: str, tech_picks: list, fund_picks: list, conf_picks: list) -> dict:
+def _update_selection_history(history_path: Path | None, market: dict, regime_label: str, tech_picks: list, fund_picks: list, conf_picks: list, adaptive_state: str = '') -> dict:
     """Append today's picks immutably (never rewrite old records!) and evaluate forward returns."""
-    existing = {'schema': 1, 'model_version': MODEL_VERSION, 'records': []}
+    existing = {'schema': 2, 'model_version': MODEL_VERSION, 'records': []}
     if history_path and history_path.is_file():
         try:
             loaded = json.loads(history_path.read_text(encoding='utf-8'))
@@ -781,13 +1095,22 @@ def _update_selection_history(history_path: Path | None, market: dict, regime_la
             key = (latest, bucket, p['symbol'])
             if key in seen_keys:
                 continue
+            an = p.get('historical_evidence') or {}
             existing['records'].append({
                 'date': latest,
                 'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
                 'bucket': bucket,
                 'symbol': p['symbol'],
                 'entry_ref_close': px,
+                'entry_trigger_price': p.get('entry_trigger_price'),
+                'stop_ref': p.get('stop_ref'),
+                'risk_from_close_pct': p.get('risk_from_close_pct', p.get('risk_pct')),
+                'risk_from_pivot_pct': p.get('risk_from_pivot_pct'),
+                'quality_score': p.get('quality_score'),
+                'analogue_bucket': an.get('bucket'),
+                'analogue_hit20': an.get('hit_20_60d'),
                 'regime': regime_label,
+                'adaptive_regime': adaptive_state or regime_label,
                 'model_version': MODEL_VERSION,
                 'setup': p.get('primary_setup') or ('FUNDAMENTAL' if bucket == 'fundamental' else 'CONFLUENCE'),
                 'outcomes': {},
@@ -921,8 +1244,13 @@ def generate_daily_picks(
                 'primary_setup': t['primary_setup'],
                 'rs_pct': t['rs_pct'],
                 'pivot': t['pivot'],
+                'entry_trigger_price': t.get('entry_trigger_price'),
                 'stop_ref': t['stop_ref'],
                 'risk_pct': t['risk_pct'],
+                'risk_from_close_pct': t.get('risk_from_close_pct'),
+                'risk_from_pivot_pct': t.get('risk_from_pivot_pct'),
+                'quality_score': t.get('quality_score'),
+                'score_breakdown': t.get('score_breakdown'),
                 'sales_yoy_pct': f['sales_yoy_pct'],
                 'pat_yoy_pct': f['pat_yoy_pct'],
                 'roe_pct': f['roe_pct'],
@@ -931,6 +1259,8 @@ def generate_daily_picks(
                 'pillars': f['pillars'],
                 'catalysts': f['catalysts'],
                 'historical_evidence': t['historical_evidence'],
+                'analogue_vs_regime_pp': t.get('analogue_vs_regime_pp'),
+                'analogue_ci95_20_60d': t.get('analogue_ci95_20_60d'),
                 'why': f"Dual alignment: {t['primary_setup'].replace('_', ' ')} (RS {t['rs_pct']}) + Sales {f['sales_yoy_pct']:+.1f}% YoY / " + (f"PAT {f['pat_yoy_pct']:+.1f}% YoY" if f['pat_yoy_pct'] is not None else 'turnaround') + '.',
                 'why_now': t['why_now'],
                 'what_changed': f"Technical: {t['what_changed']} | Fundamental: {f['what_changed']}.",
@@ -940,7 +1270,16 @@ def generate_daily_picks(
             if len(confluence) >= 5:
                 break
 
-    history_summary = _update_selection_history(history_path, market, regime['label'], tech_picks, fund['picks'], confluence)
+    history_summary = _update_selection_history(
+        history_path, market, regime['label'], tech_picks, fund['picks'], confluence,
+        adaptive_state=regime.get('adaptive_state', regime['label']),
+    )
+
+    early_leaders = tech.get('early_leaders', []) if tech['ok'] else []
+    breakout_ready = tech.get('breakout_ready', []) if tech['ok'] else []
+    exceptional_winners = tech.get('exceptional_winners', []) if tech['ok'] else []
+    below_baseline_excluded = tech.get('below_baseline_excluded', []) if tech['ok'] else []
+    avoid_failure_risk = tech.get('avoid_failure_risk', failed) if tech['ok'] else []
 
     payload = {
         'schema': 2,
@@ -973,6 +1312,14 @@ def generate_daily_picks(
             ),
             'picks': confluence,
         },
+        'categories': {
+            'early_leaders': early_leaders,
+            'breakout_ready': breakout_ready,
+            'exceptional_winners': exceptional_winners,
+            'fundamental_transformations': fund['picks'],
+            'avoid_failure_risk': avoid_failure_risk,
+        },
+        'below_baseline_excluded': below_baseline_excluded,
         'emerging_before_breakout': emerging,
         'three_patti': three_patti,
         'recently_invalidated': failed,

@@ -2,7 +2,7 @@
 const ChartDesk=(()=>{
   'use strict';
   const canvas=$('chart'),wrap=$('chartwrap'),tools=document.querySelector('.charttools');
-  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,marks:false,events:true,shade:true,bb:false,kc:false,vwap:false,osc:'off',smc:{ob:false,fvg:false,swings:false,bos:false,choch:false,liq:false}};
+  const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,volColor:false,equivol:false,marks:false,events:true,shade:true,bb:false,kc:false,vwap:false,osc:'off',smc:{ob:false,fvg:false,swings:false,bos:false,choch:false,liq:false}};
   let cfg={...defaults,smc:{...defaults.smc}},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,bars=[],lastId='',count=innerWidth<=760?58:126;
   let dragState,pinch,planning=null,eventStore=null,eventLoading=false;
   const touches=new Map(),cache=new WeakMap();
@@ -83,7 +83,7 @@ const ChartDesk=(()=>{
   }
   function paintControls(){
     const anySmc=Object.values(cfg.smc||{}).some(Boolean);
-    const extraStudies=!!(cfg.bb||cfg.kc||cfg.vwap||(cfg.osc&&cfg.osc!=='off'));
+    const extraStudies=!!(cfg.bb||cfg.kc||cfg.vwap||cfg.volColor||cfg.equivol||(cfg.osc&&cfg.osc!=='off'));
     for(const el of tools.querySelectorAll('button')){
       const on=el.dataset.tf?el.dataset.tf===cfg.tf:el.dataset.range?+el.dataset.range===period:
         ({xPivot:showPivot,xRS:cfg.rs,xMarks:cfg.marks,xEvents:cfg.events,xSMC:anySmc,xStudies:extraStudies,xDraw:tool!=='pan',xFocus:document.body.classList.contains('focusChart')})[el.id];
@@ -128,7 +128,7 @@ const ChartDesk=(()=>{
       ${cfg.lens.map((n,i)=>`<label>Period ${i+1} · bars<input type="number" id="xLength${i}" min="2" max="500" value="${Number(n)}"></label>`).join('')}
       <label style="grid-column:1/-1">Lower oscillator sub-panel<select id="xOsc">${[['off','Off (Clean price + volume)'],['rsi','RSI (14) — Wilder Momentum'],['macd','MACD (12, 26, 9) — Trend & Histogram'],['adx','ADX (14) — Wilder Trend Strength (+DI / −DI)'],['mfi','MFI (14) — Volume-Weighted Flow']].map(([v,t])=>`<option value="${v}" ${v===cfg.osc?'selected':''}>${t}</option>`).join('')}</select></label>
     </div><p>Periods follow the selected daily, weekly or monthly timeframe. The base and pivot use completed daily sessions.</p>
-    ${[['bb','Bollinger Bands (20, 2σ) — Volatility envelope'],['kc','Keltner Channel (20, 1.5×ATR) + Squeeze dots'],['vwap','Rolling 20-bar Typical-Price VWAP (EOD proxy)'],['volume','Volume with 50-bar average'],['shade','Highlight five-day compression on daily charts'],['mono','Monochrome candles']].map(([k,name])=>`<label class="sw-choice"><input type="checkbox" id="x-${k}" ${(k==='mono'?monochrome:cfg[k])?'checked':''}>${name}</label>`).join('')}
+    ${[['bb','Bollinger Bands (20, 2σ) — Volatility envelope'],['kc','Keltner Channel (20, 1.5×ATR) + Squeeze dots'],['vwap','Rolling 20-bar Typical-Price VWAP (EOD proxy)'],['volume','Volume with 50-bar average'],['volColor','Volume-shaded candles (dim low-vol, highlight ≥1.5× avg)'],['equivol','Equivolume width scaling (width ∝ bar volume)'],['shade','Highlight five-day compression on daily charts'],['mono','Monochrome candles']].map(([k,name])=>`<label class="sw-choice"><input type="checkbox" id="x-${k}" ${(k==='mono'?monochrome:cfg[k])?'checked':''}>${name}</label>`).join('')}
     <p id="xError" role="status"></p><button class="sw-primary" id="xApply">Apply studies</button>
     <h3>Relative strength benchmark</h3>
     <p>Using ${esc(Lab.label)}. The default basket equally weights matched daily returns in your loaded universe, excluding changes over 35%. It can have survivor bias. The RS line is the price ratio rebased to 100 at the first visible match.</p>
@@ -137,7 +137,7 @@ const ChartDesk=(()=>{
     $('xApply').onclick=()=>{
       const lens=cfg.lens.map((_,i)=>+$('xLength'+i).value);
       if(lens.some(n=>!Number.isInteger(n)||n<2||n>500)){$('xError').textContent='Use periods from 2 to 500.';return}
-      Object.assign(cfg,{lens,ma:$('xType').value,osc:$('xOsc').value,bb:$('x-bb').checked,kc:$('x-kc').checked,vwap:$('x-vwap').checked,shade:$('x-shade').checked,volume:$('x-volume').checked});
+      Object.assign(cfg,{lens,ma:$('xType').value,osc:$('xOsc').value,bb:$('x-bb').checked,kc:$('x-kc').checked,vwap:$('x-vwap').checked,shade:$('x-shade').checked,volume:$('x-volume').checked,volColor:$('x-volColor').checked,equivol:$('x-equivol').checked});
       monochrome=cfg.mono=$('x-mono').checked;persist();dialog.close();paintControls();draw();
     };
     $('xClearBench').onclick=()=>{Lab.setBenchmark(null);localStorage.removeItem('breakouts-index-500');scan();draw();dialog.close()};
@@ -191,7 +191,7 @@ const ChartDesk=(()=>{
   function snap(point){
     const g=geom;
     if(!g||!point)return null;
-    const i=clamp(Math.floor((point.x-g.l)/g.step)+g.start,0,bars.length-1);
+    let i;if(g.edges&&g.edges.length===g.n+1){i=g.start;for(let k=0;k<g.n;k++){if(point.x>=g.edges[k]&&point.x<g.edges[k+1]){i=g.start+k;break}if(point.x>=g.edges[k+1])i=g.start+k}}else i=Math.floor((point.x-g.l)/g.step)+g.start;i=clamp(i,0,bars.length-1);
     return {date:bars[i][0],price:g.hi-(point.y-g.top)*(g.hi-g.lo)/(g.bottom-g.top),i};
   }
   const distance=()=>{const [a,b]=[...touches.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
@@ -298,8 +298,8 @@ const ChartDesk=(()=>{
       for(let i=start;i<end;i++){if(finite(ind.sqz.kc.upper[i]))high=Math.max(high,ind.sqz.kc.upper[i]);if(finite(ind.sqz.kc.lower[i]))low=Math.min(low,ind.sqz.kc.lower[i])}
     }
     const pad=(high-low||high*.04)*.095,hi=high+pad,lo=low-pad;
-    const x=i=>l+(i-start+.5)*step,y=p=>bottom-(p-lo)/(hi-lo)*(bottom-top);
-    geom={l,r,hi,lo,top,bottom,n,step,start};
+    const totalW=r-l-space;let edges=null;if(cfg.equivol&&n>0){const rawW=visible.map(row=>Math.max(0.25,Math.sqrt(Math.max(0,row[5]||0))));const medW=rawW.slice().sort((p,q)=>p-q)[Math.floor(rawW.length/2)]||1;const clamped=rawW.map(v=>clamp(v/medW,0.4,3.2));const sumW=clamped.reduce((s,v)=>s+v,0)||n;edges=[l];for(let k=0;k<n;k++)edges.push(edges[k]+(clamped[k]/sumW)*totalW);}const x=i=>{const k=i-start;return edges&&k>=0&&k<n?(edges[k]+edges[k+1])/2:l+(k+.5)*step};const barStep=i=>{const k=i-start;return edges&&k>=0&&k<n?(edges[k+1]-edges[k]):step};const y=p=>bottom-(p-lo)/(hi-lo)*(bottom-top);
+    geom={l,r,hi,lo,top,bottom,n,step,start,edges};
     const ticks=Math.max(3,Math.floor((bottom-top)/58));
     const raw=(hi-lo)/ticks,mag=Math.pow(10,Math.floor(Math.log10(raw))),inc=([1,2,2.5,5,10].find(k=>k*mag>=raw)||10)*mag;
     for(let p=Math.ceil(lo/inc)*inc;p<hi;p+=inc){
@@ -374,11 +374,17 @@ const ChartDesk=(()=>{
     item.lines.forEach((v,j)=>plot(v,y,palette[j],j===0?1.55:1.25));
     const cw=clamp(step*.7,1,24);
     for(let i=start;i<end;i++){
-      const b=bars[i],px=Math.round(x(i)*dpr)/dpr,green=b[4]>=b[1],col=green?up:down;
+      const b=bars[i],px=Math.round(x(i)*dpr)/dpr,green=b[4]>=b[1];
+      const vavg=item.volume[i-1]||item.volume[i]||0,rvol=vavg>0?b[5]/vavg:1;
+      let col=green?up:down,alpha=1;
+      if(cfg.volColor&&!monochrome){if(rvol>=1.5)col=green?(dark?'#5eead4':'#047857'):(dark?'#fb7185':'#be123c');else if(rvol<0.75)alpha=0.45;}
+      const bw=cfg.equivol?clamp(barStep(i)*.86,1.2,40):cw;
+      ctx.globalAlpha=alpha;
       line(px,y(b[2]),px,y(b[3]),col,step>5?1.25:1);
       const yt=Math.min(y(b[1]),y(b[4])),bh=Math.max(1,Math.abs(y(b[1])-y(b[4])));
-      rect(px-cw/2,yt,cw,bh,col);
-      if(monochrome&&green&&bh>2&&cw>2)rect(px-cw/2+1,yt+1,cw-2,bh-2,bg);
+      rect(px-bw/2,yt,bw,bh,col,alpha);
+      if(monochrome&&green&&bh>2&&bw>2)rect(px-bw/2+1,yt+1,bw-2,bh-2,bg);
+      ctx.globalAlpha=1;
     }
     if(showPivot&&pivot&&y(pivot)>top+13&&y(pivot)<bottom){
       const t='Pivot  '+prices(pivot);rect(l,y(pivot)-17,Math.max(96,t.length*7),16,bg,.94);label(t,l+3,y(pivot)-9,palette[1],'left',11,620);
@@ -507,7 +513,10 @@ const ChartDesk=(()=>{
       const vy=v=>volumeBase-(v/scale)*(vH-18);
       line(l,volTop,r,volTop,grid);
       for(let i=start;i<end;i++){
-        const bar=bars[i];rect(x(i)-cw/2,vy(bar[5]),cw,volumeBase-vy(bar[5]),bar[4]>=bar[1]?up:down,.55);
+        const bar=bars[i],green=bar[4]>=bar[1],bw=cfg.equivol?clamp(barStep(i)*.86,1.2,40):cw;
+        const vavg=item.volume[i-1]||item.volume[i]||0,rvol=vavg>0?bar[5]/vavg:1;
+        const vcol=cfg.volColor&&!monochrome&&rvol>=1.5?(green?(dark?'#5eead4':'#047857'):(dark?'#fb7185':'#be123c')):(green?up:down);
+        rect(x(i)-bw/2,vy(bar[5]),bw,volumeBase-vy(bar[5]),vcol,cfg.volColor&&rvol<0.75?.30:.58);
       }
       plot(item.volume,vy,palette[0],1.2);
       const mult=item.volume[at-1]>0?fmt(b[5]/item.volume[at-1],2)+'×':'—';

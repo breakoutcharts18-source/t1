@@ -5,6 +5,7 @@
   let cachedReport = null;
   let cachedHealth = null;
   let cachedPicks = null;
+  let cachedAnalogues = null;
   let picksError = '';
   let loadError = '';
   let loading = false;
@@ -13,10 +14,11 @@
     if (cachedReport || loading) return;
     loading = true;
     try {
-      const [rRes, hRes, pRes] = await Promise.allSettled([
+      const [rRes, hRes, pRes, aRes] = await Promise.allSettled([
         fetch('./alpha/reports/discovery_summary.json', { cache: 'no-store' }),
         fetch('./alpha/reports/data_health.json', { cache: 'no-store' }),
         fetch('./data/daily_picks.json', { cache: 'no-store' }),
+        fetch('./alpha/reports/analogues_index.json', { cache: 'no-store' }),
       ]);
       if (rRes.status === 'fulfilled' && rRes.value.ok) {
         cachedReport = await rRes.value.json();
@@ -29,10 +31,16 @@
       }
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
         const p = await pRes.value.json();
-        if (p && p.schema === 2) { cachedPicks = p; picksError = ''; }
-        else picksError = 'Unsupported daily discovery data format';
+        if (p && p.schema === 2) {
+          cachedPicks = p;
+          window.BCRegime?.setPrimaryFromPicks?.(p);
+          picksError = '';
+        } else picksError = 'Unsupported daily discovery data format';
       } else {
         picksError = pRes.status === 'fulfilled' ? ('HTTP ' + pRes.value.status) : (pRes.reason?.message || 'Unavailable');
+      }
+      if (aRes.status === 'fulfilled' && aRes.value.ok) {
+        cachedAnalogues = await aRes.value.json();
       }
     } finally {
       loading = false;
@@ -267,6 +275,42 @@
           </table></div>
         </section>
       </div>
+
+      ${(() => {
+        if (!cachedAnalogues?.by_setup_regime || !cachedAnalogues?.base_rate_by_regime) return '';
+        const regs = ['Strong', 'EarlyRecovery', 'Mixed', 'Weak'];
+        const primLbl = window.BCRegime?.getPrimary?.()?.label;
+        let curReg = (primLbl && primLbl !== 'Unknown') ? primLbl : (p?.market_regime?.label || 'Mixed');
+        if (!cachedAnalogues.base_rate_by_regime[curReg]) curReg = 'Mixed';
+        const base = cachedAnalogues.base_rate_by_regime[curReg]?.hit_20_60d;
+        const rows = [];
+        for (const [k, v] of Object.entries(cachedAnalogues.by_setup_regime)) {
+          if (!k.endsWith('|' + curReg)) continue;
+          const st = k.split('|')[0];
+          const lift = (v.hit_20_60d != null && base != null) ? (v.hit_20_60d - base) : null;
+          rows.push({ st, n: v.n, h20: v.hit_20_60d, h50: v.hit_50_120d, h100: v.hit_100_252d, med60: v.med_ret_60d, mae60: v.med_mae_60d, fail5: v.fail_5d_pct, lift });
+        }
+        rows.sort((a, b) => (b.lift ?? -99) - (a.lift ?? -99));
+        if (!rows.length) return '';
+        return `<section class="bc-panel">
+          <div class="bc-panel-head"><h2>Setup vs Regime Baseline Matrix · ${BC.esc(curReg)} (n=${(cachedAnalogues.base_rate_by_regime[curReg]?.n || 0).toLocaleString('en-IN')})</h2><span class="bc-panel-meta">Pre-2024 base +20%/60d: <strong>${BC.fmt(base, 1)}%</strong> · ${BC.esc(regs.join(' / '))}</span></div>
+          <p class="td-meta" style="margin-bottom:8px">Touch rates (not guaranteed executable P&amp;L). Notice the MAE trade-off: high-momentum leaders (<code>DELIV_ACCUM</code>, <code>EARLY_LEADER</code>, <code>PULLBACK20</code>) touch +20% far more often, while tight bases (<code>TIGHT10</code>) show smaller drawdowns (MAE) and higher 5D pivot-failure rates.</p>
+          <div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Setup</th><th class="num">Obs (n)</th><th class="num">+20%/60d</th><th class="num">Lift vs Base</th><th class="num">+50%/120d</th><th class="num">+100%/252d</th><th class="num">Med 60d</th><th class="num">Med MAE</th><th class="num">5D Fail</th></tr></thead>
+            <tbody>${rows.map(r => `<tr>
+              <td><strong>${BC.esc(r.st.replace(/_/g, ' '))}</strong></td>
+              <td class="num muted">${r.n.toLocaleString('en-IN')}</td>
+              <td class="num">${BC.fmt(r.h20, 1)}%</td>
+              <td class="num ${BC.clsSign(r.lift)}"><strong>${r.lift != null ? BC.fmtSigned(r.lift, 1, ' pp') : '—'}</strong></td>
+              <td class="num">${BC.fmt(r.h50, 1)}%</td>
+              <td class="num">${BC.fmt(r.h100, 1)}%</td>
+              <td class="num ${BC.clsSign(r.med60)}">${BC.fmtSigned(r.med60, 2, '%')}</td>
+              <td class="num bc-neg">${BC.fmt(r.mae60, 2)}%</td>
+              <td class="num">${r.fail5 != null ? BC.fmt(r.fail5, 1) + '%' : '—'}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>
+        </section>`;
+      })()}
 
       <section class="bc-panel">
         <div class="bc-panel-head"><h2>ALPHA Lab vs Browser Edge Lab — Methodology Reconciliation</h2><span class="bc-panel-meta">ISS-001/002 audit</span></div>

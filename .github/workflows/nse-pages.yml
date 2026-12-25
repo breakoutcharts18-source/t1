@@ -380,6 +380,14 @@ jobs:
           key: alpha-picks-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             alpha-picks-v1-
+      - name: Fallback restore permanent selection ledger from Pages
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p .trial
+          if [ ! -s .trial/selection_history.json ]; then
+            curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/selection-ledger.json" --output .trial/selection_history.json || rm -f .trial/selection_history.json
+          fi
       - name: Refresh GitHub-published corporate events and XBRL fundamentals
         shell: bash
         continue-on-error: true
@@ -534,6 +542,9 @@ jobs:
           mkdir -p _site/data .trial
           if timeout 180s python3 alpha/daily_picker.py public-market index.html _site/data/daily_picks.json .trial/selection_history.json alpha/reports/analogues_index.json; then
             echo "picked=true" >> "$GITHUB_OUTPUT"
+            if [ -s .trial/selection_history.json ]; then
+              cp .trial/selection_history.json _site/data/selection-ledger.json
+            fi
           else
             echo "::warning::Daily picker unavailable. Retaining last valid data/daily_picks.json if present."
           fi

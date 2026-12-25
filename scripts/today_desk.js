@@ -8,6 +8,7 @@
   let loading = false;
   const ui = { shortlistTab: 'tech', queueTab: 'emerging', sectorTab: 'improving' };
 
+  let lastMh = null;
   async function loadAll(host) {
     if (loading) return;
     loading = true;
@@ -15,18 +16,24 @@
       const reqs = [
         fetch('./data/daily_picks.json', { cache: 'no-store' }),
         fetch('./alpha/reports/data_health.json', { cache: 'no-store' }),
+        fetch('./eod/market-health.json', { cache: 'no-store' }),
       ];
       const needGroups = !window.BCGroupsServer;
       if (needGroups) reqs.push(fetch('./eod/groups.json', { cache: 'no-store' }));
-      const [pRes, hRes, gRes] = await Promise.allSettled(reqs);
+      const [pRes, hRes, mhRes, gRes] = await Promise.allSettled(reqs);
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
         picksData = await pRes.value.json();
+        window.BCRegime?.setPrimaryFromPicks?.(picksData);
         loadErr = '';
       } else {
         loadErr = pRes.status === 'fulfilled' ? ('HTTP ' + pRes.value.status) : (pRes.reason?.message || 'Unavailable');
       }
       if (hRes.status === 'fulfilled' && hRes.value.ok) {
         healthData = await hRes.value.json();
+      }
+      if (mhRes.status === 'fulfilled' && mhRes.value.ok) {
+        lastMh = await mhRes.value.json();
+        window.BCRegime?.setSupportingHealth?.(lastMh);
       }
       if (gRes && gRes.status === 'fulfilled' && gRes.value.ok) {
         const j = await gRes.value.json();
@@ -43,11 +50,16 @@
     }
   }
 
-  function renderAnalogueLine(ev, base20) {
+  function renderAnalogueLine(ev, base20, regBase20, ci95, liftPp) {
     if (!ev || !ev.n) return '<div class="td-meta">Pre-2024 analogue: insufficient sample (&lt;25 clean obs).</div>';
+    const refBase = Number.isFinite(Number(regBase20)) ? Number(regBase20) : base20;
+    const ciTxt = Array.isArray(ci95) && ci95.length === 2 ? ` [95% CI ${BC.fmt(ci95[0], 1)}–${BC.fmt(ci95[1], 1)}%]` : '';
+    const liftTxt = Number.isFinite(Number(liftPp))
+      ? ` <span class="${Number(liftPp) >= 0 ? 'bc-pos' : 'bc-neg'}">(${BC.fmtSigned(liftPp, 1, ' pp')} vs regime base)</span>`
+      : '';
     return `<div class="td-dna">
       <strong>Pre-2024 DNA</strong> <code>${BC.esc(ev.bucket)}</code> (n=${ev.n}, ${BC.esc(ev.match_level)}):
-      +20% / 60d <strong>${BC.fmt(ev.hit_20_60d, 1)}%</strong>${base20 != null ? ` (base ${BC.fmt(base20, 1)}%)` : ''}
+      +20% / 60d <strong>${BC.fmt(ev.hit_20_60d, 1)}%</strong>${ciTxt}${refBase != null ? ` (base ${BC.fmt(refBase, 1)}%)` : ''}${liftTxt}
       · +50% / 120d <strong>${BC.fmt(ev.hit_50_120d, 1)}%</strong>
       · Med 60d <strong class="${BC.clsSign(ev.med_ret_60d)}">${BC.fmtSigned(ev.med_ret_60d, 1, '%')}</strong>
       · Med MAE <strong class="bc-neg">${BC.fmt(ev.med_mae_60d, 1)}%</strong>
@@ -57,9 +69,17 @@
 
   function renderTechRow(p) {
     const setupText = (p.primary_setup || '').replace(/_/g, ' ');
-    const score = Number.isFinite(Number(p.quality_score)) ? Number(p.quality_score) : null;
+    const rawScore = p.quality_score ?? p.rank_components?.quality_score;
+    const score = (rawScore !== null && rawScore !== undefined && Number.isFinite(Number(rawScore))) ? Number(rawScore) : null;
     const scoreTone = score === null ? 'neutral' : score >= 80 ? 'strong' : score >= 68 ? 'balanced' : 'cautious';
-    const scoreBreakdown = p.score_breakdown || {};
+    const scoreBreakdown = p.score_breakdown || p.rank_components?.score_breakdown || {};
+    const closeNum = Number(p.close), stopNum = Number(p.stop_ref), pivNum = Number(p.pivot);
+    const closeRisk = Number.isFinite(Number(p.risk_from_close_pct)) ? Number(p.risk_from_close_pct)
+      : (closeNum > 0 && stopNum > 0 && stopNum < closeNum ? ((closeNum - stopNum) / closeNum) * 100 : null);
+    const pivotRisk = Number.isFinite(Number(p.risk_from_pivot_pct)) ? Number(p.risk_from_pivot_pct)
+      : (pivNum > 0 && stopNum > 0 && stopNum < pivNum ? ((pivNum - stopNum) / pivNum) * 100 : null);
+    const liftVal = Number.isFinite(Number(p.analogue_vs_regime_pp)) ? Number(p.analogue_vs_regime_pp) : null;
+    const evAdj = Number.isFinite(Number(scoreBreakdown.evidence_adjustment)) ? Number(scoreBreakdown.evidence_adjustment) : null;
     return `<article class="td-dossier td-opportunity">
       <div class="td-opportunity-top">
         <div class="td-opportunity-identity">
@@ -67,6 +87,7 @@
             <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
             <span class="bc-pill info">${BC.esc(setupText)}</span>
             <span class="bc-pill pos">${BC.esc(p.lifecycle || 'Technical')}</span>
+            ${liftVal !== null ? `<span class="bc-pill ${liftVal >= 0 ? 'pos' : 'neg'}">${BC.fmtSigned(liftVal, 1, ' pp')} vs base</span>` : ''}
           </div>
           <div class="td-opportunity-why">${BC.esc(p.why_now || p.why || '')}</div>
         </div>
@@ -81,7 +102,8 @@
         <span class="${BC.clsSign(p.chg1d)}">${BC.fmtSigned(p.chg1d, 2, '%')} today</span>
         <span>RS ${BC.fmt(p.rs_pct, 0)}</span>
         <span>Pivot ₹${BC.fmt(p.pivot, 2)}</span>
-        <span>Risk to stop ${BC.fmt(p.risk_pct, 1)}%</span>
+        <span>Close risk ${closeRisk !== null ? BC.fmt(closeRisk, 2) + '%' : '—'}</span>
+        ${pivotRisk !== null ? `<span>Pivot-breakout risk ${BC.fmt(pivotRisk, 2)}%</span>` : ''}
       </div>
       <div class="td-opportunity-reason"><strong>Why it is on the list</strong><span>${BC.esc(p.why || '')}</span></div>
       <div class="td-opportunity-foot">
@@ -96,10 +118,12 @@
             <span>Delivery Δ <strong>${BC.fmtSigned(p.deliv_delta_pp, 1, ' pp')}</strong></span>
             <span>21D return <strong>${BC.fmtSigned(p.ret21_pct, 1, '%')}</strong></span>
             <span>63D return <strong>${BC.fmtSigned(p.ret63_pct, 1, '%')}</strong></span>
+            <span>Confidence <strong>${BC.esc(p.evidence_confidence || '—')}</strong></span>
           </div>
-          ${Object.keys(scoreBreakdown).length ? `<div class="td-score-breakdown"><b>Score components (0–100 inputs; risk penalty deducted)</b><span>Setup ${BC.fmt(scoreBreakdown.setup, 0)} · Trend ${BC.fmt(scoreBreakdown.trend, 0)} · Momentum ${BC.fmt(scoreBreakdown.momentum, 0)} · Contraction ${BC.fmt(scoreBreakdown.contraction, 0)} · Participation ${BC.fmt(scoreBreakdown.participation, 0)} · Liquidity ${BC.fmt(scoreBreakdown.liquidity, 0)} · Risk −${BC.fmt(scoreBreakdown.risk_penalty, 0)}</span></div>` : ''}
-          ${renderAnalogueLine(p.historical_evidence, p.base_rate_60d_20pct)}
+          ${Object.keys(scoreBreakdown).length ? `<div class="td-score-breakdown"><b>Score components (0–100 inputs; risk penalty &amp; evidence adjustment shown)</b><span>Setup ${BC.fmt(scoreBreakdown.setup, 0)} · Trend ${BC.fmt(scoreBreakdown.trend, 0)} · Momentum ${BC.fmt(scoreBreakdown.momentum, 0)} · Contraction ${BC.fmt(scoreBreakdown.contraction, 0)} · Participation ${BC.fmt(scoreBreakdown.participation, 0)} · Liquidity ${BC.fmt(scoreBreakdown.liquidity, 0)} · Risk −${BC.fmt(scoreBreakdown.risk_penalty, 0)}${evAdj !== null ? ` · Evidence ${BC.fmtSigned(evAdj, 1)}` : ''}</span></div>` : ''}
+          ${renderAnalogueLine(p.historical_evidence, p.base_rate_60d_20pct, p.base_rate_regime_20_60d, p.analogue_ci95_20_60d, liftVal)}
           <p class="td-risk"><strong>Risk flags:</strong> ${BC.esc((p.risks || []).join(' · '))}</p>
+          ${Array.isArray(p.missing_data) && p.missing_data.length ? `<p class="td-meta"><strong>Missing inputs:</strong> ${BC.esc(p.missing_data.join(' · '))}</p>` : ''}
         </details>
       </div>
     </article>`;
@@ -214,19 +238,49 @@
     const watchSyms = [...(snap.watchlist || [])];
     const watchRows = watchSyms.map(sym => snap.metricsMap?.get(sym)).filter(Boolean);
 
+    const cats = d.categories || {};
+    const earlyList = cats.early_leaders || d.emerging_before_breakout || [];
+    const boList = cats.breakout_ready || [];
+    const excList = cats.exceptional_winners || [];
+    const avoidList = cats.avoid_failure_risk || d.recently_invalidated || [];
+    const belowBase = d.below_baseline_excluded || [];
+
+    const renderAvoidRow = p => `<article class="td-dossier">
+      <div class="td-card-head">
+        <div class="bc-controls">
+          <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
+          <span class="bc-pill neg">${BC.esc(p.risk_kind === 'BELOW_BASELINE_ANALOGUE' ? 'Below Baseline' : 'Failed Breakout')}</span>
+          ${p.primary_setup ? `<span class="bc-pill">${BC.esc(String(p.primary_setup).replace(/_/g, ' '))}</span>` : ''}
+        </div>
+        <div class="td-price"><strong>₹${BC.fmt(p.close, 2)}</strong><span>RS ${BC.fmt(p.rs_pct, 0)}</span></div>
+      </div>
+      <p class="td-text">${BC.esc(p.reason || 'Elevated failure risk')}</p>
+      ${p.lift_vs_regime_pp != null ? `<p class="td-meta">Pre-2024 +20%/60d: <strong>${BC.fmt(p.hit_20_60d, 1)}%</strong> vs ${BC.fmt(p.regime_base_20_60d, 1)}% base (<span class="bc-neg">${BC.fmtSigned(p.lift_vs_regime_pp, 1, ' pp')}</span>, n=${p.n})</p>` : ''}
+    </article>`;
+
     const shortlistBody =
-      ui.shortlistTab === 'fund'
+      ui.shortlistTab === 'early'
+        ? (earlyList.length ? `<div class="td-dossier-list">${earlyList.slice(0, 6).map(renderTechRow).join('')}</div>` : '<div class="bc-empty">No early-leader candidates qualified today.</div>')
+        : ui.shortlistTab === 'breakout'
+        ? (boList.length ? `<div class="td-dossier-list">${boList.slice(0, 6).map(renderTechRow).join('')}</div>` : '<div class="bc-empty">No breakout-ready bases cleared all quality gates today.</div>')
+        : ui.shortlistTab === 'winners'
+        ? (excList.length ? `<div class="td-dossier-list">${excList.slice(0, 6).map(renderTechRow).join('')}</div>` : '<div class="bc-empty">Zero setups met the above-baseline exceptional-winner DNA hurdle (n≥50, ≥+3 pp vs regime base).</div>')
+        : ui.shortlistTab === 'avoid'
+        ? (avoidList.length ? `<div class="td-dossier-list">${avoidList.slice(0, 8).map(renderAvoidRow).join('')}</div>` : '<div class="bc-empty">No failed breakouts or below-baseline holds flagged today.</div>')
+        : ui.shortlistTab === 'fund'
         ? (fund.picks.length ? `<div class="td-dossier-list">${fund.picks.map(renderFundRow).join('')}</div>` : '<div class="bc-empty">No qualifying fundamental transformations in current snapshot.</div>')
         : ui.shortlistTab === 'conf'
         ? (conf.picks.length ? `<div class="td-dossier-list">${conf.picks.map(renderConfRow).join('')}</div>` : '<div class="bc-empty">Zero symbols cleared both Technical and Fundamental gates on this session.</div>')
         : (tech.picks.length ? `<div class="td-dossier-list">${tech.picks.map(renderTechRow).join('')}</div>` : `<div class="bc-empty"><strong>No high-conviction technical opportunities today.</strong> ${BC.esc(tech.message || 'Capital preservation takes priority over forced trades.')}</div>`);
 
     const shortlistNote =
-      ui.shortlistTab === 'fund'
-        ? (fund.note || `MCapital snapshot ${fund.mc_date || '—'} · ${fund.eligible_count || 0} qualified`)
-        : ui.shortlistTab === 'conf'
-        ? (conf.message || 'Symbols independently supported by both Technical and Fundamental Alpha gates.')
-        : (tech.message || '');
+      ui.shortlistTab === 'early' ? 'Emerging RS≥85 leaders & delivery accumulation within 10% of 52W high.'
+      : ui.shortlistTab === 'breakout' ? 'Mature bases (VCP, Tight10, 52WH, Retest, Inside Bar) with defined pivot & entry-based risk%.'
+      : ui.shortlistTab === 'winners' ? 'Pre-2024 DNA buckets beating current regime +20%/60d baseline by ≥+3 pp (n≥50).'
+      : ui.shortlistTab === 'avoid' ? `Failed 5D breakouts (${failed.length}) and setups held out for trailing the ${reg.label || ''} regime baseline (${belowBase.length}).`
+      : ui.shortlistTab === 'fund' ? (fund.note || `NSE XBRL ${fund.fundamentals_as_of || '—'} · ${fund.eligible_count || 0} qualified`)
+      : ui.shortlistTab === 'conf' ? (conf.message || 'Symbols independently supported by both Technical and Fundamental Alpha gates.')
+      : (tech.message || '');
 
     const histRows = Object.entries(hist.horizons || {}).map(([hk, v]) => `<tr>
       <td><strong>${BC.esc(hk)}</strong></td>
@@ -236,24 +290,26 @@
     </tr>`).join('');
 
     const secList = ui.sectorTab === 'weakening' ? (sec.weakening || []) : (sec.improving || []);
+    const primaryReg = window.BCRegime?.getPrimary ? window.BCRegime.getPrimary(snap) : null;
+    const regHistory = Array.isArray(reg.history_30d) ? reg.history_30d : [];
+    const setupFit = Array.isArray(reg.setup_regime_fit) ? reg.setup_regime_fit : [];
 
     host.innerHTML = `<div class="bc-page td-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">NSE Cash Equities · Session ${BC.esc(d.session_date || '—')} · ${BC.esc(d.model_version || '')}</div>
           <h1>Market Overview</h1>
-          <p class="bc-sub">Liquid-500 regime breadth, automated end-of-day shortlists, sector momentum, and your watchlist at a glance.</p>
+          <p class="bc-sub">Unified Liquid-500 regime breadth, five automated discovery categories, sector rotation, and your watchlist at a glance.</p>
         </div>
         ${actions}
       </div>
 
       ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(d.data_status)}:</strong> ${BC.esc(d.stale_warning || 'Latest session is stale or unavailable.')}</div>` : ''}
 
-      <!-- Hero Regime Card (Traffic Light + Breadth Zone Gauge — Verified Liquid-500 Data) -->
+      <!-- Hero Regime Card (Single Primary Regime + Expandable 30-Session History & Setup Fit) -->
       ${(() => {
         const abv20 = Number.isFinite(Number(reg.pct_abv20)) ? Number(reg.pct_abv20) : null;
         const abv50 = Number.isFinite(Number(reg.pct_abv50)) ? Number(reg.pct_abv50) : null;
-        const abv200 = Number.isFinite(Number(reg.pct_abv200)) ? Number(reg.pct_abv200) : null;
         const near52 = Number.isFinite(Number(reg.pct_near_52wh)) ? Number(reg.pct_near_52wh) : null;
         const dd30 = Number.isFinite(Number(reg.pct_dd30)) ? Number(reg.pct_dd30) : null;
         const med21 = Number.isFinite(Number(reg.med_ret21_pct)) ? Number(reg.med_ret21_pct) : null;
@@ -262,9 +318,17 @@
         const a50 = abv50 === null ? 'amber' : abv50 >= 50 ? 'green' : abv50 >= 35 ? 'amber' : 'coral';
         const a52 = near52 !== null && dd30 !== null && dd30 > near52 ? 'coral' : 'green';
         const am = med21 === null ? 'amber' : med21 >= 0 ? 'green' : 'coral';
-        const title = reg.label === 'Weak' ? 'Weak / Bearish' : reg.label === 'Strong' ? 'Strong / Bullish' : (reg.label || 'Unknown');
+        const title = primaryReg?.displayTitle || (reg.label === 'Weak' ? 'Weak / Bearish' : reg.label === 'Strong' ? 'Strong / Bullish' : (reg.label || 'Unknown'));
+        const adaptiveTxt = reg.adaptive_state || primaryReg?.adaptiveState || reg.label || 'Regime';
+        const capTxt = Number.isFinite(Number(reg.exposure_cap_pct ?? primaryReg?.exposureCapPct)) ? ` · Cap ${reg.exposure_cap_pct ?? primaryReg?.exposureCapPct}%` : '';
         const thrustTxt = Number.isFinite(Number(reg.chg_abv20_5d_pp)) ? ` · ${BC.fmtSigned(reg.chg_abv20_5d_pp, 1, ' pp')} 5D` : '';
-        const summary = `${abv20 !== null ? `Above-20 DMA breadth sits at ${BC.fmt(abv20, 1)}%` : 'Above-20 DMA breadth unavailable'}${abv50 !== null ? ` with ${BC.fmt(abv50, 1)}% above 50 DMA` : ''}${dd30 !== null && near52 !== null ? `; ${BC.fmt(near52, 1)}% near 52W highs vs ${BC.fmt(dd30, 1)}% ≥30% off highs.` : '.'}`;
+        const mhScore = lastMh?.healthScore ?? primaryReg?.supporting?.marketHealth?.healthScore;
+        const fullB = snap.breadth;
+        const supTxt = [
+          mhScore != null ? `Market Health ${mhScore}/100 (${lastMh?.exposurePosture || '—'})` : '',
+          fullB?.total ? `Loaded tape (${fullB.total}): ${BC.fmt(fullB.above20, 0)}% >20D, ${BC.fmt(fullB.above50, 0)}% >50D` : '',
+        ].filter(Boolean).join(' · ');
+        const summary = `${abv20 !== null ? `Liquid-500 above-20 DMA breadth sits at ${BC.fmt(abv20, 1)}%` : 'Above-20 DMA breadth unavailable'}${abv50 !== null ? ` with ${BC.fmt(abv50, 1)}% above 50 DMA` : ''}${dd30 !== null && near52 !== null ? `; ${BC.fmt(near52, 1)}% near 52W highs vs ${BC.fmt(dd30, 1)}% ≥30% off highs.` : '.'}`;
         return `<div id="tdLiveIndicesMount">${window.BCLive?.renderIndicesHtml?.() || ''}</div>
         <section class="td-regime-hero" data-tone="${regCls}" aria-label="Current market regime">
           <div class="td-traffic" aria-hidden="true">
@@ -273,10 +337,11 @@
             <span class="td-lamp ${regCls === 'pos' ? 'on-pos' : ''}"></span>
           </div>
           <div class="td-regime-copy">
-            <div class="td-regime-kicker">CURRENT · ${BC.esc(d.session_date || '—')} · EOD close</div>
+            <div class="td-regime-kicker">PRIMARY REGIME · LIQUID-500 · ${BC.esc(d.session_date || '—')} · EOD</div>
             <h2 class="td-regime-title">${BC.esc(title)}</h2>
-            <div class="td-regime-sub">${BC.esc(reg.label || 'Regime')} · ${BC.esc(reg.guidance || '—')}</div>
+            <div class="td-regime-sub">${BC.esc(adaptiveTxt)}${BC.esc(capTxt)} · ${BC.esc(reg.guidance || '—')}</div>
             <p class="td-regime-desc">${BC.esc(summary)}</p>
+            ${supTxt ? `<div class="td-meta" style="margin-top:4px">Supporting reads: ${BC.esc(supTxt)}</div>` : ''}
           </div>
           <div class="td-gauge" aria-label="Above 20 DMA breadth gauge">
             <div class="td-gauge-label"><strong>% Above 20 DMA ${abv20 !== null ? BC.fmt(abv20, 1) + '%' : '—'}</strong>${BC.esc(thrustTxt)}</div>
@@ -293,6 +358,33 @@
             </div>
           </div>
         </section>
+
+        ${(regHistory.length || setupFit.length) ? `<details class="bc-panel" style="padding:10px 14px">
+          <summary style="cursor:pointer;font-weight:600;font-size:12.5px">Regime History (${regHistory.length} sessions) &amp; Historically Favoured Setups in ${BC.esc(reg.label || 'Current')} Regime</summary>
+          <div class="bc-grid-2" style="margin-top:10px">
+            ${setupFit.length ? `<div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Setup</th><th class="num">n</th><th class="num">+20%/60d</th><th class="num">vs Base</th><th class="num">Med 60d</th><th class="num">5D Fail</th></tr></thead>
+              <tbody>${setupFit.map(sf => `<tr>
+                <td><strong>${BC.esc(sf.setup.replace(/_/g, ' '))}</strong></td>
+                <td class="num muted">${sf.n}</td>
+                <td class="num">${BC.fmt(sf.hit_20_60d, 1)}%</td>
+                <td class="num ${BC.clsSign(sf.lift_vs_regime_pp)}"><strong>${BC.fmtSigned(sf.lift_vs_regime_pp, 1, ' pp')}</strong></td>
+                <td class="num ${BC.clsSign(sf.med_ret_60d)}">${BC.fmtSigned(sf.med_ret_60d, 1, '%')}</td>
+                <td class="num">${sf.fail_5d_pct != null ? BC.fmt(sf.fail_5d_pct, 1) + '%' : '—'}</td>
+              </tr>`).join('')}</tbody>
+            </table></div>` : '<div class="bc-note">No regime-conditional analogue table loaded.</div>'}
+            ${regHistory.length ? `<div class="bc-table-wrap" style="max-height:240px;overflow:auto"><table class="bc-table">
+              <thead><tr><th>Session</th><th>State</th><th class="num">&gt;20D</th><th class="num">&gt;50D</th><th class="num">A/D</th></tr></thead>
+              <tbody>${[...regHistory].reverse().map(rh => `<tr>
+                <td>${BC.esc(rh.date)}</td>
+                <td><span class="bc-pill ${rh.label === 'Strong' || rh.label === 'EarlyRecovery' ? 'pos' : rh.label === 'Weak' ? 'neg' : 'warn'}">${BC.esc(rh.adaptive_state || rh.label)}</span></td>
+                <td class="num">${BC.fmt(rh.pct_abv20, 1)}%</td>
+                <td class="num">${BC.fmt(rh.pct_abv50, 1)}%</td>
+                <td class="num">${rh.adv_dec_ratio != null ? BC.fmt(rh.adv_dec_ratio, 2) + '×' : '—'}</td>
+              </tr>`).join('')}</tbody>
+            </table></div>` : ''}
+          </div>
+        </details>` : ''}
 
         <!-- 4-Card Semantic Breadth Strip -->
         <section class="td-tape" aria-label="Market breadth metrics">
@@ -321,15 +413,19 @@
 
       <!-- Main Split Analytical Layout -->
       <div class="bc-grid-2">
-        <!-- Left: Tabbed Shortlists + Forward Ledger -->
+        <!-- Left: Tabbed Discovery Shortlists (5 Categories + Confluence) + Forward Ledger -->
         <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
           <section class="bc-panel">
-            <div class="bc-panel-head">
-              <h2>Automated Daily Shortlists</h2>
-              <div class="bc-tabs" role="tablist">
-                <button type="button" class="${ui.shortlistTab === 'tech' ? 'active' : ''}" data-tdtab="tech">Technical (${tech.picks.length})</button>
+            <div class="bc-panel-head" style="flex-wrap:wrap;gap:8px">
+              <h2>Discovery Shortlists</h2>
+              <div class="bc-tabs" role="tablist" style="flex-wrap:wrap">
+                <button type="button" class="${ui.shortlistTab === 'tech' ? 'active' : ''}" data-tdtab="tech">Top (${tech.picks.length})</button>
+                <button type="button" class="${ui.shortlistTab === 'early' ? 'active' : ''}" data-tdtab="early">Early (${earlyList.length})</button>
+                <button type="button" class="${ui.shortlistTab === 'breakout' ? 'active' : ''}" data-tdtab="breakout">Breakout (${boList.length})</button>
+                <button type="button" class="${ui.shortlistTab === 'winners' ? 'active' : ''}" data-tdtab="winners">DNA Winners (${excList.length})</button>
                 <button type="button" class="${ui.shortlistTab === 'fund' ? 'active' : ''}" data-tdtab="fund">Fundamental (${fund.picks.length})</button>
                 <button type="button" class="${ui.shortlistTab === 'conf' ? 'active' : ''}" data-tdtab="conf">Confluence (${conf.picks.length})</button>
+                <button type="button" class="${ui.shortlistTab === 'avoid' ? 'active' : ''}" data-tdtab="avoid">Avoid / Risk (${avoidList.length})</button>
               </div>
             </div>
             ${shortlistNote ? `<p class="td-meta" style="margin-bottom:10px">${BC.esc(shortlistNote)}</p>` : ''}
@@ -344,7 +440,7 @@
             ${histRows ? `<div class="bc-table-wrap"><table class="bc-table">
               <thead><tr><th>Horizon</th><th class="num">Resolved N</th><th class="num">Median Return</th><th class="num">Hit &gt;0%</th></tr></thead>
               <tbody>${histRows}</tbody>
-            </table></div>` : `<div class="bc-note">Immutable ledger initialized (${hist.total_recorded || 0} recorded). Horizon outcomes populate automatically once 5–252 subsequent trading sessions complete.</div>`}
+            </table></div>` : `<div class="bc-note">Immutable ledger initialized (${hist.total_recorded || 0} recorded · ${BC.esc(d.model_version || '—')}). Horizon outcomes (5–252D) populate automatically as subsequent sessions complete.</div>`}
           </section>
         </div>
 
@@ -462,9 +558,10 @@
       <footer class="td-health-strip">
         <span><span class="bc-pill ${dh.ok && !isStale ? 'pos' : 'warn'}" style="margin-right:6px">${dh.ok && !isStale ? 'VERIFIED' : BC.esc(d.data_status)}</span>
           EOD <strong>${BC.esc(dh.latest_session || '—')}</strong> · ${dh.eq_symbols || 0} EQ symbols · ${dh.delivery_available ? 'Delivery-% ON' : 'Delivery-% OFF'}</span>
-        <span>Fundamentals: <strong>${BC.esc(dh.mc_date || '—')}</strong> (MCapital)</span>
+        <span>Fundamentals: <strong>${BC.esc(dh.fundamentals_as_of || dh.mc_date || '—')}</strong> (${BC.esc(dh.fundamentals_source || 'NSE XBRL')})</span>
         <span>Analogues: <strong>${dh.analogues_loaded ? (dh.analogues_obs || 0).toLocaleString('en-IN') : 'OFF'}</strong> (2024+ sealed)</span>
         <span>Archive Gates: <strong class="${healthData?.all_gates_passed ? 'bc-pos' : ''}">${healthData ? (healthData.all_gates_passed ? 'ALL PASSED' : 'ATTENTION') : 'PENDING'}</strong></span>
+        <button type="button" class="bc-btn sm" id="tdOpenHealth">Data Health →</button>
         <button type="button" class="bc-btn sm" id="tdOpenAlpha">ALPHA Lab →</button>
       </footer>
     </div>`;
@@ -473,15 +570,23 @@
   }
 
   function bindNav(host) {
-    host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (b.dataset.open) BC.openStock(b.dataset.open); });
+    host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
+      const sym = b.dataset.open;
+      if (!sym) return;
+      const scope = b.closest('.td-dossier-list, tbody');
+      const list = scope ? [...new Set([...scope.querySelectorAll('[data-open]')].map(el => el.dataset.open).filter(Boolean))] : [sym];
+      const panelTitle = b.closest('section')?.querySelector('h2')?.textContent?.trim() || 'Overview';
+      BC.openStock(sym, { list: list.length ? list : [sym], label: `Overview · ${panelTitle}`, originRoute: 'today', originTitle: 'Overview' });
+    });
     host.querySelectorAll('[data-tdtab]').forEach(b => b.onclick = () => { ui.shortlistTab = b.dataset.tdtab; render(host); });
     host.querySelectorAll('[data-tdsec]').forEach(b => b.onclick = () => { ui.sectorTab = b.dataset.tdsec; render(host); });
     host.querySelectorAll('[data-tdq]').forEach(b => b.onclick = () => { ui.queueTab = b.dataset.tdq; render(host); });
-    host.querySelector('#tdRefreshBtn')?.addEventListener('click', () => { picksData = null; healthData = null; loadErr = ''; loadAll(host); });
+    host.querySelector('#tdRefreshBtn')?.addEventListener('click', () => { picksData = null; healthData = null; lastMh = null; loadErr = ''; loadAll(host); });
     host.querySelector('#tdOpenChart')?.addEventListener('click', () => window.BCHub?.close(true));
     host.querySelector('#tdOpenRadar')?.addEventListener('click', () => window.BCHub?.open('radar'));
     host.querySelector('#tdOpenBriefing')?.addEventListener('click', () => window.BCHub?.open('briefing'));
     host.querySelector('#tdOpenBriefing2')?.addEventListener('click', () => window.BCHub?.open('briefing'));
+    host.querySelector('#tdOpenHealth')?.addEventListener('click', () => window.BCHub?.open('datahealth'));
     host.querySelectorAll('[data-td-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.tdHub, { targetRoute: 'hub' }));
     host.querySelector('#tdOpenAlpha')?.addEventListener('click', () => window.BCHub?.open('alpha'));
     host.querySelector('#tdOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
