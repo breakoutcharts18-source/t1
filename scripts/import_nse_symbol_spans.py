@@ -23,7 +23,7 @@ def import_csv(path:Path,*,commit:str,as_of_date:str):
  as_of=parse_date(as_of_date,"as_of_date")
  raw=path.read_bytes()
  if not raw or len(raw)>10_000_000:raise ValueError("Symbol-span CSV is empty or exceeds the 10 MB safety limit")
- spans=[];unlinked=0;seen=set()
+ spans=[];unlinked=0;unobserved=0;seen=set()
  with path.open("r",encoding="utf-8-sig",newline="") as handle:
   reader=csv.DictReader(handle)
   if not reader.fieldnames:raise ValueError("Symbol-span CSV has no header")
@@ -36,8 +36,12 @@ def import_csv(path:Path,*,commit:str,as_of_date:str):
    if not isin:unlinked+=1;continue
    if not ISIN_RE.fullmatch(isin):raise ValueError(f"Invalid ISIN at CSV line {line}: {isin!r}")
    if not SYMBOL_RE.fullmatch(symbol):raise ValueError(f"Invalid symbol at CSV line {line}: {symbol!r}")
-   first=parse_date(v("first_traded"),f"first_traded at line {line}")
-   last=parse_date(v("last_traded"),f"last_traded at line {line}")
+   first_raw=v("first_traded");last_raw=v("last_traded")
+   if not first_raw and not last_raw:
+    unobserved+=1;continue
+   if not first_raw or not last_raw:raise ValueError(f"Incomplete observed trading interval at CSV line {line}")
+   first=parse_date(first_raw,f"first_traded at line {line}")
+   last=parse_date(last_raw,f"last_traded at line {line}")
    event_date=parse_date(v("event_date"),f"event_date at line {line}",True)
    current=v("current_or_last_symbol").upper()
    if not SYMBOL_RE.fullmatch(current):raise ValueError(f"Invalid current_or_last_symbol at CSV line {line}")
@@ -61,7 +65,7 @@ def import_csv(path:Path,*,commit:str,as_of_date:str):
  isins={x["isin"] for x in spans};symbols={x["symbol"] for x in spans}
  return {"schema":SCHEMA,"market":"NSE","identityKey":"ISIN","asOfDate":as_of,
   "coverage":{"spans":len(spans),"uniqueIsins":len(isins),"uniqueSymbols":len(symbols),
-   "firstDate":min(x["firstTraded"] for x in spans),"latestDate":max(x["lastTraded"] for x in spans),"unlinkedAliasRowsExcluded":unlinked},
+   "firstDate":min(x["firstTraded"] for x in spans),"latestDate":max(x["lastTraded"] for x in spans),"unlinkedAliasRowsExcluded":unlinked,"unobservedIsinRowsExcluded":unobserved},
   "methodology":{"identity":"Only explicit ISIN-linked symbol spans are used; unkeyed rename rows are not assigned to securities.",
    "interval":"first_traded and last_traded are inclusive observed trading-date boundaries.",
    "scope":"Stocks represented in the source's tracked index universes; not a complete all-NSE-security archive.",
