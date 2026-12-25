@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const shell = fs.readFileSync('scripts/upgrade_shell.js', 'utf8');
 const css = fs.readFileSync('scripts/upgrade.css', 'utf8');
 const core = fs.readFileSync('scripts/upgrade_core.js', 'utf8');
+const fii = fs.readFileSync('scripts/fii_flows.js', 'utf8');
 assert(shell.includes("document.getElementById('syncControl')"), 'Shell must retain the complete EOD sync wrapper');
 assert(shell.includes("syncControl.id = 'bcSyncControl'"), 'The existing wrapper must be styled in place, not rebuilt around detached children');
 assert(shell.includes("syncControl.querySelector('#syncLevel')"), 'Desktop sync progress must remain inside the sync control');
@@ -21,4 +22,6 @@ assert(css.includes('#bcMobileSyncStatus[data-kind=error]') && css.includes('#bc
 assert(core.includes('function getFiiOwnershipSnapshot()'), 'Ownership snapshot must have a single parsing path');
 assert(core.includes('if (_fiiOwnershipLoaded) return _fiiOwnershipCache'), 'Large embedded ownership JSON must be parsed only once');
 assert(core.includes('_baseMcRef !== liveMc || _baseFiiRef !== fiiData'), 'Merged fundamentals base must be memoized across repeated symbol views');
+assert(fii.includes("fetch('./data/live-fundamentals.json'"), 'FII ownership data must load on demand');
+assert(!fii.includes("getElementById('fiiOwnershipData')"), 'FII ownership must not depend on duplicated inline JSON');
 console.log('Terminal sync visibility and status checks passed');
