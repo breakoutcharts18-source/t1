@@ -14,6 +14,15 @@ This register distinguishes reusable code from permission to redistribute the un
 | [aditya-jha/nse-historical-membership](https://github.com/aditya-jha/nse-historical-membership) | Historical index membership | CC0-1.0 data (coverage gaps remain) | Existing PIT membership pipeline; gaps are not silently filled. |
 | [prathmeshgupta/nifty-pit-universe](https://github.com/prathmeshgupta/nifty-pit-universe) and [nse-security-master](https://github.com/prathmeshgupta/nse-security-master) | Monthly Nifty 500 PIT reconstruction and NSE symbol/ISIN identity data | MIT declared by providers | Existing PIT universe and identity pipeline; reconstruction and coverage limits remain disclosed. |
 
+## Existing pipeline inputs with unresolved data-use terms
+
+These sources are already used by the current scheduled Pages build. Their absence of an explicit repository data licence is recorded as an unresolved rights/provenance issue; the fact that files are publicly downloadable does not make them open-licensed.
+
+| Provider | Current pipeline use | Licence / risk |
+|---|---|---|
+| [SandeepMandhan/ekdost-nse-data](https://github.com/SandeepMandhan/ekdost-nse-data) | Current EOD raw bhavcopy and corporate-action mirror input for the scheduled EOD build. | No repository licence detected; README contains only a project heading. Underlying files appear to mirror NSE exchange reports, but no separate redistribution permission was established. Treat as an unresolved rights issue; do not describe this as an open-licensed feed. |
+| [xang1234/stock-screener](https://github.com/xang1234/stock-screener) | Published company reference CSV imported into the T1 site. | Repository code licence is Apache-2.0; data-specific redistribution rights for the company CSV were not independently verified. Preserve attribution and treat data rights as unresolved pending confirmation. |
+
 ## Link-only / not mirrored
 
 | Provider | Potential value | Why T1 does not import the data |
