@@ -164,7 +164,7 @@
       mobileButton.addEventListener('click', () => syncButton.click());
       const syncMirror = () => {
         mobileButton.disabled = syncButton.disabled;
-        mobileButton.querySelector('span').textContent = syncButton.textContent.replace(/^↻\\s*/, '').trim() || 'Sync';
+        mobileButton.querySelector('span').textContent = syncButton.textContent.replace(/^↻\s*/, '').trim() || 'Sync';
         mobileButton.setAttribute('aria-label', syncButton.title || 'Sync end-of-day market data');
         mobileStatus.textContent = syncInfo.textContent || '';
         mobileStatus.dataset.kind = syncInfo.dataset.kind || '';
