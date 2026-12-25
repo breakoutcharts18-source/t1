@@ -507,6 +507,16 @@
         </div>
 
         <div class="card">
+          <div class="card-head"><h2 class="card-title">Historical Corporate Disclosure Archive</h2><span class="card-meta">2011–2023 · external archive</span></div>
+          <p class="card-meta" style="margin:0 0 10px">A separate GitHub-published research archive documents quarterly investor presentations and conference-call transcripts for NSE-listed companies from January 2011 to December 2023. Its README describes approximately 75 GB across 25 SQLite databases. The repository does not declare a reuse licence, so T1 does not download, mirror, parse or redistribute these files.</p>
+          <div class="row">
+            <a class="btn btn-sm" href="https://github.com/0vatsa/corporate_disclosures" target="_blank" rel="noopener noreferrer">Archive documentation ↗</a>
+            <a class="btn btn-sm" href="https://drive.google.com/drive/folders/1OKb3jaq743xG2H53y9A6H5GP1y2rMDO0?usp=drive_link" target="_blank" rel="noopener noreferrer">Open original archive ↗</a>
+          </div>
+          <p class="card-meta" style="margin:8px 0 0">Coverage is historical and not a complete or current company filing feed. Documents remain subject to their original issuer and provider rights.</p>
+        </div>
+
+        <div class="card">
           <div class="card-head"><h2 class="card-title">Earnings Call Transcripts &amp; Published Summaries</h2></div>
           <p class="card-meta" style="margin:0 0 10px">T1 does not generate concall summaries or call an AI model. It links to summaries already published by external GitHub providers at a pinned source revision, alongside official BSE transcripts. Published summary text is loaded into the T1 reader from its pinned GitHub source when opened; it is not mirrored into T1's repository because the provider has not declared a redistribution licence.</p>
           ${b.concalls.length ? `<div class="stack">${b.concalls.slice(0, 6).map(c => {
