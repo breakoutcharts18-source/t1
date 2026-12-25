@@ -24,7 +24,7 @@ self.addEventListener('fetch', event => {
 
   const isHtmlOrNav = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html');
   const isData = url.pathname.endsWith('.json') || url.pathname.includes('/data/');
-  const isAppCode = /\\.(?:js|mjs|css)$/.test(url.pathname);
+  const isAppCode = /\.(?:js|mjs|css)$/.test(url.pathname);
 
   // The build SHA is part of every app-code URL. A cached version is therefore
   // immutable for this deployment and can be served immediately.
