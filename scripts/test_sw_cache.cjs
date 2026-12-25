@@ -12,6 +12,7 @@ assert.ok(sw.includes('if (cached) return cached'), 'Repeat visits must not bloc
 assert.ok(sw.includes('return shell || update'), 'First offline navigation must fall back to the cached shell or network');
 assert.ok(sw.includes("if (isAppCode && url.searchParams.has('v'))"), 'Versioned app code must use cache-first loading');
 assert.ok(sw.includes('const cached = await caches.match(req)'), 'Versioned modules must be served from Cache Storage immediately');
+assert.ok(sw.includes('html.matchAll(') && sw.includes('company_encyclopedia.js?v='), 'Service worker install must precache the versioned app modules for offline use');
 assert.ok(sw.includes('if (isData || isAppCode)'), 'Data and unversioned app code must stay network-first');
 assert.ok(sw.includes('setTimeout(() => controller.abort(), 9000)'), 'Network-first data requests must have a bounded wait');
 console.log('Service worker cache strategy tests passed.');
