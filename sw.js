@@ -1,17 +1,19 @@
-/* Breakout Charts — Offline-Resilient Service Worker */
-const CACHE = 'bc-shell-v18';
-const STATIC_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
+/* Breakout Charts — Offline-resilient, bounded-latency app shell. */
+const CACHE = 'bc-shell-v19';
+const STATIC_ASSETS = ['./index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE).then(cache => Promise.allSettled(STATIC_ASSETS.map(u => cache.add(u)))).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then(cache => Promise.allSettled(STATIC_ASSETS.map(url => cache.add(url))))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('bc-shell-') && k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(key => key.startsWith('bc-shell-') && key !== CACHE).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -24,34 +26,44 @@ self.addEventListener('fetch', event => {
 
   const isHtmlOrNav = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html');
   const isData = url.pathname.endsWith('.json') || url.pathname.includes('/data/');
-  const isAppCode = /\.(?:js|mjs|css)$/.test(url.pathname);
+  const isAppCode = /\\.(?:js|mjs|css)$/.test(url.pathname);
 
-  // Network-first for HTML, app code and JSON so deployments & data never stay stale silently.
   if (isHtmlOrNav || isData || isAppCode) {
-    event.respondWith(
-      fetch(req, { cache: 'no-cache' })
-        .then(res => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => caches.match(req))
-    );
+    event.respondWith((async () => {
+      const controller = new AbortController();
+      const timeoutMs = isHtmlOrNav ? 4500 : 9000;
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(req, { cache: 'no-cache', signal: controller.signal });
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then(cache => cache.put(req, copy)).catch(() => {});
+        }
+        return response;
+      } catch {
+        const cached = await caches.match(req);
+        if (cached) return cached;
+        if (isHtmlOrNav) {
+          const shell = await caches.match(new URL('index.html', self.registration.scope).href);
+          if (shell) return shell;
+        }
+        return Response.error();
+      } finally {
+        clearTimeout(timer);
+      }
+    })());
     return;
   }
 
-  // Stale-while-revalidate for icons, manifest, and immutable static assets
   event.respondWith(
     caches.match(req).then(cached => {
       const network = fetch(req)
-        .then(res => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
+        .then(response => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then(cache => cache.put(req, copy)).catch(() => {});
           }
-          return res;
+          return response;
         })
         .catch(() => cached);
       return cached || network;
