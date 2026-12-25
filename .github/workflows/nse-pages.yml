@@ -221,7 +221,7 @@ jobs:
       - name: Validate pinned PIT ISIN symbol spans
         run: |
           python3 scripts/import_nse_symbol_spans.py --csv _sources/india-index-pit-universe/symbol_map.csv --commit 10bd1e25f93327b8b2d5f199ffcdc23bfe4c9b97 --as-of-date 2026-12-02 --output /tmp/nse-symbol-spans.json
-          python3 -c 'import json; p=json.load(open("/tmp/nse-symbol-spans.json")); assert p["coverage"]["spans"] >= 1000 and p["coverage"]["uniqueIsins"] >= 1000 and p["source"]["license"] == "MIT"; print("Verified pinned PIT symbol spans", p["coverage"])'
+          python3 -c 'import json; p=json.load(open("/tmp/nse-symbol-spans.json")); c=p["coverage"]; assert c["spans"] == 1334 and c["uniqueIsins"] == 1201 and c["unlinkedAliasRowsExcluded"] == 188 and c["unobservedIsinRowsExcluded"] == 7 and p["source"]["license"] == "MIT"; print("Verified pinned PIT symbol spans", c)'
       - name: Checkout latest published MIT NSE security master
         uses: actions/checkout@v7
         with:
