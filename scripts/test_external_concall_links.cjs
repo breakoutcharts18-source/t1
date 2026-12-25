@@ -11,4 +11,8 @@ assert.ok(hub.includes('rel="noopener noreferrer"'), 'External links must be iso
 assert.ok(fundamentals.includes('https://github.com/0vatsa/corporate_disclosures'), 'Historical disclosure archive source must be discoverable in the Docs tab');
 assert.ok(fundamentals.includes('https://drive.google.com/drive/folders/1OKb3jaq743xG2H53y9A6H5GP1y2rMDO0?usp=drive_link'), 'Original archive must be linked rather than mirrored');
 assert.ok(fundamentals.includes('does not declare a reuse licence'), 'Unlicensed historical documents must remain link-only');
+assert.ok(fundamentals.includes('https://github.com/PhdSatyam/Phddata'), 'Licensed financial and BRSR dataset source must be discoverable');
+assert.ok(fundamentals.includes('https://phdsatyam.github.io/Phddata/downloads.html'), 'Bulk annual financial and BRSR CSV downloads must be linked');
+assert.ok(fundamentals.includes('CC BY 4.0'), 'Financial and BRSR dataset licence must be visible');
+assert.ok(fundamentals.includes('approximately 7% of company-year financial records flagged'), 'Extracted-data quality caveat must remain visible');
 console.log('External concall provenance, official filing links, and historical archive link-only policy verified.');
