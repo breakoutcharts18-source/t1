@@ -1,5 +1,7 @@
 """Install the multi-suite upgrade modules, design system, and PWA shell."""
 from pathlib import Path
+import os
+import shutil
 
 ASSETS_JS = [
     'upgrade_core.js',
@@ -29,7 +31,7 @@ ASSETS_JS = [
     'pwa.js',
 ]
 
-def install(html):
+def install(html, asset_dir=None):
     if 'id="bcUpgradeCss"' in html:
         return html
     folder = Path(__file__).parent
@@ -41,13 +43,25 @@ def install(html):
         '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
         '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">'
     )
-    html = html.replace('</head>', f'{fonts}<style id="bcUpgradeCss">{css}</style></head>', 1)
+    version = os.environ.get("GITHUB_SHA", "dev")[:12]
+    build_tag = f'<script>window.__bcBuildVersion="{version}";</script>' if asset_dir is not None else ''
+    html = html.replace('</head>', f'{build_tag}{fonts}<style id="bcUpgradeCss">{css}</style></head>', 1)
     mc_anchor = "const mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='2026-12-13';"
     if html.count(mc_anchor) == 1:
         html = html.replace(mc_anchor, mc_anchor + 'window.__bcMc={mc:mcFull,date:mcDate};', 1)
-    scripts = ''.join(
-        f'<script data-bc-mod="{name}">\n{(folder / name).read_text(encoding="utf-8")}\n</script>'
-        for name in ASSETS_JS
-    )
+    if asset_dir is None:
+        scripts = ''.join(
+            f'<script data-bc-mod="{name}">\\n{(folder / name).read_text(encoding="utf-8")}\\n</script>'
+            for name in ASSETS_JS
+        )
+    else:
+        output = Path(asset_dir)
+        output.mkdir(parents=True, exist_ok=True)
+        for name in ASSETS_JS:
+            shutil.copyfile(folder / name, output / name)
+        scripts = ''.join(
+            f'<script defer data-bc-mod="{name}" src="./scripts/{name}?v={version}"></script>'
+            for name in ASSETS_JS
+        )
     html = html.replace('</body></html>', scripts + '</body></html>', 1)
     return html
