@@ -22,5 +22,7 @@ assert.ok(sourceAudit.includes('Official NSE MCP') && sourceAudit.includes('Do n
 assert.ok(sourceAudit.includes('MR20 is excluded'), 'Explicit MR20 exclusion must remain documented');
 assert.ok(sourceAudit.includes('dataset licence'), 'Code licences must not be confused with data redistribution rights');
 assert.ok(sourceAudit.includes('personal/non-commercial/educational research licence only'), 'Non-commercial benchmark dataset restriction must be documented');
+assert.ok(sourceAudit.includes('SandeepMandhan/ekdost-nse-data') && sourceAudit.includes('No repository licence detected'), 'Existing EOD mirror licence gap must be explicit');
+assert.ok(sourceAudit.includes('xang1234/stock-screener') && sourceAudit.includes('data-specific redistribution rights'), 'Company-master data rights must be explicit');
 assert.ok(sourceAudit.includes('does not consume or publish its price dataset'), 'Non-commercial benchmark dataset must not be treated as a T1 feed');
 console.log('External data source provenance, reuse boundaries, credential safety, and archive links verified.');
