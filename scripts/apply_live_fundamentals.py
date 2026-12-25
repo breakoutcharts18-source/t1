@@ -76,6 +76,7 @@ hydrate = r"""
   const status=(msg)=>{window.__t1FundamentalsStatus=msg;};
   let baselinePromise=null, liveFundamentalsPromise=null, liveEventsPromise=null, liveEventsPayload=null;
   let quarterlyPromise=null, businessStoryPromise=null, eventsReady=false, storiesReady=false;
+  let legacyMetricsReady=false, liveFundamentalsLoaded=false;
 
   async function getLiveFundamentals(){
     if(!liveFundamentalsPromise) liveFundamentalsPromise=(async()=>{
@@ -114,7 +115,7 @@ hydrate = r"""
   window.__t1GetLiveEvents=getLiveEvents;
 
   async function loadLegacyMetrics(){
-    if(Object.keys(mcFull?.m||{}).length&&window.__t1FundamentalsStatus?.ok)return mcFull;
+    if(legacyMetricsReady&&liveFundamentalsLoaded)return mcFull;
     if(!baselinePromise) baselinePromise=(async()=>{
       const [br,d,quarterly]=await Promise.all([
         fetch('./data/company-metrics-baseline.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)}).catch(()=>null),
@@ -162,7 +163,8 @@ hydrate = r"""
       const companies=Object.keys(mcFull.m).length;
       if(!companies&&!Object.keys(qMerged).length&&!Object.keys(h).length)
         throw Error('No validated company metrics are available');
-      status({ok:true,source:d?.source||baseline.source||'Third-party baseline',asOf:mcDate,companies,holdings:Object.keys(h).length});
+      legacyMetricsReady=true;liveFundamentalsLoaded=!!d;
+      status({ok:true,baselineOnly:!d,source:d?.source||baseline.source||'Third-party baseline',asOf:mcDate,companies,holdings:Object.keys(h).length});
       document.dispatchEvent(new CustomEvent('t1:fundamentals-updated',{detail:window.__t1FundamentalsStatus}));
       if(mode==='actual')scan();
       return mcFull;
