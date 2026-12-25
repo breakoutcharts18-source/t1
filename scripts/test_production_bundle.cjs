@@ -13,7 +13,7 @@ assert(!html.includes('eod-personal-consent-v2'), 'Legacy personal-sync implemen
 assert(html.includes('breakouts-server-radar-v1'), 'Production HTML must include the server EOD sync client');
 assert(html.includes('id="mcapitalData">{}</script>'), 'The old multi-megabyte event blob must be replaced by an empty lazy container');
 
-const scripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 let inlineBytes = 0;
 for (const [, attrs, body] of scripts) {
   inlineBytes += Buffer.byteLength(body);
@@ -21,7 +21,7 @@ for (const [, attrs, body] of scripts) {
     assert(attrs.includes('defer'), 'Upgrade modules must be deferred');
     const src = (attrs.match(/src=["']([^"']+)["']/) || [])[1];
     assert(src, 'Upgrade module must be an external cacheable asset');
-    const rel = src.replace(/^\\.\\//, '');
+    const rel = src.replace(/^\\.\//, '');
     assert(fs.existsSync(path.join(path.dirname(htmlPath), rel)), 'Missing production module: ' + rel);
   }
 }
@@ -29,7 +29,7 @@ assert(inlineBytes < 1_500_000, 'Inline JavaScript/JSON exceeds 1.5 MB: ' + inli
 
 const upgrade = fs.readFileSync(path.join(assetDir, 'upgrade_core.js'), 'utf8');
 assert(upgrade.includes('function getFiiOwnershipSnapshot()'), 'Production fundamentals cache fix is missing');
-const css = html.match(/<style id="bcUpgradeCss">([\\s\\S]*?)<\\/style>/);
+const css = html.match(/<style id="bcUpgradeCss">([\s\S]*?)<\/style>/);
 assert(css && Buffer.byteLength(css[1]) < 140_000, 'Upgrade CSS must remain within the inline style budget');
 
 console.log('Production bundle budget passed:', {
