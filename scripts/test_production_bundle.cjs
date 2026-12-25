@@ -12,6 +12,7 @@ assert(!html.includes('const mcFull={') && !html.includes('let mcFull={q:{},h:{}
 assert(!html.includes('eod-personal-consent-v2'), 'Legacy personal-sync implementation must not ship');
 assert(html.includes('breakouts-server-radar-v1'), 'Production HTML must include the server EOD sync client');
 assert(html.includes('id="mcapitalData">{}</script>'), 'The old multi-megabyte event blob must be replaced by an empty lazy container');
+assert(!html.includes('id="fiiOwnershipData"'), 'Quarterly ownership history must not be duplicated inline; the FII panel loads it on demand');
 
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 let inlineBytes = 0;
