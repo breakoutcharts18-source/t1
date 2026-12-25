@@ -204,9 +204,14 @@ hydrate = r"""
 </script>
 """
 if 'id="liveNseFundamentals"' not in s:
-    if s.count("</body></html>") != 1:
-        raise SystemExit("Expected one closing body/html anchor")
-    s=s.replace("</body></html>",hydrate+"</body></html>")
+    inner = hydrate[hydrate.index('>') + 1:hydrate.rindex('</script>')]
+    # Insert inside the v0.7 adapter IIFE so mcFilterBox, industryBtn, qRecords, mcFull,
+    # mcapitalData, storyRecords, and renderBusinessStory are directly in lexical scope.
+    marker = '// Automatic sector reference, separated from official security classifications.'
+    iife_close = s.rfind('})();', 0, s.index(marker)) if marker in s else -1
+    if iife_close < 0:
+        raise SystemExit("Expected v0.7 adapter IIFE closing anchor before sector reference")
+    s = s[:iife_close] + '\n/* id="liveNseFundamentals" */\n' + inner + '\n' + s[iife_close:]
 if "MCapital" in s:
     raise SystemExit("Legacy market-metrics branding remains in published HTML")
 if "const qSeed={schema" not in s or "let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};" not in s:

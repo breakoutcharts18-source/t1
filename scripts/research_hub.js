@@ -26,6 +26,11 @@
   let cachedEvents = null;
   let cachedTags = null;
   let baselineTriggered = false;
+  let liveFundPayload = null;
+  let liveFundRequested = false;
+  let apexAnnualMap = new Map();
+  let apexAnnualRequested = new Set();
+  let lastApexCtx = null;
 
   const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
   const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
@@ -110,7 +115,7 @@
     searchIndexFetched = true;
     try {
       const r = await fetch('./data/search-index.json', { cache: 'no-store' });
-      if (!r.ok) { searchIndexFetched = false; return; }
+      if (!r.ok) { if (r.status !== 404) searchIndexFetched = false; return; }
       const data = await r.json();
       if (data?.schema === 't1-search-index-v1' && Array.isArray(data.items)) {
         searchIndex = data;
@@ -744,6 +749,7 @@
           <button type="button" class="bc-btn sm primary" id="bcCompGo">Load</button>
           <button type="button" class="bc-btn sm" data-watch="${BC.esc(sym)}">${snap.watchlist.has(sym) ? '★ Saved' : '☆ Watch'}</button>
           <button type="button" class="bc-btn sm" data-open="${BC.esc(sym)}">Open Chart ↗</button>
+          <button type="button" class="bc-btn sm" data-go-apex="${BC.esc(sym)}">Apex View</button>
         </div>
       </div>
 
@@ -887,6 +893,122 @@
     </div>`;
   }
 
+  function ensureApexFeeds(sym, host) {
+    if (!liveFundRequested) {
+      liveFundRequested = true;
+      const loader = typeof window.__t1GetLiveFundamentals === 'function'
+        ? window.__t1GetLiveFundamentals()
+        : fetch('./data/live-fundamentals.json', { cache: 'no-store', credentials: 'omit' }).then(r => (r.ok ? r.json() : null));
+      Promise.resolve(loader)
+        .then(payload => {
+          if (payload && typeof payload === 'object') {
+            liveFundPayload = payload;
+            rerenderIfActive(host);
+          } else {
+            liveFundRequested = false;
+          }
+        })
+        .catch(() => { liveFundRequested = false; });
+    }
+    if (sym && !apexAnnualRequested.has(sym) && window.BCApexFundamentals?.fetchAnnual) {
+      apexAnnualRequested.add(sym);
+      window.BCApexFundamentals.fetchAnnual(sym)
+        .then(data => {
+          if (data) {
+            apexAnnualMap.set(sym, data);
+            rerenderIfActive(host);
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  function renderApex(events, snap, mc, host) {
+    const pickSym = (state.company || (typeof selected !== 'undefined' ? selected : '') || snap.active[0]?.symbol || '').toUpperCase();
+    const sym = pickSym;
+    ensureApexFeeds(sym, host);
+    const mRow = mc?.m?.[sym] || null;
+    const masterRow = masterBySym.get(sym) || null;
+    const listingRow = listingBySym.get(sym) || null;
+    const tech = snap.metricsMap?.get(sym) || null;
+    const qRows = (mc?.q?.[sym] || []).filter(r => Array.isArray(r) && r[0] != null && r[0] !== '').sort((a, b) => comparePeriod(a[0], b[0]));
+    const holdingByPeriod = new Map();
+    for (const raw of (mc?.h?.[sym] || [])) {
+      const row = normalizeHoldingRow(raw);
+      if (!row) continue;
+      const key = row[0].replace(/\s+/g, '').toLowerCase();
+      const prior = holdingByPeriod.get(key);
+      const score = x => [x[1], x[2], x[3], x[4], x[8], x[9], x[10]].filter(v => v != null && v !== '').length;
+      if (!prior || score(row) > score(prior)) holdingByPeriod.set(key, row);
+    }
+    const hRows = [...holdingByPeriod.values()].sort((a, b) => comparePeriod(b[0], a[0]));
+    const taxInfo = window.BCGroups?.resolveTaxonomy?.(sym, tech, mRow) || null;
+    const taxInd = taxInfo && taxInfo.sector && taxInfo.sector !== 'Unknown sector' ? (taxInfo.group && taxInfo.group !== 'Unclassified Group' ? taxInfo.group : taxInfo.sector) : '';
+    const ind = tech?.industry || masterRow?.group || masterRow?.sector || (sym === '360ONE' ? 'Wealth & Asset Management' : taxInd);
+    const indOf = x => x.industry || (() => { const t = window.BCGroups?.resolveTaxonomy?.(x.symbol, x, mc?.m?.[x.symbol]); return t && t.group && t.group !== 'Unclassified Group' ? t.group : ''; })();
+    const peerPool = [];
+    const seenPeer = new Set([sym]);
+    if (ind) {
+      for (const x of snap.active) {
+        if (seenPeer.has(x.symbol) || x.excluded) continue;
+        if (x.industry === ind || (taxInd && indOf(x) === taxInd)) {
+          seenPeer.add(x.symbol);
+          peerPool.push(x);
+        }
+      }
+      if (!peerPool.length && masterRow) {
+        const targetGrp = masterRow.group || '';
+        const targetSub = masterRow.sub_industry || '';
+        for (const [mSym, mItem] of masterBySym.entries()) {
+          if (seenPeer.has(mSym) || !mc?.m?.[mSym]) continue;
+          if ((targetSub && mItem.sub_industry === targetSub) || (targetGrp && mItem.group === targetGrp)) {
+            seenPeer.add(mSym);
+            const t = snap.metricsMap?.get(mSym);
+            peerPool.push({ symbol: mSym, close: t?.close ?? NaN, rs: t?.rs ?? null, ret21: t?.ret21 ?? NaN });
+          }
+        }
+        peerPool.sort((a, b) => sortNumber(mc?.m?.[b.symbol]?.[1]) - sortNumber(mc?.m?.[a.symbol]?.[1]));
+      } else {
+        peerPool.sort((a, b) => sortNumber(b.rs) - sortNumber(a.rs));
+      }
+    }
+    const peers = peerPool.slice(0, 10);
+    const symCalls = Array.isArray(concalls?.companies?.[sym]) ? [...concalls.companies[sym]].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))) : [];
+    const filings = events.filter(e => e.symbol === sym).slice(0, 15);
+    const symDeals = (dealsBySym.get(sym) || []).slice(0, 10);
+    const allSymSet = new Set([...snap.active.map(x => x.symbol), ...Object.keys(mc?.m || {}), ...masterBySym.keys()]);
+    const allSymOptions = [...allSymSet].slice(0, 3500).map(s => `<option value="${BC.esc(s)}">${BC.esc(companyNameFor(s, mc))}</option>`).join('');
+    const ctx = {
+      sym,
+      displayName: companyNameFor(sym, mc),
+      ind,
+      isin: masterRow?.isin || listingRow?.isin || '',
+      listingDate: listingRow?.listingDate || '',
+      mRow,
+      tech,
+      qRows,
+      hRows,
+      pledgeRow: mc?.pledge?.[sym] || liveFundPayload?.pledge?.[sym] || null,
+      stmt: liveFundPayload?.statements?.[sym] || null,
+      annual: apexAnnualMap.get(sym) || null,
+      peers,
+      symCalls,
+      filings,
+      symDeals,
+      mc,
+      allSymOptions,
+      onSelectSymbol: next => {
+        state.company = String(next || '').trim().toUpperCase();
+        render(host);
+      },
+    };
+    lastApexCtx = ctx;
+    if (!window.BCApexFundamentals?.renderHTML) {
+      return '<div class="bc-empty">Apex Fundamentals module is still loading…</div>';
+    }
+    return window.BCApexFundamentals.renderHTML(ctx);
+  }
+
   function render(host) {
     ensureConcalls(host);
     ensureSearchIndex(host);
@@ -903,8 +1025,10 @@
     const mcCount = Object.keys(mc?.m || {}).length;
     const pledgeCount = Object.values(mc?.pledge || {}).filter(v => Array.isArray(v) && Number(v[1]) > 0).length;
 
+    lastApexCtx = null;
     const body =
-      tab === 'company' ? renderDeepDive(events, snap, mc)
+      tab === 'apex' ? renderApex(events, snap, mc, host)
+      : tab === 'company' ? renderDeepDive(events, snap, mc)
       : tab === 'signals' ? renderSignalsAndOwnership(mc, snap, events)
       : tab === 'timeline' ? renderTimeline(events, tags, snap, mc)
       : tab === 'concalls' ? renderConcalls(events, snap, mc)
@@ -936,6 +1060,7 @@
 
       <div class="bc-tabs">
         <button class="${tab === 'company' ? 'active' : ''}" data-rtab="company">Company Deep Dive</button>
+        <button class="${tab === 'apex' ? 'active' : ''}" data-rtab="apex">Apex Fundamentals</button>
         <button class="${tab === 'signals' ? 'active' : ''}" data-rtab="signals">Ownership, Deals &amp; EPS</button>
         <button class="${tab === 'timeline' ? 'active' : ''}" data-rtab="timeline">Announcements Timeline</button>
         <button class="${tab === 'concalls' ? 'active' : ''}" data-rtab="concalls">Earnings &amp; Concalls</button>
@@ -950,6 +1075,10 @@
     host.querySelector('#bcGlobalClear')?.addEventListener('click', () => { globalQuery = ''; render(host); });
 
     host.querySelectorAll('[data-rtab]').forEach(b => b.onclick = () => { tab = b.dataset.rtab; state.limit = 60; render(host); });
+    host.querySelectorAll('[data-go-apex]').forEach(b => b.onclick = () => { state.company = b.dataset.goApex; tab = 'apex'; render(host); });
+    if (tab === 'apex' && lastApexCtx && window.BCApexFundamentals?.bindInteractions) {
+      window.BCApexFundamentals.bindInteractions(host, lastApexCtx, () => render(host));
+    }
     host.querySelectorAll('[data-ddsub]').forEach(b => b.onclick = () => { ddSubTab = b.dataset.ddsub; render(host); });
     host.querySelectorAll('[data-sigsub]').forEach(b => b.onclick = () => { sigSubTab = b.dataset.sigsub; state.limit = 60; render(host); });
     host.querySelectorAll('[data-htag]').forEach(b => b.onclick = () => { state.tag = b.dataset.htag; state.limit = 60; render(host); });

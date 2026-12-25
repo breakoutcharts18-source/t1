@@ -298,7 +298,7 @@ function annualNormalize(d,sym){
 async function annualFetch(url){const r=await fetch(url,{signal:AbortSignal.timeout(9000),credentials:'omit',cache:'default'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}
 function annualLoad(sym){if(annualCache.has(sym))return annualCache.get(sym);const p=(async()=>{
  const read=async url=>{try{return annualNormalize(await annualFetch(url),sym)}catch(e){return null}};
- const urls=['./data/annual/'+encodeURIComponent(sym)+'.json',annualRoot+encodeURIComponent(sym)+'.json'];
+ const urls=[annualRoot+encodeURIComponent(sym)+'.json'];
  // Parallel requests avoid waiting twice; select freshest data, with same-origin preferred on a tie.
  const records=(await Promise.all(urls.map(read))).filter(Boolean);records.sort((a,b)=>b.latest-a.latest||Number(b.basis==='consolidated')-Number(a.basis==='consolidated'));return records[0]||null;
 })();annualCache.set(sym,p);if(annualCache.size>60)annualCache.delete(annualCache.keys().next().value);p.then(r=>{if(!r&&annualCache.get(sym)===p)annualCache.delete(sym)});return p;}
