@@ -1,5 +1,5 @@
 /* Breakout Charts — Offline-Resilient Service Worker */
-const CACHE = 'bc-shell-v18';
+const CACHE = 'bc-shell-v19';
 const STATIC_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -26,8 +26,27 @@ self.addEventListener('fetch', event => {
   const isData = url.pathname.endsWith('.json') || url.pathname.includes('/data/');
   const isAppCode = /\.(?:js|mjs|css)$/.test(url.pathname);
 
-  // Network-first for HTML, app code and JSON so deployments & data never stay stale silently.
-  if (isHtmlOrNav || isData || isAppCode) {
+  // Serve the last verified shell immediately on repeat visits, while
+  // refreshing it in the background. This avoids blocking mobile navigation
+  // on a slow GitHub Pages round-trip; the next navigation receives the update.
+  if (isHtmlOrNav) {
+    const update = fetch(req, { cache: 'no-cache' }).then(res => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
+      }
+      return res;
+    });
+    event.waitUntil(update.catch(() => {}));
+    event.respondWith((async () => {
+      const cached = await caches.match(req, { ignoreSearch: true });
+      return cached || update;
+    })());
+    return;
+  }
+
+  // Network-first for app code and JSON so scripts and market data refresh promptly.
+  if (isData || isAppCode) {
     event.respondWith(
       fetch(req, { cache: 'no-cache' })
         .then(res => {
