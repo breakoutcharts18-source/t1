@@ -553,6 +553,7 @@ jobs:
             echo "::error::A duplicate-terminal navigation link remains in the production app."
             exit 1
           fi
+          python3 scripts/audit_production_html.py _site/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
