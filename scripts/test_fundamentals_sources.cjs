@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 global.window = {};
 require('../ui/core/data_adapter.js');
@@ -119,6 +120,11 @@ const adapter = fs.readFileSync(path.join(__dirname, '../ui/core/data_adapter.js
 const concalls = fs.readFileSync(path.join(__dirname, 'concalls.py'), 'utf8');
 const hydrator = fs.readFileSync(path.join(__dirname, 'apply_live_fundamentals.py'), 'utf8');
 const dossier = fs.readFileSync(path.join(__dirname, 'company_encyclopedia.js'), 'utf8');
+const hydrationBlock = hydrator.match(/hydrate = r\"\"\"([\\s\\S]*?)\\n\"\"\"/);
+assert.ok(hydrationBlock, 'production lazy hydration block must be extractable');
+const hydrationJs = hydrationBlock[1].replace(/^<script[^>]*>\\s*/, '').replace(/\\s*<\\/script>\\s*$/, '');
+assert.doesNotThrow(() => new vm.Script(hydrationJs), 'production lazy hydration JavaScript must parse');
+
 assert.ok(hydrator.includes("mcFilterBox.addEventListener('toggle'"), 'Legacy company metrics must load only when the fundamentals filter is opened');
 assert.ok(hydrator.includes("$('fundamentalFilter').addEventListener('change'"), 'Quarterly data must load only when the quarterly filter is used');
 assert.ok(hydrator.includes('window.__t1GetLiveFundamentals=getLiveFundamentals'), 'Company dossier and filters must share one lazy fundamentals request');
