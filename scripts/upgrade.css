@@ -2949,11 +2949,12 @@ html[data-theme="dark"] .bc-btn.primary:hover {
   #summary.sw-band small { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 @media(min-width:980px) and (max-width:1440px) {
-  .desk .charttools { padding: 4px 6px; gap: 2px; }
-  .desk .charttools .x-group { gap: 1px; }
-  .desk .charttools .x-sep { margin: 0 2px; }
-  .desk .charttools button { height: 24px; padding: 0 5px; font-size: 10.6px; }
-  .desk .charttools button.bc-panel-toggle { width: 24px; padding: 0; }
+  html body.desk .charttools { padding: 4px 6px; gap: 2px; }
+  html body.desk .charttools .x-group { gap: 1px; }
+  html body.desk .charttools .x-sep { margin: 0 2px; }
+  html body.desk .charttools button { height: 24px; padding: 0 5px; font-size: 10.6px; }
+  html body.desk .charttools button.bc-panel-toggle { width: 24px; padding: 0; }
+  html body.desk #xFocus { height: 24px; padding: 0 5px; font-size: 14px; }
 }
 
 /* Phase 1: Global search bar, red-flag banner, and transcript keyword highlight */
