@@ -1,0 +1,109 @@
+name: Delayed Live Quotes (Yahoo Spark)
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Run even outside NSE market hours (09:00–15:45 IST Mon–Fri)'
+        required: false
+        type: boolean
+        default: true
+  schedule:
+    # Best-effort GitHub cron covering 08:30–16:29 IST Mon–Fri; script guards 09:00–15:45 IST.
+    - cron: '*/5 3-10 * * 1-5'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-quotes-yahoo
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check NSE market window before checkout
+        id: gate
+        if: github.event_name == 'schedule'
+        run: |
+          python3 - <<'PY'
+          from datetime import datetime, time as dtime, timedelta, timezone
+          IST = timezone(timedelta(hours=5, minutes=30))
+          now = datetime.now(timezone.utc).astimezone(IST)
+          in_window = now.weekday() < 5 and dtime(9, 0) <= now.time() <= dtime(15, 45)
+          print("IST:", now.isoformat(), "in_window:", in_window)
+          import os
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"run={'true' if in_window else 'false'}\n")
+          PY
+
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true'
+        with:
+          sparse-checkout: |
+            scripts/fetch_live_yahoo.py
+          persist-credentials: true
+
+      - uses: actions/setup-python@v7
+        if: github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Load previous live-quotes.json (if live-data branch exists)
+        if: github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          rm -f /tmp/prev-live-quotes.json /tmp/live-quotes.json
+          if git ls-remote --exit-code --heads origin live-data >/dev/null 2>&1; then
+            git fetch --depth=1 origin live-data
+            git show origin/live-data:live-quotes.json > /tmp/prev-live-quotes.json || rm -f /tmp/prev-live-quotes.json
+          else
+            echo "No live-data branch yet; starting fresh."
+          fi
+
+      - name: Fetch delayed Yahoo Finance Spark quotes (full NSE universe)
+        id: fetch
+        if: github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          FORCE_ARG=""
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.force }}" != "false" ]]; then
+            FORCE_ARG="--force"
+          fi
+          python3 scripts/fetch_live_yahoo.py \
+            --previous /tmp/prev-live-quotes.json \
+            --output /tmp/live-quotes.json \
+            --concurrency 2 \
+            --delay 0.4 \
+            --only-if-market-hours \
+            ${FORCE_ARG}
+          if [[ -s /tmp/live-quotes.json ]]; then
+            echo "has_file=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_file=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish single-commit orphan live-data branch (never rebuilds Pages)
+        if: (github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true') && steps.fetch.outputs.has_file == 'true'
+        run: |
+          set -euo pipefail
+          STAGE=$(mktemp -d)
+          cp /tmp/live-quotes.json "$STAGE/live-quotes.json"
+          cat > "$STAGE/README.md" <<'EOF'
+          # live-data (auto-generated)
+
+          Contains `live-quotes.json` (`t1-live-quotes-v1`), an EOD-independent delayed Yahoo Finance Spark quote overlay for Breakout Charts T1.
+          Force-pushed as a single commit so repository history stays tiny. Do not edit manually.
+          EOF
+          cd "$STAGE"
+          git init -b live-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add live-quotes.json README.md
+          TS=$(python3 -c "import json; print(json.load(open('live-quotes.json')).get('fetchedAt',''))")
+          META=$(python3 -c "import json; d=json.load(open('live-quotes.json')); print(f\"updated={d.get('updatedCount',0)}/{d.get('totalCount',0)}\")")
+          git commit -m "live-quotes: ${TS} (${META})"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git push --force origin live-data

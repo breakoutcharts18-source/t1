@@ -30,6 +30,7 @@ ASSETS_JS = [
     'genesis_2x.js',
     'intel_desks.js',
     'upgrade_shell.js',
+    'live_overlay.js',
     'pwa.js',
 ]
 

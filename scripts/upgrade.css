@@ -3104,3 +3104,181 @@ html:not([data-theme="dark"]) .apx-feed-title { color: var(--bc-ink); }
   .apx-price { font-size: 19px; }
   .apx-svg { min-width: 560px; }
 }
+
+/* Delayed Yahoo Finance Live Overlay (non-destructive, EOD untouched) */
+.bc-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--bc-line-strong);
+  background: var(--bc-surface-2);
+  color: var(--bc-ink);
+  font-family: var(--bc-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--bc-ease), border-color var(--bc-ease);
+}
+.bc-live-pill:hover { background: var(--bc-hover); border-color: var(--bc-ink-2); }
+.bc-live-pill.is-off { opacity: 0.65; }
+.bc-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bc-warn);
+  flex-shrink: 0;
+}
+.bc-live-dot.is-open { background: var(--bc-pos); box-shadow: 0 0 0 3px var(--bc-pos-bg); }
+.bc-live-dot.is-off { background: var(--bc-muted); }
+
+.bc-live-chart-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 12px;
+  font-size: 11px;
+  border-bottom: 1px solid var(--bc-line);
+  background: var(--bc-surface-2);
+  color: var(--bc-ink);
+}
+.bc-live-chart-strip[hidden] { display: none !important; }
+.bc-live-strip-right { margin-left: auto; font-size: 10.2px; }
+
+.bc-live-idx-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 7px 11px;
+  border: 1px solid var(--bc-line);
+  border-radius: var(--bc-radius);
+  background: var(--bc-surface);
+  overflow: hidden;
+}
+.bc-live-idx-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--bc-ink-2);
+  font-family: var(--bc-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  padding: 2px 6px 2px 0;
+  border-right: 1px solid var(--bc-line);
+}
+.bc-live-idx-scroll {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+}
+.bc-live-idx-scroll::-webkit-scrollbar { display: none; }
+.bc-live-idx-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--bc-ink);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.bc-live-idx-item:hover { background: var(--bc-hover); }
+.bc-live-idx-name { color: var(--bc-muted); font-size: 10px; font-weight: 600; letter-spacing: 0.02em; }
+.bc-live-idx-px { font-family: var(--bc-mono); font-weight: 600; }
+.bc-live-idx-chg { font-family: var(--bc-mono); font-size: 10.5px; font-weight: 600; }
+.bc-live-idx-meta { font-family: var(--bc-mono); font-size: 10px; color: var(--bc-muted); white-space: nowrap; }
+
+.bc-live-dialog {
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(86vh, 760px);
+  padding: 0;
+  border: 1px solid var(--bc-line-strong);
+  border-radius: var(--bc-radius-lg);
+  background: var(--bc-surface);
+  color: var(--bc-ink);
+  box-shadow: var(--bc-shadow-lg);
+  overflow: auto;
+}
+.bc-live-dialog::backdrop { background: rgba(0, 0, 0, 0.52); }
+#bcLiveDialogBody { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.bc-live-dlg-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.bc-live-dlg-head h3 { margin: 0 0 3px; font-size: 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bc-live-dlg-head p { margin: 0; font-size: 11.5px; }
+.bc-live-dlg-actions { display: flex; gap: 6px; }
+.bc-live-note {
+  padding: 8px 10px;
+  border-radius: var(--bc-radius-sm);
+  background: var(--bc-surface-2);
+  border: 1px solid var(--bc-line);
+  font-size: 11.5px;
+  color: var(--bc-ink-2);
+}
+.bc-live-idx-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.bc-live-card {
+  padding: 9px 10px;
+  border-radius: var(--bc-radius-sm);
+  border: 1px solid var(--bc-line);
+  background: var(--bc-surface-2);
+}
+.bc-live-card-lbl { font-size: 10px; font-weight: 700; color: var(--bc-muted); letter-spacing: 0.03em; }
+.bc-live-card-px { font-size: 15px; font-weight: 700; margin-top: 2px; }
+.bc-live-card-chg { font-size: 11.5px; font-weight: 600; margin-top: 1px; }
+.bc-live-card-hl { font-size: 9.8px; color: var(--bc-muted); margin-top: 4px; font-family: var(--bc-mono); }
+.bc-live-section { display: flex; flex-direction: column; gap: 8px; }
+.bc-live-sec-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+#bcLiveSearch {
+  min-width: 210px;
+  flex: 1;
+  max-width: 280px;
+  height: 29px;
+  padding: 0 9px;
+  border-radius: var(--bc-radius-sm);
+  border: 1px solid var(--bc-line-strong);
+  background: var(--bc-surface-2);
+  color: var(--bc-ink);
+  font-size: 12px;
+}
+.bc-live-settings { border-top: 1px solid var(--bc-line); padding-top: 10px; font-size: 11.5px; }
+.bc-live-settings summary { cursor: pointer; font-weight: 600; color: var(--bc-ink-2); }
+.bc-live-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.bc-live-chk { display: flex; align-items: center; gap: 7px; cursor: pointer; color: var(--bc-ink); }
+.bc-live-url-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.bc-live-url-row input {
+  flex: 1;
+  min-width: 220px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--bc-radius-sm);
+  border: 1px solid var(--bc-line-strong);
+  background: var(--bc-surface-2);
+  color: var(--bc-ink);
+  font-family: var(--bc-mono);
+  font-size: 11.5px;
+}
+.bc-live-form p { margin: 0; font-size: 10.5px; }
+@media (max-width: 760px) {
+  .bc-live-pill { height: 24px; padding: 0 7px; font-size: 9.8px; }
+  .bc-live-idx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bc-live-idx-meta { display: none; }
+  .bc-live-strip-right { margin-left: 0; }
+}
+

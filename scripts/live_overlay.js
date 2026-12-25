@@ -1,0 +1,720 @@
+/* Breakout Charts T1 — Non-destructive Delayed Yahoo Finance Overlay
+ *
+ * Keeps all EOD datasets, charts, indicators, screeners, and backtests 100% untouched.
+ * Pulls delayed `t1-live-quotes-v1` snapshots in the background from:
+ *   1. GitHub `live-data` orphan branch (automatic, zero setup, covers ~1,857 NSE stocks)
+ *   2. Optional Cloudflare Worker proxy (`workers/yahoo-proxy/worker.js`) for true 3–5 min delay
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.BCLive = api;
+  if (root.document) {
+    if (root.document.readyState === 'loading') {
+      root.document.addEventListener('DOMContentLoaded', () => api.start());
+    } else {
+      setTimeout(() => api.start(), 0);
+    }
+  }
+})(globalThis, function (root) {
+  'use strict';
+
+  const PREF_KEY = 'bc-live-yahoo-v1';
+  const CACHE_KEY = 'bc-live-yahoo-snap-v1';
+  const DEFAULT_SNAPSHOT_URL =
+    'https://raw.githubusercontent.com/breakoutcharts18-source/t1/live-data/live-quotes.json';
+  const DEFAULT_WORKER_URL = 'https://yahoo-proxy.breakoutcharts18.workers.dev';
+  const INDEX_ORDER = ['^NSEI', '^NSEBANK', '^CRSLDX', '^INDIAVIX', '^BSESN'];
+  const INDEX_SHORT = {
+    '^NSEI': 'NIFTY 50',
+    '^NSEBANK': 'BANK NIFTY',
+    '^CRSLDX': 'NIFTY 500',
+    '^INDIAVIX': 'INDIA VIX',
+    '^BSESN': 'SENSEX',
+  };
+  const OPEN_POLL_MS = 3 * 60 * 1000;
+  const CLOSED_POLL_MS = 15 * 60 * 1000;
+  const WORKER_COOLDOWN_MS = 5 * 60 * 1000;
+
+  let config = {
+    enabled: true,
+    workerEnabled: false,
+    workerUrl: DEFAULT_WORKER_URL,
+    snapshotUrl: DEFAULT_SNAPSHOT_URL,
+  };
+  let snapshot = null;
+  let lastStatus = 'idle'; // idle | loading | ok | waiting | error | off
+  let lastError = '';
+  let lastWorkerAttemptMs = 0;
+  let workerDownUntilMs = 0;
+  let lastSnapshotAttemptMs = 0;
+  let pollTimer = null;
+  let started = false;
+  let moverTab = 'gainers';
+  let searchQuery = '';
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, ch =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])
+    );
+  }
+
+  function isNseCashOpen(nowMs = Date.now()) {
+    const ist = new Date(nowMs + 5.5 * 3600 * 1000);
+    const day = ist.getUTCDay();
+    if (day === 0 || day === 6) return false;
+    const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    return mins >= 9 * 60 + 15 && mins <= 15 * 60 + 30;
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = root.localStorage?.getItem(PREF_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          config = {
+            enabled: parsed.enabled !== false,
+            workerEnabled: parsed.workerEnabled === true,
+            workerUrl: cleanWorkerUrl(parsed.workerUrl || DEFAULT_WORKER_URL),
+            snapshotUrl: String(parsed.snapshotUrl || DEFAULT_SNAPSHOT_URL),
+          };
+        }
+      }
+      const cached = root.localStorage?.getItem(CACHE_KEY);
+      if (cached) {
+        const parsedSnap = JSON.parse(cached);
+        if (isValidSnapshot(parsedSnap)) snapshot = parsedSnap;
+      }
+    } catch {}
+  }
+
+  function savePrefs() {
+    try {
+      root.localStorage?.setItem(PREF_KEY, JSON.stringify(config));
+    } catch {}
+  }
+
+  function saveSnapshot(snap) {
+    try {
+      root.localStorage?.setItem(CACHE_KEY, JSON.stringify(snap));
+    } catch {}
+  }
+
+  function cleanWorkerUrl(raw) {
+    const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+    if (!trimmed) return DEFAULT_WORKER_URL;
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return DEFAULT_WORKER_URL;
+      return u.origin + u.pathname.replace(/\/+$/, '');
+    } catch {
+      return DEFAULT_WORKER_URL;
+    }
+  }
+
+  function isValidSnapshot(obj) {
+    return !!(
+      obj &&
+      typeof obj === 'object' &&
+      obj.schema === 't1-live-quotes-v1' &&
+      obj.indices &&
+      typeof obj.indices === 'object' &&
+      obj.quotes &&
+      typeof obj.quotes === 'object'
+    );
+  }
+
+  function numOrNull(v) {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function decodeRecord(sym, rec, isIndex = false) {
+    if (!Array.isArray(rec)) return null;
+    const price = numOrNull(rec[0]);
+    if (price === null || price <= 0) return null;
+    const prev = numOrNull(rec[1]);
+    const rawChg = numOrNull(rec[2]);
+    const chgPct = rawChg !== null ? rawChg : prev && prev > 0 ? ((price / prev) - 1) * 100 : null;
+    const tsSec = numOrNull(rec[6]);
+    return {
+      symbol: sym,
+      label: isIndex ? String(rec[7] || INDEX_SHORT[sym] || sym) : sym,
+      price,
+      prevClose: prev,
+      changePct: chgPct,
+      dayHigh: numOrNull(rec[3]),
+      dayLow: numOrNull(rec[4]),
+      volume: numOrNull(rec[5]),
+      timestamp: tsSec !== null && tsSec > 0 ? new Date(tsSec * 1000) : null,
+      isIndex,
+    };
+  }
+
+  function getQuote(symbol) {
+    if (!snapshot || !symbol) return null;
+    const sym = String(symbol).trim().toUpperCase().replace(/\.(NS|BO)$/, '');
+    if (sym.startsWith('^')) return decodeRecord(sym, snapshot.indices[sym], true);
+    return decodeRecord(sym, snapshot.quotes[sym], false);
+  }
+
+  function getIndex(symbol) {
+    if (!snapshot || !symbol) return null;
+    const sym = String(symbol).trim().toUpperCase();
+    return decodeRecord(sym, snapshot.indices[sym], true);
+  }
+
+  function getAllIndices() {
+    if (!snapshot) return [];
+    const seen = new Set();
+    const out = [];
+    for (const sym of INDEX_ORDER) {
+      const q = decodeRecord(sym, snapshot.indices[sym], true);
+      if (q) {
+        out.push(q);
+        seen.add(sym);
+      }
+    }
+    for (const [sym, rec] of Object.entries(snapshot.indices)) {
+      if (seen.has(sym)) continue;
+      const q = decodeRecord(sym, rec, true);
+      if (q) out.push(q);
+    }
+    return out;
+  }
+
+  function getMovers(kind = 'gainers', limit = 6) {
+    if (!snapshot) return [];
+    const rows = [];
+    for (const [sym, rec] of Object.entries(snapshot.quotes)) {
+      const q = decodeRecord(sym, rec, false);
+      if (q && q.changePct !== null && Number.isFinite(q.changePct)) rows.push(q);
+    }
+    rows.sort((a, b) => (kind === 'losers' ? a.changePct - b.changePct : b.changePct - a.changePct));
+    return rows.slice(0, limit);
+  }
+
+  function fmtNum(v, digits = 2) {
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
+    return Number(v).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  function fmtSignedPct(v) {
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
+    const n = Number(v);
+    return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+  }
+
+  function fmtIstTime(dateOrIso) {
+    if (!dateOrIso) return '—';
+    const d = dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return (
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(d) + ' IST'
+    );
+  }
+
+  function mergePatch(patch) {
+    if (!isValidSnapshot(patch)) return false;
+    if (!snapshot) {
+      snapshot = {
+        ...patch,
+        indices: { ...patch.indices },
+        quotes: { ...patch.quotes },
+      };
+    } else {
+      const baseIsFull = (patch.totalCount || 0) >= 500 || (snapshot.totalCount || 0) < 500;
+      snapshot = {
+        ...snapshot,
+        source: patch.source || snapshot.source,
+        delayedMinutes: patch.delayedMinutes || snapshot.delayedMinutes || '3-5',
+        fetchedAt: patch.fetchedAt || snapshot.fetchedAt,
+        marketOpen: typeof patch.marketOpen === 'boolean' ? patch.marketOpen : snapshot.marketOpen,
+        sessionDate: patch.sessionDate || snapshot.sessionDate,
+        indices: { ...snapshot.indices, ...patch.indices },
+        quotes: baseIsFull ? { ...snapshot.quotes, ...patch.quotes } : { ...snapshot.quotes, ...patch.quotes },
+        failedBatches: patch.failedBatches ?? snapshot.failedBatches ?? 0,
+      };
+      snapshot.totalCount = Object.keys(snapshot.indices).length + Object.keys(snapshot.quotes).length;
+      snapshot.updatedCount = patch.updatedCount ?? snapshot.updatedCount;
+    }
+    saveSnapshot(snapshot);
+    return true;
+  }
+
+  function currentSymbol() {
+    try {
+      const txt = root.document?.getElementById('symbol')?.textContent?.trim() || '';
+      return txt && txt !== '—' ? txt.toUpperCase() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function getWatchlistPrioritySymbols(maxExtra = 34) {
+    const set = new Set();
+    const sel = currentSymbol();
+    if (sel && !sel.startsWith('DEMO-')) set.add(sel);
+    try {
+      const wl = root.BC?.snapshot?.()?.watchlist;
+      if (wl) {
+        for (const sym of wl) {
+          if (set.size >= maxExtra) break;
+          if (sym && !String(sym).startsWith('DEMO-')) set.add(String(sym).toUpperCase());
+        }
+      }
+    } catch {}
+    return [...set].slice(0, maxExtra);
+  }
+
+  async function fetchJson(url, timeoutMs = 10000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, {
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: ctrl.signal,
+      });
+      if (!resp.ok) {
+        const err = new Error(`HTTP ${resp.status}`);
+        err.status = resp.status;
+        throw err;
+      }
+      return await resp.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function refresh(force = false) {
+    if (!config.enabled) {
+      lastStatus = 'off';
+      updateUi();
+      return;
+    }
+    const now = Date.now();
+    const staleMs = isNseCashOpen(now) ? 2 * 60 * 1000 : 12 * 60 * 1000;
+    const needSnapshot = force || !snapshot || now - lastSnapshotAttemptMs >= staleMs;
+    const canTryWorker =
+      config.workerEnabled &&
+      config.workerUrl &&
+      now >= workerDownUntilMs &&
+      (force || now - lastWorkerAttemptMs >= 2 * 60 * 1000);
+
+    if (!needSnapshot && !canTryWorker) {
+      updateUi();
+      return;
+    }
+
+    lastStatus = 'loading';
+    lastError = '';
+    updateUi();
+
+    let gotAny = false;
+
+    // 1. Optional Cloudflare Worker batch /spark (true 3–5 min delay for indices + open stock + watchlist)
+    if (canTryWorker) {
+      lastWorkerAttemptMs = now;
+      try {
+        const extra = getWatchlistPrioritySymbols(34).map(s => (s.includes('.') ? s : s + '.NS'));
+        const syms = [...INDEX_ORDER, ...extra].slice(0, 40);
+        const url = `${config.workerUrl}/spark?symbols=${encodeURIComponent(syms.join(','))}`;
+        const patch = await fetchJson(url, 9000);
+        if (mergePatch(patch)) {
+          gotAny = true;
+          workerDownUntilMs = 0;
+        }
+      } catch (err) {
+        workerDownUntilMs = now + WORKER_COOLDOWN_MS;
+        lastError = `Worker fallback (${err.message || err})`;
+      }
+    }
+
+    // 2. Full ~1,857-symbol NSE snapshot from orphan `live-data` branch
+    if (needSnapshot) {
+      lastSnapshotAttemptMs = now;
+      try {
+        const sep = config.snapshotUrl.includes('?') ? '&' : '?';
+        const url = force ? `${config.snapshotUrl}${sep}t=${now}` : config.snapshotUrl;
+        const full = await fetchJson(url, 12000);
+        if (mergePatch(full)) {
+          gotAny = true;
+          if (!lastError.startsWith('Worker')) lastError = '';
+        }
+      } catch (err) {
+        if (err && err.status === 404 && !snapshot) {
+          lastStatus = 'waiting';
+          lastError = 'Waiting for first live-data workflow run';
+          updateUi();
+          return;
+        }
+        if (!gotAny && !snapshot) {
+          lastError = err.message || String(err);
+        }
+      }
+    }
+
+    lastStatus = snapshot ? 'ok' : lastError ? 'error' : 'waiting';
+    emitAndUpdate();
+  }
+
+  function emitAndUpdate() {
+    updateUi();
+    try {
+      root.dispatchEvent(new CustomEvent('bc-live-quotes', { detail: { snapshot, status: lastStatus } }));
+    } catch {}
+  }
+
+  function renderIndicesHtml() {
+    if (!config.enabled || !snapshot) return '';
+    const idx = getAllIndices();
+    if (!idx.length) return '';
+    const openNow = isNseCashOpen();
+    const stateLabel = openNow ? 'DELAYED · 3–5M' : 'LAST SESSION · YAHOO';
+    const items = idx
+      .map(q => {
+        const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
+        const digits = q.symbol === '^INDIAVIX' ? 2 : 0;
+        return `<button type="button" class="bc-live-idx-item" data-bc-live-open="1" title="${esc(q.label)} · H ${fmtNum(q.dayHigh)} / L ${fmtNum(q.dayLow)} · ${esc(fmtIstTime(q.timestamp))}">
+          <span class="bc-live-idx-name">${esc(q.label)}</span>
+          <span class="bc-live-idx-px">${fmtNum(q.price, digits)}</span>
+          <span class="bc-live-idx-chg ${cls}">${fmtSignedPct(q.changePct)}</span>
+        </button>`;
+      })
+      .join('');
+    return `<div class="bc-live-idx-strip" aria-label="Delayed Yahoo Finance indices">
+      <button type="button" class="bc-live-idx-tag" data-bc-live-open="1"><span class="bc-live-dot ${openNow ? 'is-open' : ''}"></span>${stateLabel}</button>
+      <div class="bc-live-idx-scroll">${items}</div>
+      <span class="bc-live-idx-meta">${esc(fmtIstTime(snapshot.fetchedAt))}</span>
+    </div>`;
+  }
+
+  function ensureHeaderAndDialog() {
+    const doc = root.document;
+    if (!doc) return;
+    const modeEl = doc.getElementById('mode');
+    if (modeEl && !doc.getElementById('bcLivePill')) {
+      const pill = doc.createElement('button');
+      pill.type = 'button';
+      pill.id = 'bcLivePill';
+      pill.className = 'bc-live-pill';
+      pill.setAttribute('aria-haspopup', 'dialog');
+      pill.title = 'Delayed Yahoo Finance live market overlay (EOD charts remain unchanged)';
+      pill.innerHTML = '<span class="bc-live-dot" id="bcLiveDot"></span><span id="bcLivePillText">DELAYED</span>';
+      pill.addEventListener('click', () => openDialog());
+      modeEl.after(pill);
+    }
+
+    const chartHead = doc.querySelector('.charthead');
+    if (chartHead && !doc.getElementById('bcLiveChartStrip')) {
+      const strip = doc.createElement('div');
+      strip.id = 'bcLiveChartStrip';
+      strip.className = 'bc-live-chart-strip';
+      strip.hidden = true;
+      strip.setAttribute('role', 'status');
+      strip.setAttribute('aria-live', 'polite');
+      chartHead.after(strip);
+    }
+
+    if (!doc.getElementById('bcLiveDialog')) {
+      const dlg = doc.createElement('dialog');
+      dlg.id = 'bcLiveDialog';
+      dlg.className = 'bc-live-dialog';
+      dlg.setAttribute('aria-label', 'Delayed live markets overlay');
+      dlg.innerHTML = '<div id="bcLiveDialogBody"></div>';
+      dlg.addEventListener('click', e => {
+        if (e.target === dlg) dlg.close();
+      });
+      doc.body.append(dlg);
+    }
+  }
+
+  function updateHeaderPill() {
+    const doc = root.document;
+    const pill = doc?.getElementById('bcLivePill');
+    const txt = doc?.getElementById('bcLivePillText');
+    const dot = doc?.getElementById('bcLiveDot');
+    if (!pill || !txt || !dot) return;
+    const openNow = isNseCashOpen();
+    dot.classList.toggle('is-open', config.enabled && openNow && lastStatus === 'ok');
+    dot.classList.toggle('is-off', !config.enabled);
+    pill.classList.toggle('is-off', !config.enabled);
+
+    if (!config.enabled) {
+      txt.textContent = 'LIVE OFF';
+      return;
+    }
+    const nifty = getIndex('^NSEI');
+    if (nifty && nifty.changePct !== null) {
+      const prefix = openNow ? 'LIVE' : 'Y!';
+      txt.textContent = `${prefix} · ${fmtSignedPct(nifty.changePct)}`;
+      pill.title = `Yahoo delayed overlay: NIFTY 50 ${fmtNum(nifty.price, 0)} (${fmtSignedPct(nifty.changePct)}) · ${fmtIstTime(snapshot?.fetchedAt)}. EOD charts unchanged.`;
+      return;
+    }
+    txt.textContent = lastStatus === 'loading' ? 'LIVE…' : lastStatus === 'waiting' ? 'Y! WAIT' : 'DELAYED';
+  }
+
+  function updateChartStrip() {
+    const doc = root.document;
+    const strip = doc?.getElementById('bcLiveChartStrip');
+    if (!strip) return;
+    const sym = currentSymbol();
+    if (!config.enabled || !snapshot || !sym) {
+      strip.hidden = true;
+      return;
+    }
+    const q = getQuote(sym);
+    if (!q) {
+      strip.hidden = true;
+      return;
+    }
+    const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
+    const srcTag = snapshot.source === 'cloudflare-yahoo-spark' ? 'Worker 3–5m' : 'GitHub live-data';
+    strip.hidden = false;
+    strip.innerHTML = `<span class="bc-live-dot ${isNseCashOpen() ? 'is-open' : ''}"></span>
+      <strong>Delayed Yahoo</strong>
+      <span class="bc-mono">₹${fmtNum(q.price)}</span>
+      <span class="${cls} bc-mono">${fmtSignedPct(q.changePct)}</span>
+      <span class="bc-muted">H ${fmtNum(q.dayHigh)} · L ${fmtNum(q.dayLow)}${q.volume ? ' · Vol ' + q.volume.toLocaleString('en-IN') : ''}</span>
+      <span class="bc-muted bc-live-strip-right">${esc(fmtIstTime(q.timestamp))} · ${esc(srcTag)} · EOD chart unchanged</span>`;
+  }
+
+  function updateOverviewStrip() {
+    const doc = root.document;
+    const host = doc?.getElementById('tdLiveIndicesMount');
+    if (!host) return;
+    host.innerHTML = renderIndicesHtml();
+    host.querySelectorAll('[data-bc-live-open]').forEach(btn => {
+      btn.addEventListener('click', () => openDialog());
+    });
+  }
+
+  function renderDialog() {
+    const doc = root.document;
+    const body = doc?.getElementById('bcLiveDialogBody');
+    if (!body) return;
+    const openNow = isNseCashOpen();
+    const indices = getAllIndices();
+    const movers = getMovers(moverTab, 6);
+    const qFilter = searchQuery.trim().toUpperCase();
+    const searchHits = [];
+    if (qFilter && snapshot) {
+      for (const [sym, rec] of Object.entries(snapshot.quotes)) {
+        if (sym.includes(qFilter)) {
+          const decoded = decodeRecord(sym, rec, false);
+          if (decoded) searchHits.push(decoded);
+          if (searchHits.length >= 8) break;
+        }
+      }
+    }
+    const statusLine = !config.enabled
+      ? 'Background polling paused.'
+      : snapshot
+      ? `${snapshot.source === 'cloudflare-yahoo-spark' ? 'Cloudflare Worker' : 'GitHub live-data'} · ${snapshot.totalCount || 0} symbols · Updated ${fmtIstTime(snapshot.fetchedAt)}${lastError ? ' · ' + lastError : ''}`
+      : lastError || 'No snapshot loaded yet. Run “Delayed Live Quotes (Yahoo Spark)” workflow once to seed live-data.';
+
+    body.innerHTML = `
+      <div class="bc-live-dlg-head">
+        <div>
+          <h3>Delayed Live Markets <span class="bc-pill ${openNow ? 'pos' : 'info'}">${openNow ? 'NSE OPEN · 3–5M DELAY' : 'MARKET CLOSED'}</span></h3>
+          <p class="bc-muted">${esc(statusLine)}</p>
+        </div>
+        <div class="bc-live-dlg-actions">
+          <button type="button" class="bc-btn sm" id="bcLiveRefreshNow">${lastStatus === 'loading' ? 'Refreshing…' : '↻ Refresh'}</button>
+          <button type="button" class="bc-btn sm" id="bcLiveCloseBtn">Close</button>
+        </div>
+      </div>
+
+      <div class="bc-live-note">
+        <strong>EOD stays intact:</strong> Charts, technical indicators, RS ranks, screeners, and backtests continue using validated NSE EOD data. Yahoo Finance quotes here are a separate read-only delayed overlay.
+      </div>
+
+      <div class="bc-live-idx-grid">
+        ${indices.length
+          ? indices
+              .map(q => {
+                const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
+                const digits = q.symbol === '^INDIAVIX' ? 2 : 0;
+                return `<div class="bc-live-card">
+                  <div class="bc-live-card-lbl">${esc(q.label)}</div>
+                  <div class="bc-live-card-px bc-mono">${fmtNum(q.price, digits)}</div>
+                  <div class="bc-live-card-chg bc-mono ${cls}">${fmtSignedPct(q.changePct)}</div>
+                  <div class="bc-live-card-hl">H ${fmtNum(q.dayHigh, digits)} / L ${fmtNum(q.dayLow, digits)}</div>
+                </div>`;
+              })
+              .join('')
+          : '<div class="bc-empty">Indices will appear once the first delayed snapshot loads.</div>'}
+      </div>
+
+      <div class="bc-live-section">
+        <div class="bc-live-sec-head">
+          <div class="bc-tabs" role="tablist">
+            <button type="button" class="${moverTab === 'gainers' ? 'active' : ''}" data-live-tab="gainers">Top Gainers</button>
+            <button type="button" class="${moverTab === 'losers' ? 'active' : ''}" data-live-tab="losers">Top Losers</button>
+          </div>
+          <input id="bcLiveSearch" type="search" placeholder="Quick quote lookup (e.g. RELIANCE)…" value="${esc(searchQuery)}" autocomplete="off" spellcheck="false">
+        </div>
+        ${(qFilter ? searchHits : movers).length
+          ? `<div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Symbol</th><th class="num">Delayed ₹</th><th class="num">% Chg</th><th class="num">Day H / L</th><th class="num">Time</th></tr></thead>
+              <tbody>${(qFilter ? searchHits : movers)
+                .map(q => {
+                  const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
+                  return `<tr>
+                    <td><button type="button" class="bc-link-sym" data-live-sym="${esc(q.symbol)}">${esc(q.symbol)}</button></td>
+                    <td class="num bc-mono">${fmtNum(q.price)}</td>
+                    <td class="num bc-mono ${cls}">${fmtSignedPct(q.changePct)}</td>
+                    <td class="num bc-mono bc-muted">${fmtNum(q.dayHigh)} / ${fmtNum(q.dayLow)}</td>
+                    <td class="num bc-muted">${esc(fmtIstTime(q.timestamp).replace(/^\d+ \w+,?\s*/, ''))}</td>
+                  </tr>`;
+                })
+                .join('')}</tbody>
+            </table></div>`
+          : `<div class="bc-empty">${qFilter ? 'No matching symbol in delayed snapshot.' : 'No equity quotes loaded yet.'}</div>`}
+      </div>
+
+      <details class="bc-live-settings" ${config.workerEnabled ? 'open' : ''}>
+        <summary>Background feed settings</summary>
+        <div class="bc-live-form">
+          <label class="bc-live-chk"><input type="checkbox" id="bcLiveEnabledChk" ${config.enabled ? 'checked' : ''}> Enable background delayed polling (every 3 min during NSE hours)</label>
+          <label class="bc-live-chk"><input type="checkbox" id="bcLiveWorkerChk" ${config.workerEnabled ? 'checked' : ''}> Use Cloudflare Worker proxy for true 3–5 min delay (falls back to GitHub live-data)</label>
+          <div class="bc-live-url-row">
+            <input type="url" id="bcLiveWorkerUrl" value="${esc(config.workerUrl)}" placeholder="https://yahoo-proxy.breakoutcharts18.workers.dev">
+            <button type="button" class="bc-btn sm" id="bcLiveSaveCfg">Save &amp; Refresh</button>
+          </div>
+          <p class="bc-muted">Deploy <code>workers/yahoo-proxy/worker.js</code> to replace the old HTTP 400 worker before enabling Worker mode.</p>
+        </div>
+      </details>
+    `;
+
+    body.querySelector('#bcLiveCloseBtn')?.addEventListener('click', () => doc.getElementById('bcLiveDialog')?.close());
+    body.querySelector('#bcLiveRefreshNow')?.addEventListener('click', () => refresh(true));
+    body.querySelectorAll('[data-live-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        moverTab = btn.dataset.liveTab;
+        renderDialog();
+      });
+    });
+    const searchEl = body.querySelector('#bcLiveSearch');
+    if (searchEl) {
+      searchEl.addEventListener('input', () => {
+        searchQuery = searchEl.value;
+        renderDialog();
+        const next = doc.getElementById('bcLiveSearch');
+        if (next) {
+          next.focus();
+          next.setSelectionRange(next.value.length, next.value.length);
+        }
+      });
+    }
+    body.querySelectorAll('[data-live-sym]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        doc.getElementById('bcLiveDialog')?.close();
+        root.BC?.openStock?.(btn.dataset.liveSym, { targetRoute: 'scan' });
+      });
+    });
+    body.querySelector('#bcLiveSaveCfg')?.addEventListener('click', () => {
+      config.enabled = !!body.querySelector('#bcLiveEnabledChk')?.checked;
+      config.workerEnabled = !!body.querySelector('#bcLiveWorkerChk')?.checked;
+      config.workerUrl = cleanWorkerUrl(body.querySelector('#bcLiveWorkerUrl')?.value || DEFAULT_WORKER_URL);
+      workerDownUntilMs = 0;
+      lastWorkerAttemptMs = 0;
+      lastSnapshotAttemptMs = 0;
+      savePrefs();
+      schedulePoll();
+      refresh(true);
+    });
+    body.querySelector('#bcLiveEnabledChk')?.addEventListener('change', e => {
+      config.enabled = !!e.target.checked;
+      savePrefs();
+      schedulePoll();
+      updateUi();
+      if (config.enabled) refresh(true);
+    });
+  }
+
+  function openDialog() {
+    ensureHeaderAndDialog();
+    renderDialog();
+    const dlg = root.document?.getElementById('bcLiveDialog');
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+
+  function updateUi() {
+    ensureHeaderAndDialog();
+    updateHeaderPill();
+    updateChartStrip();
+    updateOverviewStrip();
+    const dlg = root.document?.getElementById('bcLiveDialog');
+    if (dlg?.open) renderDialog();
+  }
+
+  function schedulePoll() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (!config.enabled) return;
+    const ms = isNseCashOpen() ? OPEN_POLL_MS : CLOSED_POLL_MS;
+    pollTimer = setInterval(() => {
+      if (!root.document?.hidden) refresh(false);
+    }, ms);
+  }
+
+  function start() {
+    if (started || !root.document) return;
+    started = true;
+    loadPrefs();
+    ensureHeaderAndDialog();
+    updateUi();
+
+    const symEl = root.document.getElementById('symbol');
+    if (symEl && typeof root.MutationObserver === 'function') {
+      new root.MutationObserver(() => updateChartStrip()).observe(symEl, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+    root.document.addEventListener('terminal:data-ready', () => updateChartStrip());
+    root.document.addEventListener('visibilitychange', () => {
+      if (!root.document.hidden && config.enabled) refresh(false);
+    });
+    schedulePoll();
+    if (config.enabled) setTimeout(() => refresh(false), 1500);
+  }
+
+  return {
+    start,
+    refresh,
+    openDialog,
+    getQuote,
+    getIndex,
+    getAllIndices,
+    getMovers,
+    renderIndicesHtml,
+    isNseCashOpen,
+    getSnapshot: () => snapshot,
+    getConfig: () => ({ ...config }),
+    setConfig: next => {
+      if (next && typeof next === 'object') {
+        config = { ...config, ...next, workerUrl: cleanWorkerUrl(next.workerUrl ?? config.workerUrl) };
+        savePrefs();
+        schedulePoll();
+        updateUi();
+      }
+    },
+    _decodeRecord: decodeRecord,
+    _isValidSnapshot: isValidSnapshot,
+  };
+});

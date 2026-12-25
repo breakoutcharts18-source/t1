@@ -79,6 +79,12 @@ def main(argv: list[str]) -> int:
             assert "Choose Sync to load prices." not in body_text, "Stale sync banner visible after EOD load"
             overflow_desktop = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             assert overflow_desktop <= 16, f"Desktop horizontal overflow on Overview: {overflow_desktop}px"
+            assert page.locator("#bcLivePill").count() == 1, "Delayed live market pill (#bcLivePill) missing"
+            page.locator("#bcLivePill").click()
+            page.wait_for_timeout(300)
+            assert page.locator("#bcLiveDialog[open]").count() == 1, "Delayed live dialog failed to open"
+            assert "EOD stays intact" in page.inner_text("#bcLiveDialog"), "Delayed live dialog missing EOD disclosure"
+            page.keyboard.press("Escape")
 
             # 2. Research & Filings Hub (#hub): deep dive, search, risk watch, ratios
             page.goto(f"{base_url}/#hub", wait_until="domcontentloaded", timeout=30000)

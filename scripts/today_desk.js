@@ -265,7 +265,8 @@
         const title = reg.label === 'Weak' ? 'Weak / Bearish' : reg.label === 'Strong' ? 'Strong / Bullish' : (reg.label || 'Unknown');
         const thrustTxt = Number.isFinite(Number(reg.chg_abv20_5d_pp)) ? ` · ${BC.fmtSigned(reg.chg_abv20_5d_pp, 1, ' pp')} 5D` : '';
         const summary = `${abv20 !== null ? `Above-20 DMA breadth sits at ${BC.fmt(abv20, 1)}%` : 'Above-20 DMA breadth unavailable'}${abv50 !== null ? ` with ${BC.fmt(abv50, 1)}% above 50 DMA` : ''}${dd30 !== null && near52 !== null ? `; ${BC.fmt(near52, 1)}% near 52W highs vs ${BC.fmt(dd30, 1)}% ≥30% off highs.` : '.'}`;
-        return `<section class="td-regime-hero" data-tone="${regCls}" aria-label="Current market regime">
+        return `<div id="tdLiveIndicesMount">${window.BCLive?.renderIndicesHtml?.() || ''}</div>
+        <section class="td-regime-hero" data-tone="${regCls}" aria-label="Current market regime">
           <div class="td-traffic" aria-hidden="true">
             <span class="td-lamp ${regCls === 'neg' ? 'on-neg' : ''}"></span>
             <span class="td-lamp ${regCls === 'warn' ? 'on-warn' : ''}"></span>
@@ -484,6 +485,7 @@
     host.querySelectorAll('[data-td-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.tdHub, { targetRoute: 'hub' }));
     host.querySelector('#tdOpenAlpha')?.addEventListener('click', () => window.BCHub?.open('alpha'));
     host.querySelector('#tdOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
+    host.querySelectorAll('[data-bc-live-open]').forEach(b => b.addEventListener('click', () => window.BCLive?.openDialog?.()));
   }
 
   BC.register('today', { render, title: 'Overview' });
