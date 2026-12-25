@@ -54,7 +54,7 @@
     if (!document.getElementById('companyEncyclopediaLoader')) {
       const dossier = document.createElement('script');
       dossier.id = 'companyEncyclopediaLoader';
-      dossier.src = './scripts/company_encyclopedia.js';
+      dossier.src = './scripts/company_encyclopedia.js?v=' + encodeURIComponent(window.__bcBuildVersion || 'dev');
       dossier.async = true;
       dossier.onerror = () => console.warn('Company encyclopedia could not be loaded.');
       document.head.append(dossier);
