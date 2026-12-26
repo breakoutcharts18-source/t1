@@ -258,8 +258,10 @@
     const evForBulk = BC.getModule('hub')?.loadEvents?.()?.events || [];
     const dealsRawForBulk = BC.getModule('hub')?.getDealsBySym?.() || new Map();
 
+    BC.loadExtraCharts?.();
     const renderBulkRow = s => {
       const m = snap.metricsMap?.get(s.symbol) || null;
+      const em = !m ? BC.getExtraChartMeta?.(s.symbol) : null;
       const rf = window.BCRedFlags?.analyze && mcForBulk
         ? window.BCRedFlags.analyze(s.symbol, { mc: mcForBulk, tech: m, events: evForBulk.filter(e => e.symbol === s.symbol), deals: dealsRawForBulk.get(s.symbol) || [] })
         : null;
@@ -268,6 +270,13 @@
         : '';
       const netTxt = s.netCr >= 100 ? Math.round(s.netCr).toLocaleString('en-IN') : s.netCr.toFixed(1);
       const topBuyerTxt = s.topBuyer ? `${s.topBuyer} (₹${s.topBuyerCr >= 10 ? Math.round(s.topBuyerCr) : s.topBuyerCr.toFixed(1)} cr)` : 'Disclosed client';
+      const pxMain = m && BC.finite(m.close) ? '₹' + BC.fmt(m.close, 2) : em && BC.finite(em.close) ? '₹' + BC.fmt(em.close, 2) : 'Tape n/a';
+      const pxSub = m && BC.finite(m.change)
+        ? `<span class="${BC.clsSign(m.change)}">${BC.fmtSigned(m.change, 2, '%')}</span>`
+        : em && BC.finite(em.chg)
+        ? `<span class="${BC.clsSign(em.chg)}">${BC.fmtSigned(em.chg, 2, '%')} · ${em.n}D</span>`
+        : em ? `<span class="muted">${em.n}D new listing</span>`
+        : `<span class="muted">${m ? 'EOD tape' : 'No EOD tape'}</span>`;
       return `<article class="td-dossier">
       <div class="td-card-head">
         <div class="bc-controls">
@@ -277,12 +286,12 @@
           ${rfTag}
         </div>
         <div class="td-price">
-          <strong>${m && BC.finite(m.close) ? '₹' + BC.fmt(m.close, 2) : 'Tape n/a'}</strong>
-          <span class="${m && BC.finite(m.change) ? BC.clsSign(m.change) : 'muted'}">${m && BC.finite(m.change) ? BC.fmtSigned(m.change, 2, '%') : 'Unmapped EOD'}</span>
+          <strong>${pxMain}</strong>
+          ${pxSub}
         </div>
       </div>
       <div class="td-stats">
-        <span>RS <strong>${m?.rs ?? '—'}</strong></span>
+        <span>${em && !m ? `Sessions <strong>${em.n}D</strong>` : `RS <strong>${m?.rs ?? '—'}</strong>`}</span>
         <span>Dir. Buy <strong>₹${BC.fmt(s.dirBuyCr, 1)} cr</strong></span>
         ${s.dirSellCr > 0 ? `<span>Dir. Sell <strong class="bc-neg">₹${BC.fmt(s.dirSellCr, 1)} cr</strong></span>` : ''}
         <span>Latest buy <strong>${BC.esc(s.latestBuyDate || s.latestDate || '—')}</strong></span>
@@ -658,6 +667,10 @@
   }
 
   window.addEventListener('bc-live-deals', () => {
+    const hv = document.getElementById('hubView');
+    if (hv && window.BCHub?.current?.() === 'today') render(hv);
+  });
+  window.addEventListener('bc-extra-ready', () => {
     const hv = document.getElementById('hubView');
     if (hv && window.BCHub?.current?.() === 'today') render(hv);
   });

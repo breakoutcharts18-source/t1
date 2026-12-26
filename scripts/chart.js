@@ -272,7 +272,7 @@ const ChartDesk=(()=>{
     const intel=(typeof window!=='undefined'&&window.BCIntel)||null;
     const hasOsc=!!(intel&&cfg.osc&&cfg.osc!=='off');
     const oscH=hasOsc?clamp(h*.185,54,106):0;
-    const top=narrow?66:55,baseY=h-25,vH=cfg.volume?clamp(h*(hasOsc?.125:.174),38,104):0,rsH=cfg.rs?clamp(h*.12,36,84):0;
+    const top=narrow?66:64,baseY=h-25,vH=cfg.volume?clamp(h*(hasOsc?.125:.174),38,104):0,rsH=cfg.rs?clamp(h*.12,36,84):0;
     const bottom=baseY-vH-rsH-oscH-7;
     if(bottom<=top+20)return;
     // Lazy indicator cache on current timeframe bars
@@ -534,7 +534,7 @@ const ChartDesk=(()=>{
         plot(ratio,ry,palette[2],1.6);
         const value=ratio[at]?fmt(100*ratio[at]/good[0],1):'—';
         label('RS  /  '+Lab.label+'    '+value,l+2,t+10,palette[2],'left',10.5,600);
-      }else label('No matching benchmark for these dates',l+2,t+12,muted,'left',10);
+      }else label(Lab.reference.size?'No matching benchmark for these dates':'RS line needs benchmark CSV (Studies → Benchmark)',l+2,t+12,muted,'left',10);
     }
     if(hasOsc&&ind){
       const oTop=baseY-oscH,oBot=baseY-3,oSpan=oBot-(oTop+16);

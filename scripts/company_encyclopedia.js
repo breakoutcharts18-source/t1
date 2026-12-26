@@ -317,6 +317,8 @@
 
   async function annual(sym) {
     if (!sym || isDemoSymbol(sym)) return null;
+    const em = typeof window !== 'undefined' ? window.__t1ExtraMeta?.(sym) : null;
+    if (em && Number.isFinite(Number(em.n)) && Number(em.n) < 250) return null;
     if (cache.has(sym)) return cache.get(sym);
     const urls = [`https://raw.githubusercontent.com/PhdSatyam/Phddata/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/${encodeURIComponent(sym)}.json`];
     const attempts = await Promise.all(urls.map(async url => {

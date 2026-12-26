@@ -410,6 +410,14 @@
     if (!row) return `<aside class="smr-detail"><div class="bc-empty">Select any company to inspect its 5-pillar breakdown, supporting evidence, weaknesses, missing metrics, and invalidation triggers.</div></aside>`;
     const watched = watchlist.has(row.symbol);
     const safeXUrl = typeof row.xbrlUrl === 'string' && /^https:\/\/nsearchives\.nseindia\.(com|in)\//.test(row.xbrlUrl) ? row.xbrlUrl : '';
+    const extraMeta = !row.inTape ? BC?.getExtraChartMeta?.(row.symbol) : null;
+    const chartLabel = row.inTape ? 'Open Chart' : extraMeta ? `Open Chart (${extraMeta.n}D)` : 'Chart (Sync EOD)';
+    const missingClean = extraMeta
+      ? row.missing.map(m => m === 'Technical tape (sync EOD)' ? `Technical pillar (<274D; ${extraMeta.n}D chart available)` : m)
+      : row.missing;
+    const invalClean = extraMeta
+      ? row.invalidation.map(x => /after syncing EOD tape/i.test(x) ? `New listing (${extraMeta.n}D chart): monitor base formation once ≥200D history builds` : x)
+      : row.invalidation;
     return `<aside class="smr-detail gen-drawer">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px">
         <div style="min-width:0">
@@ -425,7 +433,7 @@
 
       <div class="bc-controls" style="margin-bottom:10px">
         <button type="button" class="bc-btn sm primary" data-gopen="${BC.esc(row.symbol)}" data-gdest="hub">Research Hub</button>
-        <button type="button" class="bc-btn sm" data-gopen="${BC.esc(row.symbol)}" data-gdest="scan">${row.inTape ? 'Open Chart' : 'Chart (Sync EOD)'}</button>
+        <button type="button" class="bc-btn sm" data-gopen="${BC.esc(row.symbol)}" data-gdest="scan">${chartLabel}</button>
         <button type="button" class="bc-btn sm" id="genCmp">+ Compare</button>
       </div>
 
@@ -449,12 +457,12 @@
 
       ${row.evidence.length ? `<div class="gen-sec"><h4>Supporting Evidence</h4><ul>${row.evidence.map(e => `<li class="bc-pos-li">${BC.esc(e)}</li>`).join('')}</ul></div>` : ''}
       ${row.weaknesses.length ? `<div class="gen-sec"><h4>Weaknesses &amp; Risk Flags</h4><ul>${row.weaknesses.map(w => `<li class="bc-neg-li">${BC.esc(w)}</li>`).join('')}</ul></div>` : ''}
-      <div class="gen-sec"><h4>Invalidation Triggers</h4><ul>${row.invalidation.map(x => `<li>${BC.esc(x)}</li>`).join('')}</ul></div>
+      <div class="gen-sec"><h4>Invalidation Triggers</h4><ul>${invalClean.map(x => `<li>${BC.esc(x)}</li>`).join('')}</ul></div>
       <div class="gen-sec">
         <h4>Data Provenance &amp; Missing</h4>
         <div class="muted" style="font-size:11px;line-height:1.45">
           Qtr: ${BC.esc(row.lastQe || '—')}${row.xbrlBasis ? ` (${BC.esc(row.xbrlBasis)}, filed ${BC.esc(row.xbrlFiled)})` : ''}${safeXUrl ? ` · <a href="${BC.esc(safeXUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--bc-accent)">NSE iXBRL ↗</a>` : ''}<br>
-          Missing (never zero-filled): ${BC.esc(row.missing.join(', '))}
+          Missing (never zero-filled): ${BC.esc(missingClean.join(', '))}
         </div>
       </div>
     </aside>`;
@@ -463,6 +471,7 @@
   function render(host) {
     BC.ensureLiveOverlays?.();
     BC.loadLiveDeals?.();
+    BC.loadExtraCharts?.();
     const snap = BC.snapshot();
     const mc = BC.getMcSnapshot();
     const weights = readWeights();
@@ -597,7 +606,7 @@
           </div>` : ''}
         </section>
 
-        <div class="smr-shell">
+        <div class="smr-shell gen-shell">
           <div style="min-width:0">
             <div class="bc-table-wrap">
               <table class="bc-table">
@@ -813,6 +822,10 @@
 
   if (typeof window !== 'undefined') {
     window.addEventListener('bc-live-deals', () => {
+      const hv = document.getElementById('hubView');
+      if (hv && window.BCHub?.current?.() === 'genesis') render(hv);
+    });
+    window.addEventListener('bc-extra-ready', () => {
       const hv = document.getElementById('hubView');
       if (hv && window.BCHub?.current?.() === 'genesis') render(hv);
     });

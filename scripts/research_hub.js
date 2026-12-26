@@ -166,6 +166,7 @@
         .then(payload => {
           if (payload?.schema === 't1-company-master-v1' && Array.isArray(payload.companies)) {
             const map = new Map();
+            const isinToNse = new Map();
             for (const row of payload.companies) {
               if (!row?.symbol) continue;
               const sym = String(row.symbol).toUpperCase();
@@ -175,7 +176,12 @@
                 const srcSym = String(row.source_symbol).toUpperCase();
                 if (!map.has(srcSym)) map.set(srcSym, row);
               }
+              if ((row.exchange === 'XNSE' || sym.endsWith('.NS')) && row.isin) {
+                const canon = String(row.source_symbol || sym.replace(/\.NS$/i, '')).toUpperCase();
+                if (canon && !canon.endsWith('.BO')) isinToNse.set(String(row.isin).toUpperCase(), canon);
+              }
             }
+            window.__bcIsinToNse = isinToNse;
             masterBySym = map;
             masterCount = payload.count || map.size;
             rerenderIfActive(host);
@@ -815,7 +821,7 @@
         const xMeta = mc.xbrlMeta?.[sym];
         const xLink = xMeta?.url && safeUrl(xMeta.url) ? ` · <a href="${BC.esc(safeUrl(xMeta.url))}" target="_blank" rel="noopener noreferrer" style="color:var(--bc-accent)">NSE iXBRL ↗</a>` : '';
         if (xMeta) return `Quarterly &amp; shareholding: official NSE XBRL (basis: ${BC.esc(xMeta.basis)}, filed ${BC.esc(xMeta.filed)})${xLink}. Market cap, valuation and balance-sheet ratios: third-party market-metrics baseline as of ${BC.esc(mcDt || '—')}; not NSE-verified. Zero fabricated figures.`;
-        if (lm) return `Live NSE XBRL feed active (${BC.esc(lm.results_qe || '—')}, updated ${BC.esc((lm.updated || '').slice(0, 10))}). Market cap, valuation and balance-sheet ratios: third-party market-metrics baseline as of ${BC.esc(mcDt || '—')}; not NSE-verified. Zero fabricated figures.`;
+        if (lm) { const upd = (lm.updated || '').slice(0, 10); return `Live NSE XBRL feed active (${BC.esc(lm.results_qe || '—')}${upd ? `, updated ${BC.esc(upd)}` : ''}). Market cap, valuation and balance-sheet ratios: third-party market-metrics baseline as of ${BC.esc(mcDt || '—')}; not NSE-verified. Zero fabricated figures.`; }
         return `Market metrics use the third-party baseline as of ${BC.esc(mcDt || '—')}; official exchange filings are linked separately where available. Zero estimated or fabricated financial data.`;
       })()}</p>
     </section>`;
@@ -857,11 +863,21 @@
     return box;
   }
 
+  function resolveSearchSym(rawSym, isin) {
+    const s = String(rawSym || '').trim().toUpperCase();
+    const map = window.__bcIsinToNse;
+    const isinKey = String(isin || '').trim().toUpperCase();
+    if (s.endsWith('.BO') && isinKey && map?.has(isinKey)) return map.get(isinKey);
+    if (s.endsWith('.NS')) return s.replace(/\.NS$/i, '');
+    return s;
+  }
+
   function renderGlobalSearch(events, mc) {
     const rawQ = globalQuery.trim();
     if (!rawQ) return '';
     const terms = rawQ.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = [];
+    const seenCo = new Set();
     const pool = searchIndex?.items;
     if (Array.isArray(pool) && pool.length) {
       for (const it of pool) {
@@ -872,7 +888,15 @@
           (Array.isArray(it.t) ? it.t.join(' ') : '') + ' ' + (it.p || '') + ' ' + (it.c || '') + ' ' +
           (it.cl || '') + ' ' + (it.side || '') + ' ' + (it.dt || '')
         ).toLowerCase();
-        if (terms.every(t => hay.includes(t))) matches.push(it);
+        if (!terms.every(t => hay.includes(t))) continue;
+        if (it.k === 'company') {
+          const cs = resolveSearchSym(it.s, it.isin);
+          if (seenCo.has(cs)) continue;
+          seenCo.add(cs);
+          matches.push({ ...it, s: cs });
+        } else {
+          matches.push(it);
+        }
       }
     } else {
       for (const ev of events) {
@@ -893,23 +917,24 @@
     return `<div class="bc-gsearch-results">
       ${matches.map(it => {
         const [cls, lbl] = kindPill(it.k);
-        const desc = it.k === 'company' ? `${it.n || it.s} · ${[it.sec, it.grp, it.isin].filter(Boolean).join(' · ')}`
+        const sym = resolveSearchSym(it.s, it.isin);
+        const desc = it.k === 'company' ? `${it.n || sym} · ${[it.sec, it.grp, it.isin].filter(Boolean).join(' · ')}`
           : it.k === 'filing' ? (it.x || it.ti || 'Exchange filing')
-          : it.k === 'concall' ? `${it.c || it.s} · ${it.p || 'Call'}${it.m ? ' · ' + it.m : ''}${it.r ? ' · AI summary ready' : ''}`
+          : it.k === 'concall' ? `${it.c || sym} · ${it.p || 'Call'}${it.r ? ' · AI summary ready' : ''}`
           : `${it.dt || 'DEAL'} ${String(it.side || '').toUpperCase()} · ${it.cl || 'Client'} · ₹${BC.fmt(it.val, 2)} cr`;
         const linkUrl = it.k === 'filing' ? safeUrl(it.u) : it.k === 'concall' ? safeUrl(it.f) : '';
         return `<div class="bc-gs-item">
           <div class="bc-gs-main">
             <div class="bc-gs-meta">
               <span class="bc-pill ${cls}">${lbl}</span>
-              <button type="button" class="bc-link-sym" data-comp="${BC.esc(it.s)}">${BC.esc(it.s)}</button>
+              <button type="button" class="bc-link-sym" data-comp="${BC.esc(sym)}">${BC.esc(sym)}</button>
               ${it.d ? `<span class="muted" style="font-size:10.5px">${BC.esc(it.d)}</span>` : ''}
             </div>
             <div>${BC.esc(desc)}</div>
           </div>
           <div class="bc-controls" style="flex:none">
-            <button type="button" class="bc-btn sm" data-comp="${BC.esc(it.s)}">Dive</button>
-            <button type="button" class="bc-btn sm" data-open="${BC.esc(it.s)}">Chart ↗</button>
+            <button type="button" class="bc-btn sm" data-comp="${BC.esc(sym)}">Dive</button>
+            <button type="button" class="bc-btn sm" data-open="${BC.esc(sym)}">Chart ↗</button>
             ${linkUrl ? `<a class="bc-btn sm" href="${BC.esc(linkUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}
           </div>
         </div>`;
@@ -1063,7 +1088,7 @@
         <div>
           <div class="bc-eyebrow">Corporate Intelligence</div>
           <h1>Research &amp; Filings Hub</h1>
-          <p class="bc-sub">Consolidated company fundamentals (${mcCount.toLocaleString('en-IN')} ratios), annual EPS (${annualEpsBySym.size.toLocaleString('en-IN')}), shareholding &amp; pledge, ${dealsAll.length.toLocaleString('en-IN')} bulk/block deals, ${events.length.toLocaleString('en-IN')} exchange announcements across ${companiesCount.toLocaleString('en-IN')} companies, and ${summaryCount.toLocaleString('en-IN')} readable AI concall summaries.</p>
+          <p class="bc-sub">Consolidated company fundamentals (${mcCount > 0 ? `${mcCount.toLocaleString('en-IN')} ratios` : 'loading ratios…'}), annual EPS (${annualEpsBySym.size.toLocaleString('en-IN')}), shareholding &amp; pledge, ${dealsAll.length.toLocaleString('en-IN')} bulk/block deals, ${events.length.toLocaleString('en-IN')} exchange announcements across ${companiesCount.toLocaleString('en-IN')} companies, and ${summaryCount.toLocaleString('en-IN')} readable AI concall summaries.</p>
         </div>
       </div>
 
@@ -1263,7 +1288,9 @@
     if (!sym) return;
     const wasDeep = tab === 'company';
     tab = 'company';
-    state.company = String(sym).toUpperCase();
+    const raw = String(sym).trim().toUpperCase();
+    const mRow = masterBySym.get(raw);
+    state.company = resolveSearchSym(raw, mRow?.isin);
     if (!keepSubTab || !wasDeep) ddSubTab = 'overview';
     window.BCHub?.open('hub');
   }

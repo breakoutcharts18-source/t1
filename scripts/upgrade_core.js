@@ -947,12 +947,12 @@
     return _extraIndex;
   }
   function getExtraChartMeta(rawSym) {
-    const k = String(rawSym || '').trim().toUpperCase();
+    const k = String(rawSym || '').trim().toUpperCase().replace(/\.NS$/i, '');
     return _extraIndex?.symbols?.[k] || (typeof window !== 'undefined' ? window.__t1ExtraMeta?.(k) : null) || null;
   }
 
   function openStock(rawSym, opts = {}) {
-    const sym = String(rawSym || '').trim().toUpperCase();
+    const sym = String(rawSym || '').trim().toUpperCase().replace(/\.NS$/i, '');
     if (!sym) return;
     const snap = snapshot();
     const curRoute = typeof window !== 'undefined' ? (window.BCHub?.current?.() || '') : '';

@@ -34,11 +34,33 @@ def build(site_dir: Path) -> dict:
     counts = {"company": 0, "filing": 0, "concall": 0, "deal": 0}
 
     master = read_json(data_dir / "company-master.json")
+    master_rows = [r for r in master.get("companies", []) if isinstance(r, dict)]
+    isin_to_nse: dict[str, str] = {}
+    for row in master_rows:
+        ex = str(row.get("exchange") or "").upper()
+        raw_sym = str(row.get("symbol") or "").strip().upper()
+        src_sym = str(row.get("source_symbol") or "").strip().upper()
+        isin = str(row.get("isin") or "").strip().upper()
+        if (ex == "XNSE" or raw_sym.endswith(".NS")) and isin:
+            canon = src_sym or re.sub(r"\.NS$", "", raw_sym)
+            if canon and not canon.endswith(".BO"):
+                isin_to_nse.setdefault(isin, canon)
     seen_sym: set[str] = set()
-    for row in master.get("companies", []):
-        if not isinstance(row, dict):
+    for row in master_rows:
+        raw_sym = str(row.get("symbol") or "").strip().upper()
+        if not raw_sym:
             continue
-        sym = str(row.get("symbol") or "").strip().upper()
+        ex = str(row.get("exchange") or "").upper()
+        src_sym = str(row.get("source_symbol") or "").strip().upper()
+        isin = str(row.get("isin") or "").strip().upper()
+        if (ex == "XBOM" or raw_sym.endswith(".BO")) and isin in isin_to_nse:
+            continue
+        if ex == "XNSE" or raw_sym.endswith(".NS"):
+            sym = src_sym or re.sub(r"\.NS$", "", raw_sym)
+        elif ex == "XBOM" or raw_sym.endswith(".BO"):
+            sym = isin_to_nse.get(isin) or raw_sym
+        else:
+            sym = isin_to_nse.get(isin) or src_sym or raw_sym
         if not sym or sym in seen_sym:
             continue
         seen_sym.add(sym)
@@ -49,7 +71,7 @@ def build(site_dir: Path) -> dict:
             "sec": str(row.get("sector") or "").strip()[:60],
             "grp": str(row.get("group") or "").strip()[:80],
             "sub": str(row.get("sub_industry") or "").strip()[:80],
-            "isin": str(row.get("isin") or "").strip()[:16],
+            "isin": isin[:16],
         })
         counts["company"] += 1
 

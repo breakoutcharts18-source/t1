@@ -76,9 +76,9 @@ html:not([data-theme=dark]) .desk header #mode.demo{color:#9a5d0a;border-color:r
 .desk .chartlegend,.desk #xAverages,.desk #xBadge{position:absolute;left:16px;right:8px;top:9px;color:var(--faint);font-size:11.5px;pointer-events:none;white-space:nowrap;padding:0;background:transparent;line-height:1.45;overflow:hidden;text-overflow:ellipsis}
 .desk .chartlegend span{margin-right:9px}
 .desk .chartlegend b,.desk .chartlegend strong{color:var(--fg);font-weight:590}
-.desk #xAverages{top:28px;display:flex;gap:14px;font-size:11px}
+.desk #xAverages{top:27px;display:flex;gap:14px;font-size:11px}
 .desk #xAverages b{font-weight:620}
-.desk #xBadge{left:auto;right:14px;font-size:10px;color:var(--key);top:29px}
+.desk #xBadge{left:16px;right:14px;font-size:10px;color:var(--key);top:45px;text-align:left}
 .desk .center .foot{display:flex;align-items:center;justify-content:space-between;font-size:10.8px;color:var(--faint);gap:5px;padding:4px 16px;border-color:var(--edge)}
 .desk .foot button{font-size:14px;border:1px solid var(--edge);padding:2px 9px}
 #xStats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-bottom:1px solid var(--edge);background:var(--pane);padding:11px 16px;gap:9px;flex:none}

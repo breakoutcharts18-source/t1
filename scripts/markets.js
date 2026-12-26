@@ -184,7 +184,11 @@ function overview(){
     </div><div class="briefRail">
       <div class="briefPanel" data-market-list="Industry leaders"><div class="briefHeading"><h3>Industry leaders</h3><button class="sw-link" data-work="rotation">Rotation ↗</button></div>
       <p>Median 21-session move · rank change over 5 sessions</p>
-      ${momentum.map(group).join('')||'<p>Waiting for sector coverage.</p>'}</div>
+      ${momentum.map(group).join('') || (() => {
+        const srv = (window.BCGroupsServer?.sectors || []).filter(s => s && s.name && s.name !== 'Unknown sector' && Number.isFinite(Number(s.r21))).slice().sort((a, b) => Number(b.r21) - Number(a.r21)).slice(0, 3);
+        if (srv.length) return srv.map(s => `<div class="briefGroup"><div class="briefLine"><b>${esc(s.name)}</b>${signed(Number(s.r21))}</div><div class="briefLine"><span>${s.quadrant ? esc(s.quadrant) : '1M median'}</span><small>${Array.isArray(s.members) ? s.members.length : (s.count ?? '')} stocks</small></div></div>`).join('');
+        return '<p>Sector rotation is available in Groups / RRG (lazy chart mode).</p>';
+      })()}</div>
       <div class="briefPanel" data-market-list="Watchlist changes"><div class="briefHeading"><h3>Watchlist changes</h3><button id="briefWatch" class="sw-link">View all ↗</button></div>
       ${watched.length?'<p>Since '+esc(prior)+'</p>'+watched.slice(0,5).map(move).join(''):watch.length?'':'<p>Star a stock on its chart to see changes here.</p>'}
       ${gaps?'<p>'+gaps+' without comparable closes.</p>':''}</div>

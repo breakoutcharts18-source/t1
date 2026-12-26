@@ -165,7 +165,8 @@
       const syncMirror = () => {
         mobileButton.disabled = syncButton.disabled;
         mobileButton.querySelector('span').textContent = syncButton.textContent.replace(/^↻\s*/, '').trim() || 'Sync';
-        mobileButton.setAttribute('aria-label', syncButton.title || 'Sync end-of-day market data');
+        const rawTitle = syncButton.title || 'Sync end-of-day market data';
+        mobileButton.setAttribute('aria-label', /sandeep|ekdost|tejhq/i.test(rawTitle) ? 'Sync end-of-day market data' : rawTitle);
         mobileStatus.textContent = syncInfo.textContent || '';
         mobileStatus.dataset.kind = syncInfo.dataset.kind || '';
         if (syncLevelSummary) mobileSummary.textContent = syncLevelSummary.textContent;
@@ -341,22 +342,23 @@
       const nm = mc.m?.[c.symbol]?.[0] || snap.metricsMap.get(c.symbol)?.name || '';
       const hasList = c.list.length > 1;
       const inTape = snap.metricsMap.has(c.symbol);
+      const hasChart = inTape || !!BC.getExtraChartMeta?.(c.symbol);
       const originLabel = c.originTitle || (c.originRoute === 'sectors' ? 'Markets' : c.originRoute === 'genesis' ? '2X Discovery' : c.originRoute === 'radar' ? 'Radar' : c.originRoute || '');
       const showBack = !!(c.originRoute && c.originRoute !== (activeRoute || 'scan') && ROUTES.includes(c.originRoute));
       ctxBar.innerHTML = `
         <div class="ctx-left">
           ${showBack ? `<button type="button" class="ctx-btn" id="ctxBack">← ${BC.esc(originLabel)}</button>` : ''}
-          ${c.label ? `<span class="ctx-label" title="${BC.esc(c.label)}">${BC.esc(c.label)}${posTxt ? ` · <strong>${posTxt}</strong>` : ''}</span>` : (posTxt ? `<span class="ctx-label"><strong>${posTxt}</strong></span>` : '')}
+          ${c.label ? `<span class="ctx-label" title="${BC.esc(c.label)}">${BC.esc(c.label)}</span>` : ''}
         </div>
         <div class="ctx-mid">
           ${hasList ? `<button type="button" class="ctx-btn ctx-step" id="ctxPrev" title="Previous stock ([)" aria-label="Previous stock">‹ Prev</button>` : ''}
           <strong class="ctx-sym">${BC.esc(c.symbol)}</strong>
           ${hasList ? `<span class="ctx-position" aria-live="polite">${posTxt}</span>` : ''}
-          ${nm ? `<span class="ctx-name">${BC.esc(nm.slice(0, 26))}</span>` : ''}
+          ${nm ? `<span class="ctx-name" title="${BC.esc(nm)}">${BC.esc(nm)}</span>` : ''}
           ${hasList ? `<button type="button" class="ctx-btn ctx-step" id="ctxNext" title="Next stock (])" aria-label="Next stock">Next ›</button>` : ''}
         </div>
         <div class="ctx-right">
-          <button type="button" class="ctx-btn ${(!activeRoute || activeRoute === 'scan') ? 'active' : ''}" id="ctxChart" ${inTape ? '' : 'title="Not in price tape — opens Research"'}>Chart</button>
+          <button type="button" class="ctx-btn ${(!activeRoute || activeRoute === 'scan') ? 'active' : ''}" id="ctxChart" ${hasChart ? '' : 'title="No NSE chart history — opens Research"'}>Chart</button>
           <button type="button" class="ctx-btn ${activeRoute === 'hub' ? 'active' : ''}" id="ctxHub">Research</button>
           <button type="button" class="ctx-btn" id="ctxCmp">+ Compare</button>
           <button type="button" class="ctx-btn ${watched ? 'is-star' : ''}" id="ctxStar" title="Toggle Watchlist">${watched ? '★' : '☆'}</button>
@@ -423,7 +425,11 @@
       }
     }
 
+    function closeOpenDialogs() {
+      document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch {} });
+    }
     function open(route, pushHash = true) {
+      closeOpenDialogs();
       if (!route || route === 'scan') { close(pushHash); return; }
       let mod = BC.getModule(route);
       if (!mod && route === 'hub') {
@@ -481,6 +487,7 @@
     }
 
     function close(clearHash = true) {
+      closeOpenDialogs();
       if (!activeRoute && view.hidden) { renderCtxBar(); return; }
       activeRoute = '';
       view.hidden = true;
