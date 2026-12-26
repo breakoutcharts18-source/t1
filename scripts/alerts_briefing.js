@@ -4,7 +4,7 @@
   const BC = window.BC;
   const SCREENS_KEY = 'breakouts-custom-screens-v1';
   const ALERTS_KEY = 'breakouts-alerts-v1';
-  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below', 'pledge_above', 'bulk_deal', 'net_bulk_buy']);
+  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below', 'pledge_above', 'bulk_deal', 'net_bulk_buy', 'matched_block']);
   const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
   const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
 
@@ -107,6 +107,15 @@
       return {
         triggered: ok,
         note: dSum ? `30D net ${dSum.netCr >= 0 ? '+' : '−'}₹${BC.fmt(Math.abs(dSum.netCr), 1)} cr${dSum.topBuyer ? ` · Top: ${dSum.topBuyer}` : ''}` : 'No 30D bulk/block deals loaded',
+      };
+    }
+    if (a.type === 'matched_block') {
+      const dSum = BC.getDealSummary?.(a.symbol, 30);
+      const minBlk = Math.max(25, th ?? 25);
+      const ok = !!(dSum && dSum.isMatchedBlock && dSum.blockBuyCr >= minBlk);
+      return {
+        triggered: ok,
+        note: dSum && dSum.blockBuyCr > 0 ? `30D block ₹${BC.fmt(dSum.blockBuyCr, 1)} cr (net ₹${BC.fmt(dSum.netCr, 1)} cr)${dSum.topBuyer ? ` · Top: ${dSum.topBuyer}` : ''}` : 'No 30D matched block transfers',
       };
     }
     if (a.type === 'bulk_deal') {
@@ -550,6 +559,7 @@
               <option value="risk_filing">Risk / Governance Filing</option>
               <option value="bulk_deal">Bulk / Block Deal ≥ ₹ cr</option>
               <option value="net_bulk_buy">Net Bulk/Block Buy ≥ ₹ cr (30D, net of flips)</option>
+              <option value="matched_block">Matched Block Transfer ≥ ₹ cr (30D, buyer ≈ seller)</option>
               <option value="pledge_above">Promoter Pledge ≥ %</option>
               <option value="screen">Custom Multi-Condition Screen</option>
             </select></div>

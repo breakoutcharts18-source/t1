@@ -35,7 +35,8 @@ def summarize_bars(bars: list[list[Any]]) -> dict[str, Any]:
     high52 = max(closes[-252:]) if len(closes) >= 1 else None
 
     dist_days_25: int | None = None
-    if has_vol and len(bars) >= 26 and any(v > 0 for v in vols):
+    distinct_pos_vols = len({v for v in vols[-26:] if v > 0}) if has_vol and len(bars) >= 26 else 0
+    if has_vol and len(bars) >= 26 and distinct_pos_vols >= 2:
         recent = bars[-26:]
         cnt = 0
         for i in range(1, len(recent)):
@@ -108,13 +109,15 @@ def load_parquet_bars(parquet_path: Path, max_bars: int = DEFAULT_MAX_BARS) -> l
 def export_benchmark(parquet_path: Path, out_path: Path, max_bars: int = DEFAULT_MAX_BARS) -> dict[str, Any]:
     bars = load_parquet_bars(parquet_path, max_bars=max_bars)
     summary = summarize_bars(bars)
+    tail_vols = [r[2] for r in bars[-26:] if len(r) >= 3 and r[2] is not None and r[2] > 0]
+    distinct_vols = len(set(tail_vols))
     payload: dict[str, Any] = {
         "schema": SCHEMA,
         "symbol": "NIFTY 500",
         "source": "GitHub published index archive",
         "latest": bars[-1][0],
         "count": len(bars),
-        "hasVolume": all(len(r) >= 3 for r in bars[-30:]) and any((r[2] if len(r) >= 3 else 0) > 0 for r in bars[-30:]),
+        "hasVolume": distinct_vols >= 2 and summary["distDays25"] is not None,
         "summary": summary,
         "bars": [[r[0], r[1]] for r in bars],
     }
@@ -123,7 +126,7 @@ def export_benchmark(parquet_path: Path, out_path: Path, max_bars: int = DEFAULT
     raw = json.dumps(payload, separators=(",", ":"))
     tmp.write_text(raw, encoding="utf-8")
     tmp.replace(out_path)
-    print(f"Exported benchmark {out_path}: {len(bars)} bars through {payload['latest']} ({len(raw):,} bytes, distDays25={summary['distDays25']})")
+    print(f"Exported benchmark {out_path}: {len(bars)} bars through {payload['latest']} ({len(raw):,} bytes, distDays25={summary['distDays25']}, distinctVols={distinct_vols})")
     return payload
 
 

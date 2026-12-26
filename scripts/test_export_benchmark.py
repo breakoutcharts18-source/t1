@@ -43,6 +43,16 @@ class ExportBenchmarkTests(unittest.TestCase):
         s = EB.summarize_bars(bars)
         self.assertEqual(s["distDays25"], 3)
 
+    def test_summarize_flat_volume_withheld(self):
+        import datetime as dt
+        bars = []
+        d = dt.date(2026, 1, 1)
+        for i in range(35):
+            bars.append([d.isoformat(), 20000.0 - i * 10.0, 1000])
+            d += dt.timedelta(days=1)
+        s = EB.summarize_bars(bars)
+        self.assertIsNone(s["distDays25"])
+
     def test_export_from_parquet_if_duckdb_available(self):
         try:
             import duckdb

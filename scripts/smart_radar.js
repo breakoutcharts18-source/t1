@@ -773,7 +773,7 @@
                 ${cols.eps ? `<th class="num" data-rsort="epsYoy">EPS YoY${arrow('epsYoy')}</th>` : ''}
                 ${cols.sales ? `<th class="num" data-rsort="revYoy">Sales YoY${arrow('revYoy')}</th>` : ''}
                 ${cols.inst ? '<th>FII/DII Δ</th>' : ''}
-                ${cols.bulk ? `<th class="num" data-rsort="dealNetCr">Bulk 30D${arrow('dealNetCr')}</th>` : ''}
+                ${cols.bulk ? (state.filter === 'blocks' ? `<th class="num" data-rsort="dealBlockCr">Block 30D${arrow('dealBlockCr')}</th>` : `<th class="num" data-rsort="dealNetCr">Bulk 30D${arrow('dealNetCr')}</th>`) : ''}
                 ${cols.score ? `<th class="num" data-rsort="score">Score${arrow('score')}</th>` : ''}
                 ${cols.badges ? '<th>Signals</th>' : ''}
                 ${cols.why ? '<th>Why it appeared</th>' : ''}
