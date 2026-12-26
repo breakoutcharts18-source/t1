@@ -110,6 +110,7 @@ jobs:
       - run: node --check scripts/nse_isin_universe_history.cjs && node scripts/test_nse_isin_universe_history.cjs
       - run: node --check scripts/historical_universe_guard.cjs && node --check scripts/build_suite_snapshots.mjs && node --check validation/build_performance.cjs && node scripts/test_historical_universe_guard.cjs && node -e "const b=require('./validation/build_performance.cjs'); const d=b.withUniverseDisclosure({}).universeBasis; if(d.pointInTimeMembership!==false||d.survivorshipSafe!==false||!d.warning) process.exit(1); console.log('Legacy performance survivorship disclosure verified.')"
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
+      - run: python3 -m py_compile scripts/refresh_fpi_sectors.py && python3 -m unittest scripts/test_refresh_fpi_sectors.py -v
       - run: python3 -m py_compile scripts/import_annual_eps_history.py && python3 scripts/test_import_annual_eps_history.py
       - name: Checkout pinned CC BY annual-report EPS dataset for validation
         uses: actions/checkout@v7
@@ -422,6 +423,20 @@ jobs:
           python3 scripts/import_published_market_feeds.py public-market _site/data "$SOURCE_REVISION"
           test -s _site/data/fii-dii-activity.json
           test -s _site/data/live-deals.json
+
+      - name: Refresh NSDL fortnightly FPI sector flows (incremental cache)
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p _site/data
+          rm -f /tmp/t1-fpi-sectors.json
+          curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/fpi-sectors.json" --output /tmp/t1-fpi-sectors.json || rm -f /tmp/t1-fpi-sectors.json
+          timeout 120s python3 -u scripts/refresh_fpi_sectors.py _site/data/fpi-sectors.json --previous /tmp/t1-fpi-sectors.json --max-periods 24 || {
+            echo "::warning::NSDL fortnightly FPI sector refresh unavailable; retaining prior snapshot if cached."
+            if [ -s /tmp/t1-fpi-sectors.json ]; then
+              cp /tmp/t1-fpi-sectors.json _site/data/fpi-sectors.json
+            fi
+          }
 
       - name: Enrich ownership with validated historical XBRL archive
         shell: bash

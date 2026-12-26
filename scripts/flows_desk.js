@@ -1,28 +1,107 @@
-/* Suite 4: Enhanced FII/DII Institutional Flows, Bulk/Block Deals & Shareholding Explorer */
+/* Suite 4: Institutional Flows — Sector FPI Tracker, Stock FII/DII Ownership, Bulk/Block Deals & Daily Flows */
 (() => {
   'use strict';
   const BC = window.BC;
   const DEALS_KEY = 'breakouts-fii-deals-v1';
+
   let tab = 'ownership';
-  let ownState = { filter: 'up', horizon: 1, search: '', sort: 'fiiDelta', dir: -1, limit: 80, expanded: '' };
-  let dealState = { side: 'all', exchange: 'all', search: '', view: 'agg' };
+  let sectorMode = 'fpi'; // 'fpi' (NSDL fortnightly ₹ Cr) | 'qtr' (Quarterly FII/DII pp)
+  let fpiPeriod = '3m'; // 'fortnight' | '3m' | '1y'
+  let qtrInst = 'fii'; // 'fii' | 'dii'
+  let ownState = { filter: 'up', horizon: 1, sector: '', search: '', sort: 'fiiDelta', dir: -1, limit: 80, expanded: '' };
+  let dealState = { side: 'all', exchange: 'all', search: '', view: 'agg', window: 'all' };
+  let dailyLimit = 20;
+
   let fetchedSeed = null;
-  let fetchDone = false;
-
   let dealMeta = null;
+  let fpiData = null;
+  let fpiLoaded = false;
+  let dailyData = null;
+  let dailyLoaded = false;
+  let companySectorMap = null;
+  let assetsStarted = false;
 
-  async function ensureSeedDeals(host) {
-    if (fetchDone) return;
-    fetchDone = true;
-    try {
-      const r = await fetch('./data/live-deals.json', { cache: 'no-store' });
-      if (r.ok) {
-        const j = await r.json();
-        if (Array.isArray(j.rows)) fetchedSeed = j.rows;
+  // Approximate crosswalk from NSDL/BSE sector buckets to T1 taxonomy sectors.
+  const NSDL_TO_T1_SECTORS = {
+    'Financial Services': ['BANKING & FINANCIAL SERVICES'],
+    'Information Technology': ['INFORMATION TECHNOLOGY & TECHNOLOGY', 'DATA CENTER ECOSYSTEM'],
+    'Automobile and Auto Components': ['AUTOMOTIVE (STOCKS)', 'AUTOMOTIVE COMPONENTS'],
+    'Healthcare': ['Healthcare Segments'],
+    'Chemicals': ['CHEMICALS & POLYMERS'],
+    'Metals & Mining': ['METALS & MINING'],
+    'Fast Moving Consumer Goods': ['FMCG CLUSTERS', 'Food & Beverages', 'Agri Business'],
+    'Oil, Gas & Consumable Fuels': ['ENERGY, OIL & GAS'],
+    'Power': ['POWER INFRA & ELECTRICALS'],
+    'Capital Goods': ['ENGINEERING & MANUFACTURING', 'INDUSTRIAL COMPONENTRY', 'DEFENSE & AEROSPACE SYSTEMS'],
+    'Construction': ['HEAVY CIVIL INFRASTRUCTURE'],
+    'Construction Materials': ['Const. & Materials'],
+    'Consumer Durables': ['Consumer Durables'],
+    'Consumer Services': ['Lifestyle & Retail', 'TRAVEL & HOSPITALITY'],
+    'Media, Entertainment & Publication': ['Media & Leisure'],
+    'Realty': ['Real Estate Segments'],
+    'Services': ['PROFESSIONAL SERVICES', 'Logistics & Trans'],
+    'Utilities': ['Env & Sustainability'],
+    'Diversified': ['DIVERSIFIED & TRADING'],
+  };
+
+  function rerenderIfActive(host) {
+    if (window.BCHub?.current() === 'flows' && host && host.isConnected) render(host);
+  }
+
+  function ensureAssets(host) {
+    if (assetsStarted) return;
+    assetsStarted = true;
+
+    Promise.all([
+      fetch('./data/live-deals.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+      BC.loadLiveDeals ? BC.loadLiveDeals().catch(() => null) : Promise.resolve(null),
+    ]).then(([j]) => {
+      if (j && Array.isArray(j.rows)) {
+        fetchedSeed = j.rows;
         dealMeta = j;
-        if (window.BCHub?.current() === 'flows') render(host);
       }
-    } catch {}
+      rerenderIfActive(host);
+    });
+
+    fetch('./data/fpi-sectors.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.schema === 1 && j.rollups && typeof j.rollups === 'object') {
+          fpiData = j;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        fpiLoaded = true;
+        if (!fpiData) sectorMode = 'qtr';
+        rerenderIfActive(host);
+      });
+
+    fetch('./data/fii-dii-activity.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && Array.isArray(j.rows)) dailyData = j;
+      })
+      .catch(() => {})
+      .finally(() => {
+        dailyLoaded = true;
+        rerenderIfActive(host);
+      });
+
+    fetch('./data/company-master.json', { cache: 'force-cache' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && Array.isArray(j.companies)) {
+          const map = new Map();
+          for (const c of j.companies) {
+            const sym = String(c.source_symbol || String(c.symbol || '').replace(/\.(NS|BO)$/i, '')).trim().toUpperCase();
+            if (sym && c.sector) map.set(sym, String(c.sector));
+          }
+          companySectorMap = map;
+          rerenderIfActive(host);
+        }
+      })
+      .catch(() => {});
   }
 
   function cleanDeal(row) {
@@ -53,12 +132,40 @@
     for (const r of [...seed, ...(Array.isArray(saved) ? saved : [])]) {
       const x = cleanDeal(r);
       if (!x) continue;
-      map.set([x.date, x.symbol, x.investor.toLowerCase(), x.side, x.exchange].join('|'), x);
+      map.set([x.date, x.symbol, x.investor.toLowerCase(), x.side, x.exchange, x.dealType].join('|'), x);
     }
     return [...map.values()].sort((a, b) => b.date.localeCompare(a.date) || b.valueCr - a.valueCr);
   }
 
-  function computeOwnershipRows(horizon) {
+  function resolveSector(symbol, metricMap) {
+    const m = metricMap.get(symbol);
+    if (m?.industry) return String(m.industry);
+    if (window.BCGroups?.resolveTaxonomy) {
+      const t = window.BCGroups.resolveTaxonomy(symbol, m || null, null);
+      if (t?.sector && t.sector !== 'Unknown sector') return String(t.sector);
+    }
+    if (companySectorMap?.has(symbol)) return companySectorMap.get(symbol);
+    return '';
+  }
+
+  function fmtDateShort(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return String(iso || '—');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const y = iso.slice(0, 4);
+    const m = Number(iso.slice(5, 7));
+    const d = Number(iso.slice(8, 10));
+    return `${d} ${months[m - 1] || ''} ${y}`;
+  }
+
+  function fmtSignedCr(v) {
+    if (!BC.finite(v)) return '—';
+    const r = Math.round(v);
+    if (r === 0) return '₹0 Cr';
+    const abs = Math.abs(r).toLocaleString('en-IN');
+    return `${r > 0 ? '+' : '−'}₹${abs} Cr`;
+  }
+
+  function computeOwnershipRows(horizon, metricMap, dealBySym) {
     const snap = BC.getMcSnapshot();
     const h = snap.h || {}, m = snap.m || {};
     const valid = v => typeof v === 'number' && BC.finite(v) && v >= 0 && v <= 100;
@@ -69,40 +176,261 @@
       const day = previousMonth === 3 || previousMonth === 12 ? '31' : '30';
       return previousYear + '-' + String(previousMonth).padStart(2, '0') + '-' + day;
     };
-    const rows = []; let historySymbols = 0, currentFiiSymbols = 0;
+    const rows = [];
+    let historySymbols = 0, currentFiiSymbols = 0, currentDiiSymbols = 0;
     for (const [sym, rawHist] of Object.entries(h)) {
       if (!Array.isArray(rawHist)) continue;
       const byQuarter = new Map();
-      for (const r of rawHist) if (Array.isArray(r) && /^\d{4}-(03-31|06-30|09-30|12-31)$/.test(r[0]) && !byQuarter.has(r[0])) byQuarter.set(r[0], r);
+      for (const r of rawHist) {
+        if (Array.isArray(r) && /^\d{4}-(03-31|06-30|09-30|12-31)$/.test(r[0]) && !byQuarter.has(r[0])) {
+          byQuarter.set(r[0], r);
+        }
+      }
       const hist = [...byQuarter.values()].sort((a, b) => b[0].localeCompare(a[0]));
       if (hist.length > horizon) historySymbols++;
-      if (!hist.length || !valid(hist[0][2])) continue;
-      currentFiiSymbols++;
-      let bDate = hist[0][0]; for (let i = 0; i < horizon; i++) bDate = priorQuarter(bDate);
+      if (!hist.length || (!valid(hist[0][2]) && !valid(hist[0][3]))) continue;
+      if (valid(hist[0][2])) currentFiiSymbols++;
+      if (valid(hist[0][3])) currentDiiSymbols++;
+      let bDate = hist[0][0];
+      for (let i = 0; i < horizon; i++) bDate = priorQuarter(bDate);
       const a = hist[0], b = byQuarter.get(bDate);
-      if (!b || !valid(b[2])) continue;
-      const fiiDelta = Math.round((a[2] - b[2]) * 100) / 100;
+      if (!b) continue;
+      const fiiCur = valid(a[2]) ? a[2] : null;
+      const fiiPrev = valid(b[2]) ? b[2] : null;
+      const fiiDelta = fiiCur !== null && fiiPrev !== null ? Math.round((fiiCur - fiiPrev) * 100) / 100 : null;
       const diiCur = valid(a[3]) ? a[3] : null;
-      const diiDelta = valid(a[3]) && valid(b[3]) ? Math.round((a[3] - b[3]) * 100) / 100 : null;
-      let streak = 0;
+      const diiPrev = valid(b[3]) ? b[3] : null;
+      const diiDelta = diiCur !== null && diiPrev !== null ? Math.round((diiCur - diiPrev) * 100) / 100 : null;
+      if (fiiDelta === null && diiDelta === null) continue;
+      const combDelta = fiiDelta !== null && diiDelta !== null ? Math.round((fiiDelta + diiDelta) * 100) / 100 : null;
+
+      let fiiStreak = 0;
       for (let i = 0; i < hist.length - 1; i++) {
         if (priorQuarter(hist[i][0]) !== hist[i + 1][0]) break;
-        if (valid(hist[i][2]) && valid(hist[i + 1][2]) && hist[i][2] > hist[i + 1][2]) streak++; else break;
+        if (valid(hist[i][2]) && valid(hist[i + 1][2]) && hist[i][2] > hist[i + 1][2]) fiiStreak++; else break;
       }
-      rows.push({ symbol: sym, name: m[sym]?.[0] || sym, period: a[0], prevPeriod: b[0], fiiCur: a[2], fiiPrev: b[2], fiiDelta, diiCur, diiDelta, streak, promoter: valid(a[1]) ? a[1] : null, hist });
+      let diiStreak = 0;
+      for (let i = 0; i < hist.length - 1; i++) {
+        if (priorQuarter(hist[i][0]) !== hist[i + 1][0]) break;
+        if (valid(hist[i][3]) && valid(hist[i + 1][3]) && hist[i][3] > hist[i + 1][3]) diiStreak++; else break;
+      }
+      const deal30 = dealBySym.get(sym) || null;
+      rows.push({
+        symbol: sym,
+        name: m[sym]?.[0] || sym,
+        sector: resolveSector(sym, metricMap),
+        period: a[0],
+        prevPeriod: b[0],
+        fiiCur,
+        fiiPrev,
+        fiiDelta,
+        diiCur,
+        diiPrev,
+        diiDelta,
+        combDelta,
+        streak: fiiStreak,
+        diiStreak,
+        maxStreak: Math.max(fiiStreak, diiStreak),
+        deal30,
+        dealNet30: deal30 && BC.finite(deal30.netCr) ? deal30.netCr : null,
+        promoter: valid(a[1]) ? a[1] : null,
+        hist,
+      });
     }
-    return { rows, date: snap.date, rawSymbols: Object.keys(h).length, historySymbols, currentFiiSymbols, archiveMeta: snap.ownershipArchive || null };
+    return {
+      rows,
+      date: snap.date,
+      rawSymbols: Object.keys(h).length,
+      historySymbols,
+      currentFiiSymbols,
+      currentDiiSymbols,
+      archiveMeta: snap.ownershipArchive || null,
+    };
   }
-  function miniTrendSVG(hist) {
-    const pts = [...hist].slice(0, 6).reverse().map(r => r[2]).filter(v => typeof v === 'number' && BC.finite(v));
-    if (pts.length < 2) return '';
-    const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || 1;
-    const W = 54, H = 18;
-    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${pts.map((v, i) => {
-      const bw = Math.floor((W - 6) / pts.length) - 2;
-      const h = Math.max(2, ((v - lo) / span) * (H - 4) + 2);
-      return `<rect x="${2 + i * (bw + 2)}" y="${(H - h).toFixed(1)}" width="${Math.max(3, bw)}" height="${h.toFixed(1)}" rx="1.5" fill="var(--bc-accent)" opacity="${i === pts.length - 1 ? 1 : 0.45}"/>`;
-    }).join('')}</svg>`;
+
+  function computeSectorQuarterly(allOwn, inst) {
+    const map = new Map();
+    const key = inst === 'dii' ? 'diiDelta' : 'fiiDelta';
+    for (const r of allOwn) {
+      if (!r.sector || r[key] === null) continue;
+      let g = map.get(r.sector);
+      if (!g) {
+        g = { sector: r.sector, deltas: [], up: 0, down: 0, count: 0 };
+        map.set(r.sector, g);
+      }
+      g.deltas.push(r[key]);
+      g.count++;
+      if (r[key] > 0) g.up++;
+      else if (r[key] < 0) g.down++;
+    }
+    const rows = [...map.values()]
+      .filter(g => g.count >= 3)
+      .map(g => {
+        const avg = g.deltas.reduce((s, v) => s + v, 0) / g.deltas.length;
+        return {
+          sector: g.sector,
+          val: Math.round(avg * 100) / 100,
+          up: g.up,
+          down: g.down,
+          count: g.count,
+          breadthPct: Math.round((g.up / g.count) * 100),
+        };
+      })
+      .sort((a, b) => b.val - a.val || a.sector.localeCompare(b.sector));
+    return rows;
+  }
+
+  function dualMiniTrendSVG(hist) {
+    const recent = [...hist].slice(0, 6).reverse();
+    const makeRow = (idx, color, yOff) => {
+      const pts = recent.map(r => r[idx]).filter(v => typeof v === 'number' && BC.finite(v));
+      if (pts.length < 2) return '';
+      const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || 1;
+      const bw = Math.max(4, Math.floor(48 / pts.length) - 2);
+      return pts.map((v, i) => {
+        const h = Math.max(2, ((v - lo) / span) * 7 + 2);
+        return `<rect x="${1 + i * (bw + 2)}" y="${(yOff + 9 - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="1" fill="${color}" opacity="${i === pts.length - 1 ? 1 : 0.45}"/>`;
+      }).join('');
+    };
+    const fii = makeRow(2, 'var(--bc-pos)', 0);
+    const dii = makeRow(3, '#60a5fa', 11);
+    if (!fii && !dii) return '<span class="muted">—</span>';
+    return `<svg viewBox="0 0 54 20" width="54" height="20" aria-hidden="true" title="Top: FII % · Bottom: DII %"><title>Top: FII % · Bottom: DII %</title>${fii}${dii}</svg>`;
+  }
+
+  function renderSectorFlowCard(allOwn, mcDate) {
+    const hasFpi = !!(fpiData && fpiData.rollups && fpiData.rollups[fpiPeriod]);
+    const showFpi = sectorMode === 'fpi' && hasFpi;
+
+    const modeSwitch = hasFpi
+      ? `<div class="bc-fpi-seg-sm" role="group" aria-label="Sector flow dataset">
+           <button type="button" class="${showFpi ? 'active' : ''}" data-smode="fpi">FPI ₹ Cr</button>
+           <button type="button" class="${!showFpi ? 'active' : ''}" data-smode="qtr">Quarterly pp</button>
+         </div>`
+      : '';
+
+    if (showFpi) {
+      const rollup = fpiData.rollups[fpiPeriod];
+      const rows = Array.isArray(rollup.rows) ? rollup.rows : [];
+      const maxAbs = Math.max(1, ...rows.map(r => (BC.finite(r.net_cr) ? Math.abs(r.net_cr) : 0)));
+      const mid = Math.ceil(rows.length / 2);
+      const cols = [rows.slice(0, mid), rows.slice(mid)];
+      const periodLabel = fpiPeriod === 'fortnight' ? 'Last fortnight' : fpiPeriod === '3m' ? '3 months' : '1 year';
+      const partialNote = rollup.partial ? ` · ${rollup.periods} of ${rollup.target_periods} fortnights cached` : '';
+      const staleNote = fpiData.status === 'stale' ? ' · Cached (refresh pending)' : '';
+
+      const renderCol = list => `
+        <div class="bc-fpi-col">
+          <div class="bc-fpi-head-row">
+            <span>Sector</span>
+            <span class="bc-fpi-axis-lbl">Sold ← → Bought</span>
+            <span class="num">Net</span>
+            <span class="num">Share</span>
+          </div>
+          ${list.map(r => {
+            const net = BC.finite(r.net_cr) ? r.net_cr : 0;
+            const pct = Math.abs(net) / maxAbs * 50;
+            const barW = Math.abs(net) > 0 ? Math.max(0.8, pct) : 0;
+            const pos = net > 0;
+            const neg = net < 0;
+            const active = ownState.sector === r.sector;
+            const hasMap = !!(NSDL_TO_T1_SECTORS[r.sector]?.length);
+            const title = `${r.sector}: ${fmtSignedCr(r.net_cr)} (${periodLabel})`
+              + (BC.finite(r.share_pct) ? ` · ${BC.fmt(r.share_pct, 1)}% of foreign equity holdings` : '')
+              + (hasMap ? ' · Click to filter stocks below' : ' · No 1:1 listed equity group in stock table');
+            return `<button type="button" class="bc-fpi-row ${active ? 'active' : ''}" data-fpi-sec="${BC.esc(r.sector)}" title="${BC.esc(title)}">
+              <span class="bc-fpi-name">${BC.esc(r.sector)}</span>
+              <span class="bc-fpi-track">
+                <span class="bc-fpi-zero" aria-hidden="true"></span>
+                ${pos ? `<span class="bc-fpi-bar pos" style="left:50%;width:${barW.toFixed(2)}%"></span>` : ''}
+                ${neg ? `<span class="bc-fpi-bar neg" style="left:${(50 - barW).toFixed(2)}%;width:${barW.toFixed(2)}%"></span>` : ''}
+              </span>
+              <span class="bc-fpi-val ${pos ? 'bc-pos' : neg ? 'bc-neg' : 'muted'}">${fmtSignedCr(r.net_cr)}</span>
+              <span class="bc-fpi-share">${BC.finite(r.share_pct) ? BC.fmt(r.share_pct, 1) + '%' : '—'}</span>
+            </button>`;
+          }).join('')}
+        </div>`;
+
+      return `<section class="bc-panel bc-fpi-panel">
+        <div class="bc-fpi-top">
+          <div>
+            <h2>Where is foreign money going?</h2>
+            <p class="bc-fpi-sub">Foreign portfolio investors' net equity buying by sector (NSDL). Latest period: ${BC.esc(fmtDateShort(fpiData.latest_period))}${partialNote}${staleNote}. Net foreign buying (₹ Cr), and each sector's share of foreign equity holdings.</p>
+          </div>
+          <div class="bc-fpi-controls">
+            ${modeSwitch}
+            <div class="bc-fpi-seg" role="group" aria-label="FPI sector flow horizon">
+              ${[['fortnight', 'Last fortnight'], ['3m', '3 months'], ['1y', '1 year']].map(([k, l]) => `<button type="button" class="${fpiPeriod === k ? 'active' : ''}" data-fpip="${k}">${l}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="bc-fpi-grid">${cols.map(renderCol).join('')}</div>
+        <div class="bc-fpi-foot">
+          <span>Window: ${BC.esc(fmtDateShort(rollup.from))} → ${BC.esc(fmtDateShort(rollup.to))} · Equity AUC as on ${BC.esc(fmtDateShort(rollup.auc_as_on))} · Net total: <strong class="${BC.clsSign(rollup.total_net_cr)}">${fmtSignedCr(rollup.total_net_cr)}</strong></span>
+          <span>Click a sector to filter stocks below (approximate sector crosswalk).</span>
+        </div>
+      </section>`;
+    }
+
+    // Quarterly sector ownership shift (real computed fallback when NSDL fortnightly JSON isn't published yet, or user-selected mode)
+    const qRows = computeSectorQuarterly(allOwn, qtrInst);
+    const maxAbs = Math.max(0.05, ...qRows.map(r => Math.abs(r.val)));
+    const mid = Math.ceil(qRows.length / 2);
+    const cols = [qRows.slice(0, mid), qRows.slice(mid)];
+    const instLabel = qtrInst === 'dii' ? 'Domestic institutions (DII)' : 'Foreign institutions (FII)';
+    const pendingNote = !fpiLoaded
+      ? 'Checking fortnightly NSDL sector feed…'
+      : !hasFpi
+        ? 'Fortnightly NSDL sector report pending next automated sync; showing quarterly shareholding shifts by sector below (real exchange filings, never estimated).'
+        : '';
+
+    const renderQCol = list => `
+      <div class="bc-fpi-col">
+        <div class="bc-fpi-head-row">
+          <span>Sector</span>
+          <span class="bc-fpi-axis-lbl">Reduced ← → Added</span>
+          <span class="num">Avg Δ</span>
+          <span class="num">Stocks ↑</span>
+        </div>
+        ${list.map(r => {
+          const pct = Math.abs(r.val) / maxAbs * 50;
+          const barW = Math.abs(r.val) > 0 ? Math.max(0.8, pct) : 0;
+          const pos = r.val > 0;
+          const neg = r.val < 0;
+          const active = ownState.sector === r.sector;
+          return `<button type="button" class="bc-fpi-row ${active ? 'active' : ''}" data-qtr-sec="${BC.esc(r.sector)}" title="${BC.esc(`${r.sector}: avg ${BC.fmtSigned(r.val, 2)} pp · ${r.up}↑ / ${r.down}↓ of ${r.count} stocks · Click to filter`)}">
+            <span class="bc-fpi-name">${BC.esc(r.sector)}</span>
+            <span class="bc-fpi-track">
+              <span class="bc-fpi-zero" aria-hidden="true"></span>
+              ${pos ? `<span class="bc-fpi-bar pos" style="left:50%;width:${barW.toFixed(2)}%"></span>` : ''}
+              ${neg ? `<span class="bc-fpi-bar neg" style="left:${(50 - barW).toFixed(2)}%;width:${barW.toFixed(2)}%"></span>` : ''}
+            </span>
+            <span class="bc-fpi-val ${pos ? 'bc-pos' : neg ? 'bc-neg' : 'muted'}">${BC.fmtSigned(r.val, 2)} pp</span>
+            <span class="bc-fpi-share">${r.up}/${r.count}</span>
+          </button>`;
+        }).join('')}
+      </div>`;
+
+    return `<section class="bc-panel bc-fpi-panel">
+      <div class="bc-fpi-top">
+        <div>
+          <h2>Where is institutional money going by sector?</h2>
+          <p class="bc-fpi-sub">${BC.esc(instLabel)} average shareholding shift across ${ownState.horizon}Q (${BC.esc(mcDate || 'latest filings')}).${pendingNote ? ' ' + BC.esc(pendingNote) : ''}</p>
+        </div>
+        <div class="bc-fpi-controls">
+          ${modeSwitch}
+          <div class="bc-fpi-seg" role="group" aria-label="Institution type">
+            <button type="button" class="${qtrInst === 'fii' ? 'active' : ''}" data-qinst="fii">FII (Foreign)</button>
+            <button type="button" class="${qtrInst === 'dii' ? 'active' : ''}" data-qinst="dii">DII (Domestic)</button>
+          </div>
+        </div>
+      </div>
+      ${qRows.length ? `<div class="bc-fpi-grid">${cols.map(renderQCol).join('')}</div>` : '<div class="bc-empty">Sector ownership breakdown unavailable (waiting for company sector map or quarterly filings).</div>'}
+      <div class="bc-fpi-foot">
+        <span>Sectors with ≥ 3 comparable companies · Average percentage-point (pp) stake change over ${ownState.horizon}Q.</span>
+        <span>Click any sector to filter the individual stock table below.</span>
+      </div>
+    </section>`;
   }
 
   function divergingBarsSVG(aggList) {
@@ -126,6 +454,39 @@
     </svg>`;
   }
 
+  function dailyFlowsSVG(rows) {
+    const slice = [...rows].slice(0, 20).reverse();
+    if (!slice.length) return '';
+    const vals = slice.flatMap(r => [r.fii_net_cr, r.dii_net_cr]).filter(BC.finite);
+    const maxAbs = Math.max(100, ...vals.map(Math.abs));
+    const W = 720, H = 190, mid = 92, half = 68, padL = 46, padR = 14;
+    const step = (W - padL - padR) / slice.length;
+    const bw = Math.max(4, step * 0.36);
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const fiiPos = dark ? '#38d388' : '#059669';
+    const fiiNeg = dark ? '#ef6461' : '#e11d48';
+    const diiColor = '#60a5fa';
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Last 20 sessions daily FII and DII net cash flows">
+      <line x1="${padL}" y1="${mid}" x2="${W - padR}" y2="${mid}" stroke="${dark ? '#334657' : '#cbd5e1'}" stroke-width="1"/>
+      <text x="${padL - 6}" y="26" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">+${Math.round(maxAbs / 1000)}k</text>
+      <text x="${padL - 6}" y="${mid + 3}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">0</text>
+      <text x="${padL - 6}" y="${mid + half}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">−${Math.round(maxAbs / 1000)}k</text>
+      ${slice.map((r, i) => {
+        const x = padL + i * step + step * 0.1;
+        const fh = BC.finite(r.fii_net_cr) ? (Math.abs(r.fii_net_cr) / maxAbs) * half : 0;
+        const fy = r.fii_net_cr >= 0 ? mid - fh : mid;
+        const dh = BC.finite(r.dii_net_cr) ? (Math.abs(r.dii_net_cr) / maxAbs) * half : 0;
+        const dy = r.dii_net_cr >= 0 ? mid - dh : mid;
+        const tip = `${r.date} · FII ${fmtSignedCr(r.fii_net_cr)} · DII ${fmtSignedCr(r.dii_net_cr)}`;
+        return `<g><title>${BC.esc(tip)}</title>
+          <rect x="${x.toFixed(1)}" y="${fy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, fh).toFixed(1)}" rx="1.5" fill="${r.fii_net_cr >= 0 ? fiiPos : fiiNeg}" opacity="0.9"/>
+          <rect x="${(x + bw + 1.5).toFixed(1)}" y="${dy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, dh).toFixed(1)}" rx="1.5" fill="${diiColor}" opacity="0.82"/>
+          ${i % 4 === 0 || i === slice.length - 1 ? `<text x="${(x + bw).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="var(--bc-muted)">${BC.esc(r.date.slice(5))}</text>` : ''}
+        </g>`;
+      }).join('')}
+    </svg>`;
+  }
+
   function aggregateDeals(deals) {
     const map = new Map();
     for (const r of deals) {
@@ -139,96 +500,171 @@
     return [...map.values()].map(x => ({ ...x, net: Math.round((x.buy - x.sell) * 100) / 100, invCount: x.investors.size })).sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
   }
 
+  function matchesSectorFilter(rowSector, filterVal) {
+    if (!filterVal) return true;
+    const mapped = NSDL_TO_T1_SECTORS[filterVal];
+    if (mapped) return mapped.includes(rowSector);
+    return rowSector === filterVal;
+  }
+
+  function streakCount(rows, field) {
+    let s = 0;
+    for (const r of rows) {
+      const v = r[field];
+      if (!BC.finite(v) || v === 0) break;
+      if (s === 0 || (v > 0) === (s > 0)) s += v > 0 ? 1 : -1;
+      else break;
+    }
+    return s;
+  }
+
   function render(host) {
-    ensureSeedDeals(host);
-    const { rows: allOwn, date: mcDate, rawSymbols, historySymbols, currentFiiSymbols, archiveMeta } = computeOwnershipRows(ownState.horizon);
+    ensureAssets(host);
+    const snap = BC.snapshot();
+    const metricMap = new Map((snap.active || []).map(x => [x.symbol, x]));
+    const dealSum30 = BC.getAllDealSummaries ? BC.getAllDealSummaries(30) : { bySym: new Map(), windowEnd: '' };
+    const dealBySym = dealSum30.bySym || new Map();
+
+    const { rows: allOwn, date: mcDate, rawSymbols, historySymbols, currentFiiSymbols, currentDiiSymbols, archiveMeta } = computeOwnershipRows(ownState.horizon, metricMap, dealBySym);
     const allDeals = getAllDeals();
     const officialDeals = (fetchedSeed || []).map(cleanDeal).filter(Boolean);
-    const totalBuy = officialDeals.filter(d => d.side === 'buy').reduce((s, d) => s + d.valueCr, 0);
-    const totalSell = officialDeals.filter(d => d.side === 'sell').reduce((s, d) => s + d.valueCr, 0);
-    const netFlow = totalBuy - totalSell;
     const officialFeedReady = !!dealMeta && Array.isArray(dealMeta.rows);
+
+    let netBulk30Total = 0, buyBulk30Stocks = 0;
+    for (const s of dealBySym.values()) {
+      if (BC.finite(s.netCr)) {
+        netBulk30Total += s.netCr;
+        if (s.netCr > 0.5) buyBulk30Stocks++;
+      }
+    }
+
     const fiiUp = allOwn.filter(r => r.fiiDelta > 0).length;
     const fiiDown = allOwn.filter(r => r.fiiDelta < 0).length;
+    const diiUp = allOwn.filter(r => r.diiDelta > 0).length;
+    const diiDown = allOwn.filter(r => r.diiDelta < 0).length;
     const dualUp = allOwn.filter(r => r.fiiDelta > 0 && r.diiDelta > 0).length;
-    const streaks = allOwn.filter(r => r.streak >= 3).length;
+    const splitCnt = allOwn.filter(r => r.fiiDelta !== null && r.diiDelta !== null && ((r.fiiDelta >= 0.1 && r.diiDelta <= -0.1) || (r.diiDelta >= 0.1 && r.fiiDelta <= -0.1))).length;
 
+    const availSectors = [...new Set(allOwn.map(r => r.sector).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const latestOwnPeriod = allOwn.reduce((best, r) => (r.period > best ? r.period : best), '') || mcDate || '';
     let body = '';
+
     if (tab === 'ownership') {
       const q = ownState.search.trim().toLowerCase();
       const filtered = allOwn.filter(r => {
         if (ownState.filter === 'up' && !(r.fiiDelta > 0)) return false;
+        if (ownState.filter === 'fii_down' && !(r.fiiDelta < 0)) return false;
+        if (ownState.filter === 'dii_up' && !(r.diiDelta > 0)) return false;
+        if (ownState.filter === 'dii_down' && !(r.diiDelta < 0)) return false;
         if (ownState.filter === 'both' && !(r.fiiDelta > 0 && r.diiDelta > 0)) return false;
-        if (ownState.filter === 'streak' && r.streak < 2) return false;
-        if (ownState.filter === 'down' && !(r.fiiDelta < 0)) return false;
-        if (q && !(r.symbol + ' ' + r.name).toLowerCase().includes(q)) return false;
+        if (ownState.filter === 'both_down' && !(r.fiiDelta < 0 && r.diiDelta < 0)) return false;
+        if (ownState.filter === 'split' && !(r.fiiDelta !== null && r.diiDelta !== null && ((r.fiiDelta >= 0.1 && r.diiDelta <= -0.1) || (r.diiDelta >= 0.1 && r.fiiDelta <= -0.1)))) return false;
+        if (ownState.filter === 'streak' && r.maxStreak < 2) return false;
+        if (ownState.filter === 'bulk30' && !(r.dealNet30 > 0.5)) return false;
+        if (ownState.sector && !matchesSectorFilter(r.sector, ownState.sector)) return false;
+        if (q && !(r.symbol + ' ' + r.name + ' ' + r.sector).toLowerCase().includes(q)) return false;
         return true;
       }).sort((a, b) => {
         if (ownState.sort === 'symbol') return ownState.dir * a.symbol.localeCompare(b.symbol);
-        const va = BC.finite(a[ownState.sort]) ? a[ownState.sort] : -999;
-        const vb = BC.finite(b[ownState.sort]) ? b[ownState.sort] : -999;
+        const va = a[ownState.sort];
+        const vb = b[ownState.sort];
+        const fa = typeof va === 'number' && BC.finite(va);
+        const fb = typeof vb === 'number' && BC.finite(vb);
+        if (!fa && !fb) return a.symbol.localeCompare(b.symbol);
+        if (!fa) return 1;
+        if (!fb) return -1;
         return ownState.dir * (va - vb);
       });
       const arrow = k => (ownState.sort === k ? (ownState.dir > 0 ? ' ↑' : ' ↓') : '');
-      body = `<section class="bc-panel">
-        <div class="bc-controls" style="justify-content:space-between;margin-bottom:12px">
+      const filterButtons = [
+        ['up', 'FII ↑'],
+        ['fii_down', 'FII ↓'],
+        ['dii_up', 'DII ↑'],
+        ['dii_down', 'DII ↓'],
+        ['both', 'Both ↑'],
+        ['both_down', 'Both ↓'],
+        ['split', 'FII↔DII'],
+        ['streak', 'Streak ≥ 2Q'],
+        ['bulk30', '30D Bulk Buy'],
+        ['all', 'All'],
+      ];
+      const sectorMapped = ownState.sector && NSDL_TO_T1_SECTORS[ownState.sector];
+      const noCrosswalk = ownState.sector && fpiData && fpiData.rollups?.fortnight?.rows?.some(r => r.sector === ownState.sector) && !sectorMapped;
+
+      body = `<div class="bc-note info" style="margin-bottom:10px"><strong>Data cadence:</strong> Exchanges and depositories do not publish daily or fortnightly stock-by-stock FII/DII trades (NSDL reports fortnightly by sector; NSE reports daily market totals). Track individual stocks below via official <strong>quarterly FII &amp; DII shareholding filings</strong> and <strong>30D net-of-flip disclosed bulk/block deals</strong> (clients are not presumed to be FII/DII).</div>
+      <section class="bc-panel">
+        <div class="bc-controls" style="justify-content:space-between;margin-bottom:10px">
           <div class="bc-controls">
-            ${[['up', 'FII ↑'], ['both', 'FII & DII ↑'], ['streak', 'Streak ≥ 2Q'], ['down', 'FII ↓'], ['all', 'All']].map(([k, l]) => `<button class="bc-btn sm ${ownState.filter === k ? 'active' : ''}" data-ofilter="${k}">${l}</button>`).join('')}
+            ${filterButtons.map(([k, l]) => `<button type="button" class="bc-btn sm ${ownState.filter === k ? 'active' : ''}" data-ofilter="${k}">${l}</button>`).join('')}
+          </div>
+          <div class="bc-controls">
             <select class="bc-select" id="bcOwnHor" style="height:30px">
               <option value="1" ${ownState.horizon === 1 ? 'selected' : ''}>1Q change</option>
               <option value="2" ${ownState.horizon === 2 ? 'selected' : ''}>2Q change</option>
-              <option value="4" ${ownState.horizon === 4 ? 'selected' : ''}>4Q (YoY) change</option>
+              <option value="4" ${ownState.horizon === 4 ? 'selected' : ''}>4Q (YoY)</option>
             </select>
-          </div>
-          <div class="bc-controls">
-            <input class="bc-input" id="bcOwnSearch" value="${BC.esc(ownState.search)}" placeholder="Search company…" style="height:30px;width:190px">
-            <button class="bc-btn sm" id="bcOwnCsv">CSV</button>
+            <select class="bc-select" id="bcOwnSec" style="height:30px;max-width:190px">
+              <option value="">All sectors</option>
+              ${ownState.sector && !availSectors.includes(ownState.sector) ? `<option value="${BC.esc(ownState.sector)}" selected>${BC.esc(ownState.sector)} (NSDL)</option>` : ''}
+              ${availSectors.map(s => `<option value="${BC.esc(s)}" ${ownState.sector === s ? 'selected' : ''}>${BC.esc(s)}</option>`).join('')}
+            </select>
+            <input class="bc-input" id="bcOwnSearch" value="${BC.esc(ownState.search)}" placeholder="Search stock or sector…" style="height:30px;width:185px">
+            <button type="button" class="bc-btn sm" id="bcOwnCsv">CSV</button>
           </div>
         </div>
-        <div class="bc-panel-meta" style="margin-bottom:10px">${filtered.length.toLocaleString('en-IN')} matching stocks · ${allOwn.length.toLocaleString('en-IN')} comparable of ${rawSymbols.toLocaleString('en-IN')} companies · ${historySymbols.toLocaleString('en-IN')} with quarter records · ${currentFiiSymbols.toLocaleString('en-IN')} with a valid latest FII value · Snapshot ${BC.esc(mcDate || '—')} · Changes in percentage points (pp). Click row to view quarterly history.${archiveMeta ? ' Historical enrichment: ' + Number(archiveMeta.historical_rows_added || 0).toLocaleString('en-IN') + ' archive rows added from ' + BC.esc(archiveMeta.source || 'public NSE-derived archive') + '; checked ' + BC.esc(archiveMeta.checked_at_utc || 'timestamp unavailable') + '.' : ''}${allOwn.length ? '' : ' No comparable filings are available; zero results are not evidence of zero institutional activity.'}</div>
+        ${ownState.sector ? `<div class="bc-fpi-active-chip"><span>Sector filter: <strong>${BC.esc(ownState.sector)}</strong>${sectorMapped ? ` → ${BC.esc(sectorMapped.join(', '))}` : noCrosswalk ? ' (no 1:1 listed equity group)' : ''}</span><button type="button" class="bc-btn sm" id="bcClearSecFilter">Clear ×</button></div>` : ''}
+        <div class="bc-panel-meta" style="margin-bottom:10px">${filtered.length.toLocaleString('en-IN')} matching · ${allOwn.length.toLocaleString('en-IN')} comparable of ${rawSymbols.toLocaleString('en-IN')} companies · ${historySymbols.toLocaleString('en-IN')} with multi-quarter filings · FII valid ${currentFiiSymbols.toLocaleString('en-IN')} · DII valid ${currentDiiSymbols.toLocaleString('en-IN')} · Snapshot ${BC.esc(latestOwnPeriod || '—')} · Changes in percentage points (pp).${archiveMeta ? ' Archive enriched: ' + Number(archiveMeta.historical_rows_added || 0).toLocaleString('en-IN') + ' rows.' : ''} Click a row for filing history.</div>
         <div class="bc-table-wrap">
           <table class="bc-table">
             <thead><tr>
               <th data-osort="symbol">Stock${arrow('symbol')}</th>
-              <th>Trend</th>
+              <th title="Top row: FII % · Bottom row: DII %">FII / DII Trend</th>
               <th class="num" data-osort="fiiCur">FII %${arrow('fiiCur')}</th>
               <th class="num" data-osort="fiiDelta">FII Δ${arrow('fiiDelta')}</th>
               <th class="num" data-osort="diiCur">DII %${arrow('diiCur')}</th>
               <th class="num" data-osort="diiDelta">DII Δ${arrow('diiDelta')}</th>
-              <th class="num" data-osort="streak">Streak${arrow('streak')}</th>
+              <th class="num" data-osort="combDelta" title="Sum of FII Δ and DII Δ (only when both filings exist)">Comb Δ${arrow('combDelta')}</th>
+              <th class="num" data-osort="maxStreak">Streaks${arrow('maxStreak')}</th>
+              <th class="num" data-osort="dealNet30" title="30D net-of-flip bulk/block deal value (disclosed clients)">30D Bulk${arrow('dealNet30')}</th>
               <th class="num">Action</th>
             </tr></thead>
             <tbody>
-              ${filtered.slice(0, ownState.limit).map(r => {
+              ${filtered.length ? filtered.slice(0, ownState.limit).map(r => {
                 const exp = ownState.expanded === r.symbol;
-                const filingIndex = archiveMeta?.symbol_filing_indexes?.[r.symbol]?.filing_index_url || '';
-                const safeIndex = filingIndex.startsWith('https://raw.githubusercontent.com/aditya-jha/nse-historical-membership/main/') ? filingIndex : '';
+                const badge = BC.formatDealBadge ? BC.formatDealBadge(r.deal30, true) : '';
                 return `<tr data-exp="${BC.esc(r.symbol)}" style="cursor:pointer">
-                  <td><strong>${BC.esc(r.symbol)}</strong><div class="muted">${BC.esc(r.name.slice(0, 34))}</div></td>
-                  <td>${miniTrendSVG(r.hist)}</td>
-                  <td class="num">${BC.fmt(r.fiiCur, 2)}%</td>
-                  <td class="num ${BC.clsSign(r.fiiDelta)}">${BC.fmtSigned(r.fiiDelta, 2)}</td>
+                  <td><strong>${BC.esc(r.symbol)}</strong><div class="muted">${BC.esc(r.name.slice(0, 30))}${r.sector ? ' · ' + BC.esc(r.sector.slice(0, 22)) : ''}</div></td>
+                  <td>${dualMiniTrendSVG(r.hist)}</td>
+                  <td class="num">${r.fiiCur !== null ? BC.fmt(r.fiiCur, 2) + '%' : '—'}</td>
+                  <td class="num ${BC.clsSign(r.fiiDelta)}">${r.fiiDelta !== null ? BC.fmtSigned(r.fiiDelta, 2) : '—'}</td>
                   <td class="num">${r.diiCur !== null ? BC.fmt(r.diiCur, 2) + '%' : '—'}</td>
                   <td class="num ${BC.clsSign(r.diiDelta)}">${r.diiDelta !== null ? BC.fmtSigned(r.diiDelta, 2) : '—'}</td>
-                  <td class="num">${r.streak ? `<span class="bc-pill pos">${r.streak}Q</span>` : '—'}</td>
-                  <td class="num"><button class="bc-btn sm" data-open="${BC.esc(r.symbol)}">Chart</button></td>
+                  <td class="num ${BC.clsSign(r.combDelta)}">${r.combDelta !== null ? BC.fmtSigned(r.combDelta, 2) : '—'}</td>
+                  <td class="num" style="white-space:nowrap">${r.streak >= 1 ? `<span class="bc-pill pos" title="Consecutive FII raises">F${r.streak}Q</span>` : ''}${r.diiStreak >= 1 ? `<span class="bc-pill info" style="margin-left:3px" title="Consecutive DII raises">D${r.diiStreak}Q</span>` : ''}${!r.streak && !r.diiStreak ? '—' : ''}</td>
+                  <td class="num">${badge || '<span class="muted">—</span>'}</td>
+                  <td class="num"><button type="button" class="bc-btn sm" data-open="${BC.esc(r.symbol)}">Chart</button></td>
                 </tr>
-                ${exp ? `<tr style="background:var(--bc-surface-2)"><td colspan="8" style="padding:12px 16px">
-                   <div style="font-size:12px;font-weight:660;margin-bottom:6px">${BC.esc(r.symbol)} — Shareholding History ${safeIndex ? `· <a href="${BC.esc(safeIndex)}" target="_blank" rel="noopener noreferrer">Filing index / revision history ↗</a>` : ''}</div>
+                ${exp ? `<tr style="background:var(--bc-surface-2)"><td colspan="10" style="padding:12px 16px">
+                  <div style="font-size:12px;font-weight:660;margin-bottom:6px">${BC.esc(r.symbol)} — Quarterly Shareholding History${r.sector ? ` · ${BC.esc(r.sector)}` : ''}${r.deal30?.topBuyer ? ` · 30D Top buyer: ${BC.esc(r.deal30.topBuyer)} (${BC.fmtINR(r.deal30.topBuyerCr, 1)} cr)` : ''}</div>
                   <div class="bc-table-wrap"><table class="bc-table">
-                     <thead><tr><th>Quarter</th><th>Filed</th><th class="num">Promoter %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Public %</th><th>Evidence</th></tr></thead>
-                     <tbody>${r.hist.slice(0, 8).map(q => { const xurl = typeof q[10] === 'string' && /^https:\/\/nsearchives\.nseindia\.(?:com|in)\//.test(q[10]) ? q[10] : ''; return `<tr><td>${BC.esc(q[0])}</td><td>${BC.esc(typeof q[8] === 'string' ? q[8] : 'Archive')}</td><td class="num">${BC.finite(q[1]) ? BC.fmt(q[1], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[2]) ? BC.fmt(q[2], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[3]) ? BC.fmt(q[3], 2) + '%' : '—'}</td><td class="num">${BC.finite(q[4]) ? BC.fmt(q[4], 2) + '%' : '—'}</td><td>${xurl ? `<a href="${BC.esc(xurl)}" target="_blank" rel="noopener noreferrer">NSE XBRL ↗</a>` : 'Historical archive'}</td></tr>`; }).join('')}</tbody>
+                    <thead><tr><th>Quarter</th><th>Filed</th><th class="num">Promoter %</th><th class="num">FII %</th><th class="num">DII %</th><th class="num">Public %</th><th>Evidence</th></tr></thead>
+                    <tbody>${r.hist.slice(0, 8).map(qv => {
+                      const xurl = typeof qv[10] === 'string' && /^https:\/\/(?:nsearchives\.nseindia\.(?:com|in)|www\.bseindia\.com)\//.test(qv[10]) ? qv[10] : '';
+                      return `<tr><td>${BC.esc(qv[0])}</td><td>${BC.esc(typeof qv[8] === 'string' ? qv[8] : 'Archive')}</td><td class="num">${BC.finite(qv[1]) ? BC.fmt(qv[1], 2) + '%' : '—'}</td><td class="num">${BC.finite(qv[2]) ? BC.fmt(qv[2], 2) + '%' : '—'}</td><td class="num">${BC.finite(qv[3]) ? BC.fmt(qv[3], 2) + '%' : '—'}</td><td class="num">${BC.finite(qv[4]) ? BC.fmt(qv[4], 2) + '%' : '—'}</td><td>${xurl ? `<a href="${BC.esc(xurl)}" target="_blank" rel="noopener noreferrer">Exchange XBRL ↗</a>` : 'Archive'}</td></tr>`;
+                    }).join('')}</tbody>
                   </table></div>
                 </td></tr>` : ''}`;
-              }).join('')}
+              }).join('') : `<tr><td colspan="10" class="bc-empty">${noCrosswalk ? 'No listed equity group maps directly to this NSDL category.' : 'No stocks match the current filters.'}</td></tr>`}
             </tbody>
           </table>
         </div>
-        ${filtered.length > ownState.limit ? `<div style="text-align:center;margin-top:12px"><button class="bc-btn sm" id="bcOwnMore">Show more (${filtered.length - ownState.limit} remaining)</button></div>` : ''}
+        ${filtered.length > ownState.limit ? `<div style="text-align:center;margin-top:12px"><button type="button" class="bc-btn sm" id="bcOwnMore">Show more (${filtered.length - ownState.limit} remaining)</button></div>` : ''}
       </section>`;
     } else if (tab === 'deals') {
       const q = dealState.search.trim().toLowerCase();
+      const cutoff30 = dealSum30.cutoff || '';
       const filteredDeals = allDeals.filter(d => {
+        if (dealState.window === '30d' && cutoff30 && d.date < cutoff30) return false;
         if (dealState.side !== 'all' && d.side !== dealState.side) return false;
         if (dealState.exchange !== 'all' && d.exchange !== dealState.exchange) return false;
         if (q && !(d.symbol + ' ' + d.name + ' ' + d.investor).toLowerCase().includes(q)) return false;
@@ -238,7 +674,7 @@
       body = `
         <div class="bc-grid-2">
           <section class="bc-panel">
-            <div class="bc-panel-head"><h2>Net Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">Official NSE/BSE feeds + separately retained local imports</span></div>
+            <div class="bc-panel-head"><h2>Net Bulk / Block Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">${dealState.window === '30d' ? 'Last 30 days' : 'Rolling window'} · Disclosed clients</span></div>
             <div class="bc-svg-box">${divergingBarsSVG(agg)}</div>
           </section>
           <section class="bc-panel">
@@ -246,17 +682,18 @@
             <p class="bc-sub" style="margin-bottom:10px">Append your own NSE/BSE bulk or block deal rows. Format: <code>date,symbol,name,investor,side,valueCr,exchange</code></p>
             <div class="bc-controls">
               <label class="bc-btn primary" style="cursor:pointer">Import CSV / JSON<input type="file" id="bcDealsImport" accept=".csv,.json,text/csv,application/json" hidden></label>
-              <button class="bc-btn" id="bcDealsExport">Export Saved</button>
-              <button class="bc-btn danger sm" id="bcDealsClear">Clear Local</button>
+              <button type="button" class="bc-btn" id="bcDealsExport">Export Saved</button>
+              <button type="button" class="bc-btn danger sm" id="bcDealsClear">Clear Local</button>
             </div>
-            <p class="bc-note" style="margin-top:12px">Official NSE/BSE snapshot: ${officialFeedReady ? (officialDeals.length + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'not available; no official flow is calculated'}. NSE rolling 366-day history; BSE ${BC.esc(dealMeta?.sources?.BSE?.status || 'not verified')} (${Number(dealMeta?.sources?.BSE?.rows || 0).toLocaleString('en-IN')} rows, current-day tables only). Disclosed clients are not presumed to be FII/DII. Local imports are shown in the ledger but excluded from the official KPI.</p>
+            <p class="bc-note" style="margin-top:12px">Exchange archive: ${officialFeedReady ? (officialDeals.length.toLocaleString('en-IN') + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'loading or unavailable'}. NSE rolling 366-day history; BSE ${BC.esc(dealMeta?.sources?.BSE?.status || 'not verified')}. Disclosed clients are not presumed to be FII/DII.</p>
           </section>
         </div>
         <section class="bc-panel">
           <div class="bc-controls" style="justify-content:space-between;margin-bottom:12px">
             <div class="bc-controls">
-              <button class="bc-btn sm ${dealState.view === 'agg' ? 'active' : ''}" data-dview="agg">By Stock (${agg.length})</button>
-              <button class="bc-btn sm ${dealState.view === 'raw' ? 'active' : ''}" data-dview="raw">Deal Ledger (${filteredDeals.length})</button>
+              <button type="button" class="bc-btn sm ${dealState.view === 'agg' ? 'active' : ''}" data-dview="agg">By Stock (${agg.length})</button>
+              <button type="button" class="bc-btn sm ${dealState.view === 'raw' ? 'active' : ''}" data-dview="raw">Deal Ledger (${filteredDeals.length})</button>
+              <select class="bc-select" id="bcDealWin" style="height:30px"><option value="all" ${dealState.window === 'all' ? 'selected' : ''}>Full window</option><option value="30d" ${dealState.window === '30d' ? 'selected' : ''}>Last 30D</option></select>
               <select class="bc-select" id="bcDealSide" style="height:30px"><option value="all">Buy &amp; Sell</option><option value="buy" ${dealState.side === 'buy' ? 'selected' : ''}>Buy only</option><option value="sell" ${dealState.side === 'sell' ? 'selected' : ''}>Sell only</option></select>
               <select class="bc-select" id="bcDealEx" style="height:30px"><option value="all">NSE &amp; BSE</option><option value="NSE" ${dealState.exchange === 'NSE' ? 'selected' : ''}>NSE</option><option value="BSE" ${dealState.exchange === 'BSE' ? 'selected' : ''}>BSE</option></select>
             </div>
@@ -265,24 +702,21 @@
           <div class="bc-table-wrap">
             ${dealState.view === 'agg' ? `<table class="bc-table">
               <thead><tr><th>Stock</th><th class="num">Deals</th><th class="num">Buy ₹ cr</th><th class="num">Sell ₹ cr</th><th class="num">Net ₹ cr</th><th>Last Date</th></tr></thead>
-              <tbody>${agg.map(x => `<tr><td>${dealSymbolControl(x.symbol)}<div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td>${x.lastDate}</td></tr>`).join('')}</tbody>
+              <tbody>${agg.slice(0, 200).map(x => `<tr><td>${dealSymbolControl(x.symbol)}<div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td>${x.lastDate}</td></tr>`).join('')}</tbody>
             </table>` : `<table class="bc-table">
               <thead><tr><th>Date</th><th>Type</th><th>Stock</th><th>Disclosed client</th><th>Exch</th><th>Side</th><th class="num">Value ₹ cr</th></tr></thead>
-              <tbody>${filteredDeals.map(d => `<tr><td>${d.date}</td><td>${BC.esc(d.dealType)}</td><td>${dealSymbolControl(d.symbol)}<div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td>${d.exchange}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side.toUpperCase()}</span></td><td class="num">${BC.fmt(d.valueCr, 2)}</td></tr>`).join('')}</tbody>
+              <tbody>${filteredDeals.slice(0, 250).map(d => `<tr><td>${d.date}</td><td>${BC.esc(d.dealType)}</td><td>${dealSymbolControl(d.symbol)}<div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td>${d.exchange}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side.toUpperCase()}</span></td><td class="num">${BC.fmt(d.valueCr, 2)}</td></tr>`).join('')}</tbody>
             </table>`}
           </div>
         </section>`;
     } else if (tab === 'accum') {
-      const snap = BC.snapshot();
       const I = window.BCIntel;
       const ownBySym = new Map(allOwn.map(r => [r.symbol, r]));
-      const dealNetBySym = new Map();
-      for (const d of allDeals) dealNetBySym.set(d.symbol, (dealNetBySym.get(d.symbol) || 0) + (d.side === 'buy' ? d.valueCr : -d.valueCr));
-      const evidenceRows = snap.active.map(x => {
+      const evidenceRows = (snap.active || []).map(x => {
         const bars = snap.series(x.symbol) || [];
         const ind = I?.indicatorSnapshot ? I.indicatorSnapshot(bars) : { obv: 0, off52Hi: x.near };
         const own = ownBySym.get(x.symbol);
-        const dealNet = dealNetBySym.get(x.symbol) || 0;
+        const dealNet = dealBySym.get(x.symbol)?.netCr ?? 0;
         const signals = [];
         let biasScore = 0;
         if (BC.finite(x.rvol) && x.rvol >= 1.5 && BC.finite(x.change) && x.change > 0) { biasScore += 2; signals.push(`Up-day vol ${BC.fmt(x.rvol, 2)}×`); }
@@ -290,56 +724,102 @@
         if (ind.obv > 0) { biasScore += 1; signals.push('OBV rising'); }
         else if (ind.obv < 0) { biasScore -= 1; signals.push('OBV falling'); }
         if (own && own.fiiDelta > 0 && own.diiDelta > 0) { biasScore += 2; signals.push(`FII+DII ↑ (${BC.fmtSigned(own.fiiDelta, 1)}/${BC.fmtSigned(own.diiDelta, 1)} pp)`); }
-        else if (own && own.fiiDelta > 0) { biasScore += 1; signals.push(`FII ↑ ${BC.fmtSigned(own.fiiDelta, 1)} pp`); }
-        else if (own && own.fiiDelta < -0.5) { biasScore -= 1; signals.push(`FII ↓ ${BC.fmtSigned(own.fiiDelta, 1)} pp`); }
-        if (dealNet > 0) { biasScore += 1; signals.push(`Net bulk +₹${BC.fmt(dealNet, 1)}cr`); }
-        else if (dealNet < 0) { biasScore -= 1; signals.push(`Net bulk ₹${BC.fmt(dealNet, 1)}cr`); }
+        else {
+          if (own && own.fiiDelta > 0) { biasScore += 1; signals.push(`FII ↑ ${BC.fmtSigned(own.fiiDelta, 1)} pp`); }
+          else if (own && own.fiiDelta < -0.5) { biasScore -= 1; signals.push(`FII ↓ ${BC.fmtSigned(own.fiiDelta, 1)} pp`); }
+          if (own && own.diiDelta > 0) { biasScore += 1; signals.push(`DII ↑ ${BC.fmtSigned(own.diiDelta, 1)} pp`); }
+          else if (own && own.diiDelta < -0.5) { biasScore -= 1; signals.push(`DII ↓ ${BC.fmtSigned(own.diiDelta, 1)} pp`); }
+        }
+        if (dealNet > 0.5) { biasScore += 1; signals.push(`30D bulk +₹${BC.fmt(dealNet, 1)}cr`); }
+        else if (dealNet < -0.5) { biasScore -= 1; signals.push(`30D bulk −₹${BC.fmt(Math.abs(dealNet), 1)}cr`); }
         const label = biasScore >= 2 ? 'Possible accumulation' : biasScore <= -2 ? 'Possible distribution' : 'Neutral / mixed';
         return { symbol: x.symbol, close: x.close, rvol: x.rvol, obv: ind.obv, near: x.near, fiiD: own?.fiiDelta, diiD: own?.diiDelta, dealNet, biasScore, label, signals };
       }).sort((a, b) => Math.abs(b.biasScore) - Math.abs(a.biasScore) || b.biasScore - a.biasScore);
 
-      body = `<div class="bc-note info" style="margin-bottom:10px"><strong>Evidence disclosure:</strong> Combines price-volume proxies (RVOL, OBV), reported quarterly FII/DII ownership changes, and verified bulk deals. OHLCV data alone <em>cannot</em> prove institutional intent.</div>
+      body = `<div class="bc-note info" style="margin-bottom:10px"><strong>Evidence disclosure:</strong> Combines price-volume proxies (RVOL, OBV), reported quarterly FII &amp; DII ownership changes, and 30D net-of-flip bulk/block deals. OHLCV data alone <em>cannot</em> prove institutional intent.</div>
         <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Accumulation &amp; Distribution Evidence (${evidenceRows.length})</h2><span class="bc-panel-meta">Active universe tape + quarterly filings</span></div>
+          <div class="bc-panel-head"><h2>Accumulation &amp; Distribution Evidence (${evidenceRows.length})</h2><span class="bc-panel-meta">Active universe tape + quarterly filings + 30D net deals</span></div>
           <div class="bc-table-wrap"><table class="bc-table">
-            <thead><tr><th>Symbol</th><th>Assessment</th><th class="num">Close ₹</th><th class="num">RVOL</th><th>OBV</th><th class="num">Off 52W</th><th class="num">FII Δ</th><th>Supporting Evidence</th></tr></thead>
-            <tbody>${evidenceRows.slice(0, 60).map(r => `<tr>
-              <td><button class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
+            <thead><tr><th>Symbol</th><th>Assessment</th><th class="num">Close ₹</th><th class="num">RVOL</th><th>OBV</th><th class="num">FII Δ</th><th class="num">DII Δ</th><th>Supporting Evidence</th></tr></thead>
+            <tbody>${evidenceRows.slice(0, 80).map(r => `<tr>
+              <td><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
               <td><span class="bc-pill ${r.biasScore >= 2 ? 'pos' : r.biasScore <= -2 ? 'neg' : ''}">${BC.esc(r.label)}</span></td>
               <td class="num">${BC.fmt(r.close, 2)}</td>
               <td class="num">${BC.finite(r.rvol) ? BC.fmt(r.rvol, 2) + '×' : '—'}</td>
               <td class="${r.obv > 0 ? 'bc-pos' : r.obv < 0 ? 'bc-neg' : 'muted'}">${r.obv > 0 ? 'Rising' : r.obv < 0 ? 'Falling' : 'Flat'}</td>
-              <td class="num">${BC.fmtSigned(r.near, 1, '%')}</td>
               <td class="num ${BC.clsSign(r.fiiD)}">${BC.finite(r.fiiD) ? BC.fmtSigned(r.fiiD, 2, ' pp') : '—'}</td>
+              <td class="num ${BC.clsSign(r.diiD)}">${BC.finite(r.diiD) ? BC.fmtSigned(r.diiD, 2, ' pp') : '—'}</td>
               <td class="muted" style="white-space:normal;min-width:190px">${BC.esc(r.signals.join(' · ') || 'No strong signal')}</td>
             </tr>`).join('')}</tbody>
           </table></div>
         </section>`;
+    } else if (tab === 'daily') {
+      const rows = Array.isArray(dailyData?.rows) ? dailyData.rows : [];
+      if (!rows.length) {
+        body = `<section class="bc-panel"><div class="bc-empty">${dailyLoaded ? 'Daily aggregate FII/DII cash-market activity unavailable.' : 'Loading daily cash-market FII/DII flows…'}</div></section>`;
+      } else {
+        const latest = rows[0];
+        const sumN = (n, k) => rows.slice(0, n).reduce((s, r) => s + (BC.finite(r[k]) ? r[k] : 0), 0);
+        const fii5 = sumN(5, 'fii_net_cr'), dii5 = sumN(5, 'dii_net_cr');
+        const fii20 = sumN(20, 'fii_net_cr'), dii20 = sumN(20, 'dii_net_cr');
+        const fiiStk = streakCount(rows, 'fii_net_cr');
+        const diiStk = streakCount(rows, 'dii_net_cr');
+        body = `
+          <div class="bc-kpis" style="margin-bottom:12px">
+            <div class="bc-kpi"><small>Latest FII Net (${BC.esc(latest.date)})</small><strong class="${BC.clsSign(latest.fii_net_cr)}">${fmtSignedCr(latest.fii_net_cr)}</strong><span>Streak: ${fiiStk > 0 ? fiiStk + 'D buy' : Math.abs(fiiStk) + 'D sell'}</span></div>
+            <div class="bc-kpi"><small>Latest DII Net (${BC.esc(latest.date)})</small><strong class="${BC.clsSign(latest.dii_net_cr)}">${fmtSignedCr(latest.dii_net_cr)}</strong><span>Streak: ${diiStk > 0 ? diiStk + 'D buy' : Math.abs(diiStk) + 'D sell'}</span></div>
+            <div class="bc-kpi"><small>5-Session Cumulative</small><strong class="${BC.clsSign(fii5)}">FII ${fmtSignedCr(fii5)}</strong><span>DII ${fmtSignedCr(dii5)}</span></div>
+            <div class="bc-kpi"><small>20-Session Cumulative</small><strong class="${BC.clsSign(fii20)}">FII ${fmtSignedCr(fii20)}</strong><span>DII ${fmtSignedCr(dii20)}</span></div>
+          </div>
+          <section class="bc-panel">
+            <div class="bc-panel-head"><h2>Daily Cash-Market Flows — Last 20 Sessions (₹ Cr)</h2><span class="bc-panel-meta"><span style="color:var(--bc-pos)">■</span> FII buy · <span style="color:var(--bc-neg)">■</span> FII sell · <span style="color:#60a5fa">■</span> DII net · ${rows.length} sessions retained</span></div>
+            <div class="bc-svg-box">${dailyFlowsSVG(rows)}</div>
+          </section>
+          <section class="bc-panel">
+            <div class="bc-panel-head"><h2>Session Ledger</h2><span class="bc-panel-meta">NSE cash segment (provisional FII/FPI &amp; DII totals)</span></div>
+            <div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Date</th><th class="num">FII Net ₹ cr</th><th class="num">DII Net ₹ cr</th><th class="num">FII Buy</th><th class="num">FII Sell</th><th class="num">DII Buy</th><th class="num">DII Sell</th></tr></thead>
+              <tbody>${rows.slice(0, dailyLimit).map(r => `<tr>
+                <td>${BC.esc(r.date)}</td>
+                <td class="num ${BC.clsSign(r.fii_net_cr)}">${BC.fmtSigned(r.fii_net_cr, 1)}</td>
+                <td class="num ${BC.clsSign(r.dii_net_cr)}">${BC.fmtSigned(r.dii_net_cr, 1)}</td>
+                <td class="num">${BC.fmt(r.fii_buy_cr, 1)}</td>
+                <td class="num">${BC.fmt(r.fii_sell_cr, 1)}</td>
+                <td class="num">${BC.fmt(r.dii_buy_cr, 1)}</td>
+                <td class="num">${BC.fmt(r.dii_sell_cr, 1)}</td>
+              </tr>`).join('')}</tbody>
+            </table></div>
+            ${rows.length > dailyLimit ? `<div style="text-align:center;margin-top:12px"><button type="button" class="bc-btn sm" id="bcDailyMore">Show 30 more sessions</button></div>` : ''}
+          </section>`;
+      }
     }
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">Smart Money &amp; Ownership</div>
-          <h1>FII / DII Flows &amp; Institutional Activity</h1>
-          <p class="bc-sub">Screen ${allOwn.length.toLocaleString('en-IN')} companies for quarterly institutional ownership changes, bulk/block deals, and combined price-volume accumulation/distribution evidence.</p>
+          <h1>FII / DII Flows &amp; Big-Money Tracker</h1>
+          <p class="bc-sub">Monitor sector-level foreign portfolio flows alongside quarterly stock-by-stock FII &amp; DII ownership shifts and 30D bulk/block deals.</p>
         </div>
         <div class="bc-head-actions">
-          <button class="bc-btn" id="bcOpenLegacyFii">Live Filing Dialog</button>
+          <button type="button" class="bc-btn" id="bcOpenLegacyFii">Filing Dialog</button>
         </div>
       </div>
+
+      ${renderSectorFlowCard(allOwn, latestOwnPeriod)}
 
       <div class="bc-kpis">
         <div class="bc-kpi"><small>FII Increased (${ownState.horizon}Q)</small><strong class="bc-pos">${fiiUp.toLocaleString('en-IN')}</strong><span>vs ${fiiDown.toLocaleString('en-IN')} decreased</span></div>
-        <div class="bc-kpi"><small>Dual FII + DII Increased</small><strong class="bc-pos">${dualUp.toLocaleString('en-IN')}</strong><span>Simultaneous accumulation</span></div>
-        <div class="bc-kpi"><small>Streaks (≥ 3 Quarters)</small><strong style="color:var(--bc-info)">${streaks.toLocaleString('en-IN')}</strong><span>Consecutive FII raises</span></div>
-        <div class="bc-kpi"><small>Bulk / Block Net Flow · NSE rolling 1Y</small><strong class="${BC.clsSign(netFlow)}">${officialFeedReady ? BC.fmtSigned(netFlow, 1) + ' cr' : 'Feed unavailable'}</strong><span>${officialFeedReady ? (officialDeals.length + ' official NSE rows · Buy ₹' + BC.fmt(totalBuy, 1) + ' / Sell ₹' + BC.fmt(totalSell, 1) + ' cr') : 'No verified official snapshot · BSE pending'} · Local imports excluded from this KPI</span></div>
+        <div class="bc-kpi"><small>DII Increased (${ownState.horizon}Q)</small><strong style="color:#60a5fa">${diiUp.toLocaleString('en-IN')}</strong><span>vs ${diiDown.toLocaleString('en-IN')} decreased</span></div>
+        <div class="bc-kpi"><small>Dual FII + DII ↑</small><strong class="bc-pos">${dualUp.toLocaleString('en-IN')}</strong><span>${splitCnt.toLocaleString('en-IN')} FII↔DII splits</span></div>
+        <div class="bc-kpi"><small>30D Bulk/Block Net</small><strong class="${BC.clsSign(netBulk30Total)}">${dealBySym.size ? fmtSignedCr(netBulk30Total) : (officialFeedReady ? '₹0 Cr' : 'Loading…')}</strong><span>${buyBulk30Stocks.toLocaleString('en-IN')} net-buy stocks · net of flips</span></div>
       </div>
 
       <div class="bc-tabs">
-        <button class="${tab === 'ownership' ? 'active' : ''}" data-ftab="ownership">Shareholding Explorer</button>
-        <button class="${tab === 'deals' ? 'active' : ''}" data-ftab="deals">Bulk &amp; Block Deals (${allDeals.length})</button>
-        <button class="${tab === 'accum' ? 'active' : ''}" data-ftab="accum">Accumulation / Distribution</button>
+        <button type="button" class="${tab === 'ownership' ? 'active' : ''}" data-ftab="ownership">Stock FII &amp; DII</button>
+        <button type="button" class="${tab === 'deals' ? 'active' : ''}" data-ftab="deals">Bulk &amp; Block Deals (${allDeals.length})</button>
+        <button type="button" class="${tab === 'accum' ? 'active' : ''}" data-ftab="accum">Accumulation / Distribution</button>
+        <button type="button" class="${tab === 'daily' ? 'active' : ''}" data-ftab="daily">Daily Market Flows</button>
       </div>
 
       ${body}
@@ -347,6 +827,19 @@
 
     host.querySelector('#bcOpenLegacyFii').onclick = () => document.getElementById('fiiOpen')?.click();
     host.querySelectorAll('[data-ftab]').forEach(b => b.onclick = () => { tab = b.dataset.ftab; render(host); });
+    host.querySelectorAll('[data-fpip]').forEach(b => b.onclick = () => { fpiPeriod = b.dataset.fpip; render(host); });
+    host.querySelectorAll('[data-smode]').forEach(b => b.onclick = () => { sectorMode = b.dataset.smode; render(host); });
+    host.querySelectorAll('[data-qinst]').forEach(b => b.onclick = () => { qtrInst = b.dataset.qinst; render(host); });
+    host.querySelectorAll('[data-fpi-sec], [data-qtr-sec]').forEach(b => b.onclick = () => {
+      const sec = b.dataset.fpiSec || b.dataset.qtrSec;
+      ownState.sector = ownState.sector === sec ? '' : sec;
+      ownState.limit = 80;
+      tab = 'ownership';
+      render(host);
+    });
+    const clrSec = host.querySelector('#bcClearSecFilter');
+    if (clrSec) clrSec.onclick = () => { ownState.sector = ''; render(host); };
+
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       const syms = [...new Set([...host.querySelectorAll('tbody [data-open]')].map(x => x.dataset.open))];
@@ -371,17 +864,27 @@
     });
     const hor = host.querySelector('#bcOwnHor');
     if (hor) hor.onchange = () => { ownState.horizon = +hor.value; render(host); };
+    const secSel = host.querySelector('#bcOwnSec');
+    if (secSel) secSel.onchange = () => { ownState.sector = secSel.value; ownState.limit = 80; render(host); };
     const sr = host.querySelector('#bcOwnSearch');
     if (sr) sr.oninput = () => { ownState.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#bcOwnSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
     const more = host.querySelector('#bcOwnMore');
     if (more) more.onclick = () => { ownState.limit += 80; render(host); };
+    const dMore = host.querySelector('#bcDailyMore');
+    if (dMore) dMore.onclick = () => { dailyLimit += 30; render(host); };
     const csvBtn = host.querySelector('#bcOwnCsv');
     if (csvBtn) csvBtn.onclick = () => {
-      const csv = BC.toCSV(['Symbol', 'Name', 'Period', 'FII %', 'FII Delta pp', 'DII %', 'DII Delta pp', 'Streak Q'], allOwn.map(r => [r.symbol, r.name, r.period, r.fiiCur, r.fiiDelta, r.diiCur ?? '', r.diiDelta ?? '', r.streak]));
+      const csv = BC.toCSV(
+        ['Symbol', 'Name', 'Sector', 'Period', 'FII %', 'FII Delta pp', 'DII %', 'DII Delta pp', 'Combined Delta pp', 'FII Streak Q', 'DII Streak Q', '30D Bulk Net Cr'],
+        allOwn.filter(r => !ownState.sector || matchesSectorFilter(r.sector, ownState.sector)).map(r => [
+          r.symbol, r.name, r.sector, r.period, r.fiiCur ?? '', r.fiiDelta ?? '', r.diiCur ?? '', r.diiDelta ?? '', r.combDelta ?? '', r.streak, r.diiStreak, r.dealNet30 !== null ? r.dealNet30.toFixed(2) : '',
+        ])
+      );
       BC.downloadFile('fii-dii-ownership-' + ownState.horizon + 'Q.csv', csv, 'text/csv');
       BC.toast('Ownership CSV exported');
     };
     host.querySelectorAll('[data-dview]').forEach(b => b.onclick = () => { dealState.view = b.dataset.dview; render(host); });
+    const dWin = host.querySelector('#bcDealWin'); if (dWin) dWin.onchange = () => { dealState.window = dWin.value; render(host); };
     const dSide = host.querySelector('#bcDealSide'); if (dSide) dSide.onchange = () => { dealState.side = dSide.value; render(host); };
     const dEx = host.querySelector('#bcDealEx'); if (dEx) dEx.onchange = () => { dealState.exchange = dEx.value; render(host); };
     const dSr = host.querySelector('#bcDealSearch'); if (dSr) dSr.oninput = () => { dealState.search = dSr.value; clearTimeout(dSr._t); dSr._t = setTimeout(() => { render(host); const n = host.querySelector('#bcDealSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
