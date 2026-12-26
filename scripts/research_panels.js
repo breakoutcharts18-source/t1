@@ -82,7 +82,13 @@ function loadReport(host,sym,kind,render){
     if(saved)noticeRow(line,'Saved copy · '+saved.date+' · Refresh unavailable.',retry);
     else noticeRow(line,name+' unavailable for '+sym+'.',retry);
   }
-  refresh();
+  const hubEl=document.getElementById('hubView');
+  if(hubEl&&!hubEl.hidden){
+    const ob=new MutationObserver(()=>{if(hubEl.hidden){ob.disconnect();if(active())refresh();}});
+    ob.observe(hubEl,{attributes:true,attributeFilter:['hidden']});
+  }else{
+    refresh();
+  }
 }
 function refLink(container,label,url){
   const a=e('a',label+' ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';
