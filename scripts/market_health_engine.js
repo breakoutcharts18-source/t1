@@ -20,7 +20,7 @@
     if(score>=45)return {label:'Cautious',bias:'Moderate-low'};
     return {label:'Defensive',bias:'Lower'};
   }
-  function build({breadth,groups,latest}){
+  function build({breadth,groups,latest,benchmark=null}){
     if(!breadth||!Array.isArray(breadth.history)||!groups||!Array.isArray(groups.sectors)||!latest)throw new TypeError('Dated breadth and Groups snapshots are required');
     if(breadth.latest!==latest||groups.latest!==latest)throw new Error('Market Health inputs must share the exact EOD session');
     const b=breadth.history.find(x=>x.date===latest)||null;
@@ -44,6 +44,13 @@
       stance:x.breadthRegimeStance||'Insufficient data',
       method:'breadth-only',
     }));
+    const bs=benchmark?.summary||null;
+    const hasBenchTrend=!!(bs&&finite(bs.vsSma50Pct)&&finite(bs.vsSma200Pct));
+    const hasDist=!!(bs&&finite(bs.distDays25));
+    const unavailableInputs=[];
+    if(!hasBenchTrend)unavailableInputs.push({key:'benchmarkTrend',label:'NIFTY 50 / NIFTY 500 50-DMA and 200-DMA trend',reason:'Index OHLCV is not present in the canonical EOD input.'});
+    if(!hasDist)unavailableInputs.push({key:'distributionDays',label:'Distribution-day count',reason:'Dated index price and volume sequence is not joined.'});
+    unavailableInputs.push({key:'indiaVix',label:'India VIX',reason:'No validated VIX series is joined to this snapshot.'});
     return {
       schema:'t1-market-health-v1',
       revision:REVISION,
@@ -55,8 +62,11 @@
       healthScore:rounded,
       exposurePosture:p.label,
       exposureBias:p.bias,
-      confidence:'limited',
-      confidenceReason:'Benchmark-index trend, distribution-day history and India VIX are not joined to this EOD snapshot. This is a breadth-and-rotation regime indicator, not a target portfolio allocation.',
+      confidence:hasBenchTrend?'moderate':'limited',
+      confidenceReason:hasBenchTrend
+        ?'Nifty 500 trend context is joined from the verified benchmark archive; India VIX remains a separate delayed overlay. This is a regime indicator, not a target portfolio allocation.'
+        :'Benchmark-index trend, distribution-day history and India VIX are not joined to this EOD snapshot. This is a breadth-and-rotation regime indicator, not a target portfolio allocation.',
+      benchmarkContext:hasBenchTrend?{symbol:benchmark.symbol||'NIFTY 500',latest:benchmark.latest||null,last:bs.last,sma50:bs.sma50,sma200:bs.sma200,vsSma50Pct:bs.vsSma50Pct,vsSma200Pct:bs.vsSma200Pct,off52whPct:bs.off52whPct,distDays25:hasDist?bs.distDays25:null}:null,
       components:components.map(x=>({...x,contribution:finite(x.value)&&availableWeight>=0.60?Math.round(x.value*x.weight/availableWeight*10)/10:null})),
       coverage:{
         availableWeight:Math.round(availableWeight*100)/100,
@@ -65,11 +75,7 @@
         breadthHistorySessions:breadth.history.length,
         historyMode:'breadth-only',
       },
-      unavailableInputs:[
-        {key:'benchmarkTrend',label:'NIFTY 50 / NIFTY 500 50-DMA and 200-DMA trend',reason:'Index OHLCV is not present in the canonical EOD input.'},
-        {key:'distributionDays',label:'Distribution-day count',reason:'Dated index price and volume sequence is not joined.'},
-        {key:'indiaVix',label:'India VIX',reason:'No validated VIX series is joined to this snapshot.'},
-      ],
+      unavailableInputs,
       methodology:{
         weights:{breadth:0.60,sectorStrength:0.20,sectorRotation:0.20},
         minimumAvailableWeight:0.60,
@@ -84,6 +90,7 @@
         groupsFormulaRevision:groups.formulaRevision||null,
         breadthLatest:breadth.latest,
         groupsLatest:groups.latest,
+        benchmarkLatest:benchmark?.latest||null,
       },
     };
   }

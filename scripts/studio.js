@@ -220,6 +220,10 @@
   window.studio.backtest=backtest;
   window.studio.stock=stock;
   try{const data=JSON.parse(localStorage.getItem('breakouts-index-500')||'null');Lab.setBenchmark(data)}catch{}
+  fetch('./eod/nifty500.json',{cache:'no-cache',credentials:'omit'})
+    .then(r=>r.ok?r.json():null)
+    .then(j=>{if(j&&j.schema==='t1-benchmark-v1'&&Array.isArray(j.bars)&&Lab.setAutoBenchmark?.(j.bars,'Nifty 500')){if(!Lab.hasCustom){if(typeof scan==='function')scan();draw();}}})
+    .catch(()=>{});
   window.swingUI.readFills().then(v=>window.proChart.setTrades(v)).catch(()=>{});
   view('scan');renderList();market();stock();draw();
 })();

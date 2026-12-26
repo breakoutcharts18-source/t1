@@ -112,6 +112,7 @@ jobs:
       - run: python3 -m py_compile scripts/import_index_membership_history.py && python3 scripts/test_import_index_membership_history.py
       - run: python3 -m py_compile scripts/refresh_fpi_sectors.py && python3 -m unittest scripts/test_refresh_fpi_sectors.py -v
       - run: python3 -m py_compile scripts/build_extra_charts.py && python3 -m unittest scripts/test_build_extra_charts.py -v
+      - run: python3 -m py_compile scripts/export_benchmark.py && python3 -m unittest scripts/test_export_benchmark.py -v
       - run: python3 -m py_compile scripts/import_annual_eps_history.py && python3 scripts/test_import_annual_eps_history.py
       - name: Checkout pinned CC BY annual-report EPS dataset for validation
         uses: actions/checkout@v7
@@ -534,10 +535,12 @@ jobs:
           mkdir -p _site/eod/universe-history
           curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/eod/universe-history/index.json" --output /tmp/t1-universe-history-index.json || rm -f /tmp/t1-universe-history-index.json
           node scripts/build_universe_history.cjs _site/eod/radar.json /tmp/t1-universe-history-index.json _site/eod/universe-history
+          python3 scripts/export_benchmark.py --input _sources/nifty500-benchmark/data/INDICES/NIFTY_500.parquet --output _site/eod/nifty500.json
           node scripts/build_suite_snapshots.mjs index.html _site/eod-input.json _site/eod
           rm -f _site/eod/nse-security-master.json
           node scripts/suite_snapshot_audit.cjs _site/eod
           python3 scripts/build_corporate_action_review.py --input _site/eod-input.json --output _review/corporate-action-review.json
+          test -s _site/eod/nifty500.json
           test -s _site/eod/radar.json
           test -s _site/eod/groups.json
           node -e "const p=JSON.parse(require('fs').readFileSync('_site/eod/groups.json')); if(p.formulaRevision!=='t1-groups-balanced-rs-r2'||p.latest!==JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest||!p.coverage?.exactSessionHistoricalRs) process.exit(1); console.log('Validated Groups snapshot',p.latest,p.coverage)"

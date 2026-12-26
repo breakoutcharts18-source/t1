@@ -194,7 +194,9 @@
       // Bulk/block net-of-flip 30D
       const dealSum = deals30.get(sym) || null;
       const dealNetCr = dealSum && BC.finite(dealSum.netCr) ? dealSum.netCr : NaN;
+      const dealBlockCr = dealSum && BC.finite(dealSum.blockBuyCr) ? dealSum.blockBuyCr : NaN;
       const hasBulkBuy = !!(dealSum && dealSum.netCr >= 5 && dealSum.dirBuyCount > 0);
+      const isMatchedBlock = !!(dealSum && dealSum.isMatchedBlock);
 
       // Institutional Quality Gate (kills penny, illiquid, wild whipsaw, failed, extended & red-flag stocks!)
       const passPrice = x.close >= 50;
@@ -281,7 +283,7 @@
         sqzOn, sqzRel, ppFired,
         rf, severeFlag,
         passQuality, passPrice, passLiq, passAdr,
-        dealSum, dealNetCr, hasBulkBuy,
+        dealSum, dealNetCr, dealBlockCr, hasBulkBuy, isMatchedBlock,
         score: clampedScore,
         grade: grade.label,
         gradeCls: grade.cls,
@@ -313,6 +315,7 @@
     if (f === 'momentum') return r.maAligned && r.rs !== null && r.rs >= 85 && BC.finite(r.r21) && r.r21 > 0 && (!BC.finite(r.udvr) || r.udvr >= 1.15) && !r.failed;
     if (f === 'smart') return (r.dualInstUp || r.hasBulkBuy) && !r.failed;
     if (f === 'bulk') return r.hasBulkBuy;
+    if (f === 'blocks') return r.isMatchedBlock;
     if (f === 'volume') return r.volExp && r.r1 >= 0 && !r.failed;
     if (f === 'weak') return r.weak || r.failed || r.severeFlag;
     return true;
@@ -402,7 +405,7 @@
         <div><span class="bc-panel-meta">21D / 63D:</span> <span class="${BC.clsSign(sel.r21)}">${BC.fmtSigned(sel.r21, 1, '%')}</span> / <span class="${BC.clsSign(sel.r63)}">${BC.fmtSigned(sel.r63, 1, '%')}</span></div>
         <div><span class="bc-panel-meta">Ext vs 50D:</span> <strong class="${sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.ext50Pct) ? BC.fmtSigned(sel.ext50Pct, 1, '%') : '—'}</strong></div>
         <div style="grid-column:1/-1"><span class="bc-panel-meta">Red Flags:</span> <span class="bc-pill ${rfCls}">${sel.rf.level}</span>${sel.rf.flags.length ? ` <span class="bc-panel-meta">${BC.esc(sel.rf.flags[0].label)}</span>` : ''}</div>
-        <div style="grid-column:1/-1"><span class="bc-panel-meta">Bulk/Block 30D:</span> ${sel.dealSum && (sel.dealSum.dirBuyCount > 0 || sel.dealSum.dirSellCount > 0) ? `${BC.formatDealBadge(sel.dealSum, false) || `<span class="muted">Net ₹${BC.fmt(sel.dealSum.netCr, 1)} cr</span>`}${sel.dealSum.topBuyer ? ` · <span class="bc-panel-meta">${BC.esc(sel.dealSum.topBuyer)}</span>` : ''}` : '<span class="muted">No disclosed deals</span>'}</div>
+        <div style="grid-column:1/-1"><span class="bc-panel-meta">Bulk/Block 30D:</span> ${sel.dealSum && (sel.dealSum.dirBuyCount > 0 || sel.dealSum.dirSellCount > 0) ? `${sel.dealSum.isMatchedBlock ? BC.formatBlockBadge(sel.dealSum, false) : (BC.formatDealBadge(sel.dealSum, false) || `<span class="muted">Net ₹${BC.fmt(sel.dealSum.netCr, 1)} cr</span>`)}${sel.dealSum.topBuyer ? ` · <span class="bc-panel-meta">${BC.esc(sel.dealSum.topBuyer)}</span>` : ''}` : '<span class="muted">No disclosed deals</span>'}</div>
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
@@ -527,6 +530,7 @@
       ['momentum', 'Power Mom.'],
       ['smart', 'Smart Money'],
       ['bulk', 'Bulk Buys 30D'],
+      ['blocks', 'Matched Blocks'],
       ['volume', 'Vol Expansion'],
       ['newlist', 'New Listings'],
       ['all', 'All'],
@@ -683,6 +687,7 @@
       </div>
 
       ${state.filter === 'bulk' ? `<div class="bc-note"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${BC.getDealsState?.()?.windowEnd ? ` (thru ${BC.esc(BC.getDealsState().windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include illiquid/small names.</div>` : ''}
+      ${state.filter === 'blocks' ? `<div class="bc-note info"><strong>Matched Blocks (30D):</strong> Large block transfers (≥ ₹25 cr) where buyer ≈ seller (net &lt; ₹5 cr${BC.getDealsState?.()?.windowEnd ? `, thru ${BC.esc(BC.getDealsState().windowEnd)}` : ''}). Cross-tape mirrors deduplicated; disclosed clients ≠ automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include names below price/ADR/liquidity gates.</div>` : ''}
       ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>A+ Ready gate:</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
       ${isNewView ? `<div class="bc-note info"><strong>New Listings (&lt;274 sessions):</strong> ${extraFiltered.length} newly listed / short-history NSE stocks (${state.qualityGate ? 'EQ only — toggle Quality Gate OFF for BE/SM/ST series' : 'all series'}). Candlestick charts open immediately; RS percentiles and Stage-2 scans remain withheld until 274 EQ sessions accumulate.</div>` : ''}
       ${extraSearchHits.length ? `<div class="bc-note info" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><strong>New listings matching "${BC.esc(state.search.trim())}":</strong> ${extraSearchHits.map(r => `<button type="button" class="smr-chip" data-open-extra="${BC.esc(r.symbol)}">${BC.esc(r.symbol)} · ${r.sessions}D ↗</button>`).join('')} <button type="button" class="bc-btn sm" data-rfilt="newlist" style="margin-left:auto">View all in New Listings</button></div>` : ''}
@@ -790,7 +795,7 @@
                   ${cols.eps ? `<td class="num smr-nowrap ${BC.clsSign(r.epsYoy)}">${BC.finite(r.epsYoy) ? BC.fmtSigned(r.epsYoy, 0, '%') : '—'}</td>` : ''}
                   ${cols.sales ? `<td class="num smr-nowrap ${BC.clsSign(r.revYoy)}">${BC.finite(r.revYoy) ? BC.fmtSigned(r.revYoy, 0, '%') : '—'}</td>` : ''}
                   ${cols.inst ? `<td class="smr-nowrap" style="font-size:10.5px">${fmtInstCell(r)}</td>` : ''}
-                  ${cols.bulk ? `<td class="num smr-nowrap">${BC.formatDealBadge(r.dealSum, false) || '<span class="muted">—</span>'}</td>` : ''}
+                  ${cols.bulk ? `<td class="num smr-nowrap">${(r.dealSum?.isMatchedBlock ? BC.formatBlockBadge(r.dealSum, false) : BC.formatDealBadge(r.dealSum, false)) || '<span class="muted">—</span>'}</td>` : ''}
                   ${cols.score ? `<td class="num smr-nowrap"><strong>${r.score}</strong></td>` : ''}
                   ${cols.badges ? `<td class="smr-nowrap">
                     ${r.minerviniPass ? '<span class="bc-pill pos">MTT</span> ' : ''}
@@ -803,7 +808,7 @@
                     ${r.severeFlag ? `<span class="bc-pill neg">${r.rf.level === 'CRITICAL' ? 'CRIT' : 'Flag'}</span>` : ''}
                   </td>` : ''}
                   ${cols.why ? `<td class="muted smr-why" title="${BC.esc(r.why)}">${BC.esc(r.why)}</td>` : ''}
-                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">${state.filter === 'bulk' && !BC.getDealsState?.()?.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks pass these filters. Try relaxing one filter or toggling Quality Gate off.'}</td></tr>`}
+                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">${(state.filter === 'bulk' || state.filter === 'blocks') && !BC.getDealsState?.()?.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks pass these filters. Try relaxing one filter or toggling Quality Gate off.'}</td></tr>`}
               </tbody>
             </table>`}
           </div>
@@ -852,7 +857,8 @@
     host.querySelectorAll('[data-rfilt]').forEach(b => b.onclick = () => {
       const next = b.dataset.rfilt;
       if (next === 'bulk' && state.filter !== 'bulk') { state.sortKey = 'dealNetCr'; state.sortDir = -1; }
-      else if (next !== 'bulk' && state.sortKey === 'dealNetCr') { state.sortKey = 'score'; state.sortDir = -1; }
+      else if (next === 'blocks' && state.filter !== 'blocks') { state.sortKey = 'dealBlockCr'; state.sortDir = -1; }
+      else if (next !== 'bulk' && next !== 'blocks' && (state.sortKey === 'dealNetCr' || state.sortKey === 'dealBlockCr')) { state.sortKey = 'score'; state.sortDir = -1; }
       if (next === 'weak') state.qualityGate = false;
       state.filter = next;
       state.limit = 60;

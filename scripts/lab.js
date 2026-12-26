@@ -88,11 +88,22 @@ const Lab=(()=>{
     }
     return map;
   }
-  let reference=new Map(),label='',custom;
+  let reference=new Map(),label='',custom,autoRef=null,autoLabel='';
   function setBenchmark(pairs){
     if(!pairs){custom=null;return}
     if(pairs.length<2||pairs.some(([d,v])=>!d||!Number.isFinite(v)||v<=0)||new Set(pairs.map(p=>p[0])).size!==pairs.length)throw Error('Supply distinct dates and positive closing levels.');
     custom=new Map(pairs);
+  }
+  function setAutoBenchmark(pairs,lbl='Nifty 500'){
+    if(!Array.isArray(pairs)||pairs.length<2){autoRef=null;autoLabel='';return false;}
+    const m=new Map();
+    for(const p of pairs){
+      if(!Array.isArray(p)||!p[0]||!Number.isFinite(Number(p[1]))||Number(p[1])<=0)continue;
+      m.set(String(p[0]).slice(0,10),Number(p[1]));
+    }
+    if(m.size<2){autoRef=null;autoLabel='';return false;}
+    autoRef=m;autoLabel=lbl||'Nifty 500';
+    return true;
   }
   function decorate(rows,series,isDemo,remote){
     const benchmark=series.NIFTY500??series['NIFTY 500'];
@@ -100,6 +111,7 @@ const Lab=(()=>{
     const session=pool.reduce((day,x)=>x.date>day?x.date:day,'');
     if(!isDemo&&custom&&custom.has(session)){label='Nifty 500 · saved CSV';reference=custom}
     else if(!isDemo&&benchmark?.length){label='Nifty 500';reference=new Map(benchmark.map(r=>[r[0],r[4]]))}
+    else if(!isDemo&&autoRef&&autoRef.size>=2){label=autoLabel||'Nifty 500';reference=autoRef}
     else{
       label=isDemo?'Demo basket':'Loaded basket';
       reference=remote?new Map():composite(pool.map(x=>series[x.symbol]));
@@ -157,6 +169,6 @@ const Lab=(()=>{
       <path d="${path} L${w} ${y(0)} L0 ${y(0)} Z" fill="currentColor" opacity=".08"/>
       <path d="${path}" stroke="currentColor" fill="none" vector-effect="non-scaling-stroke" stroke-width="2"/></svg>`;
   }
-  return {fold,average,signals,extra,rules,run,curve,composite,setBenchmark,decorate,get hasCustom(){return !!custom},get reference(){return reference},get label(){return label}};
+  return {fold,average,signals,extra,rules,run,curve,composite,setBenchmark,setAutoBenchmark,decorate,get hasCustom(){return !!custom},get reference(){return reference},get label(){return label}};
 })();
 if(typeof module!=='undefined')module.exports=Lab;

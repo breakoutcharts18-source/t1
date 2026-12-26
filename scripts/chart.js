@@ -65,9 +65,10 @@ const ChartDesk=(()=>{
         }
       }
       const dlData=dlR.status==='fulfilled'?dlR.value:null;
-      for(const d of (dlData?.rows||[])){
+      const cleanDeals=typeof window.BC?.dedupeDeals==='function'?window.BC.dedupeDeals(dlData?.rows||[]):(dlData?.rows||[]);
+      for(const d of cleanDeals){
         const side=String(d.side||'').toLowerCase()==='buy'?'B':'S';
-        push(d.symbol,{date:String(d.date||'').slice(0,10),kind:side,label:(d.dealType||'DEAL')+' '+(side==='B'?'Buy':'Sell'),text:`${d.investor||'Client'} · ₹${Number(d.valueCr||0).toFixed(1)} cr`});
+        push(d.symbol,{date:String(d.date||'').slice(0,10),kind:side,label:(d.dealType||'DEAL')+' '+(side==='B'?'Buy':'Sell')+(d.nettedFlip?' (net)':''),text:`${d.investor||'Client'} · ₹${Number(d.valueCr||0).toFixed(1)} cr`});
       }
       return bySym;
     })();

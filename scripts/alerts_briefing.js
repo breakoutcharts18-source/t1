@@ -17,6 +17,7 @@
     { id: 'builtin-clean', name: 'Clean High-RS Leaders', builtin: true, rule: { minRS: 80, maxRisk: 10, minPatYoy: 10, above50: true, above200: true, setup: 'all', fii: '' } },
     { id: 'builtin-bulk-30d', name: 'Bulk Buy Leaders (30D)', builtin: true, rule: { minTurn: 2, bulkDays: 30, minNetBuyCr: 5, bulkType: 'net_buy', setup: 'all', fii: '' } },
     { id: 'builtin-bulk-quality', name: 'Smart Accumulation + Quality', builtin: true, rule: { minRS: 60, minRoe: 12, maxDe: 1.0, maxRisk: 20, bulkDays: 60, minNetBuyCr: 5, bulkType: 'net_buy', setup: 'all', fii: '' } },
+    { id: 'builtin-blocks-30d', name: 'Matched Blocks (30D)', builtin: true, rule: { minTurn: 2, bulkDays: 30, minNetBuyCr: 25, bulkType: 'matched_block', setup: 'all', fii: '' } },
   ];
 
   let alertsTab = 'screener';
@@ -56,15 +57,19 @@
       const rf = window.BCRedFlags.analyze(sym, { mc, tech: x, events: evBySym.get(sym) || [], deals: dealsBySym.get(sym) || [] });
       if (rf.score > Number(rule.maxRisk)) return false;
     }
-    const wantBulk = rule.bulkType === 'net_buy' || rule.bulkType === 'block_buy' || hasNumeric(rule.minNetBuyCr);
+    const wantBulk = rule.bulkType === 'net_buy' || rule.bulkType === 'block_buy' || rule.bulkType === 'matched_block' || hasNumeric(rule.minNetBuyCr);
     if (wantBulk) {
       const days = hasNumeric(rule.bulkDays) ? Number(rule.bulkDays) : 30;
       const dSum = BC.getDealSummary?.(sym, days);
       if (!dSum) return false;
-      if (rule.bulkType === 'block_buy' && !(dSum.blockBuyCr > 0)) return false;
-      if (rule.bulkType === 'net_buy' && !(dSum.netCr > 0 && dSum.dirBuyCount > 0)) return false;
       const minCr = hasNumeric(rule.minNetBuyCr) ? Number(rule.minNetBuyCr) : 0;
-      if (dSum.netCr < minCr) return false;
+      if (rule.bulkType === 'matched_block') {
+        if (!dSum.isMatchedBlock || dSum.blockBuyCr < Math.max(25, minCr)) return false;
+      } else {
+        if (rule.bulkType === 'block_buy' && !(dSum.blockBuyCr > 0)) return false;
+        if (rule.bulkType === 'net_buy' && !(dSum.netCr > 0 && dSum.dirBuyCount > 0)) return false;
+        if (dSum.netCr < minCr) return false;
+      }
     }
     return true;
   }
@@ -415,14 +420,17 @@
     const activeScreen = screens.find(s => s.id === selectedScreenId);
     const activeRule = activeScreen ? activeScreen.rule : draftRule;
     const bulkWinDays = hasNumeric(activeRule.bulkDays) ? Number(activeRule.bulkDays) : 30;
-    const bulkRuleActive = activeRule.bulkType === 'net_buy' || activeRule.bulkType === 'block_buy' || hasNumeric(activeRule.minNetBuyCr);
+    const bulkRuleActive = activeRule.bulkType === 'net_buy' || activeRule.bulkType === 'block_buy' || activeRule.bulkType === 'matched_block' || hasNumeric(activeRule.minNetBuyCr);
+    const isMatchedMode = activeRule.bulkType === 'matched_block';
 
     const matches = snap.active
       .filter(x => BC.evaluateRule(x, activeRule, ownMap.get(x.symbol)) && passesFundRule(x, activeRule, mc, evBySym, dealsBySym))
       .sort((a, b) => {
         if (bulkRuleActive) {
-          const da = BC.getDealSummary?.(a.symbol, bulkWinDays)?.netCr;
-          const db = BC.getDealSummary?.(b.symbol, bulkWinDays)?.netCr;
+          const sa = BC.getDealSummary?.(a.symbol, bulkWinDays);
+          const sb = BC.getDealSummary?.(b.symbol, bulkWinDays);
+          const da = isMatchedMode ? sa?.blockBuyCr : sa?.netCr;
+          const db = isMatchedMode ? sb?.blockBuyCr : sb?.netCr;
           const diff = (Number.isFinite(db) ? db : -1e9) - (Number.isFinite(da) ? da : -1e9);
           if (Math.abs(diff) > 0.01) return diff;
         }
@@ -473,8 +481,8 @@
             <div class="bc-field"><label>Max Pledge %</label><input class="bc-input" id="rMaxPledge" type="number" step="1" placeholder="Any" value="${activeRule.maxPledge ?? ''}"></div>
             <div class="bc-field"><label>Max Risk Score</label><input class="bc-input" id="rMaxRisk" type="number" step="5" min="0" max="100" placeholder="Any" value="${activeRule.maxRisk ?? ''}"></div>
             <div class="bc-field"><label>Bulk Window</label><select class="bc-select" id="rBulkDays"><option value="" ${!activeRule.bulkDays ? 'selected' : ''}>Any (30D col)</option><option value="14" ${Number(activeRule.bulkDays) === 14 ? 'selected' : ''}>14 Days</option><option value="30" ${Number(activeRule.bulkDays) === 30 ? 'selected' : ''}>30 Days</option><option value="60" ${Number(activeRule.bulkDays) === 60 ? 'selected' : ''}>60 Days</option><option value="90" ${Number(activeRule.bulkDays) === 90 ? 'selected' : ''}>90 Days</option></select></div>
-            <div class="bc-field"><label>Bulk / Block Type</label><select class="bc-select" id="rBulkType"><option value="" ${!activeRule.bulkType ? 'selected' : ''}>Any</option><option value="net_buy" ${activeRule.bulkType === 'net_buy' ? 'selected' : ''}>Directional Net Buy</option><option value="block_buy" ${activeRule.bulkType === 'block_buy' ? 'selected' : ''}>Block Buy Only</option></select></div>
-            <div class="bc-field"><label>Min Net Buy ₹cr</label><input class="bc-input" id="rMinNetBuyCr" type="number" step="1" min="0" placeholder="Any" value="${activeRule.minNetBuyCr ?? ''}"></div>
+            <div class="bc-field"><label>Bulk / Block Type</label><select class="bc-select" id="rBulkType"><option value="" ${!activeRule.bulkType ? 'selected' : ''}>Any</option><option value="net_buy" ${activeRule.bulkType === 'net_buy' ? 'selected' : ''}>Directional Net Buy</option><option value="block_buy" ${activeRule.bulkType === 'block_buy' ? 'selected' : ''}>Block Buy Only</option><option value="matched_block" ${activeRule.bulkType === 'matched_block' ? 'selected' : ''}>Matched Block Transfer (≥ ₹ cr)</option></select></div>
+            <div class="bc-field"><label>${isMatchedMode ? 'Min Block ₹cr' : 'Min Net Buy ₹cr'}</label><input class="bc-input" id="rMinNetBuyCr" type="number" step="1" min="0" placeholder="Any" value="${activeRule.minNetBuyCr ?? ''}"></div>
           </div>
           <div class="bc-controls" style="margin-top:12px">
             <label style="font-size:12.2px"><input type="checkbox" id="rA20" ${activeRule.above20 ? 'checked' : ''}> &gt; SMA 20</label>
@@ -485,10 +493,10 @@
         </section>
 
         <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Matching Stocks (${matches.length})</h2><span class="bc-panel-meta">${bulkRuleActive ? 'Sorted by Net Bulk Buy ₹cr' : 'Sorted by RS rating'}${!dealsState.loaded ? ' · Loading bulk deals…' : dealsState.windowEnd ? ` · Deals thru ${BC.esc(dealsState.windowEnd)}` : ''}</span></div>
+          <div class="bc-panel-head"><h2>Matching Stocks (${matches.length})</h2><span class="bc-panel-meta">${isMatchedMode ? 'Sorted by Matched Block ₹cr' : bulkRuleActive ? 'Sorted by Net Bulk Buy ₹cr' : 'Sorted by RS rating'}${!dealsState.loaded ? ' · Loading bulk deals…' : dealsState.windowEnd ? ` · Deals thru ${BC.esc(dealsState.windowEnd)}` : ''}</span></div>
           ${!matches.length ? `<div class="bc-empty">${bulkRuleActive && !dealsState.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks satisfy every active rule right now. Try relaxing RS, ADR, valuation, risk, bulk buy, or ownership filters.'}</div>` : `<div class="bc-table-wrap"><table class="bc-table">
             <thead><tr><th>Symbol</th><th>Sector</th><th>Trend</th><th class="num">Close ₹</th><th class="num">RS</th><th class="num">Gap %</th><th class="num">ADR %</th><th class="num">Vol ×</th><th class="num">Turn ₹cr</th><th>Bulk ${bulkWinDays}D</th></tr></thead>
-            <tbody>${matches.slice(0, 100).map(x => `<tr>
+            <tbody>${matches.slice(0, 100).map(x => { const dSum = BC.getDealSummary?.(x.symbol, bulkWinDays); return `<tr>
               <td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button></td>
               <td class="muted">${BC.esc(x.industry || '—')}</td>
               <td>${(() => { const s = snap.series(x.symbol); if (Array.isArray(s) && s.length >= 2) return BC.sparkSVG(s); if (BC.finite(x.ret21)) return `<span class="bc-pill ${x.ret21 >= 0 ? 'pos' : 'neg'}">${BC.fmtSigned(x.ret21, 1, '%')}</span>`; return '<span class="muted">—</span>'; })()}</td>
@@ -498,10 +506,10 @@
               <td class="num">${BC.fmt(x.adr, 1)}%</td>
               <td class="num">${BC.fmt(x.rvol, 2)}×</td>
               <td class="num">${BC.fmt(x.turn, 1)}</td>
-              <td>${BC.formatDealBadge(BC.getDealSummary?.(x.symbol, bulkWinDays), false) || '<span class="muted">—</span>'}</td>
-            </tr>`).join('')}</tbody>
+              <td>${(dSum?.isMatchedBlock ? BC.formatBlockBadge(dSum, false) : BC.formatDealBadge(dSum, false)) || '<span class="muted">—</span>'}</td>
+            </tr>`; }).join('')}</tbody>
           </table></div>`}
-          <div class="bc-note" style="margin-top:10px">Same-day round-trip flips by the same client are netted before ranking; disclosed bulk/block clients are not automatically FII/DII.</div>
+          <div class="bc-note" style="margin-top:10px">Same-day round-trip flips by the same client &amp; cross-tape bulk/block mirrors are deduplicated before ranking; disclosed bulk/block clients are not automatically FII/DII.</div>
         </section>`;
     } else {
       const histRows = loadAlertHistory().slice().reverse().slice(0, 20);

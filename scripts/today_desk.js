@@ -6,7 +6,7 @@
   let healthData = null;
   let loadErr = '';
   let loading = false;
-  const ui = { shortlistTab: 'tech', queueTab: 'emerging', sectorTab: 'improving' };
+  const ui = { shortlistTab: 'tech', bulkSubTab: 'net', queueTab: 'emerging', sectorTab: 'improving' };
 
   let lastMh = null;
   async function loadAll(host) {
@@ -254,12 +254,16 @@
       .filter(s => s && s.netCr >= 5 && s.dirBuyCount > 0)
       .sort((a, b) => b.netCr - a.netCr)
       .slice(0, 8);
+    const matchedBlocks = [...deals30.values()]
+      .filter(s => s && s.isMatchedBlock)
+      .sort((a, b) => b.blockBuyCr - a.blockBuyCr)
+      .slice(0, 8);
     const mcForBulk = BC.getMcSnapshot?.() || null;
     const evForBulk = BC.getModule('hub')?.loadEvents?.()?.events || [];
     const dealsRawForBulk = BC.getModule('hub')?.getDealsBySym?.() || new Map();
 
     BC.loadExtraCharts?.();
-    const renderBulkRow = s => {
+    const renderBulkMeta = s => {
       const m = snap.metricsMap?.get(s.symbol) || null;
       const em = !m ? BC.getExtraChartMeta?.(s.symbol) : null;
       const rf = window.BCRedFlags?.analyze && mcForBulk
@@ -268,8 +272,6 @@
       const rfTag = rf && (rf.level === 'CRITICAL' || rf.level === 'ELEVATED')
         ? `<span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : 'warn'}" title="${BC.esc((rf.flags || []).map(f => f.label).join(' · '))}">${BC.esc(rf.level === 'CRITICAL' ? 'CRIT' : 'ELEV')}</span>`
         : '';
-      const netTxt = s.netCr >= 100 ? Math.round(s.netCr).toLocaleString('en-IN') : s.netCr.toFixed(1);
-      const topBuyerTxt = s.topBuyer ? `${s.topBuyer} (₹${s.topBuyerCr >= 10 ? Math.round(s.topBuyerCr) : s.topBuyerCr.toFixed(1)} cr)` : 'Disclosed client';
       const pxMain = m && BC.finite(m.close) ? '₹' + BC.fmt(m.close, 2) : em && BC.finite(em.close) ? '₹' + BC.fmt(em.close, 2) : 'Tape n/a';
       const pxSub = m && BC.finite(m.change)
         ? `<span class="${BC.clsSign(m.change)}">${BC.fmtSigned(m.change, 2, '%')}</span>`
@@ -277,6 +279,12 @@
         ? `<span class="${BC.clsSign(em.chg)}">${BC.fmtSigned(em.chg, 2, '%')} · ${em.n}D</span>`
         : em ? `<span class="muted">${em.n}D new listing</span>`
         : `<span class="muted">${m ? 'EOD tape' : 'No EOD tape'}</span>`;
+      const topBuyerTxt = s.topBuyer ? `${s.topBuyer} (₹${s.topBuyerCr >= 10 ? Math.round(s.topBuyerCr) : s.topBuyerCr.toFixed(1)} cr)` : 'Disclosed client';
+      return { m, em, rfTag, pxMain, pxSub, topBuyerTxt };
+    };
+    const renderBulkRow = s => {
+      const { m, em, rfTag, pxMain, pxSub, topBuyerTxt } = renderBulkMeta(s);
+      const netTxt = s.netCr >= 100 ? Math.round(s.netCr).toLocaleString('en-IN') : s.netCr.toFixed(1);
       return `<article class="td-dossier">
       <div class="td-card-head">
         <div class="bc-controls">
@@ -301,6 +309,35 @@
       <p class="td-meta"><button type="button" class="bc-link-sym" style="font-size:11px" data-td-hub="${BC.esc(s.symbol)}">Open Research Hub →</button></p>
     </article>`;
     };
+    const renderMatchedBlockRow = s => {
+      const { m, em, rfTag, pxMain, pxSub, topBuyerTxt } = renderBulkMeta(s);
+      const blkTxt = s.blockBuyCr >= 100 ? Math.round(s.blockBuyCr).toLocaleString('en-IN') : s.blockBuyCr.toFixed(1);
+      const netAbs = Math.abs(s.netCr);
+      const netLbl = netAbs < 0.05 ? 'Net ~₹0 (Matched)' : `Net ${s.netCr >= 0 ? '+' : '−'}₹${netAbs.toFixed(1)} cr`;
+      return `<article class="td-dossier">
+      <div class="td-card-head">
+        <div class="bc-controls">
+          <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(s.symbol)}">${BC.esc(s.symbol)}</button>
+          <span class="bc-pill info">Block ₹${blkTxt} cr</span>
+          <span class="bc-pill">${netLbl}</span>
+          ${rfTag}
+        </div>
+        <div class="td-price">
+          <strong>${pxMain}</strong>
+          ${pxSub}
+        </div>
+      </div>
+      <div class="td-stats">
+        <span>${em && !m ? `Sessions <strong>${em.n}D</strong>` : `RS <strong>${m?.rs ?? '—'}</strong>`}</span>
+        <span>Dir. Buy <strong>₹${BC.fmt(s.dirBuyCr, 1)} cr</strong></span>
+        <span>Dir. Sell <strong>₹${BC.fmt(s.dirSellCr, 1)} cr</strong></span>
+        <span>Latest <strong>${BC.esc(s.latestBuyDate || s.latestDate || '—')}</strong></span>
+        ${s.flipCount > 0 ? `<span>Flips netted <strong>${s.flipCount}</strong></span>` : ''}
+      </div>
+      <p class="td-text"><strong>Top buyer:</strong> ${BC.esc(topBuyerTxt)}${s.buyers?.length > 1 ? ` · +${s.buyers.length - 1} more` : ''}</p>
+      <p class="td-meta"><button type="button" class="bc-link-sym" style="font-size:11px" data-td-hub="${BC.esc(s.symbol)}">Open Research Hub →</button></p>
+    </article>`;
+    };
 
     const renderAvoidRow = p => `<article class="td-dossier">
       <div class="td-card-head">
@@ -314,6 +351,14 @@
       <p class="td-text">${BC.esc(p.reason || 'Elevated failure risk')}</p>
       ${p.lift_vs_regime_pp != null ? `<p class="td-meta">Pre-2024 +20%/60d: <strong>${BC.fmt(p.hit_20_60d, 1)}%</strong> vs ${BC.fmt(p.regime_base_20_60d, 1)}% base (<span class="bc-neg">${BC.fmtSigned(p.lift_vs_regime_pp, 1, ' pp')}</span>, n=${p.n})</p>` : ''}
     </article>`;
+
+    const bulkToggleHtml = `<div class="bc-controls" style="margin-bottom:8px">
+      <button type="button" class="bc-btn sm ${ui.bulkSubTab !== 'blocks' ? 'active' : ''}" data-bulksub="net">Net Buys (${bulkList.length})</button>
+      <button type="button" class="bc-btn sm ${ui.bulkSubTab === 'blocks' ? 'active' : ''}" data-bulksub="blocks">Matched Blocks (${matchedBlocks.length})</button>
+    </div>`;
+    const bulkBody = ui.bulkSubTab === 'blocks'
+      ? (matchedBlocks.length ? `<div class="td-dossier-list">${matchedBlocks.map(renderMatchedBlockRow).join('')}</div>` : `<div class="bc-empty">${dealsState.loaded ? 'No matched block transfers ≥ ₹25 cr (net < ₹5 cr) in the latest 30D window.' : 'Loading disclosed bulk/block deals…'}</div>`)
+      : (bulkList.length ? `<div class="td-dossier-list">${bulkList.map(renderBulkRow).join('')}</div>` : `<div class="bc-empty">${dealsState.loaded ? 'No net directional bulk/block buys ≥ ₹5 cr in the latest 30D window.' : 'Loading disclosed bulk/block deals…'}</div>`);
 
     const shortlistBody =
       ui.shortlistTab === 'early'
@@ -329,7 +374,7 @@
         : ui.shortlistTab === 'conf'
         ? (conf.picks.length ? `<div class="td-dossier-list">${conf.picks.map(renderConfRow).join('')}</div>` : '<div class="bc-empty">Zero symbols cleared both Technical and Fundamental gates on this session.</div>')
         : ui.shortlistTab === 'bulk'
-        ? (bulkList.length ? `<div class="td-dossier-list">${bulkList.map(renderBulkRow).join('')}</div>` : `<div class="bc-empty">${dealsState.loaded ? 'No net directional bulk/block buys ≥ ₹5 cr in the latest 30D window.' : 'Loading disclosed bulk/block deals…'}</div>`)
+        ? `${bulkToggleHtml}${bulkBody}`
         : (tech.picks.length ? `<div class="td-dossier-list">${tech.picks.map(renderTechRow).join('')}</div>` : `<div class="bc-empty"><strong>No high-conviction technical opportunities today.</strong> ${BC.esc(tech.message || 'Capital preservation takes priority over forced trades.')}</div>`);
 
     const shortlistNote =
@@ -339,7 +384,10 @@
       : ui.shortlistTab === 'avoid' ? `Failed 5D breakouts (${failed.length}) and setups held out for trailing the ${reg.label || ''} regime baseline (${belowBase.length}).`
       : ui.shortlistTab === 'fund' ? (fund.note || `NSE XBRL ${fund.fundamentals_as_of || '—'} · ${fund.eligible_count || 0} qualified`)
       : ui.shortlistTab === 'conf' ? (conf.message || 'Symbols independently supported by both Technical and Fundamental Alpha gates.')
-      : ui.shortlistTab === 'bulk' ? `Top net directional bulk/block buys over 30D (≥ ₹5 cr, thru ${dealsState.windowEnd || 'latest'}). Same-day round-trip flips & overlapping bulk/block mirrors are netted; disclosed clients are not automatically FII/DII.`
+      : ui.shortlistTab === 'bulk'
+        ? (ui.bulkSubTab === 'blocks'
+          ? `Large matched block transfers (≥ ₹25 cr) where buyer ≈ seller (net < ₹5 cr, thru ${dealsState.windowEnd || 'latest'}). Cross-tape mirrors deduplicated; disclosed clients ≠ automatically FII/DII.`
+          : `Top net directional bulk/block buys over 30D (≥ ₹5 cr, thru ${dealsState.windowEnd || 'latest'}). Same-day round-trip flips & overlapping bulk/block mirrors are netted; disclosed clients are not automatically FII/DII.`)
       : (tech.message || '');
 
     const histRows = Object.entries(hist.horizons || {}).map(([hk, v]) => `<tr>
@@ -652,6 +700,7 @@
       BC.openStock(sym, { list: list.length ? list : [sym], label: `Overview · ${panelTitle}`, originRoute: 'today', originTitle: 'Overview' });
     });
     host.querySelectorAll('[data-tdtab]').forEach(b => b.onclick = () => { ui.shortlistTab = b.dataset.tdtab; render(host); });
+    host.querySelectorAll('[data-bulksub]').forEach(b => b.onclick = () => { ui.bulkSubTab = b.dataset.bulksub; render(host); });
     host.querySelectorAll('[data-tdsec]').forEach(b => b.onclick = () => { ui.sectorTab = b.dataset.tdsec; render(host); });
     host.querySelectorAll('[data-tdq]').forEach(b => b.onclick = () => { ui.queueTab = b.dataset.tdq; render(host); });
     host.querySelector('#tdRefreshBtn')?.addEventListener('click', () => { picksData = null; healthData = null; lastMh = null; loadErr = ''; loadAll(host); });

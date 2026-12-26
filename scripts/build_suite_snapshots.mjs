@@ -488,14 +488,16 @@ assert(Buffer.byteLength(breadthJson) <= 1_500_000, 'breadth.json exceeds size b
 fs.writeFileSync(path.join(outDir, 'breadth.json'), breadthJson);
 console.log(`Built breadth.json: ${breadthPayload.history.length} sessions, ${breadthPayload.coverage.universeCount} current-universe rows; ${Buffer.byteLength(breadthJson)} bytes`);
 
-// 1c. Market Health & Exposure: transparent breadth/sector-rotation regime.
-const marketHealthPayload = MH.build({ breadth: breadthPayload, groups: groupsPayload, latest });
+// 1c. Market Health & Exposure: transparent breadth/sector-rotation regime (+ optional Nifty 500 benchmark context).
+const benchPath = path.join(outDir, 'nifty500.json');
+const benchmarkSnap = fs.existsSync(benchPath) ? JSON.parse(fs.readFileSync(benchPath, 'utf8')) : null;
+const marketHealthPayload = MH.build({ breadth: breadthPayload, groups: groupsPayload, latest, benchmark: benchmarkSnap });
 const marketHealthJson = JSON.stringify(marketHealthPayload);
 assert(marketHealthPayload.latest === latest, 'Market Health latest session must match radar');
 assert(marketHealthPayload.schema === 't1-market-health-v1', 'Unexpected Market Health schema');
 assert(Buffer.byteLength(marketHealthJson) <= 500_000, 'market-health.json exceeds size budget');
 fs.writeFileSync(path.join(outDir, 'market-health.json'), marketHealthJson);
-console.log(`Built market-health.json: score ${marketHealthPayload.healthScore ?? 'unavailable'}, ${marketHealthPayload.coverage.availableWeight * 100}% weight coverage; ${Buffer.byteLength(marketHealthJson)} bytes`);
+console.log(`Built market-health.json: score ${marketHealthPayload.healthScore ?? 'unavailable'}, ${marketHealthPayload.coverage.availableWeight * 100}% weight coverage${benchmarkSnap?.latest ? `, benchmark ${benchmarkSnap.latest}` : ''}; ${Buffer.byteLength(marketHealthJson)} bytes`);
 
 
 // 1c. India Scan snapshot. Exact raw/adjusted date alignment is mandatory.

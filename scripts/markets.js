@@ -166,7 +166,7 @@ function overview(){
   return `<div id="marketOverview">
     <div class="briefHero">
       <div><small>${dateLabel} · ${esc(session)}</small><h2>${demo?'Sample market':esc(window.swingUI.marketLabel(view.state))}</h2>
-      <small>${view.eligible.toLocaleString('en-IN')} liquid stocks</small></div>
+      <small>${view.eligible.toLocaleString('en-IN')}-stock swing universe · Overview shows Liquid-500 regime</small></div>
       <div><small>Above 20-day average</small><strong>${pct(t.p20)}</strong><div class="briefBars" aria-label="Breadth over recent sessions">${barView}</div></div>
       <div><small>Above 50-day average</small><strong>${pct(t.p50)}</strong><small>5 days · ${signed(view.delta50,' pp')}</small></div>
       <div><small>Monthly highs / lows</small><strong>${highs?highs.hi+' / '+highs.lo:'—'}</strong><button class="sw-link" data-result="Failed" data-work="breaks">${failures.size} failed breaks ↗</button></div>
