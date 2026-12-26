@@ -84,7 +84,7 @@ function loadReport(host,sym,kind,render){
   }
   const hubEl=document.getElementById('hubView');
   if(hubEl&&!hubEl.hidden){
-    const ob=new MutationObserver(()=>{if(hubEl.hidden){ob.disconnect();if(active())refresh();}});
+    const ob=new MutationObserver(()=>{if(hubEl.hidden){ob.disconnect();refresh();}});
     ob.observe(hubEl,{attributes:true,attributeFilter:['hidden']});
   }else{
     refresh();
