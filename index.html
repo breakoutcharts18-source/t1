@@ -463,7 +463,7 @@ function refreshProvider(){
  const sym=selected;const active=mode==='actual'&&/^[A-Z0-9&_.-]{1,40}$/.test(sym||'');
  const saved=companyIntel[sym];$('quarterSection').hidden=!(mode==='actual'&&saved?.quarters?.length)&&!(rec().earnings||[]).length;
  $('rightSub').hidden=mode==='actual'&&$('rightSub').textContent==='Industry not classified';
- const slug='NSE-'+encodeURIComponent(sym||'');source.hidden=true;tv.hidden=true;filings.href='https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym||'');links.hidden=!active;
+ const slug='NSE-'+encodeURIComponent(sym||'');source.href='https://www.screener.in/company/'+encodeURIComponent(sym||'')+'/consolidated/';tv.href='https://www.tradingview.com/symbols/'+slug+'/financials-overview/';filings.href='https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym||'');links.hidden=!active;
  const k=(active?sym:'demo')+'|'+tab;if(k===lastKey)return;lastKey=k;clearTimeout(timer);$('researchBody').scrollTop=0;financeHost.replaceChildren();$('storyMount').replaceChildren();
  if(tab==='story'){renderBusinessStory(sym);return;}if(tab!=='finance')return;
  const host=financeHost;

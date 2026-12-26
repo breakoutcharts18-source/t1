@@ -43,7 +43,7 @@ def install(html,remote):
          'window.businessStoryEngine={normalize:normalizeStories,records:storyRecords,activityNormalize,mcapRows};')
     section(" const calls=rows.filter(x=>x[1].includes('earnings_call'));"," function item(x){", '')
     section(" if(calls.length){panel.append(item(calls[0]));", " const news=e('section',undefined,'storyBlock');", '')
-    swap("news.append(e('h3','Corporate developments'));","news.append(e('h3','Earlier developments · MCapital snapshot'));")
+    swap("news.append(e('h3','Corporate developments'));","news.append(e('h3','Earlier developments · Baseline snapshot'));")
     swap("const hasMcapital=renderMcapital(root,sym);","""const brief=e('div'),auto=e('div'),calls=e('div');root.append(brief,calls,auto);
  businessReadout(brief,sym);callReview.view(calls,sym);window.autoResearch?.panel(auto,sym,'story');
  root.append(researchBar(sym+' business',sym,true));""")
