@@ -27,7 +27,7 @@ from three_patti import scan_market as scan_three_patti
 
 MONTHS = {m: i + 1 for i, m in enumerate(['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'])}
 HORIZONS = (5, 10, 20, 40, 60, 120, 252)
-MODEL_VERSION = 'ALPHA-PICKER-v2.2'
+MODEL_VERSION = 'ALPHA-PICKER-v2.3'
 BAD_SYMS = {'__PROTO__', 'CONSTRUCTOR', 'PROTOTYPE', '.', '..'}
 SYM_RE = re.compile(r'^[A-Z0-9&_.-]{1,40}$')
 # Verified 0/2622 false positives on active NSE_EQUITY_L ordinary equities; excludes ETF/liquid funds.
@@ -882,17 +882,19 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
                 'reason': f"{primary} ({analogue.get('bucket')}) hit +20%/60d {hit20:.1f}% vs {regime} baseline {reg_base_20:.1f}% ({lift_pp:+.1f} pp, n={n_an}).",
             })
 
-        if any(s in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'INSIDE_BAR') for s in setups) and rs >= 70.0:
+        inst_liquid = r['aturn20_cr'] >= 5.0 and r['close'] >= 50.0
+        near_pivot = -5.5 <= r['ext_piv'] <= 4.0
+        if any(s in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'INSIDE_BAR') for s in setups) and rs >= 75.0 and inst_liquid and near_pivot and not below_base_flag:
             breakout_ready.append(card)
-        if ('EARLY_LEADER' in setups or ('DELIV_ACCUM' in setups and rs >= 75.0)) and r['off_hi252'] >= -10.0:
+        if ('EARLY_LEADER' in setups or ('DELIV_ACCUM' in setups and rs >= 75.0)) and r['off_hi252'] >= -10.0 and inst_liquid and rs >= 80.0 and not below_base_flag:
             early_leaders.append(card)
-        if lift_pp is not None and lift_pp >= 3.0 and n_an >= 50 and not below_base_flag:
+        if lift_pp is not None and lift_pp >= 3.0 and n_an >= 50 and not below_base_flag and inst_liquid and r['ext_piv'] >= -5.5:
             exceptional_winners.append(card)
 
-        if primary in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'DELIV_ACCUM', 'PULLBACK20', 'EARLY_LEADER') and rs >= 70.0:
+        if primary in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'DELIV_ACCUM', 'PULLBACK20', 'EARLY_LEADER') and rs >= 75.0 and inst_liquid:
             if not below_base_flag:
                 tech_candidates.append(card)
-        elif lifecycle in ('Emerging', 'Contracting', 'Forming') and rs >= 80.0 and r['off_hi252'] >= -10.0 and r['rng10'] <= 12.0:
+        elif lifecycle in ('Emerging', 'Contracting', 'Forming') and rs >= 80.0 and inst_liquid and r['off_hi252'] >= -10.0 and r['rng10'] <= 12.0:
             emerging_candidates.append(card)
 
     tech_candidates.sort(key=lambda x: x['_rank_key'], reverse=True)

@@ -53,22 +53,22 @@ def _write_synthetic_market(market_dir: Path, *, weak_regime: bool = False, incl
                 if idx < n_days - 30:
                     c = 100.0 + idx * 0.6
                     rng = 3.0
-                    vol = 200000
+                    vol = 600000
                     deliv = 42.0
                 elif idx < n_days - 20:
                     c = 238.0 + (idx % 3 - 1) * 5.0
                     rng = 8.0
-                    vol = 180000
+                    vol = 540000
                     deliv = 52.0
                 elif idx < n_days - 10:
                     c = 240.0 + (idx % 2) * 2.5
                     rng = 4.0
-                    vol = 130000
+                    vol = 390000
                     deliv = 55.0
                 else:
                     c = 242.0 + (idx % 2) * 0.8
                     rng = 1.2
-                    vol = 75000  # Dry-up
+                    vol = 225000  # Dry-up
                     deliv = 58.0
                 o, h, l = c - rng * 0.3, c + rng * 0.5, c - rng * 0.5
                 prev_c = c * 0.998
