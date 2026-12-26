@@ -62,7 +62,7 @@ def install(html,remote):
     legacy_source="(r.mc?' · MCapital export':' · Source-linked snapshot')"
     if legacy_source in html:
         swap(legacy_source,
-             "(r.automatic?' · NSE via Fundamentals Desk':r.mc?' · MCapital export':' · Source-linked snapshot')")
+             "(r.automatic?' · NSE filings':r.mc?' · Baseline export':' · Source-linked snapshot')")
     swap("'* Derived from half-year less September quarter; no EPS inferred.'",
          "r.automatic?'* Period derived by the data provider. Verify before comparison.':'* Derived from half-year less September quarter; no EPS inferred.'")
     swap("function mcPass(sym){const a=mcFull.m[sym],","function mcPass(sym){const last=reports.price(sym),holding=reports.owners.get(sym),a=mcFull.m[sym],")

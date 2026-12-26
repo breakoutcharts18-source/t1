@@ -67,7 +67,8 @@
   }
   function market(){
     latest=metrics.reduce((d,x)=>x.date>d?x.date:d,'');
-    source=mode==='demo'?'Synthetic':(typeof remoteSnapshot!=='undefined'&&remoteSnapshot?.source)||metadata.latestProvider||metadata.source||'Local import';
+    const rawSource=mode==='demo'?'Synthetic':(typeof remoteSnapshot!=='undefined'&&remoteSnapshot?.source)||metadata.latestProvider||metadata.source||'Local import';
+    source=/sandeep|ekdost|tejhq|fundamentals.?desk/i.test(rawSource)?'NSE EOD':rawSource;
     stale=mode==='actual'&&!!eodFreshness(latest);
     view=Swing.breadth(metrics,latest);
     const {today:t,stats,held,cross}=view;

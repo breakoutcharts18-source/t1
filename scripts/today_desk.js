@@ -570,7 +570,7 @@
       <footer class="td-health-strip">
         <span><span class="bc-pill ${dh.ok && !isStale ? 'pos' : 'warn'}" style="margin-right:6px">${dh.ok && !isStale ? 'VERIFIED' : BC.esc(d.data_status)}</span>
           EOD <strong>${BC.esc(dh.latest_session || '—')}</strong> · ${dh.eq_symbols || 0} EQ symbols · ${dh.delivery_available ? 'Delivery-% ON' : 'Delivery-% OFF'}</span>
-        <span>Fundamentals: <strong>${BC.esc(dh.fundamentals_as_of || dh.mc_date || '—')}</strong> (${BC.esc(dh.fundamentals_source || 'NSE XBRL')})</span>
+        <span>Fundamentals: <strong>${BC.esc(dh.fundamentals_as_of || dh.mc_date || '—')}</strong> (${/fundamentals.?desk|ekdost|mcapital|phd/i.test(dh.fundamentals_source || '') ? 'NSE XBRL' : BC.esc(dh.fundamentals_source || 'NSE XBRL')})</span>
         <span>Analogues: <strong>${dh.analogues_loaded ? (dh.analogues_obs || 0).toLocaleString('en-IN') : 'OFF'}</strong> (2024+ sealed)</span>
         <span>Archive Gates: <strong class="${healthData?.all_gates_passed ? 'bc-pos' : ''}">${healthData ? (healthData.all_gates_passed ? 'ALL PASSED' : 'ATTENTION') : 'PENDING'}</strong></span>
         <button type="button" class="bc-btn sm" id="tdOpenHealth">Data Health →</button>
