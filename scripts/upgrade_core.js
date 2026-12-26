@@ -412,6 +412,7 @@
   let _ownDeltaSrc = null;
 
   function ensureLiveOverlays() {
+    if (typeof loadExtraCharts === 'function') loadExtraCharts();
     if (typeof fetch !== 'function' || _liveLoading || (_liveEventsLoaded && _liveFundLoaded)) return;
     _liveLoading = true;
     const loadOne = (url, validate, cb) =>
@@ -916,6 +917,34 @@
     };
   }
 
+  let _extraIndex = null, _extraIndexLoaded = false, _extraIndexPromise = null;
+  function loadExtraCharts() {
+    if (_extraIndexLoaded && _extraIndex) return Promise.resolve(_extraIndex);
+    if (_extraIndexPromise) return _extraIndexPromise;
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    _extraIndexPromise = fetch('./eod/extra-index.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d && d.schema === 1 && d.symbols && typeof d.symbols === 'object') {
+          _extraIndex = d;
+          _extraIndexLoaded = true;
+          if (typeof window !== 'undefined') window.__t1SetExtraIndex?.(d);
+          return d;
+        }
+        return null;
+      })
+      .catch(() => null)
+      .finally(() => {
+        _extraIndexLoaded = true;
+        _extraIndexPromise = null;
+      });
+    return _extraIndexPromise;
+  }
+  function getExtraChartMeta(rawSym) {
+    const k = String(rawSym || '').trim().toUpperCase();
+    return _extraIndex?.symbols?.[k] || (typeof window !== 'undefined' ? window.__t1ExtraMeta?.(k) : null) || null;
+  }
+
   function openStock(rawSym, opts = {}) {
     const sym = String(rawSym || '').trim().toUpperCase();
     if (!sym) return;
@@ -937,13 +966,37 @@
     }
 
     const inTape = snap.metricsMap.has(sym);
+    const extraMeta = !inTape ? getExtraChartMeta(sym) : null;
     const want = opts.targetRoute || (curRoute === 'hub' && !opts.forceChart ? 'hub' : 'scan');
+
+    if (want === 'scan' && !inTape && extraMeta && typeof window !== 'undefined' && typeof window.__t1OpenExtraChart === 'function') {
+      window.BCHub?.close();
+      window.__t1OpenExtraChart(sym, extraMeta);
+      window.studio?.view('scan');
+      if (matchMedia('(max-width:760px)').matches) {
+        document.querySelector('.mobiletabs [data-mobile="chart"]')?.click();
+      }
+      return;
+    }
+    if (want === 'scan' && !inTape && !extraMeta && !_extraIndexLoaded && typeof window !== 'undefined') {
+      loadExtraCharts().then(idx => {
+        if (idx?.symbols?.[sym] && typeof window.__t1OpenExtraChart === 'function') {
+          openStock(sym, { ...opts, targetRoute: 'scan', forceChart: true, keepCtx: true });
+        } else {
+          const hubMod = modules.hub;
+          if (hubMod?.openCompany) hubMod.openCompany(sym);
+          else window.BCHub?.open('hub');
+          toast(sym + ' opened in Research Hub (no NSE EOD chart history found for this symbol).', 'info');
+        }
+      });
+      return;
+    }
     if (want === 'hub' || (!inTape && want === 'scan')) {
       const hubMod = modules.hub;
       if (hubMod?.openCompany) hubMod.openCompany(sym);
       else if (typeof window !== 'undefined') window.BCHub?.open('hub');
       if (!inTape && want === 'scan') {
-        toast(sym + ' opened in Research Hub (not in loaded price tape — sync EOD for live chart).', 'info');
+        toast(sym + ' opened in Research Hub (no NSE EOD chart history found for this symbol).', 'info');
       }
       return;
     }
@@ -983,7 +1036,7 @@
     computeSectorRotation, evaluateRule, evaluateAlert,
     readStore, writeStore, downloadFile, toCSV, toast,
     getMcapitalData, getMcSnapshot, getOwnershipDeltaMap,
-    ensureLiveOverlays, getLiveEvents, getLiveMeta,
+    ensureLiveOverlays, getLiveEvents, getLiveMeta, loadExtraCharts, getExtraChartMeta,
     summarizeDeals, loadLiveDeals, getDealsState, getAllDealSummaries, getDealSummary, formatDealBadge,
     getWatchlist, addToWatchlist, snapshot, ctx, openStock, sparkSVG,
     register(id, mod) { modules[id] = mod; },
