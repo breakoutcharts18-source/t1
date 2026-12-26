@@ -413,12 +413,85 @@
     </aside>`;
   }
 
+  function renderExtraInspector(sel, watchSet) {
+    if (!sel) return `<aside class="bc-panel smr-detail"><div class="bc-empty">No matching new listings found.</div></aside>`;
+    const starred = watchSet.has(sel.symbol);
+    return `<aside class="bc-panel smr-detail" aria-label="Selected new listing inspector">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--bc-line)">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span style="font-size:16px;font-weight:700;letter-spacing:-0.02em">${BC.esc(sel.symbol)}</span>
+            <span class="bc-pill info">${BC.esc(sel.series === 'EQ' ? 'New · ' + sel.sessions + 'D' : sel.series + ' · ' + sel.sessions + 'D')}</span>
+          </div>
+          <div class="bc-panel-meta">${BC.esc(sel.name || sel.sector || 'NSE New Listing')}</div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:15px;font-weight:650">₹${BC.fmt(sel.close, 2)}</div>
+          <div class="${BC.clsSign(sel.r1)}" style="font-size:11.5px">${BC.finite(sel.r1) ? BC.fmtSigned(sel.r1, 2, '%') : '—'}</div>
+        </div>
+      </div>
+      <div class="bc-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="bc-kpi" style="padding:8px 10px"><small>Sessions</small><strong style="font-size:15px">${sel.sessions}</strong><span>Needs ≥274D for RS</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>Series · Basis</small><strong style="font-size:13.5px">${BC.esc(sel.series)}</strong><span>${sel.adjusted ? 'Split/bonus adj.' : 'Raw OHLCV'}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>First Bar</small><strong style="font-size:12.5px">${BC.esc(sel.firstDate || '—')}</strong><span>Listing window</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>Latest Bar</small><strong style="font-size:12.5px">${BC.esc(sel.lastDate || '—')}</strong><span>Vol ${BC.finite(sel.vol) ? sel.vol.toLocaleString('en-IN') : '—'}</span></div>
+      </div>
+      <div class="bc-panel-meta" style="line-height:1.45">Official NSE EOD candlestick chart is ready to open. RS percentile, moving-average Stage-2 checks, and scanner scores are withheld until ≥274 EQ sessions accumulate.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+        <button type="button" class="bc-btn primary sm" data-open-extra="${BC.esc(sel.symbol)}">Open Chart ↗</button>
+        <button type="button" class="bc-btn sm" id="smrWatchBtn">${starred ? '★ Saved' : '☆ Watch'}</button>
+        <button type="button" class="bc-btn sm" style="grid-column:1/-1" id="smrResBtn">Company Research →</button>
+      </div>
+    </aside>`;
+  }
+
+  function buildExtraRows() {
+    const idx = BC.getExtraIndex?.();
+    if (!idx?.symbols || typeof idx.symbols !== 'object') return [];
+    const mc = BC.getMcSnapshot?.() || {};
+    const rows = [];
+    for (const [sym, em] of Object.entries(idx.symbols)) {
+      if (!em) continue;
+      let secName = '';
+      if (window.BCGroups?.resolveTaxonomy) {
+        const t = window.BCGroups.resolveTaxonomy(sym, null, null);
+        if (t?.sector && t.sector !== 'Unknown sector') secName = t.sector;
+      }
+      rows.push({
+        symbol: sym,
+        name: mc?.m?.[sym]?.[0] || '',
+        sector: secName,
+        close: BC.finite(em.close) ? em.close : NaN,
+        r1: BC.finite(em.chg) ? em.chg : NaN,
+        vol: BC.finite(em.vol) ? em.vol : NaN,
+        sessions: em.n || 0,
+        firstDate: em.first || '',
+        lastDate: em.last || '',
+        series: em.series || 'EQ',
+        adjusted: !!em.adjusted,
+      });
+    }
+    rows.sort((a, b) => (a.series === 'EQ' ? 0 : 1) - (b.series === 'EQ' ? 0 : 1) || b.firstDate.localeCompare(a.firstDate) || a.symbol.localeCompare(b.symbol));
+    return rows;
+  }
+
   function render(host) {
     BC.loadLiveDeals?.();
+    BC.loadExtraCharts?.();
     loadScanJson(host);
     const snap = BC.snapshot();
     const d = buildData(snap);
     const q = state.search.trim().toLowerCase();
+    const extraAll = buildExtraRows();
+    const extraFiltered = extraAll.filter(r => {
+      if (state.qualityGate && r.series !== 'EQ') return false;
+      if (state.sector && r.sector !== state.sector) return false;
+      if (q && !(r.symbol + ' ' + r.name + ' ' + r.sector + ' ' + r.series + ' new listing').toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const extraSearchHits = q && state.filter !== 'newlist'
+      ? extraAll.filter(r => (r.symbol + ' ' + r.name + ' ' + r.sector).toLowerCase().includes(q)).slice(0, 10)
+      : [];
 
     const filtered = d.rows.filter(r => {
       if (!matchesPreset(r, state.filter)) return false;
@@ -437,7 +510,10 @@
       return state.sortDir * (va - vb);
     });
 
-    const selectedRow = filtered.find(r => r.symbol === state.selected) || filtered[0] || null;
+    const isNewView = state.filter === 'newlist';
+    const selectedRow = isNewView
+      ? (extraFiltered.find(r => r.symbol === state.selected) || extraFiltered[0] || null)
+      : (filtered.find(r => r.symbol === state.selected) || filtered[0] || null);
     if (selectedRow) state.selected = selectedRow.symbol;
 
     const arrow = k => state.sortKey === k ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '';
@@ -452,6 +528,7 @@
       ['smart', 'Smart Money'],
       ['bulk', 'Bulk Buys 30D'],
       ['volume', 'Vol Expansion'],
+      ['newlist', 'New Listings'],
       ['all', 'All'],
       ['weak', 'Weak / Avoid'],
     ];
@@ -579,7 +656,7 @@
 
       <div class="smr-summary-strip">
         <div class="smr-stat"><small>Quality Pass</small><strong>${d.qualityPass} <span class="muted" style="font-size:10px">/ ${d.rows.length}</span></strong></div>
-        <div class="smr-stat"><small>Matched</small><strong style="color:var(--bc-accent)">${filtered.length}</strong></div>
+        <div class="smr-stat"><small>Matched</small><strong style="color:var(--bc-accent)">${isNewView ? extraFiltered.length : filtered.length}</strong></div>
         <div class="smr-stat"><small>A+ Ready</small><strong class="bc-pos">${aplusCount}</strong></div>
         <div class="smr-stat"><small>Minervini TT</small><strong class="bc-pos">${minerviniCount}</strong></div>
         <div class="smr-stat"><small>Tight / VCP</small><strong>${vcpCount}</strong></div>
@@ -607,6 +684,8 @@
 
       ${state.filter === 'bulk' ? `<div class="bc-note"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${BC.getDealsState?.()?.windowEnd ? ` (thru ${BC.esc(BC.getDealsState().windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include illiquid/small names.</div>` : ''}
       ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>A+ Ready gate:</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
+      ${isNewView ? `<div class="bc-note info"><strong>New Listings (&lt;274 sessions):</strong> ${extraFiltered.length} newly listed / short-history NSE stocks (${state.qualityGate ? 'EQ only — toggle Quality Gate OFF for BE/SM/ST series' : 'all series'}). Candlestick charts open immediately; RS percentiles and Stage-2 scans remain withheld until 274 EQ sessions accumulate.</div>` : ''}
+      ${extraSearchHits.length ? `<div class="bc-note info" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><strong>New listings matching "${BC.esc(state.search.trim())}":</strong> ${extraSearchHits.map(r => `<button type="button" class="smr-chip" data-open-extra="${BC.esc(r.symbol)}">${BC.esc(r.symbol)} · ${r.sessions}D ↗</button>`).join('')} <button type="button" class="bc-btn sm" data-rfilt="newlist" style="margin-left:auto">View all in New Listings</button></div>` : ''}
 
       ${state.drawerOpen ? `<section class="smr-drawer" aria-label="Custom screener filters and column controls">
         <div class="bc-form-grid">
@@ -645,7 +724,34 @@
       <div class="smr-shell">
         <div style="min-width:0">
           <div class="bc-table-wrap">
-            <table class="bc-table">
+            ${isNewView ? `<table class="bc-table">
+              <thead><tr>
+                <th>Stock</th>
+                <th>Series</th>
+                <th>Sector</th>
+                <th class="num">Close ₹</th>
+                <th class="num">1D %</th>
+                <th class="num">Sessions</th>
+                <th>First Bar</th>
+                <th>Latest Bar</th>
+                <th class="num">Volume</th>
+                <th>Basis</th>
+              </tr></thead>
+              <tbody>
+                ${extraFiltered.slice(0, state.limit).map(r => `<tr data-pick="${BC.esc(r.symbol)}" class="${selectedRow?.symbol === r.symbol ? 'is-selected' : ''}" style="cursor:pointer">
+                  <td class="smr-nowrap"><button type="button" class="bc-link-sym" data-open-extra="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
+                  <td class="smr-nowrap"><span class="bc-pill ${r.series === 'EQ' ? 'info' : 'warn'}">${BC.esc(r.series)}</span></td>
+                  <td class="muted smr-nowrap">${BC.esc((r.sector || '—').slice(0, 22))}</td>
+                  <td class="num smr-nowrap">${BC.fmt(r.close, 2)}</td>
+                  <td class="num smr-nowrap ${BC.clsSign(r.r1)}">${BC.finite(r.r1) ? BC.fmtSigned(r.r1, 1, '%') : '—'}</td>
+                  <td class="num smr-nowrap"><strong>${r.sessions}D</strong></td>
+                  <td class="smr-nowrap muted">${BC.esc(r.firstDate || '—')}</td>
+                  <td class="smr-nowrap muted">${BC.esc(r.lastDate || '—')}</td>
+                  <td class="num smr-nowrap muted">${BC.finite(r.vol) ? r.vol.toLocaleString('en-IN') : '—'}</td>
+                  <td class="smr-nowrap"><span class="bc-pill ${r.adjusted ? 'pos' : 'warn'}">${r.adjusted ? 'Adj.' : 'Raw'}</span></td>
+                </tr>`).join('') || `<tr><td colspan="10" class="muted" style="text-align:center;padding:22px">${BC.getExtraIndex?.() ? 'No matching new listings found.' : 'Loading newly listed NSE stocks…'}</td></tr>`}
+              </tbody>
+            </table>` : `<table class="bc-table">
               <thead><tr>
                 <th data-rsort="symbol">Stock${arrow('symbol')}</th>
                 ${cols.grade ? `<th data-rsort="score">Grade${arrow('score')}</th>` : ''}
@@ -699,15 +805,28 @@
                   ${cols.why ? `<td class="muted smr-why" title="${BC.esc(r.why)}">${BC.esc(r.why)}</td>` : ''}
                 </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">${state.filter === 'bulk' && !BC.getDealsState?.()?.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks pass these filters. Try relaxing one filter or toggling Quality Gate off.'}</td></tr>`}
               </tbody>
-            </table>
+            </table>`}
           </div>
-          ${filtered.length > state.limit ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="smrMore">Show more (${filtered.length - state.limit} remaining)</button></div>` : ''}
+          ${(isNewView ? extraFiltered.length : filtered.length) > state.limit ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="smrMore">Show more (${(isNewView ? extraFiltered.length : filtered.length) - state.limit} remaining)</button></div>` : ''}
         </div>
 
-        ${renderInspector(selectedRow, snap.watchlist)}
+        ${isNewView ? renderExtraInspector(selectedRow, snap.watchlist) : renderInspector(selectedRow, snap.watchlist)}
       </div>
     </div>`;
 
+    host.querySelectorAll('[data-open-extra]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      try { sessionStorage.setItem('bc-radar-scroll', String(host.scrollTop || 0)); } catch {}
+      const list = isNewView ? extraFiltered.slice(0, 200).map(r => r.symbol) : extraSearchHits.map(r => r.symbol);
+      BC.openStock(b.dataset.openExtra, {
+        list: list.length ? list : [b.dataset.openExtra],
+        label: 'Radar · New Listings',
+        originRoute: 'radar',
+        originTitle: 'Radar',
+        targetRoute: 'scan',
+        forceChart: true,
+      });
+    });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       try { sessionStorage.setItem('bc-radar-scroll', String(host.scrollTop || 0)); } catch {}
@@ -789,23 +908,35 @@
       render(host);
     });
     host.querySelector('#smrCsv')?.addEventListener('click', () => {
-      const csv = BC.toCSV(
-        ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', 'RVOL', 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why'],
-        filtered.map(r => [
-          r.symbol, r.name, r.grade, r.score, r.sector, r.close,
-          BC.finite(r.r1) ? r.r1.toFixed(2) : '', BC.finite(r.r21) ? r.r21.toFixed(2) : '',
-          BC.finite(r.turn) ? r.turn.toFixed(2) : '', BC.finite(r.gap) ? r.gap.toFixed(2) : '',
-          BC.finite(r.rvol) ? r.rvol.toFixed(2) : '', BC.finite(r.udvr) ? r.udvr.toFixed(2) : '',
-          r.rs ?? '', BC.finite(r.adr) ? r.adr.toFixed(2) : '',
-          r.minerviniPass ? 'PASS' : 'NO',
-          BC.finite(r.epsYoy) ? r.epsYoy.toFixed(1) : '', BC.finite(r.revYoy) ? r.revYoy.toFixed(1) : '',
-          BC.finite(r.fiiD) ? r.fiiD.toFixed(2) : '', BC.finite(r.diiD) ? r.diiD.toFixed(2) : '',
-          BC.finite(r.dealNetCr) ? r.dealNetCr.toFixed(2) : '',
-          r.rf.level, r.why,
-        ])
-      );
+      const csv = isNewView
+        ? BC.toCSV(
+          ['Symbol', 'Name', 'Series', 'Sector', 'Close', '1D %', 'Sessions', 'First Bar', 'Latest Bar', 'Volume', 'Adjusted'],
+          extraFiltered.map(r => [
+            r.symbol, r.name, r.series, r.sector,
+            BC.finite(r.close) ? r.close.toFixed(2) : '',
+            BC.finite(r.r1) ? r.r1.toFixed(2) : '',
+            r.sessions, r.firstDate, r.lastDate,
+            BC.finite(r.vol) ? r.vol : '',
+            r.adjusted ? 'YES' : 'NO',
+          ])
+        )
+        : BC.toCSV(
+          ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', 'RVOL', 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why'],
+          filtered.map(r => [
+            r.symbol, r.name, r.grade, r.score, r.sector, r.close,
+            BC.finite(r.r1) ? r.r1.toFixed(2) : '', BC.finite(r.r21) ? r.r21.toFixed(2) : '',
+            BC.finite(r.turn) ? r.turn.toFixed(2) : '', BC.finite(r.gap) ? r.gap.toFixed(2) : '',
+            BC.finite(r.rvol) ? r.rvol.toFixed(2) : '', BC.finite(r.udvr) ? r.udvr.toFixed(2) : '',
+            r.rs ?? '', BC.finite(r.adr) ? r.adr.toFixed(2) : '',
+            r.minerviniPass ? 'PASS' : 'NO',
+            BC.finite(r.epsYoy) ? r.epsYoy.toFixed(1) : '', BC.finite(r.revYoy) ? r.revYoy.toFixed(1) : '',
+            BC.finite(r.fiiD) ? r.fiiD.toFixed(2) : '', BC.finite(r.diiD) ? r.diiD.toFixed(2) : '',
+            BC.finite(r.dealNetCr) ? r.dealNetCr.toFixed(2) : '',
+            r.rf.level, r.why,
+          ])
+        );
       BC.downloadFile(`t1-radar-${state.filter}-${snap.latest || 'screen'}.csv`, csv, 'text/csv');
-      BC.toast(`Exported ${filtered.length} screened stocks`);
+      BC.toast(`Exported ${isNewView ? extraFiltered.length : filtered.length} ${isNewView ? 'new listings' : 'screened stocks'}`);
     });
     host.querySelector('#smrMore')?.addEventListener('click', () => { state.limit += 60; render(host); });
     host.querySelector('#smrOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
@@ -831,6 +962,10 @@
     if (hv && window.BCHub?.current?.() === 'radar') render(hv);
   });
   window.addEventListener('bc-live-deals', () => {
+    const hv = document.getElementById('hubView');
+    if (hv && window.BCHub?.current?.() === 'radar') render(hv);
+  });
+  window.addEventListener('bc-extra-ready', () => {
     const hv = document.getElementById('hubView');
     if (hv && window.BCHub?.current?.() === 'radar') render(hv);
   });

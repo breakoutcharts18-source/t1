@@ -21,7 +21,7 @@ replace("if(Object.keys(actual).length)setMode('actual')", "if(Object.keys(actua
 replace("await loadDB();storageReady=true;if(Object.keys(actual).length&&!window.__t1HasCachedServerEod?.())setMode('actual')",
         "const hasCachedServerEod=!!window.__t1HasCachedServerEod?.();await loadDB(!hasCachedServerEod);storageReady=true;if(Object.keys(actual).length&&!hasCachedServerEod)setMode('actual')");
 replace("let storageReady=false;", """let remoteSnapshot=null,remoteCharts=Object.create(null),remotePending=new Map(),extraIndex=null,extraChartsMeta=Object.create(null);
-window.__t1SetExtraIndex=idx=>{if(idx&&idx.schema===1&&idx.symbols&&typeof idx.symbols==='object')extraIndex=idx;};
+window.__t1SetExtraIndex=idx=>{if(idx&&idx.schema===1&&idx.symbols&&typeof idx.symbols==='object'){extraIndex=idx;if(mode==='actual'&&($('search')?.value.trim()||watchOnly))renderList();}};
 window.__t1ExtraMeta=sym=>{const k=String(sym||'').toUpperCase();return extraChartsMeta[k]||extraIndex?.symbols?.[k]||null;};
 window.__t1OpenExtraChart=(sym,meta)=>{const k=String(sym||'').toUpperCase();const m=meta||extraIndex?.symbols?.[k];if(!k||!m)return false;extraChartsMeta[k]=m;selected=k;offset=0;hover=null;renderStock();draw();remoteChart(k);return true;};
 function remoteMetrics(){
@@ -74,8 +74,29 @@ replace("function scan(){const latest=Object.values(data).reduce((d,a)=>a.length
 replace("const flagged=mode==='actual'&&metadata.bridgeIssues||{};","const flagged=!remote&&mode==='actual'&&metadata.bridgeIssues||{};")
 replace("if(!data[selected])select(filtered[0]?.symbol||'');else renderStock()","if(!(remote?(metrics.some(x=>x.symbol===selected)||extraChartsMeta[selected]):data[selected]))select(filtered[0]?.symbol||'');else renderStock()")
 replace("data=m==='demo'?demo:actual;","data=m==='demo'?demo:remoteSnapshot?remoteCharts:actual;")
+replace("function renderList(){ $('count').textContent=`${filtered.length} matches · ${Math.min(limit,filtered.length)} shown`; $('list').innerHTML=filtered.slice(0,limit).map(x=>`<div class=\"stock ${x.symbol===selected?'selected':''}\" data-symbol=\"${esc(x.symbol)}\" tabindex=\"0\" role=\"button\"><b>${esc(x.symbol)} ${research[mode+':'+x.symbol]?.star?'★':''}</b><b class=\"num\">${fmt(x.close,2)}</b><small>RS ${x.rs??'—'} · ${stage(x)+(x.vcp?' · VCP':x.tight?' · Tight':'')}</small><small class=\"num ${x.change>=0?'up':'down'}\">${fmt(x.change,2)}%</small></div>`).join('')||'<div class=\"empty\">No matching stocks</div>';$('more').hidden=limit>=filtered.length}",
+        """function renderList(){
+ const q=$('search').value.trim().toUpperCase();
+ let extraHits=[];
+ if(mode==='actual'&&extraIndex?.symbols&&(q.length>=1||watchOnly)){
+  const seen=new Set(filtered.map(x=>x.symbol)),mcM=window.BC?.getMcSnapshot?.()?.m||{};
+  for(const [sym,em] of Object.entries(extraIndex.symbols)){
+   if(seen.has(sym)||!em)continue;
+   if(watchOnly&&!research[mode+':'+sym]?.star)continue;
+   if(q){const nm=String(mcM[sym]?.[0]||(Object.hasOwn(referenceMaster,sym)?referenceMaster[sym].name:'')||'').toUpperCase();if(!sym.includes(q)&&!nm.includes(q))continue;}
+   extraHits.push([sym,em]);
+  }
+  extraHits.sort((a,b)=>(a[1].series==='EQ'?0:1)-(b[1].series==='EQ'?0:1)||String(b[1].first||'').localeCompare(String(a[1].first||''))||a[0].localeCompare(b[0]));
+  extraHits=extraHits.slice(0,60);
+ }
+ $('count').textContent=`${filtered.length} matches · ${Math.min(limit,filtered.length)} shown${extraHits.length?' · +'+extraHits.length+' new':''}`;
+ const mainHtml=filtered.slice(0,limit).map(x=>`<div class="stock ${x.symbol===selected?'selected':''}" data-symbol="${esc(x.symbol)}" tabindex="0" role="button"><b>${esc(x.symbol)} ${research[mode+':'+x.symbol]?.star?'★':''}</b><b class="num">${fmt(x.close,2)}</b><small>RS ${x.rs??'—'} · ${stage(x)+(x.vcp?' · VCP':x.tight?' · Tight':'')}</small><small class="num ${x.change>=0?'up':'down'}">${fmt(x.change,2)}%</small></div>`).join('');
+ const extraHtml=extraHits.map(([sym,em])=>`<div class="stock ${sym===selected?'selected':''}" data-symbol="${esc(sym)}" tabindex="0" role="button"><b>${esc(sym)} ${research[mode+':'+sym]?.star?'★':''}</b><b class="num">${fmt(em.close,2)}</b><small>${esc(em.series==='EQ'?'New':em.series)} · ${em.n}D</small><small class="num ${finite(em.chg)&&em.chg>=0?'up':'down'}">${finite(em.chg)?fmt(em.chg,2)+'%':'—'}</small></div>`).join('');
+ $('list').innerHTML=(mainHtml+extraHtml)||'<div class="empty">No matching stocks</div>';
+ $('more').hidden=limit>=filtered.length;
+}""")
 replace("function renderStock(){const x=metrics.find(z=>z.symbol===selected),r=rec();", """function renderStock(){const x=metrics.find(z=>z.symbol===selected),em=!x?window.__t1ExtraMeta?.(selected):null,r=rec();
-if(em&&!x){const nm=window.BC?.getMcSnapshot?.()?.m?.[selected]?.[0]||(Object.hasOwn(referenceMaster,selected)?referenceMaster[selected].name:'')||(em.series==='EQ'?'New NSE listing':em.series+' series listing');
+if(em&&!x){extraChartsMeta[selected]=em;const nm=window.BC?.getMcSnapshot?.()?.m?.[selected]?.[0]||(Object.hasOwn(referenceMaster,selected)?referenceMaster[selected].name:'')||(em.series==='EQ'?'New NSE listing':em.series+' series listing');
  $('symbol').textContent=selected;$('rightSymbol').textContent=selected;
  $('date').textContent=`${em.last} · ${em.n} session${em.n===1?'':'s'} · ${em.series==='EQ'?'NEW LISTING':em.series+' SERIES'}${em.adjusted?'':' · UNADJUSTED'}`;
  $('price').textContent='₹'+fmt(em.close,2);

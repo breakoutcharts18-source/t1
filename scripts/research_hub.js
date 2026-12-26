@@ -794,7 +794,12 @@
         <div class="bc-kpi"><small>Latest YoY (${BC.esc(lastQ?.[0] || '—')})</small><strong class="${BC.clsSign(salesYoy)}">${BC.fmtSigned(salesYoy, 1, '%')}</strong><span>PAT ${BC.fmtSigned(patYoy, 1, '%')} · OPM Δ ${BC.fmtSigned(opmChg, 1, ' pp')}</span></div>
         <div class="bc-kpi"><small>Annual EPS (${annualEps ? 'FY' + BC.esc(annualEps.year) : '—'})</small><strong>${annualEps ? '₹' + BC.fmt(annualEps.eps, 2) : '—'}</strong><span class="${annualEps ? BC.clsSign(annualEps.growthPct) : ''}">${annualEps && Number.isFinite(Number(annualEps.growthPct)) ? BC.fmtSigned(annualEps.growthPct, 1, '% YoY') : 'No annual pair'}</span></div>
         <div class="bc-kpi"><small>Ownership &amp; Pledge</small><strong>${latestH && Number.isFinite(latestH[2]) ? 'FII ' + BC.fmt(latestH[2], 1) + '%' : '—'}</strong><span>${ownDelta && hasNumeric(ownDelta.change) ? `FII Δ ${BC.fmtSigned(ownDelta.change, 2, ' pp')}` : (hasPledge ? `Pledge ${BC.fmt(pl[1], 1)}%` : 'XBRL history')}</span></div>
-        <div class="bc-kpi"><small>Technical Strength</small><strong>${tech ? `RS ${tech.rs ?? '—'}` : '—'}</strong><span>${tech ? `₹${BC.fmt(tech.close, 2)} · ${BC.fmtSigned(tech.near, 1, '%')} 52W · ${BC.esc(sm?.bias || '—')}` : 'Not in loaded price tape'}</span></div>
+        <div class="bc-kpi"><small>Technical Strength</small>${(() => {
+          if (tech) return `<strong>RS ${tech.rs ?? '—'}</strong><span>₹${BC.fmt(tech.close, 2)} · ${BC.fmtSigned(tech.near, 1, '%')} 52W · ${BC.esc(sm?.bias || '—')}</span>`;
+          const em = BC.getExtraChartMeta?.(sym);
+          if (em) return `<strong>₹${BC.fmt(em.close, 2)}</strong><span>New listing · ${em.n}D (${BC.esc(em.series)}) · Chart ready</span>`;
+          return `<strong>—</strong><span>Not in loaded price tape</span>`;
+        })()}</div>
       </div>
 
       <div class="bc-tabs" style="margin-bottom:14px" role="tablist">

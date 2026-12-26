@@ -928,7 +928,10 @@
         if (d && d.schema === 1 && d.symbols && typeof d.symbols === 'object') {
           _extraIndex = d;
           _extraIndexLoaded = true;
-          if (typeof window !== 'undefined') window.__t1SetExtraIndex?.(d);
+          if (typeof window !== 'undefined') {
+            window.__t1SetExtraIndex?.(d);
+            window.dispatchEvent(new Event('bc-extra-ready'));
+          }
           return d;
         }
         return null;
@@ -939,6 +942,9 @@
         _extraIndexPromise = null;
       });
     return _extraIndexPromise;
+  }
+  function getExtraIndex() {
+    return _extraIndex;
   }
   function getExtraChartMeta(rawSym) {
     const k = String(rawSym || '').trim().toUpperCase();
@@ -1036,7 +1042,7 @@
     computeSectorRotation, evaluateRule, evaluateAlert,
     readStore, writeStore, downloadFile, toCSV, toast,
     getMcapitalData, getMcSnapshot, getOwnershipDeltaMap,
-    ensureLiveOverlays, getLiveEvents, getLiveMeta, loadExtraCharts, getExtraChartMeta,
+    ensureLiveOverlays, getLiveEvents, getLiveMeta, loadExtraCharts, getExtraIndex, getExtraChartMeta,
     summarizeDeals, loadLiveDeals, getDealsState, getAllDealSummaries, getDealSummary, formatDealBadge,
     getWatchlist, addToWatchlist, snapshot, ctx, openStock, sparkSVG,
     register(id, mod) { modules[id] = mod; },

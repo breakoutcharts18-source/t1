@@ -589,6 +589,29 @@
         });
         if (++sc >= stockLimit) break;
       }
+      if (query && sc < stockLimit) {
+        const exSyms = BC.getExtraIndex?.()?.symbols;
+        if (exSyms && typeof exSyms === 'object') {
+          const exHits = [];
+          for (const [sym, m] of Object.entries(exSyms)) {
+            if (addedSyms.has(sym) || !m) continue;
+            const nm = mc?.m?.[sym]?.[0] || '';
+            if (!(sym + ' ' + nm).toLowerCase().includes(query)) continue;
+            exHits.push([sym, m, nm]);
+          }
+          exHits.sort((a, b) => (a[1].series === 'EQ' ? 0 : 1) - (b[1].series === 'EQ' ? 0 : 1) || String(b[1].first || '').localeCompare(String(a[1].first || '')) || a[0].localeCompare(b[0]));
+          for (const [sym, m, nm] of exHits) {
+            addedSyms.add(sym);
+            matches.push({
+              group: m.series === 'EQ' ? 'New Listing' : `${m.series} Chart`,
+              label: sym + (nm ? ' — ' + nm.slice(0, 30) : ''),
+              meta: `₹${BC.fmt(m.close, 1)} · ${m.n}D · Chart`,
+              run: () => BC.openStock(sym, { targetRoute: 'scan', forceChart: true }),
+            });
+            if (++sc >= stockLimit) break;
+          }
+        }
+      }
       if (query && sc < stockLimit && mc?.m) {
         for (const [sym, row] of Object.entries(mc.m)) {
           if (addedSyms.has(sym)) continue;
@@ -675,6 +698,9 @@
       cmd.querySelector('#bcCmdInput').focus();
       if (typeof window.__t1GetSearchIndex === 'function' && !window.__t1SearchIndexCache) {
         window.__t1GetSearchIndex().then(() => { if (cmd.open) renderCmd(); }).catch(() => {});
+      }
+      if (!BC.getExtraIndex?.() && typeof BC.loadExtraCharts === 'function') {
+        BC.loadExtraCharts().then(() => { if (cmd.open) renderCmd(); }).catch(() => {});
       }
     }
 
@@ -813,6 +839,7 @@
     window.addEventListener('bc-taxonomy-ready', rerenderActive);
     window.addEventListener('bc-groups-ready', rerenderActive);
     window.addEventListener('bc-regime-ready', rerenderActive);
+    window.addEventListener('bc-extra-ready', rerenderActive);
     window.BCGroups?.ensureTaxonomy?.();
     window.BCRegime?.ensureLoaded?.();
 
