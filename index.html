@@ -280,7 +280,7 @@ function setResearchTab(next){tab=next;for(const b of tabButtons)b.setAttribute(
 for(const b of tabButtons)b.onclick=()=>setResearchTab(b.dataset.research);
 function addWidget(parent,kind,symbol,slug,height){const outer=e('div',undefined,'tradingview-widget-container'),inner=e('div',undefined,'tradingview-widget-container__widget');outer.style.height=height+'px';outer.style.width='100%';inner.style.height=(height-27)+'px';const credit=e('div',undefined,'tradingview-widget-copyright'),link=e('a',symbol+' '+(kind==='financials'?'financials':'profile')+' by TradingView');link.href='https://www.tradingview.com/symbols/'+slug+'/'+(kind==='financials'?'financials-overview/':'');link.target='_blank';link.rel='noopener nofollow noreferrer';credit.append(link);outer.append(inner,credit);parent.append(outer);const script=e('script');script.src='https://s3.tradingview.com/external-embedding/embed-widget-'+kind+'.js';script.async=true;script.textContent=JSON.stringify({symbol:'NSE:'+symbol,colorTheme:'light',locale:'en',isTransparent:false,width:'100%',height:height-27,...(kind==='financials'?{displayMode:'regular'}:{})});script.onerror=()=>{if(outer.isConnected)inner.replaceChildren(e('p','Financial data unavailable. Use the source link below.'))};outer.append(script)}
 // Annual-report research: same-origin snapshot, with a licensed upstream fallback.
-const annualRoot='https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/';
+const annualRoot='https://raw.githubusercontent.com/PhdSatyam/Phddata/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/';
 const annualLicense='https://creativecommons.org/licenses/by/4.0/';
 const annualCache=new Map();
 function annualNormalize(d,sym){
@@ -301,11 +301,11 @@ function annualLoad(sym){if(annualCache.has(sym))return annualCache.get(sym);con
  const urls=[annualRoot+encodeURIComponent(sym)+'.json'];
  // Parallel requests avoid waiting twice; select freshest data, with same-origin preferred on a tie.
  const records=(await Promise.all(urls.map(read))).filter(Boolean);records.sort((a,b)=>b.latest-a.latest||Number(b.basis==='consolidated')-Number(a.basis==='consolidated'));return records[0]||null;
-})();annualCache.set(sym,p);if(annualCache.size>60)annualCache.delete(annualCache.keys().next().value);p.then(r=>{if(!r&&annualCache.get(sym)===p)annualCache.delete(sym)});return p;}
+})();annualCache.set(sym,p);if(annualCache.size>60)annualCache.delete(annualCache.keys().next().value);return p;}
 function annualGrowth(a,b){return Number.isFinite(a)&&Number.isFinite(b)&&b>0?(a/b-1)*100:null;}
 function annualPercent(n){return Number.isFinite(n)?(n>0?'+':'')+fmt(n,1)+'%':'—';}
 function annualFigure(n){return Number.isFinite(n)?fmt(n,Math.abs(n)>=100?0:2):'—';}
-function annualCredit(parent,sym){const p=e('p',undefined,'annualCredit');const a=e('a','Annual report dataset');a.href='https://github.com/PhdSatyam/Phddata/blob/main/data/f/'+encodeURIComponent(sym)+'.json';a.target='_blank';a.rel='noopener noreferrer';const l=e('a','CC BY 4.0');l.href=annualLicense;l.target='_blank';l.rel='noopener noreferrer';p.append(a,document.createTextNode(' · '),l,document.createTextNode(' · Automatically extracted; verify original filings.'));parent.append(p)}
+function annualCredit(parent,sym){const p=e('p',undefined,'annualCredit');const a=e('a','Annual report dataset');a.href='https://github.com/PhdSatyam/Phddata/blob/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/'+encodeURIComponent(sym)+'.json';a.target='_blank';a.rel='noopener noreferrer';const l=e('a','CC BY 4.0');l.href=annualLicense;l.target='_blank';l.rel='noopener noreferrer';p.append(a,document.createTextNode(' · '),l,document.createTextNode(' · Automatically extracted; verify original filings.'));parent.append(p)}
 function annualSummary(parent,record,profile=false){
  const all=record.rows,latest=all.find(r=>!r.flagged&&[r.revenue,r.profit,r.eps,r.cfo].some(Number.isFinite));if(!latest)return false;
  const prev=all.find(r=>r.year===latest.year-1&&!r.flagged),rev=annualGrowth(latest.revenue,prev?.revenue),pat=annualGrowth(latest.profit,prev?.profit),eps=annualGrowth(latest.eps,prev?.eps);
@@ -397,8 +397,8 @@ function normalizeStories(d){const out=new Map();if(d?.schema!=='business-story-
 }
 function ingestStories(d){for(const [sym,r] of normalizeStories(d)){const old=storyRecords.get(sym);if(!old||r.date>old.date)storyRecords.set(sym,r);}}
 ingestStories(storySeed);
-const activityRoot='https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/c/';
-const activityRootLink='https://github.com/PhdSatyam/Phddata/blob/main/data/c/';
+const activityRoot='https://raw.githubusercontent.com/PhdSatyam/Phddata/51a6909436220536e7aedf91bcf1d3624b80776c/data/c/';
+const activityRootLink='https://github.com/PhdSatyam/Phddata/blob/51a6909436220536e7aedf91bcf1d3624b80776c/data/c/';
 const activityCache=new Map();
 function activityNormalize(d,sym){
  if(d?.symbol!==sym||!d.years||typeof d.years!=='object')return null;
@@ -477,6 +477,7 @@ function refreshProvider(){
  const annualMount=e('div');native.append(annualMount);annualMount.append(e('p','Loading annual financials…','nativeAvailability'));
  const details=e('details',undefined,'annualMore');const summary=e('summary','More financials');details.append(summary);widget.append(details);
  let loaded=false;const loadFallback=()=>{if(details.open&&!loaded&&host.contains(details)&&mode==='actual'&&selected===sym&&lastKey===k){loaded=true;annualWidget(details,'financials',sym,slug)}};details.addEventListener('toggle',loadFallback);
+ const hubEl=document.getElementById('hubView');if(hubEl&&!hubEl.hidden){const ob=new MutationObserver(()=>{if(hubEl.hidden){ob.disconnect();if(mode==='actual'&&selected===sym&&lastKey===k&&host.contains(native))annualLoad(sym).then(rec=>{if(mode!=='actual'||selected!==sym||lastKey!==k||!host.contains(native))return;annualMount.replaceChildren();const sh=rec&&annualSummary(annualMount,rec,false);if(!sh&&!qShown){native.hidden=!mcFull.m[sym]&&!mcFull.h[sym]&&!mcFull.p[sym]&&!mcFull.s[sym];summary.textContent='Financial overview';details.open=true;loadFallback();}else if(!qShown){native.prepend(e('p','Quarterly data not available for this symbol.','nativeAvailability'));}});}});ob.observe(hubEl,{attributes:true,attributeFilter:['hidden']});return;}
  const record=await annualLoad(sym);if(mode!=='actual'||selected!==sym||lastKey!==k||!host.contains(native))return;
  annualMount.replaceChildren();const shown=record&&annualSummary(annualMount,record,false);
  if(!shown&&!qShown){native.hidden=!mcFull.m[sym]&&!mcFull.h[sym]&&!mcFull.p[sym]&&!mcFull.s[sym];summary.textContent='Financial overview';details.open=true;loadFallback();}
