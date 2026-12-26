@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const sw = fs.readFileSync(path.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'bc-shell-v29'"), 'service worker cache version must be bumped');
+assert.ok(sw.includes("const CACHE = 'bc-shell-v30'"), 'service worker cache version must be bumped');
 assert.ok(!sw.includes("'./'"), 'root and index aliases must not be precached twice');
 assert.ok(sw.includes("const isAppCode = /\\.(?:js|mjs|css)$/"), 'JS, MJS and CSS paths must be recognized');
 assert.ok(sw.includes('if (isHtmlOrNav)'), 'HTML navigation must use the fast cached-shell path');

@@ -71,7 +71,18 @@
   const strip=document.createElement('div');strip.id='xStats';section.before(strip);
   function stock(){
     const x=metrics.find(row=>row.symbol===selected);
-    if(!x){strip.replaceChildren();return}
+    if(!x){
+      if($('xStudyRead'))$('xStudyRead').remove();
+      strip.classList.remove('riskFlag','historical');
+      const em=window.__t1ExtraMeta?.(selected);
+      if(em){
+        const stats=[['Structure','New listing'],['RS · 21D Δ','— (needs 274D)'],['Sessions',String(em.n)],['Series',esc(em.series||'EQ')],['First bar',esc(em.first||'—')],['Basis',em.adjusted?'Split/bonus adj.':'Raw OHLCV']];
+        strip.innerHTML=stats.map(([k,value])=>`<div><small>${k}</small><b>${value}</b></div>`).join('');
+      }else{
+        strip.replaceChildren();
+      }
+      return;
+    }
     const v=x.study||{},r=x.rsDelta,red=x.stale;
     const p=n=>finite(n)?fmt(n,1)+'%':'—';
     const status=red?'Historical':x.failed?stage(x):x.lead?'RS leads':x.retest?'Retest':x.coil?'Dry & tight':x.rush?'Strong close':stage(x);
@@ -207,6 +218,7 @@
     };
   }
   window.studio.backtest=backtest;
+  window.studio.stock=stock;
   try{const data=JSON.parse(localStorage.getItem('breakouts-index-500')||'null');Lab.setBenchmark(data)}catch{}
   window.swingUI.readFills().then(v=>window.proChart.setTrades(v)).catch(()=>{});
   view('scan');renderList();market();stock();draw();

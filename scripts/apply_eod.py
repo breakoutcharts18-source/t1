@@ -87,7 +87,7 @@ if(em&&!x){const nm=window.BC?.getMcSnapshot?.()?.m?.[selected]?.[0]||(Object.ha
  $('checks').innerHTML=`<div class="check"><span class="dot"></span>Chart history active (${em.first} → ${em.last}, ${em.n} session${em.n===1?'':'s'}). Moving averages, RS percentile &amp; setup scans require ≥274 sessions.</div>`;
  $('scoreExplain').textContent=`Not scored yet (${em.n} / 274 sessions). Showing official NSE EOD OHLCV chart.`;
  $('metrics').innerHTML=[['Close','₹'+fmt(em.close,2)],['Day change',finite(em.chg)?fmt(em.chg,2)+'%':'—'],['Sessions',String(em.n)],['Series',em.series],['First bar',em.first],['Latest bar',em.last]].map(([k,v])=>`<div class="metric"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
- renderEarnings(); draw(); remoteChart(selected); window.swingUI?.stock?.(); return;}""")
+ renderEarnings(); draw(); remoteChart(selected); window.swingUI?.stock?.(); window.studio?.stock?.(); return;}""")
 replace("renderEarnings();risk();draw()}","renderEarnings();risk();draw();remoteChart(selected)}")
 if "const ticker = current.actual ? yahooSymbol(current.symbol) : '';" in s:
     # Production EOD build uses GitHub-published data only; disable failing live Yahoo worker requests.
