@@ -151,10 +151,12 @@ assert.equal(BC.toCSV(['A', 'B'], [['x,y', 'he "said"']]), 'A,B\n"x,y","he ""sai
 // 9. Manifest & icons exist and manifest parses
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 assert(!sw.includes("'./v2.html'"), 'Retired second terminal must not be cached');
-assert(sw.includes('bc-shell-v35'), 'Single-terminal shell cache must be versioned');
+assert(sw.includes('bc-shell-v36'), 'Single-terminal shell cache must be versioned');
 const groupsSuiteSrc = fs.readFileSync(path.join(root, 'scripts/groups_suite.js'), 'utf8');
 assert(groupsSuiteSrc.includes('p.benchmarkContext') && groupsSuiteSrc.includes('Benchmark Trend'), 'Market Health view must display joined benchmarkContext');
 assert(briefSrc.includes("a.type === 'matched_block'") && briefSrc.includes('value="matched_block">Matched Block Transfer'), 'Alerts must support matched_block rule and dropdown option');
+const upgradeCssSrc = fs.readFileSync(path.join(root, 'scripts/upgrade.css'), 'utf8');
+assert(upgradeCssSrc.includes('.smr-shell .bc-table tbody td:first-child:not([colspan]){position:sticky;left:0;'), 'Radar STOCK column must be sticky');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8'));
 assert(manifest.name && manifest.icons.length >= 2);
 for (const ic of manifest.icons) {
