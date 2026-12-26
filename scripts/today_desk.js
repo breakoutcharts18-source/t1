@@ -330,7 +330,7 @@
       : ui.shortlistTab === 'avoid' ? `Failed 5D breakouts (${failed.length}) and setups held out for trailing the ${reg.label || ''} regime baseline (${belowBase.length}).`
       : ui.shortlistTab === 'fund' ? (fund.note || `NSE XBRL ${fund.fundamentals_as_of || '—'} · ${fund.eligible_count || 0} qualified`)
       : ui.shortlistTab === 'conf' ? (conf.message || 'Symbols independently supported by both Technical and Fundamental Alpha gates.')
-      : ui.shortlistTab === 'bulk' ? `Top net directional bulk/block buys over 30D (≥ ₹5 cr, thru ${dealsState.windowEnd || 'latest'}). Same-day round-trip flips by the same client are netted; disclosed clients are not automatically FII/DII.`
+      : ui.shortlistTab === 'bulk' ? `Top net directional bulk/block buys over 30D (≥ ₹5 cr, thru ${dealsState.windowEnd || 'latest'}). Same-day round-trip flips & overlapping bulk/block mirrors are netted; disclosed clients are not automatically FII/DII.`
       : (tech.message || '');
 
     const histRows = Object.entries(hist.horizons || {}).map(([hk, v]) => `<tr>

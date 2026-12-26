@@ -470,8 +470,9 @@
 
   /**
    * Aggregate NSE/BSE bulk & block deals anchored to the dataset's latest date.
-   * Same-day round-trip flips by the same client (buy & sell same symbol & date)
-   * are netted BEFORE classifying directional accumulation.
+   * Deduplicates cross-tape BULK+BLOCK mirror reporting (same symbol, client,
+   * date, side, exchange within 2% price) and nets same-day round-trip flips
+   * by the same client BEFORE classifying directional accumulation.
    */
   function summarizeDeals(rows, opts = {}) {
     const out = new Map();
@@ -488,31 +489,64 @@
     const endMs = Date.parse(windowEnd + 'T00:00:00Z');
     const cutoff = Number.isFinite(endMs) ? new Date(endMs - days * 86400000).toISOString().slice(0, 10) : '';
 
-    const clientDay = new Map();
+    const tapeLegs = new Map();
     const rawCounts = new Map();
     for (const r of rows) {
       if (!r || !r.symbol || !r.date) continue;
       const dt = String(r.date).slice(0, 10);
       if (cutoff && dt < cutoff) continue;
       const sym = String(r.symbol).trim().toUpperCase();
-      const inv = String(r.investor || 'Disclosed client').trim().toUpperCase();
+      const invRaw = String(r.investor || 'Disclosed client').trim();
+      const inv = invRaw.toUpperCase();
       const side = String(r.side || '').toLowerCase();
       const val = Number(r.valueCr);
       if (!Number.isFinite(val) || val <= 0 || (side !== 'buy' && side !== 'sell')) continue;
-      const k = `${sym}|${inv}|${dt}`;
-      let leg = clientDay.get(k);
-      if (!leg) {
-        leg = { sym, inv: String(r.investor || 'Disclosed client').trim(), dt, buyCr: 0, sellCr: 0, hasBlockBuy: false, hasBulkBuy: false };
-        clientDay.set(k, leg);
+      const exch = String(r.exchange || 'NSE').trim().toUpperCase();
+      const isBlock = String(r.dealType || '').toUpperCase() === 'BLOCK';
+      const px = Number(r.price);
+      const tk = `${sym}|${inv}|${dt}|${side}|${exch}`;
+      let t = tapeLegs.get(tk);
+      if (!t) {
+        t = { sym, invRaw, inv, dt, side, bulkCr: 0, blockCr: 0, bulkPxW: 0, bulkValW: 0, blockPxW: 0, blockValW: 0 };
+        tapeLegs.set(tk, t);
       }
-      if (side === 'buy') {
-        leg.buyCr += val;
-        if (String(r.dealType || '').toUpperCase() === 'BLOCK') leg.hasBlockBuy = true;
-        else leg.hasBulkBuy = true;
+      if (isBlock) {
+        t.blockCr += val;
+        if (Number.isFinite(px) && px > 0) { t.blockPxW += px * val; t.blockValW += val; }
       } else {
-        leg.sellCr += val;
+        t.bulkCr += val;
+        if (Number.isFinite(px) && px > 0) { t.bulkPxW += px * val; t.bulkValW += val; }
       }
       rawCounts.set(sym, (rawCounts.get(sym) || 0) + 1);
+    }
+
+    const clientDay = new Map();
+    for (const t of tapeLegs.values()) {
+      let eff = t.bulkCr + t.blockCr;
+      let effBlock = t.blockCr;
+      let overlap = 0;
+      if (t.bulkCr > 0 && t.blockCr > 0 && t.bulkValW > 0 && t.blockValW > 0) {
+        const pb = t.bulkPxW / t.bulkValW;
+        const pl = t.blockPxW / t.blockValW;
+        if (Math.abs(pb - pl) / Math.min(pb, pl) <= 0.02) {
+          eff = Math.max(t.bulkCr, t.blockCr);
+          effBlock = t.blockCr;
+          overlap = 1;
+        }
+      }
+      const k = `${t.sym}|${t.inv}|${t.dt}`;
+      let leg = clientDay.get(k);
+      if (!leg) {
+        leg = { sym: t.sym, inv: t.invRaw, dt: t.dt, buyCr: 0, sellCr: 0, blkBuyCr: 0, overlapCount: 0 };
+        clientDay.set(k, leg);
+      }
+      leg.overlapCount += overlap;
+      if (t.side === 'buy') {
+        leg.buyCr += eff;
+        leg.blkBuyCr += effBlock;
+      } else {
+        leg.sellCr += eff;
+      }
     }
 
     const buyerTotals = new Map();
@@ -531,6 +565,7 @@
           blockBuyCr: 0,
           bulkBuyCr: 0,
           flipCount: 0,
+          overlapCount: 0,
           dealCount: rawCounts.get(leg.sym) || 0,
           latestBuyDate: '',
           latestDate: '',
@@ -542,15 +577,16 @@
       }
       s.buyCr += leg.buyCr;
       s.sellCr += leg.sellCr;
+      s.overlapCount += leg.overlapCount;
       if (leg.dt > s.latestDate) s.latestDate = leg.dt;
       if (leg.buyCr > 0 && leg.sellCr > 0) s.flipCount += 1;
       const dayNet = leg.buyCr - leg.sellCr;
       if (dayNet > 0.01) {
         s.dirBuyCr += dayNet;
         s.dirBuyCount += 1;
-        if (leg.hasBlockBuy && !leg.hasBulkBuy) s.blockBuyCr += dayNet;
-        else if (leg.hasBlockBuy && leg.hasBulkBuy) s.blockBuyCr += dayNet * 0.5;
-        else s.bulkBuyCr += dayNet;
+        const blkPart = Math.min(leg.blkBuyCr, dayNet);
+        s.blockBuyCr += blkPart;
+        s.bulkBuyCr += Math.max(0, dayNet - blkPart);
         if (leg.dt > s.latestBuyDate) s.latestBuyDate = leg.dt;
         let bMap = buyerTotals.get(leg.sym);
         if (!bMap) { bMap = new Map(); buyerTotals.set(leg.sym, bMap); }
