@@ -139,12 +139,12 @@
 
   function resolveSector(symbol, metricMap) {
     const m = metricMap.get(symbol);
-    if (m?.industry) return String(m.industry);
     if (window.BCGroups?.resolveTaxonomy) {
       const t = window.BCGroups.resolveTaxonomy(symbol, m || null, null);
       if (t?.sector && t.sector !== 'Unknown sector') return String(t.sector);
     }
     if (companySectorMap?.has(symbol)) return companySectorMap.get(symbol);
+    if (m?.industry) return String(m.industry);
     return '';
   }
 
@@ -502,9 +502,11 @@
 
   function matchesSectorFilter(rowSector, filterVal) {
     if (!filterVal) return true;
+    if (!rowSector) return false;
+    if (rowSector.toLowerCase() === filterVal.toLowerCase()) return true;
     const mapped = NSDL_TO_T1_SECTORS[filterVal];
     if (mapped) return mapped.includes(rowSector);
-    return rowSector === filterVal;
+    return false;
   }
 
   function streakCount(rows, field) {
