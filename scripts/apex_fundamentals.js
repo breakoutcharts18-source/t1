@@ -7,7 +7,7 @@
 (() => {
   'use strict';
 
-  const ANNUAL_ROOT = 'https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/';
+  const ANNUAL_ROOT = 'https://raw.githubusercontent.com/PhdSatyam/Phddata/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/';
   const annualCache = new Map();
   const simState = new Map(); // symbol -> { growth, pe, spread, years }
   const SUMMARY_CACHE_MAX = 25;

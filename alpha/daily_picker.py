@@ -1078,6 +1078,8 @@ def _update_selection_history(history_path: Path | None, market: dict, regime_la
             loaded = json.loads(history_path.read_text(encoding='utf-8'))
             if isinstance(loaded, dict) and isinstance(loaded.get('records'), list):
                 existing = loaded
+                existing['schema'] = 2
+                existing['model_version'] = MODEL_VERSION
         except (OSError, json.JSONDecodeError):
             pass
 

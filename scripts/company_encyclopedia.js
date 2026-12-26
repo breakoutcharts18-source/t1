@@ -320,7 +320,7 @@
   async function annual(sym) {
     if (!sym || isDemoSymbol(sym)) return null;
     if (cache.has(sym)) return cache.get(sym);
-    const urls = [`https://raw.githubusercontent.com/PhdSatyam/Phddata/main/data/f/${encodeURIComponent(sym)}.json`];
+    const urls = [`https://raw.githubusercontent.com/PhdSatyam/Phddata/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/${encodeURIComponent(sym)}.json`];
     const attempts = await Promise.all(urls.map(async url => {
       try {
         const response = await fetch(url, {cache:'no-cache', credentials:'omit', signal:AbortSignal.timeout(10000)});
@@ -444,7 +444,7 @@
         .slice().sort((a,b) => b.year-a.year).slice(0,10);
       const num = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
       const cashTable = cashRows.length
-        ? '<div class="encTableWrap"><table><thead><tr><th>FY</th><th>Cash flow from operations</th></tr></thead><tbody>' + cashRows.map(r => '<tr><td>'+r.year+'</td><td>'+num(r.cfo)+'</td></tr>').join('') + '</tbody></table></div><p class="encMeta">₹ crore · Annual third-party historical reference · '+safe(record.basis)+' · Source: '+link(record.source.startsWith('./')?'https://github.com/breakoutcharts18-source/t1/tree/main/data/annual':'https://github.com/PhdSatyam/Phddata/blob/main/data/f/'+encodeURIComponent(sym)+'.json','annual dataset')+'</p>'
+        ? '<div class="encTableWrap"><table><thead><tr><th>FY</th><th>Cash flow from operations</th></tr></thead><tbody>' + cashRows.map(r => '<tr><td>'+r.year+'</td><td>'+num(r.cfo)+'</td></tr>').join('') + '</tbody></table></div><p class="encMeta">₹ crore · Annual third-party historical reference · '+safe(record.basis)+' · Source: '+link(record.source.startsWith('./')?'https://github.com/breakoutcharts18-source/t1/tree/main/data/annual':'https://github.com/PhdSatyam/Phddata/blob/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/'+encodeURIComponent(sym)+'.json','annual dataset')+'</p>'
         : '<p class="encStatus unavailable">No validated annual CFO series is available in the connected historical dataset.</p>';
       const filingLink = dossier?.statement?.xbrl_url ? link(dossier.statement.xbrl_url,'Inspect original NSE XBRL filing') : link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results filings');
       extra = '<p>'+safe(description)+'</p>'+cashTable+'<p class="encMeta">Free cash flow is not calculated because a complete, consistently classified capex series is not available here. CFO is shown separately; no missing capex or cash-flow item is treated as zero.</p><p>'+filingLink+'</p>';
@@ -453,7 +453,7 @@
       status = 'Partial data available';
       const rows = record.rows.filter(r=>!r.flagged && [r.revenue,r.profit,r.eps,r.cfo].some(Number.isFinite)).slice().sort((a,b)=>b.year-a.year).slice(0,10);
       const num = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
-      extra = `<p>${safe(description)}</p><p class="encMeta">${safe(record.basis)} · Annual dataset · latest FY ${safe(rows[0]?.year ?? '—')} · ${rows.length} displayed years</p><div class="encTableWrap"><table><thead><tr><th>FY</th><th>Revenue</th><th>Profit</th><th>EPS</th><th>CFO</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.year}</td><td>${num(r.revenue)}</td><td>${num(r.profit)}</td><td>${num(r.eps)}</td><td>${num(r.cfo)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Flagged years excluded. Verify every figure against the original annual report.</p><p>${link(record.source.startsWith('./')?`https://github.com/breakoutcharts18-source/t1/tree/main/data/annual`:`https://github.com/PhdSatyam/Phddata/blob/main/data/f/${encodeURIComponent(sym)}.json`,'Open annual data source')} · ${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}</p>`;
+      extra = `<p>${safe(description)}</p><p class="encMeta">${safe(record.basis)} · Annual dataset · latest FY ${safe(rows[0]?.year ?? '—')} · ${rows.length} displayed years</p><div class="encTableWrap"><table><thead><tr><th>FY</th><th>Revenue</th><th>Profit</th><th>EPS</th><th>CFO</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.year}</td><td>${num(r.revenue)}</td><td>${num(r.profit)}</td><td>${num(r.eps)}</td><td>${num(r.cfo)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Flagged years excluded. Verify every figure against the original annual report.</p><p>${link(record.source.startsWith('./')?`https://github.com/breakoutcharts18-source/t1/tree/main/data/annual`:`https://github.com/PhdSatyam/Phddata/blob/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/${encodeURIComponent(sym)}.json`,'Open annual data source')} · ${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}</p>`;
     } else if (letter === 'X') {
       status = 'Exchange links available';
       extra = `<p>${safe(description)}</p><div class="encLinks">${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}${link('https://www.bseindia.com/stock-share-price/'+encodeURIComponent(sym)+'/','BSE filings portal')}</div><p class="encMeta">Open the exchange source and confirm the exact company/security before relying on a document.</p>`;
@@ -615,5 +615,5 @@
   observer.observe($('rightSymbol'), {childList:true,subtree:true,characterData:true});
   const originalRenderStock = window.renderStock;
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !pane.hidden) render(); });
-  render();
+  if (!pane.hidden) render();
 })();
