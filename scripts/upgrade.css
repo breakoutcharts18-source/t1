@@ -2514,17 +2514,19 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
 
 /* Minimal Radar workstation: quiet metrics, low-noise presets and compact evidence. */
 .smr-summary-strip{
-  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));
   background:transparent;border:0;border-radius:0;overflow:visible;gap:8px;margin:8px 0 12px;
 }
-.smr-stat{position:relative;background:var(--bc-surface);border:1px solid var(--bc-line);border-radius:11px;padding:10px 13px;gap:3px;min-width:0;overflow:hidden}
+.smr-stat{position:relative;background:var(--bc-surface);border:1px solid var(--bc-line);border-radius:11px;padding:9px 11px;gap:3px;min-width:0;overflow:hidden}
 .smr-stat::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--bc-kpi-bar,var(--bc-line-strong))}
 .smr-stat:nth-child(4n+1){--bc-kpi-bar:var(--bc-warn)}
 .smr-stat:nth-child(4n+2){--bc-kpi-bar:var(--bc-bar-amber,var(--bc-warn))}
 .smr-stat:nth-child(4n+3){--bc-kpi-bar:var(--bc-neg)}
 .smr-stat:nth-child(4n+4){--bc-kpi-bar:var(--bc-pos)}
-.smr-stat small{font-size:9.5px;letter-spacing:.075em;text-transform:uppercase;color:var(--bc-muted)}
-.smr-stat strong{font-size:18px;letter-spacing:-.025em}
+.smr-stat small{font-size:9.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--bc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.smr-stat strong{font-size:18px;letter-spacing:-.025em;white-space:nowrap}
+#smrQualityGate.is-on{background:rgba(34,197,94,.14);border-color:rgba(34,197,94,.45);color:#4ade80;font-weight:600}
+html:not([data-theme="dark"]) #smrQualityGate.is-on{background:rgba(22,163,74,.12);border-color:rgba(22,163,74,.45);color:#15803d}
 .smr-preset-bar{gap:9px;padding:7px 0;border-bottom:1px solid var(--bc-line);margin-bottom:10px}
 .smr-preset-bar .bc-input{border-radius:8px;background:var(--bc-well,var(--bc-surface));height:32px}
 .smr-presets{gap:2px}
@@ -2542,6 +2544,9 @@ html[data-theme="dark"] .desk .sw-band #marketCondition { background: color-mix(
 .smr-shell .bc-table tbody td{padding-top:6px;padding-bottom:6px}
 .smr-score-bar{gap:3px 7px;font-size:10.8px}
 .smr-meter{height:3px}
+@media(max-width:1120px){
+  .smr-summary-strip{grid-template-columns:repeat(4,minmax(0,1fr));}
+}
 @media(max-width:760px){
   .smr-summary-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:5px 0 9px}
   .smr-stat{padding:8px 10px}

@@ -89,7 +89,8 @@
 
   function buildData(snap) {
     const ds = BC.getDealsState?.() || {};
-    const liveEv = BC.getLiveEvents?.() || [];
+    const liveEvRaw = BC.getLiveEvents?.();
+    const liveEv = Array.isArray(liveEvRaw) ? liveEvRaw : (Array.isArray(liveEvRaw?.events) ? liveEvRaw.events : []);
     const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${scanMap ? scanMap.size : 0}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}`;
     if (cache.key === key) return cache;
 
@@ -155,8 +156,8 @@
 
       // Ownership (quarterly FII/DII Δ in pp)
       const own = ownDeltaMap.get(sym) || null;
-      const fiiD = own && BC.finite(own.fiiDelta) ? own.fiiDelta : (BC.finite(sc?.ownership?.fiiDelta) ? sc.ownership.fiiDelta : NaN);
-      const diiD = own && BC.finite(own.diiDelta) ? own.diiDelta : (BC.finite(sc?.ownership?.diiDelta) ? sc.ownership.diiDelta : NaN);
+      const fiiD = own && BC.finite(own.change) ? own.change : (BC.finite(sc?.ownership?.fiiDelta) ? sc.ownership.fiiDelta : NaN);
+      const diiD = own && BC.finite(own.dii) ? own.dii : (BC.finite(sc?.ownership?.diiDelta) ? sc.ownership.diiDelta : NaN);
       const dualInstUp = BC.finite(fiiD) && BC.finite(diiD) && fiiD > 0 && diiD > 0;
       const anyInstUp = (BC.finite(fiiD) && fiiD > 0) || (BC.finite(diiD) && diiD > 0);
 
@@ -374,7 +375,7 @@
         <div class="bc-kpi" style="padding:8px 10px"><small>RS · Δ21D</small><strong style="font-size:15px">${sel.rs ?? '—'}</strong><span>Δ ${sel.rsDelta !== null ? BC.fmtSigned(sel.rsDelta, 0, '') : '—'} · Off 52W ${BC.fmtSigned(sel.near, 1, '%')}</span></div>
         <div class="bc-kpi" style="padding:8px 10px"><small>RVOL · UDVR</small><strong style="font-size:15px" class="${sel.volExp ? 'bc-pos' : ''}">${BC.finite(sel.rvol) ? BC.fmt(sel.rvol, 2) + '×' : '—'}</strong><span>UDVR ${BC.finite(sel.udvr) ? BC.fmt(sel.udvr, 2) + '×' : '—'}</span></div>
         <div class="bc-kpi" style="padding:8px 10px"><small>Liquidity · ADR</small><strong style="font-size:13.5px">${BC.finite(sel.turn) ? '₹' + BC.fmt(sel.turn, 1) + 'cr' : '—'}</strong><span>ADR ${BC.finite(sel.adr) ? BC.fmt(sel.adr, 1) + '%' : '—'}</span></div>
-        <div class="bc-kpi" style="padding:8px 10px"><small>Pivot Gap · Risk</small><strong style="font-size:13.5px" class="${sel.actionablePivot ? 'bc-pos' : sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.gap) ? BC.fmtSigned(sel.gap, 1, '%') : '—'}</strong><span>Est. risk ${BC.finite(sel.estRiskPct) ? BC.fmt(sel.estRiskPct, 1) + '%' : '—'}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px" title="Distance from close to swing low (capped at 8% max floor)"><small>Pivot Gap · Swing Risk</small><strong style="font-size:13.5px" class="${sel.actionablePivot ? 'bc-pos' : sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.gap) ? BC.fmtSigned(sel.gap, 1, '%') : '—'}</strong><span>Swing risk ${BC.finite(sel.estRiskPct) ? BC.fmt(sel.estRiskPct, 1) + '%' : '—'}</span></div>
       </div>
 
       <div>
@@ -498,6 +499,7 @@
             <p class="bc-sub">Transparent 12-factor composite ranking across ${ranked.length} active stocks. Missing values are excluded cleanly and flagged — zero invented numbers.</p>
           </div>
           <div class="bc-head-actions">
+            <button type="button" class="bc-btn sm ${state.qualityGate ? 'is-on' : ''}" id="smrQualityGate" title="Requires price ≥ ₹50, turnover ≥ ₹5 cr, ADR ≤ 6%, not extended, not failed, and no elevated/critical red flag">Quality Gate: ${state.qualityGate ? 'ON' : 'OFF'}</button>
             <button type="button" class="bc-btn sm" id="mfResetW">Reset Weights</button>
             <button type="button" class="bc-btn sm" id="smrOpenSectors">Markets →</button>
           </div>
@@ -536,6 +538,7 @@
         </section>
       </div>`;
       host.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { state.view = b.dataset.rview; render(host); });
+      host.querySelector('#smrQualityGate')?.addEventListener('click', () => { state.qualityGate = !state.qualityGate; render(host); });
       host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
       host.querySelector('#smrOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
       host.querySelector('#mfResetW')?.addEventListener('click', () => { BC.writeStore('bc-factor-weights-v1', {}); render(host); });
@@ -564,7 +567,7 @@
           <p class="bc-sub">Combine liquidity, Stage-2 structure, RS leadership, pivot tightness, Minervini/CANSLIM checks, EPS/Sales growth, FII/DII filings, and red-flag exclusion across ${d.rows.length.toLocaleString('en-IN')} stocks.</p>
         </div>
         <div class="bc-head-actions">
-          <button type="button" class="bc-btn sm ${state.qualityGate ? 'active' : ''}" id="smrQualityGate" title="Requires price ≥ ₹50, turnover ≥ ₹5 cr, ADR ≤ 6%, not extended, not failed, and no elevated/critical red flag">Quality Gate: ${state.qualityGate ? 'ON' : 'OFF'}</button>
+          <button type="button" class="bc-btn sm ${state.qualityGate ? 'is-on' : ''}" id="smrQualityGate" title="Requires price ≥ ₹50, turnover ≥ ₹5 cr, ADR ≤ 6%, not extended, not failed, and no elevated/critical red flag">Quality Gate: ${state.qualityGate ? 'ON' : 'OFF'}</button>
           <button type="button" class="bc-btn sm ${state.showMovers ? 'active' : ''}" id="smrToggleMovers">1D Movers</button>
           <button type="button" class="bc-btn sm ${state.drawerOpen ? 'active' : ''}" id="smrToggleDrawer">Filters &amp; Columns${activeFilterCount ? ` (${activeFilterCount})` : ''}</button>
           <button type="button" class="bc-btn sm" id="smrCsv">CSV</button>
@@ -596,14 +599,14 @@
       </div>` : ''}
 
       <div class="smr-preset-bar">
-        <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, name, sector, signal…">
+        <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, sector, signal…">
         <div class="smr-presets" role="group" aria-label="Screening presets">
           ${PRESETS.map(([k, lbl]) => `<button type="button" class="bc-btn sm ${state.filter === k ? 'active' : ''}" data-rfilt="${k}">${lbl}</button>`).join('')}
         </div>
       </div>
 
       ${state.filter === 'bulk' ? `<div class="bc-note"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${BC.getDealsState?.()?.windowEnd ? ` (thru ${BC.esc(BC.getDealsState().windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include illiquid/small names.</div>` : ''}
-      ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>A+ Ready gate:</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · tight/pullback/pivot zone (−5% to +3.5%) · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
+      ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>A+ Ready gate:</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
 
       ${state.drawerOpen ? `<section class="smr-drawer" aria-label="Custom screener filters and column controls">
         <div class="bc-form-grid">
