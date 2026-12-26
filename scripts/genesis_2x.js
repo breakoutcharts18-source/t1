@@ -633,7 +633,7 @@
         <div>
           <div class="bc-eyebrow">Project Genesis · All-NSE Asymmetric Discovery · 1-Year Horizon</div>
           <h1>2X Winner Discovery Engine</h1>
-          <p class="bc-sub">Evidence-driven 5-pillar screening across ${allRows.length.toLocaleString('en-IN')} NSE companies using ${lmFn ? `live NSE XBRL (${BC.esc(lmFn.results_qe || '—')}, filed ${BC.esc(lmFn.latest_filed || '—')})` : 'latest fundamentals'} + MCapital ${BC.esc(mc.date || '—')} ratios baseline. <strong>Not a guaranteed-return predictor</strong> — every rank exposes missing data, risk flags, and invalidation triggers.</p>
+          <p class="bc-sub">Evidence-driven 5-pillar screening across ${allRows.length.toLocaleString('en-IN')} NSE companies using ${lmFn ? `live NSE XBRL (${BC.esc(lmFn.results_qe || '—')}, filed ${BC.esc(lmFn.latest_filed || '—')})` : 'latest fundamentals'} + ${BC.esc(mc.date || '—')} ratios baseline. <strong>Not a guaranteed-return predictor</strong> — every rank exposes missing data, risk flags, and invalidation triggers.</p>
         </div>
         <div class="bc-tabs">
           <button type="button" class="${st.tab === 'discover' ? 'active' : ''}" data-gtab="discover">Discovery</button>

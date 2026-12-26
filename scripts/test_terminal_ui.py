@@ -229,7 +229,7 @@ smoke = r"""
      const hasFrame=()=>document.querySelector('#researchBody iframe,#researchBody .tradingview-widget-container');
      await until(()=>includes('providerV07','Annual statements unavailable'),'Missing financial fallback');
      check(includes('providerV07','Quarterly performance')&&includes('providerV07','Rossari Biotech')&&!hasFrame(),'ROSSARI financials hidden');
-     check($('providerV07').querySelector('.reportRow a').href.endsWith('/NSE-ROSSARI/financials-overview/'),'TradingView financial link');
+     check(!$('providerV07').querySelector('.reportRow a'),'External chart site link removed from research header');
      check($('providerV07').querySelector('.qCard').getBoundingClientRect().height>40,'Quarterly card collapsed');
      check($('researchBody').scrollWidth<=$('researchBody').clientWidth+2,'Financials horizontal overflow');
      available=true;

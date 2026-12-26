@@ -123,7 +123,7 @@ const callReview=(()=>{
           if(!fromPDF){
             if(typeof item.note_model==='string'&&item.note_model)caption.append(document.createTextNode(' · '+item.note_model));
             caption.append(document.createTextNode(' · '));
-            refLink(caption,'Source note','https://github.com/prasoonvj-del/concalls/blob/'+path);
+            caption.append(document.createTextNode('Published call summary'));
           }
           container.append(caption);
           if(!fromPDF){
@@ -186,8 +186,8 @@ const callReview=(()=>{
           const full=e('details',undefined,'callFullWrap');
           if(!primary)full.open=true;
           full.append(e('summary','Read full published summary'+(item.note_model?' · '+item.note_model:'')));
-          const meta=e('p','External published summary · prasoonvj-del/concalls · licence unverified · verify figures against the official transcript. ','reportSource');
-          refLink(meta,'Source note','https://github.com/prasoonvj-del/concalls/blob/'+path);
+          const meta=e('p','Published summary · verify figures against the official transcript.','reportSource');
+          // external repo link removed from UI; notice kept in NOTICE.md
           const pre=e('pre',noteData.text,'callFullNote');
           full.append(meta,pre);
           body.append(full);

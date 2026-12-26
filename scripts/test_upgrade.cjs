@@ -151,7 +151,7 @@ assert.equal(BC.toCSV(['A', 'B'], [['x,y', 'he "said"']]), 'A,B\n"x,y","he ""sai
 // 9. Manifest & icons exist and manifest parses
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 assert(!sw.includes("'./v2.html'"), 'Retired second terminal must not be cached');
-assert(sw.includes('bc-shell-v23'), 'Single-terminal shell cache must be versioned');
+assert(sw.includes('bc-shell-v24'), 'Single-terminal shell cache must be versioned');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8'));
 assert(manifest.name && manifest.icons.length >= 2);
 for (const ic of manifest.icons) {

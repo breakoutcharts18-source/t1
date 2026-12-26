@@ -338,7 +338,7 @@
         const supTxt = [
           mhScore != null ? `Market Health ${mhScore}/100 (${lastMh?.exposurePosture || '—'})` : '',
           fullB?.total ? `Loaded tape (${fullB.total}): ${BC.fmt(fullB.above20, 0)}% >20D, ${BC.fmt(fullB.above50, 0)}% >50D` : '',
-          benchParts ? `Yahoo 2Y daily: ${benchParts}` : '',
+          benchParts ? `Benchmark 2Y daily: ${benchParts}` : '',
         ].filter(Boolean).join(' · ');
         const summary = `${abv20 !== null ? `Liquid-500 above-20 DMA breadth sits at ${BC.fmt(abv20, 1)}%` : 'Above-20 DMA breadth unavailable'}${abv50 !== null ? ` with ${BC.fmt(abv50, 1)}% above 50 DMA` : ''}${dd30 !== null && near52 !== null ? `; ${BC.fmt(near52, 1)}% near 52W highs vs ${BC.fmt(dd30, 1)}% ≥30% off highs.` : '.'}`;
         return `<div id="tdLiveIndicesMount">${window.BCLive?.renderIndicesHtml?.() || ''}</div>

@@ -262,14 +262,12 @@
         ? '<div class="encMeta">Unchecked metrics: '+safe(c.note_metrics_unchecked.slice(0,5).join(', '))+'</div>' : '';
       const extActions = hasExt
         ? (ext.raw ? '<button type="button" class="encReadBtn" data-concall-raw="'+safe(ext.raw)+'">Read summary</button>' : '')+
-          (ext.url ? ' '+link(ext.url,'Provider summary ↗') : '')+
-          '<div class="encMeta">Externally published · '+safe(c.note_model||'Model not disclosed')+' · prasoonvj-del/concalls (licence unverified)</div>'+
+          '<div class="encMeta">Published summary · '+safe(c.note_model||'Model not disclosed')+'</div>'+
           unverified+unchecked
         : '';
       return '<tr><td>'+safe(c.date||'—')+'</td><td>'+safe(c.period||'Earnings call')+'</td><td>'+badge+'</td><td>'+link(pdf, report?'Open source transcript PDF':'Open exchange PDF')+extActions+(summary?'<div class="encMeta">'+summary+'</div>':'')+(targets?'<div class="encMeta">Comparable numeric targets: '+targets+'</div>':'')+(outlook?'<div class="encMeta">Management outlook: '+outlook+'</div>':'')+aiBlock+'</td></tr>';
     }).join('');
     const links = [
-      link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Screener company documents & concall area'),
       link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements'),
       link('https://www.bseindia.com/corporates/ann.html','BSE corporate announcements')
     ];
@@ -279,12 +277,12 @@
         const kind = e.tags.includes('investor_presentation') ? 'Investor presentation' : 'Concall notice';
         return '<tr><td>'+safe(e.date||'—')+'</td><td>'+safe(e.title||e.summary||'Exchange disclosure')+'</td><td>'+kind+'</td><td>'+url+'</td></tr>';
       }).join('')+'</tbody></table></div>' : '<p class="encStatus unavailable">No recent matching exchange notices in the event feed.</p>';
-    const transcripts = calls.length ? '<h4>Actual transcript archive · '+calls.length+' calls</h4><div class="encTableWrap"><table><thead><tr><th>Date</th><th>Period</th><th>Evidence</th><th>Source / extracted insights</th></tr></thead><tbody>'+transcriptRows+'</tbody></table></div>' : '<p class="encStatus unavailable">No transcript records were returned for this company by the public transcript index.</p>';
+    const transcripts = calls.length ? '<h4>Actual transcript archive · '+calls.length+' calls</h4><div class="encTableWrap"><table><thead><tr><th>Date</th><th>Period</th><th>Evidence</th><th>Source / extracted insights</th></tr></thead><tbody>'+transcriptRows+'</tbody></table></div>' : '<p class="encStatus unavailable">No transcript records were returned for this company.</p>';
     const checked = eventData?.meta?.checked_at_utc || callData?.meta?.checked || 'timestamp unavailable';
     const legacyAiCount = calls.filter(c=>c.report?.ai?.version===1&&c.report.ai.source_sha256===c.report.sha).length;
-    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event refresh '+safe(checked)+' · '+rows.length+' recent notices · '+calls.length+' historical call records · '+publishedCount+' published AI summaries'+(legacyAiCount?' · '+legacyAiCount+' AI briefs':'')+'</span></div>'+
+    return '<div class="encIntro"><strong>Management commentary · Concalls · Investor presentations</strong><span class="encMeta">Exchange-event refresh '+safe(checked)+' · '+rows.length+' recent notices · '+calls.length+' historical call records · '+publishedCount+' published summaries'+(legacyAiCount?' · '+legacyAiCount+' briefs':'')+'</span></div>'+
       '<div class="encLinks">'+links.join('')+'</div>'+transcripts+'<h4>Recent exchange notices & presentations</h4>'+eventList+
-      '<p class="encMeta">Transcript records link to the official BSE PDF. Published AI summaries are loaded on demand from prasoonvj-del/concalls at a pinned commit (licence unverified); verify figures against the original transcript. Exchange notices are not treated as transcripts.</p>';
+      '<p class="encMeta">Transcript records link to official exchange PDFs. Verify summary figures against the original transcript. Exchange notices are not treated as transcripts.</p>';
   }
   async function loadDossier(sym) {
     if (dossierCache.has(sym)) return dossierCache.get(sym);
@@ -444,7 +442,7 @@
         .slice().sort((a,b) => b.year-a.year).slice(0,10);
       const num = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
       const cashTable = cashRows.length
-        ? '<div class="encTableWrap"><table><thead><tr><th>FY</th><th>Cash flow from operations</th></tr></thead><tbody>' + cashRows.map(r => '<tr><td>'+r.year+'</td><td>'+num(r.cfo)+'</td></tr>').join('') + '</tbody></table></div><p class="encMeta">₹ crore · Annual third-party historical reference · '+safe(record.basis)+' · Source: '+link(record.source.startsWith('./')?'https://github.com/breakoutcharts18-source/t1/tree/main/data/annual':'https://github.com/PhdSatyam/Phddata/blob/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/'+encodeURIComponent(sym)+'.json','annual dataset')+'</p>'
+        ? '<div class="encTableWrap"><table><thead><tr><th>FY</th><th>Cash flow from operations</th></tr></thead><tbody>' + cashRows.map(r => '<tr><td>'+r.year+'</td><td>'+num(r.cfo)+'</td></tr>').join('') + '</tbody></table></div><p class="encMeta">₹ crore · Annual third-party historical reference · '+safe(record.basis)+' · Annual archive</p>'
         : '<p class="encStatus unavailable">No validated annual CFO series is available in the connected historical dataset.</p>';
       const filingLink = dossier?.statement?.xbrl_url ? link(dossier.statement.xbrl_url,'Inspect original NSE XBRL filing') : link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results filings');
       extra = '<p>'+safe(description)+'</p>'+cashTable+'<p class="encMeta">Free cash flow is not calculated because a complete, consistently classified capex series is not available here. CFO is shown separately; no missing capex or cash-flow item is treated as zero.</p><p>'+filingLink+'</p>';
@@ -453,13 +451,13 @@
       status = 'Partial data available';
       const rows = record.rows.filter(r=>!r.flagged && [r.revenue,r.profit,r.eps,r.cfo].some(Number.isFinite)).slice().sort((a,b)=>b.year-a.year).slice(0,10);
       const num = v => Number.isFinite(v) ? v.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
-      extra = `<p>${safe(description)}</p><p class="encMeta">${safe(record.basis)} · Annual dataset · latest FY ${safe(rows[0]?.year ?? '—')} · ${rows.length} displayed years</p><div class="encTableWrap"><table><thead><tr><th>FY</th><th>Revenue</th><th>Profit</th><th>EPS</th><th>CFO</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.year}</td><td>${num(r.revenue)}</td><td>${num(r.profit)}</td><td>${num(r.eps)}</td><td>${num(r.cfo)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Flagged years excluded. Verify every figure against the original annual report.</p><p>${link(record.source.startsWith('./')?`https://github.com/breakoutcharts18-source/t1/tree/main/data/annual`:`https://github.com/PhdSatyam/Phddata/blob/51a6909436220536e7aedf91bcf1d3624b80776c/data/f/${encodeURIComponent(sym)}.json`,'Open annual data source')} · ${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}</p>`;
+      extra = `<p>${safe(description)}</p><p class="encMeta">${safe(record.basis)} · Annual dataset · latest FY ${safe(rows[0]?.year ?? '—')} · ${rows.length} displayed years</p><div class="encTableWrap"><table><thead><tr><th>FY</th><th>Revenue</th><th>Profit</th><th>EPS</th><th>CFO</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.year}</td><td>${num(r.revenue)}</td><td>${num(r.profit)}</td><td>${num(r.eps)}</td><td>${num(r.cfo)}</td></tr>`).join('')}</tbody></table></div><p class="encMeta">₹ crore except EPS (₹/share). Flagged years excluded. Verify every figure against the original annual report.</p><p>${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}</p>`;
     } else if (letter === 'X') {
       status = 'Exchange links available';
       extra = `<p>${safe(description)}</p><div class="encLinks">${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}${link('https://www.bseindia.com/stock-share-price/'+encodeURIComponent(sym)+'/','BSE filings portal')}</div><p class="encMeta">Open the exchange source and confirm the exact company/security before relying on a document.</p>`;
     } else if (letter === 'T') {
-      status = 'External valuation view';
-      extra = `<p>${safe(description)}</p><div class="encLinks">${link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Screener consolidated view')}${link('https://www.tradingview.com/symbols/NSE-'+encodeURIComponent(sym)+'/financials-overview/','TradingView financials')}</div><p class="encMeta">Third-party valuation views are reference sources; verify reporting basis, price date and peer comparability.</p>`;
+      status = 'Exchange reference';
+      extra = `<p>${safe(description)}</p><div class="encLinks">${link('https://www.nseindia.com/companies-listing/corporate-filings-financial-results','NSE financial results')}</div><p class="encMeta">Verify reporting basis, price date and peer comparability against official filings.</p>`;
     } else if (letter === 'O') {
       status = 'Filing-led data required';
       extra = `<p>${safe(description)}</p><p class="encMeta">Ownership history must be sourced from dated exchange shareholding-pattern filings. The separate Smart Money feed is not an institutional tick-by-tick feed.</p>${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE shareholding-pattern filings')}`;
@@ -488,7 +486,7 @@
     const [record, dossier, eventData, callData, company] = await Promise.all([annual(sym), loadDossier(sym), loadCompanyEvents(sym), loadConcallIndex(sym), loadCompanyMaster(sym)]);
     if (id !== loadId || currentSymbol() !== sym || pane.hidden) return;
     const name = $('rightSymbol')?.textContent?.trim() || sym;
-    const links = `<div class="encLinks">${link('https://www.screener.in/company/'+encodeURIComponent(sym)+'/consolidated/','Company financial profile')}${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE ownership filings')}${link('https://www.tradingview.com/symbols/NSE-'+encodeURIComponent(sym)+'/','Chart & market overview')}</div>`;
+    const links = `<div class="encLinks">${link('https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol='+encodeURIComponent(sym),'NSE company announcements')}${link('https://www.nseindia.com/companies-listing/corporate-filings-shareholding-pattern','NSE ownership filings')}</div>`;
     pane.innerHTML = `<div class="encIntro"><strong>${safe(name)} (${safe(sym)}) · Company dossier</strong><span class="encMeta">A–Z company dossier · ${record ? 'Historical annual reference loaded' : 'No historical annual reference'} · ${dossier ? 'NSE filing data loaded' : 'NSE filing feed unavailable'} · Live exchange links · Missing fields explicitly marked</span>${links}</div><div class="encManagement">${concallMarkup(sym,eventData,callData)}</div><nav class="encQuickNav" aria-label="Jump to dossier section">
       <button type="button" data-jump="A">Overview</button><button type="button" data-jump="F">Financials</button><button type="button" data-jump="O">Ownership</button><button type="button" data-jump="Q">Quarterly</button><button type="button" data-jump="X">Filings</button><button type="button" data-jump="Z">Thesis</button>
     </nav><input class="encSearch" type="search" placeholder="Search financials, ownership, filings…" aria-label="Search company dossier"><div class="encSections">${sections.map(s=>sectionMarkup(s,sym,record,dossier,company)).join('')}</div><p class="encMeta">Data policy: reported facts only. Third-party datasets are enrichment, not exchange truth. No missing figures are inferred. Check the linked filing for the authoritative reported value.</p>`;

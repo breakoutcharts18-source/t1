@@ -1,11 +1,8 @@
 // Runs inside the existing research controller. Render local facts independently of
 // optional network responses and keep third-party sites outside the terminal.
 function researchBar(title,sym,business=false){
-  const bar=e('div',undefined,'reportRow'),link=e('a',business?'TradingView profile ↗':'TradingView ↗');
-  link.href='https://www.tradingview.com/symbols/NSE-'+encodeURIComponent(sym)+'/'+(business?'':'financials-overview/');
-  link.target='_blank';link.rel='noopener noreferrer';
-  link.setAttribute('aria-label',sym+(business?' company profile':' financials')+' on TradingView, opens in a new tab');
-  bar.append(e('b',title),link);
+  const bar=e('div',undefined,'reportRow');
+  bar.append(e('b',title));
   return bar;
 }
 function noticeRow(parent,text,action){
@@ -98,13 +95,13 @@ const deskLink='https://vs916491-maker.github.io/NSE-fundamentals-desk/';
 function deskCredit(host,item,label){
   const p=e('p',undefined,'reportSource');
   p.append(document.createTextNode((item.saved?'Saved copy · ':'')+label+' · '));
-  refLink(p,'Fundamentals Desk',deskLink);
+  p.append(document.createTextNode('Exchange filings archive'));
   if(item.url){p.append(document.createTextNode(' · '));refLink(p,'NSE filing',item.url)}
   host.append(p);
 }
 function archiveBlock(title){
   const details=e('details',undefined,'legacyResearch');
-  details.append(e('summary',title+' · MCapital · '+mcDate));
+  details.append(e('summary',title+' · Baseline · '+mcDate));
   return details;
 }
 function profileReport(overview,sym){
@@ -210,7 +207,7 @@ function companyReports(host,sym){
         figures.append(grid,e('p','Four quarters through '+q.rows[0].end+(quote.date?' · Close '+quote.date+' · Filing-based estimates, subject to share changes.':''),'reportSource'));
       }
     }else if(q?.mc){
-      figures.append(e('p',(checking?'Checking filings · ':'No newer usable filing loaded · ')+'MCapital reference '+q.filed,'reportSource'));
+      figures.append(e('p',(checking?'Checking filings · ':'No newer usable filing loaded · ')+'Baseline reference '+q.filed,'reportSource'));
     }
     if(q?.rows?.length)reportCard(figures,mount=>qRender(mount,sym),'Quarterly results');
     else if(!checking)noticeRow(figures,'No quarterly figures for '+sym+' in the current dataset.');

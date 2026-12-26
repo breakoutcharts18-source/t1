@@ -23,7 +23,7 @@
       summary: `${d.side.toUpperCase()} ₹${BC.fmt(d.valueCr, 1)} cr — ${d.investor} (${d.exchange})`,
       category: 'Bulk / Block Deal',
       url: '',
-      source: 'MCapital deals seed',
+      source: 'Baseline deals seed',
     }));
     const enriched = [
       ...raw.map(e => ({ ...e, category: I?.categorizeEvent ? I.categorizeEvent(e) : 'Announcement', source: e.source || 'Exchange Filing' })),
@@ -107,7 +107,7 @@
 
     const latestFiling = raw[0]?.date || '—';
     const liveNote = lmEv
-      ? `Live through ${BC.esc(lmEv.latest_date || latestFiling)} · EkDost + NSE Desk + Archive`
+      ? `Live through ${BC.esc(lmEv.latest_date || latestFiling)} · Exchange filings + Archive`
       : `Archive baseline through ${BC.esc(latestFiling)}`;
 
     host.innerHTML = `<div class="bc-page">
@@ -197,8 +197,8 @@
     const qd = qa?.datasets || {};
     const qaBadge = x => { const status = x?.status || x?.overall_status; return status ? '<span class="bc-pill ' + (status === 'healthy' ? 'pos' : status === 'partial' || status === 'attention' || status === 'stale' ? 'warn' : 'neg') + '">' + BC.esc(status) + '</span>' : '<span class="bc-pill">Pending</span>'; };
     const qaNote = x => (x?.notes || []).map(note => BC.esc(note)).join(' · ');
-    const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'EkDost mirror' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
-    const phProviderShort = ph?.provider ? String(ph.provider).split(' (')[0] : '';
+    const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'NSE EOD mirror' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
+    const phProviderShort = ph?.provider ? 'NSE cash archive' : '';
     const allOk = audit.ok && (!ah || ah.all_gates_passed) && !!qa && qa.overall_status === 'healthy';
     const mcBaseCount = Object.keys(mc.m || {}).length.toLocaleString('en-IN');
 
@@ -207,7 +207,7 @@
         <div>
           <div class="bc-eyebrow">System Monitoring &amp; Provenance</div>
           <h1>Data Integrity Centre</h1>
-          <p class="bc-sub">Live audit of browser OHLCV bars, server-side NSE feed health, research archive integrity gates, live corporate events &amp; XBRL fundamentals (auto-refreshed 4× daily in GitHub Actions), and explicit provider disclosures.</p>
+          <p class="bc-sub">Live audit of browser OHLCV bars, server-side NSE feed health, research archive integrity gates, live corporate events &amp; XBRL fundamentals (auto-refreshed 4× daily), and explicit data coverage disclosures.</p>
         </div>
         <div class="bc-head-actions">
           <button type="button" class="bc-btn sm" id="dhRefresh">Re-run Checks</button>
@@ -238,20 +238,20 @@
         </section>
 
         <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Dataset &amp; Provider Status</h2><span class="bc-panel-meta">Zero secrets in frontend</span></div>
+          <div class="bc-panel-head"><h2>Dataset &amp; Feed Status</h2><span class="bc-panel-meta">Zero secrets in frontend</span></div>
           <div class="bc-table-wrap"><table class="bc-table dh-status-table">
             <colgroup><col class="dh-col-ds"><col class="dh-col-src"><col class="dh-col-cov"></colgroup>
             <thead><tr><th>Dataset</th><th>Source / Status</th><th>Coverage</th></tr></thead>
             <tbody>
-              <tr><td>NSE EOD Daily Picker</td><td>${ph ? `<span class="bc-pill ${ph.ok ? 'pos' : 'warn'}" title="${BC.esc(ph.provider || '')}">${BC.esc(phLabel)}</span>` : '<span class="bc-pill">Pending</span>'}</td><td class="muted" title="${BC.esc(ph?.provider || '')}">${ph ? `${ph.eq_symbols} EQ · Deliv ${ph.delivery_available ? 'ON' : 'OFF'}${phProviderShort ? ` · ${BC.esc(phProviderShort)}` : ''}` : '—'}</td></tr>
-              <tr><td>Live Events &amp; Filings</td><td>${lmEv ? '<span class="bc-pill pos">EkDost + Desk</span>' : '<span class="bc-pill warn">Archive only</span>'}</td><td class="muted">${lmEv ? `${lmEv.count.toLocaleString('en-IN')} live · latest ${BC.esc(lmEv.latest_date || '—')}${lmEv.ekdost_updated ? ` · EkDost ${BC.esc(lmEv.ekdost_updated)}` : ''}` : 'Awaiting live-events.json overlay'}</td></tr>
+              <tr><td>NSE EOD Daily Picker</td><td>${ph ? `<span class="bc-pill ${ph.ok ? 'pos' : 'warn'}">${BC.esc(phLabel)}</span>` : '<span class="bc-pill">Pending</span>'}</td><td class="muted">${ph ? `${ph.eq_symbols} EQ · Deliv ${ph.delivery_available ? 'ON' : 'OFF'}${phProviderShort ? ` · ${BC.esc(phProviderShort)}` : ''}` : '—'}</td></tr>
+              <tr><td>Live Events &amp; Filings</td><td>${lmEv ? '<span class="bc-pill pos">Exchange Filings</span>' : '<span class="bc-pill warn">Archive only</span>'}</td><td class="muted">${lmEv ? `${lmEv.count.toLocaleString('en-IN')} live · latest ${BC.esc(lmEv.latest_date || '—')}${lmEv.ekdost_updated ? ` · Updated ${BC.esc(lmEv.ekdost_updated)}` : ''}` : 'Awaiting live-events.json overlay'}</td></tr>
               <tr><td>Fundamentals (XBRL)</td><td>${lmFn ? '<span class="bc-pill pos">NSE XBRL</span>' : '<span class="bc-pill warn">Baseline only</span>'}</td><td class="muted">${lmFn ? `${lmFn.fund_count.toLocaleString('en-IN')} Q (${BC.esc(lmFn.results_qe || '—')}) · ${lmFn.holdings_count.toLocaleString('en-IN')} SHP (${BC.esc(lmFn.holdings_qe || '—')}) · ${lmFn.pledge_count.toLocaleString('en-IN')} pledge · Filed ${BC.esc(lmFn.latest_filed || '—')}` : 'Company baseline snapshot fallback'}</td></tr>
-              <tr><td>Ratios Baseline</td><td><span class="bc-pill ${Object.keys(mc.m || {}).length ? 'info' : 'warn'}">${Object.keys(mc.m || {}).length ? `Baseline ${BC.esc(mc.date || '—')}` : 'Not bundled'}</span></td><td class="muted">${Object.keys(mc.m || {}).length ? `${mcBaseCount} cos · ROE/ROCE/D/E/P/B/MCap (not in quarterly XBRL)` : 'Using live NSE XBRL + Phddata annual history'}</td></tr>
-              <tr><td>Historical Research Archive</td><td>${ah ? `<span class="bc-pill ${ah.all_gates_passed ? 'pos' : 'neg'}">Private TejHQ CAS</span>` : '<span class="bc-pill">Loading</span>'}</td><td class="muted">${ah ? `${ah.coverage?.total_sessions} sessions · ${ah.coverage?.isin_coverage_post2012_pct}% ISIN · Last ${BC.esc(ah.coverage?.last_verified_session || '—')}` : '—'}</td></tr>
-              <tr><td>NSE Feed Diagnostic</td><td>${sh ? `<span class="bc-pill info">${BC.esc(sh.status || 'Checked')}</span>` : '<span class="bc-pill">See logs</span>'}</td><td class="muted">${BC.esc(sh?.checked_at || sh?.updated || 'GitHub Actions job')}</td></tr>
+              <tr><td>Ratios Baseline</td><td><span class="bc-pill ${Object.keys(mc.m || {}).length ? 'info' : 'warn'}">${Object.keys(mc.m || {}).length ? `Baseline ${BC.esc(mc.date || '—')}` : 'Not bundled'}</span></td><td class="muted">${Object.keys(mc.m || {}).length ? `${mcBaseCount} cos · ROE/ROCE/D/E/P/B/MCap (not in quarterly XBRL)` : 'Using live NSE XBRL + annual history'}</td></tr>
+              <tr><td>Historical Research Archive</td><td>${ah ? `<span class="bc-pill ${ah.all_gates_passed ? 'pos' : 'neg'}">Verified Archive</span>` : '<span class="bc-pill">Loading</span>'}</td><td class="muted">${ah ? `${ah.coverage?.total_sessions} sessions · ${ah.coverage?.isin_coverage_post2012_pct}% ISIN · Last ${BC.esc(ah.coverage?.last_verified_session || '—')}` : '—'}</td></tr>
+              <tr><td>NSE Feed Diagnostic</td><td>${sh ? `<span class="bc-pill info">${BC.esc(sh.status || 'Checked')}</span>` : '<span class="bc-pill">See logs</span>'}</td><td class="muted">${BC.esc(sh?.checked_at || sh?.updated || 'Scheduled build job')}</td></tr>
               <tr><td>Production data audit</td><td>${qaBadge(qa)}</td><td class="muted">${qa ? qa.healthy + ' healthy · ' + qa.partial + ' partial · ' + qa.stale + ' stale · ' + qa.unavailable + ' unavailable · checked ' + BC.esc(qa.checked_at_utc || '—') : 'Manifest unavailable'}</td></tr>
               <tr><td>Quarterly XBRL &amp; FII/DII ownership</td><td>${qaBadge(qd.fundamentals)}</td><td class="muted">${qd.fundamentals ? qd.fundamentals.results_symbols + ' results symbols (' + BC.esc(qd.fundamentals.results_as_of || '—') + ') · ' + qd.fundamentals.ownership_symbols + ' ownership symbols (' + BC.esc(qd.fundamentals.ownership_as_of || '—') + ') · ' + qd.fundamentals.quarterly_records + ' quarter rows across ' + qd.fundamentals.quarterly_periods + ' periods · ownership history ' + qd.fundamentals.ownership_periods + ' periods · filed ' + BC.esc(qd.fundamentals.latest_filed || '—') : '—'} ${qaNote(qd.fundamentals)}</td></tr>
-              <tr><td>Concalls &amp; AI notes</td><td>${qaBadge(qd.concalls)}</td><td class="muted">${qd.concalls ? `${qd.concalls.companies} companies · ${qd.concalls.call_items} calls · ${qd.concalls.published_summary_links ?? '—'} linked · ${qd.concalls.unlinked_call_items ?? qd.concalls.pending ?? 0} unlinked · AI ${BC.esc(qd.concalls.ai_status || '—')}` : '—'} ${qaNote(qd.concalls)}</td></tr>
+              <tr><td>Concalls &amp; notes</td><td>${qaBadge(qd.concalls)}</td><td class="muted">${qd.concalls ? `${qd.concalls.companies} companies · ${qd.concalls.call_items} calls · ${qd.concalls.published_summary_links ?? '—'} linked · ${qd.concalls.unlinked_call_items ?? qd.concalls.pending ?? 0} unlinked · AI ${BC.esc(qd.concalls.ai_status || '—')}` : '—'} ${qaNote(qd.concalls)}</td></tr>
               <tr><td>Bulk / block disclosures</td><td>${qaBadge(qd.deals)}</td><td class="muted">${qd.deals ? qd.deals.count + ' disclosed deals · NSE ' + BC.esc(qd.deals.nse_status || '—') + ' · BSE ' + BC.esc(qd.deals.bse_status || '—') : '—'} ${qaNote(qd.deals)}</td></tr>
               <tr><td>Daily FII / DII cash activity</td><td>${qaBadge(qd.institutional_flows)}</td><td class="muted">${qd.institutional_flows ? 'Latest ' + BC.esc(qd.institutional_flows.latest_date || '—') + ' · FII net ₹' + (qd.institutional_flows.fii_net_cr ?? '—') + ' cr · DII net ₹' + (qd.institutional_flows.dii_net_cr ?? '—') + ' cr · ' + qd.institutional_flows.sessions + ' sessions' : '—'} ${qaNote(qd.institutional_flows)}</td></tr>
               <tr><td>Corporate actions</td><td>${qaBadge(qd.corporate_actions)}</td><td class="muted">${qd.corporate_actions ? qd.corporate_actions.received + ' received · ' + qd.corporate_actions.applied + ' applied · ' + qd.corporate_actions.unresolved + ' unresolved' : '—'} ${qaNote(qd.corporate_actions)}</td></tr>
@@ -260,7 +260,7 @@
               ${(() => {
                 const liveSnap = window.BCLive?.getSnapshot?.();
                 const idxCnt = liveSnap?.indices ? Object.keys(liveSnap.indices).length : 0;
-                return `<tr><td>Benchmark Indices</td><td><span class="bc-pill ${idxCnt ? 'pos' : 'warn'}">${idxCnt ? 'Yahoo Delayed' : 'Not loaded'}</span></td><td class="muted">${idxCnt ? `${idxCnt} indices (NIFTY 50, BANK, 500, VIX, SENSEX) · ${BC.esc(liveSnap.source || 'live-data')} · ${BC.esc(liveSnap.fetchedAt || '—')} (delayed overlay, never EOD regime substitute)` : 'Delayed Yahoo Spark overlay unavailable — never fabricated'}</td></tr>`;
+                return `<tr><td>Benchmark Indices</td><td><span class="bc-pill ${idxCnt ? 'pos' : 'warn'}">${idxCnt ? 'Delayed Overlay' : 'Not loaded'}</span></td><td class="muted">${idxCnt ? `${idxCnt} indices (NIFTY 50, BANK, 500, VIX, SENSEX) · ${BC.esc(liveSnap.fetchedAt || '—')} (delayed overlay, never EOD regime substitute)` : 'Delayed overlay unavailable — never fabricated'}</td></tr>`;
               })()}
             </tbody>
           </table></div>
@@ -269,14 +269,14 @@
       </div>
 
       <section class="bc-panel">
-        <div class="bc-panel-head"><h2>Module Dependency &amp; Fault Isolation</h2><span class="bc-panel-meta">One provider failure never crashes other modules</span></div>
+        <div class="bc-panel-head"><h2>Module Dependency &amp; Fault Isolation</h2><span class="bc-panel-meta">One feed failure never crashes other modules</span></div>
         <div class="bc-table-wrap"><table class="bc-table">
           <thead><tr><th>Workspace</th><th>Primary Data Source</th><th>Fallback Behavior</th></tr></thead>
           <tbody>
             <tr><td><strong>Overview (#today)</strong></td><td><code>data/daily_picks.json</code></td><td class="muted">Explicit unavailable banner; zero synthetic picks</td></tr>
             <tr><td><strong>Radar / Markets / Chart</strong></td><td>Browser EOD tape (or labeled Sample)</td><td class="muted">Stale/sample banner shown clearly; prior valid cache kept</td></tr>
-            <tr><td><strong>Research / Events / Flows</strong></td><td>NSE XBRL + Phddata annual + Live EkDost/Desk Filings</td><td class="muted">Missing quarters/peers left blank (never zero-filled)</td></tr>
-            <tr><td><strong>Portfolio / Alerts / Journal</strong></td><td>Browser <code>localStorage</code> / IndexedDB</td><td class="muted">Strictly local &amp; private; unaffected by API outages</td></tr>
+            <tr><td><strong>Research / Events / Flows</strong></td><td>NSE XBRL + annual archive + exchange filings</td><td class="muted">Missing quarters/peers left blank (never zero-filled)</td></tr>
+            <tr><td><strong>Portfolio / Alerts / Journal</strong></td><td>Browser <code>localStorage</code> / IndexedDB</td><td class="muted">Strictly local &amp; private; unaffected by feed outages</td></tr>
           </tbody>
         </table></div>
       </section>

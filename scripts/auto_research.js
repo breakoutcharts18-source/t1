@@ -188,8 +188,8 @@
     const transcript=calls.find(r=>r.type==='Transcript'&&r.link);
     const other=calls.filter(r=>r!==transcript);
     const doc=r=>`<div class="feedLine callDoc"><div class="callHead"><b>${esc(r.type)}</b>${filing(r,'Open filing')}</div>
-      <small>Filed ${esc(r.date)} · ${esc(r.origin==='Snapshot'?'MCapital snapshot':r.origin)}</small>
-      <p>${esc(r.text||r.subject)}</p>${alternates(r)}${r.note?`<details data-section="note-${esc(r.date)}"><summary>Archived AI note · MCapital · Dec 2026</summary><p class="snapshotNote">${esc(r.note)}</p></details>`:''}</div>`;
+      <small>Filed ${esc(r.date)} · ${esc(r.origin==='Snapshot'?'Archived snapshot':r.origin)}</small>
+      <p>${esc(r.text||r.subject)}</p>${alternates(r)}${r.note?`<details data-section="note-${esc(r.date)}"><summary>Archived note · Dec 2026</summary><p class="snapshotNote">${esc(r.note)}</p></details>`:''}</div>`;
     const library=`<section class="callLibrary"><h4>Concalls & presentations</h4>
       ${transcript?doc(transcript):'<p>No linked transcript in the available filings.</p>'}
       ${other.slice(0,transcript?1:2).map(doc).join('')}
@@ -199,8 +199,8 @@
     const state=busy?'Checking feeds…':!feeds.announcements?'Announcements unavailable':showDate('announcements')+notice('announcements');
     const val=n=>finite(n)?fmt(n,2)+'%':'—';
     node.innerHTML=`<div class="sw-row sw-between"><b class="sw-kicker">Automatic research</b><button class="sw-link" data-health>Data health</button></div>
-      <small>Announcements · NSE via EkDost · ${esc(state)}</small>
-      ${posts.some(r=>r.desk)?'<small>Additional NSE filings via Fundamentals Desk · '+esc(posts.find(r=>r.desk).date)+'</small>':''}
+      <small>Exchange announcements · ${esc(state)}</small>
+      ${posts.some(r=>r.desk)?'<small>Additional NSE filings · '+esc(posts.find(r=>r.desk).date)+'</small>':''}
       ${business?library:`<button type="button" class="sw-link showCalls" data-calls>Concalls & presentations →</button>`}
       ${events.length?`<h4>Upcoming · ${esc(showDate('events')+notice('events'))}</h4>${events.slice(0,3).map(r=>details(r,true)).join('')}`:''}
       ${pledge&&scope==='finance'?`<p>Promoter holding ${val(pledge.promoter)} · Pledged share of promoter stake ${val(pledge.pledged)}<br><small>Reported ${esc(pledge.date)}${esc(notice('pledge'))}</small></p>`:''}
@@ -242,15 +242,15 @@
         const dates=a?(a.retained?'Archive checked in source run ':'Source run ')+a.updated+(a.latest?' · '+(k==='events'?'Furthest event ':'Newest item ')+a.latest:''):'';
         return line(labels[k],info,(issues[k]?issues[k]+(a?' · Retained cache · ':''):'')+dates);
       }).join('')}
-      ${line('Daily filing backup',supplements.length?'NSE via Fundamentals Desk · '+supplements.map(d=>d.latest).join(', '):'Supplement when the rolling feed is behind',deskIssue||'Duplicate filing links are combined. Coverage can have gaps.')}
+      ${line('Daily filing backup',supplements.length?'Exchange filings · '+supplements.map(d=>d.latest).join(', '):'Supplement when the rolling feed is behind',deskIssue||'Duplicate filing links are combined. Coverage can have gaps.')}
       ${line('Concalls and presentations','NSE filing links · 45-day source window','Business separates transcripts from notices. Up to 24 linked documents per company from the past year are retained on this device when seen. Coverage can have gaps.')}
-      ${line('Concall review',window.concallStatus?.()||'Coverage pending','Scheduled PDF checks · selected management excerpts where available. Market Desk AI notes are separate. Comparisons require an explicit target and comparable filings.')}
-      ${line('Company filings',results+' quarterly · '+holders+' ownership · '+profiles+' profiles loaded','Public Fundamentals Desk feed. Checked on demand by symbol group and hourly while open. Figures are extracted automatically. Verify the linked filing.'+(errors?' '+errors+' file checks failed. Saved or archived data may appear.':''))}
-      ${line('Quarterly analysis','Calculated from filings','Reported figures and exact matching periods only. Estimates use the loaded close. Company descriptions are third-party summaries.')}
-      ${line('Annual statements and activities','Phddata · where covered','Fetched by symbol. The fiscal year is shown on each record.')}
-      ${line('MCapital tables and notes','Dated reference only','Original export dates apply. Excluded from the automatic price studies.')}
-      <p>Research checks every 30 minutes while the terminal is visible with real prices. Delayed feeds retry after 10 minutes. Providers publish on their own schedules. ${localOnly?'Storage is unavailable. Data may last only for this session.':''}</p>
-      <p>Announcements, dates, sectors and pledges use the <a href="https://github.com/SandeepMandhan/ekdost-nse-data" target="_blank" rel="noopener noreferrer">EkDost mirror ↗</a>. Confirm changes against the exchange filings. The scheduled build checks file integrity and never receives browser records.</p>`;
+      ${line('Concall review',window.concallStatus?.()||'Coverage pending','Scheduled PDF checks · selected management excerpts where available. Comparisons require an explicit target and comparable filings.')}
+      ${line('Company filings',results+' quarterly · '+holders+' ownership · '+profiles+' profiles loaded','Public exchange filings feed. Checked on demand by symbol group and hourly while open. Figures are extracted automatically. Verify the linked filing.'+(errors?' '+errors+' file checks failed. Saved or archived data may appear.':''))}
+      ${line('Quarterly analysis','Calculated from filings','Reported figures and exact matching periods only. Estimates use the loaded close. Company descriptions are summarized references.')}
+      ${line('Annual statements and activities','Annual dataset · where covered','Fetched by symbol. The fiscal year is shown on each record.')}
+      ${line('Baseline tables and notes','Dated reference only','Original export dates apply. Excluded from the automatic price studies.')}
+      <p>Research checks every 30 minutes while the terminal is visible with real prices. Delayed feeds retry after 10 minutes. ${localOnly?'Storage is unavailable. Data may last only for this session.':''}</p>
+      <p>Confirm announcements, dates, sectors and pledges against official exchange filings. The scheduled build checks file integrity and never receives browser records.</p>`;
     const diagnostics=document.createElement('button');
     diagnostics.textContent='NSE feed diagnostics';
     diagnostics.onclick=()=>$('nseDiag-open').click();
@@ -264,7 +264,7 @@
       if(item.date>=day)rows.push({...item,s});
     }
     rows.sort((a,b)=>a.date.localeCompare(b.date)||a.s.localeCompare(b.s));
-    return {rows,status:'NSE via EkDost · '+showDate('events')+notice('events')};
+    return {rows,status:'Exchange calendar · '+showDate('events')+notice('events')};
   }
   window.autoResearch={panel,health,refresh,calendar,get listings(){
     if(!manifest?.checked||stale(manifest.checked)||!manifest.listings)return null;

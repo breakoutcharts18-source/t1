@@ -414,7 +414,7 @@
     const idx = getAllIndices();
     if (!idx.length) return '';
     const openNow = isNseCashOpen();
-    const stateLabel = openNow ? 'DELAYED 3–5M' : 'YAHOO · CLOSED';
+    const stateLabel = openNow ? 'DELAYED 3–5M' : 'CLOSED · DELAYED';
     const items = idx
       .map(q => {
         const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
@@ -426,7 +426,7 @@
         </button>`;
       })
       .join('');
-    return `<div class="bc-live-idx-strip" aria-label="Delayed Yahoo Finance indices">
+    return `<div class="bc-live-idx-strip" aria-label="Delayed market indices">
       <button type="button" class="bc-live-idx-tag" data-bc-live-open="1"><span class="bc-live-dot ${openNow ? 'is-open' : ''}"></span>${stateLabel}</button>
       <div class="bc-live-idx-scroll">${items}</div>
       <span class="bc-live-idx-meta">${esc(fmtIstTime(snapshot.fetchedAt))}</span>
@@ -443,7 +443,7 @@
       pill.id = 'bcLivePill';
       pill.className = 'bc-live-pill';
       pill.setAttribute('aria-haspopup', 'dialog');
-      pill.title = 'Delayed Yahoo Finance live market overlay (EOD charts remain unchanged)';
+      pill.title = 'Delayed live market overlay (EOD charts remain unchanged)';
       pill.innerHTML = '<span class="bc-live-dot" id="bcLiveDot"></span><span id="bcLivePillText">DELAYED</span>';
       pill.addEventListener('click', () => openDialog());
       modeEl.after(pill);
@@ -501,12 +501,12 @@
     }
     const nifty = getIndex('^NSEI');
     if (nifty && nifty.changePct !== null) {
-      const prefix = openNow ? 'LIVE' : 'Y!';
+      const prefix = openNow ? 'LIVE' : 'DELAYED';
       txt.textContent = `${prefix} · ${fmtSignedPct(nifty.changePct)}`;
-      pill.title = `Yahoo delayed overlay: NIFTY 50 ${fmtNum(nifty.price, 0)} (${fmtSignedPct(nifty.changePct)}) · ${fmtIstTime(snapshot?.fetchedAt)}. EOD charts unchanged.`;
+      pill.title = `Delayed overlay: NIFTY 50 ${fmtNum(nifty.price, 0)} (${fmtSignedPct(nifty.changePct)}) · ${fmtIstTime(snapshot?.fetchedAt)}. EOD charts unchanged.`;
       return;
     }
-    txt.textContent = lastStatus === 'loading' ? 'LIVE…' : lastStatus === 'waiting' ? 'Y! WAIT' : 'DELAYED';
+    txt.textContent = lastStatus === 'loading' ? 'LIVE…' : lastStatus === 'waiting' ? 'DELAYED…' : 'DELAYED';
   }
 
   function updateChartStrip() {
@@ -524,10 +524,10 @@
       return;
     }
     const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
-    const srcTag = snapshot.source === 'cloudflare-yahoo-spark' ? 'Worker 3–5m' : 'GitHub live-data';
+    const srcTag = snapshot.source === 'cloudflare-yahoo-spark' ? 'Live 3–5m' : 'Delayed feed';
     strip.hidden = false;
     strip.innerHTML = `<span class="bc-live-dot ${isNseCashOpen() ? 'is-open' : ''}"></span>
-      <strong>Delayed Yahoo</strong>
+      <strong>Delayed Live</strong>
       <span class="bc-mono">₹${fmtNum(q.price)}</span>
       <span class="${cls} bc-mono">${fmtSignedPct(q.changePct)}</span>
       <span class="bc-muted">H ${fmtNum(q.dayHigh)} · L ${fmtNum(q.dayLow)}${q.volume ? ' · Vol ' + q.volume.toLocaleString('en-IN') : ''}</span>
@@ -566,8 +566,8 @@
     const statusLine = !config.enabled
       ? 'Background polling paused.'
       : snapshot
-      ? `${snapshot.source === 'cloudflare-yahoo-spark' ? 'Cloudflare Worker' : 'GitHub live-data'} · ${snapshot.totalCount || 0} symbols · Updated ${fmtIstTime(snapshot.fetchedAt)}${lastError ? ' · ' + lastError : ''}`
-      : lastError || 'No snapshot loaded yet. Run “Delayed Live Quotes (Yahoo Spark)” workflow once to seed live-data.';
+      ? `${snapshot.source === 'cloudflare-yahoo-spark' ? 'Edge proxy' : 'Delayed snapshot'} · ${snapshot.totalCount || 0} symbols · Updated ${fmtIstTime(snapshot.fetchedAt)}${lastError ? ' · ' + lastError : ''}`
+      : lastError || 'No snapshot loaded yet. Waiting for the first delayed market snapshot.';
 
     body.innerHTML = `
       <div class="bc-live-dlg-head">
@@ -582,7 +582,7 @@
       </div>
 
       <div class="bc-live-note">
-        <strong>EOD stays intact:</strong> Charts, technical indicators, RS ranks, screeners, and backtests continue using validated NSE EOD data. Yahoo Finance quotes here are a separate read-only delayed overlay.
+        <strong>EOD stays intact:</strong> Charts, technical indicators, RS ranks, screeners, and backtests continue using validated NSE EOD data. Intraday quotes here are a separate read-only delayed overlay.
       </div>
 
       <div class="bc-live-idx-grid">
@@ -634,12 +634,12 @@
         <summary>Background feed settings</summary>
         <div class="bc-live-form">
           <label class="bc-live-chk"><input type="checkbox" id="bcLiveEnabledChk" ${config.enabled ? 'checked' : ''}> Enable background delayed polling (every 3 min during NSE hours)</label>
-          <label class="bc-live-chk"><input type="checkbox" id="bcLiveWorkerChk" ${config.workerEnabled ? 'checked' : ''}> Use Cloudflare Worker proxy for true 3–5 min delay (falls back to GitHub live-data)</label>
+          <label class="bc-live-chk"><input type="checkbox" id="bcLiveWorkerChk" ${config.workerEnabled ? 'checked' : ''}> Use edge proxy for true 3–5 min delay (falls back to snapshot feed)</label>
           <div class="bc-live-url-row">
-            <input type="url" id="bcLiveWorkerUrl" value="${esc(config.workerUrl)}" placeholder="https://yahoo-proxy.breakoutcharts18.workers.dev">
+            <input type="url" id="bcLiveWorkerUrl" value="${esc(config.workerUrl)}" placeholder="https://your-proxy-url">
             <button type="button" class="bc-btn sm" id="bcLiveSaveCfg">Save &amp; Refresh</button>
           </div>
-          <p class="bc-muted">Deploy <code>workers/yahoo-proxy/worker.js</code> to your Cloudflare Worker (e.g. <code>yahoo-proxy</code> or <code>quiet-salad-da44</code>) before enabling Worker mode.</p>
+          <p class="bc-muted">Configure your private proxy endpoint URL before enabling proxy mode.</p>
         </div>
       </details>
     `;

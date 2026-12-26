@@ -240,7 +240,7 @@
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Market Lab Swing Lab · ${snap.isDemo ? 'Sample Universe' : BC.esc(res.lastDate || 'EOD')}</div>
+          <div class="bc-eyebrow">Swing Lab · ${snap.isDemo ? 'Sample Universe' : BC.esc(res.lastDate || 'EOD')}</div>
           <h1>23-Strategy Swing Backtester &amp; VCP Radar</h1>
           <p class="bc-sub">Long-only CNC delivery backtest across ${res.symbolsScanned} stocks (${res.totalTrades.toLocaleString('en-IN')} simulated trades, ~${res.costPct.toFixed(2)}% round-trip Indian delivery costs including STT, stamp, GST, DP ₹15.93 &amp; slippage).</p>
         </div>

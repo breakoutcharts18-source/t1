@@ -39,7 +39,7 @@
         <div>
           <div class="bc-eyebrow">Live Data Options · Local Companion</div>
           <h1>12 Indian Broker Live Feed Guides</h1>
-          <p class="bc-sub">Read-only market-data integration guides from Market Lab (Angel One, Zerodha, Upstox, Dhan, Groww, FYERS, Kotak Neo, 5paisa, mStock, Shoonya, Flattrade &amp; Paytm Money). No order-placement code.</p>
+          <p class="bc-sub">Read-only local broker integration guides (Angel One, Zerodha, Upstox, Dhan, Groww, FYERS, Kotak Neo, 5paisa, mStock, Shoonya, Flattrade &amp; Paytm Money). No order-placement code.</p>
         </div>
       </div>
 

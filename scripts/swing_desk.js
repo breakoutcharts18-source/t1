@@ -308,14 +308,14 @@
       <div class="sw-row sw-between"><span class="sw-kicker">Private · This browser</span>
       <div><button id="jTrades" class="sw-active">Closed trades</button> <button id="jExecution">Entry &amp; exit review</button> <button id="jPlans">${demoMode?'Demo plans':'Saved plans'}</button></div></div>
       <div id="jBody">
-      <div class="sw-row sw-between"><label>Import Zerodha equity tradebook CSV<input type="file" id="jFile" accept=".csv,text/csv"></label>
+      <div class="sw-row sw-between"><label>Import broker equity tradebook CSV<input type="file" id="jFile" accept=".csv,text/csv"></label>
       <label>Profit basis<select id="jBasis"><option value="net">Estimated net</option><option value="gross">Gross realised</option></select></label>
       <label>Trade type<select id="jType"><option value="all">All closed</option><option value="swing">Overnight</option><option value="intraday">Same day</option></select></label>
       <button id="jExport">Export CSV</button></div>
       <p id="jMessage" role="status">Loading saved fills…</p><div id="jReport"></div>
       <details><summary>How the journal counts trades and costs</summary>
       <p>Use a complete tradebook starting flat. Imports merge by date, exchange, ISIN and trade ID. Repeated fills are ignored. A trade starts when inventory rises from zero and ends when it returns to zero, including scale-ins and partial sales. Open cycles and instruments with unmatched sells are omitted. NSE and BSE cash shares only, with an INE ISIN and series exclusions. Check instrument types and corporate actions manually.</p>
-      <p>Estimated costs use a standard individual account, delivery and intraday rates, approximate STT, brokerage, exchange and SEBI fees, GST, stamp duty and DP debits. Same-day quantities use a proportional split. Rates, tax rounding, mixed orders and delivery debits can differ from your contract notes. No income tax or financing cost. <a target="_blank" rel="noopener noreferrer" href="https://zerodha.com/charges/">Check broker rates ↗</a></p>
+      <p>Estimated costs use a standard individual account, delivery and intraday rates, approximate STT, brokerage, exchange and SEBI fees, GST, stamp duty and DP debits. Same-day quantities use a proportional split. Rates, tax rounding, mixed orders and delivery debits can differ from your contract notes. No income tax or financing cost. Verify exact charges against your broker schedule.</p>
       <p>Win rate includes flat trades in the denominator. Profit factor divides positive P&amp;L by absolute negative P&amp;L. A dash means no denominator. Drawdown uses cumulative closed P&amp;L in exit order, starting at zero. No mark-to-market losses are included.</p>
       <p>All journal data stays in browser storage on this site’s origin. Use a trusted device. Clearing site data removes it. Keep your original CSV and export your annotations.</p></details>
       <div class="sw-footer"><button id="jClear">Clear fills and tags</button></div></div>
@@ -387,7 +387,7 @@
           <p>Open quantities · ${open.map(t=>esc(t.symbol)+' × '+t.qty).join(', ')||'None'}</p>
           <p>Unmatched sells · ${unknown.map(esc).join(', ')||'None'}. Include earlier fills to reconcile.</p></details>`:''}
         ${!rows.length?`<div class="sw-empty"><h2>${book.fills.length?'No closed trades in this view':'Start with your tradebook'}</h2>
-          <p>${book.fills.length?'Check the trade type, open positions and import dates.':'Select the equity CSV from Zerodha Console. Include buys and sells from the beginning of each position. Reimporting the same fills is safe.'}</p></div>`:`
+          <p>${book.fills.length?'Check the trade type, open positions and import dates.':'Select the exported equity tradebook CSV from your broker. Include buys and sells from the beginning of each position. Reimporting the same fills is safe.'}</p></div>`:`
         ${cards([[basis==='net'?'Est. net P&L':'Gross P&L',money(s.pnl),s.pnl],['Win rate · '+s.n+' closed',pct(s.rate)],['Profit factor',fmt(s.pf,2)],['Mean per trade',money(s.avg),s.avg],['Average win',money(s.avgWin)],['Average loss',money(s.avgLoss)],['Max drawdown',money(s.dd)],['Est. charges',money(totalFees)]])}
         <p>${s.wins} wins · ${s.losses} losses · ${s.flat} flat &nbsp; / &nbsp; Gross ${money(gross)} · Estimated net ${money(gross-totalFees)}</p>
         <h3>Cumulative realised P&amp;L · ${basis==='net'?'estimated net':'gross'}</h3>

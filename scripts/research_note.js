@@ -230,7 +230,7 @@
         <div class="mln-card">
           <h3>Economy · What moves this business</h3>
           ${note.drivers.length ? `<ul class="mln-drivers">${note.drivers.map(d => `<li><span class="bc-pill ${d.eff === 1 ? 'pos' : d.eff === -1 ? 'neg' : 'warn'}">${d.eff === 1 ? '↑ Tailwind' : d.eff === -1 ? '↓ Cost/Risk' : '↕ Both ways'}</span> <strong>${esc(d.label)}</strong> — ${esc(d.why)}</li>`).join('')}</ul>` : '<p class="muted">No specific macro factor mapping for this industry yet.</p>'}
-          <p class="bc-panel-meta" style="margin-top:6px">Structural drivers from Market Lab taxonomy. Live Brent/USDINR/copper spot moves require the optional local Python companion.</p>
+          <p class="bc-panel-meta" style="margin-top:6px">Structural sector macro drivers. Live Brent/USDINR/copper spot moves require the optional local Python companion.</p>
         </div>
       </div>
 

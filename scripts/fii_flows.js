@@ -141,7 +141,7 @@ async function refresh(){
   let next=period?ownership(live.h,names,period,1,true):[];
   note.replaceChildren();
   if(next.length){
-    note.append(source('NSE via Fundamentals Desk','https://github.com/vs916491-maker/NSE-fundamentals-desk'),
+    note.append('Exchange ownership filings',
       (live.saved?' · Includes saved data · checked from ':' · Checked ')+live.checked);
     const coverage=(live.quarterCounts||[]).map(x=>x.qe+': '+x.count).join(' · ');
     note.append(' · '+live.dates.length+' quarterly periods loaded'+(coverage?' · '+coverage:''));

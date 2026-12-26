@@ -394,7 +394,7 @@
         opm: num(r[5]),
       }));
     }
-    if (!series.length) return { svg: '<div class="bc-empty">Loading 5-year annual cash flow data…</div>', footer: 'Awaiting PhdSatyam/Phddata annual dataset.' };
+    if (!series.length) return { svg: '<div class="bc-empty">Loading 5-year annual cash flow data…</div>', footer: 'Awaiting annual dataset.' };
 
     const useCfo = mode === 'cfo' && isAnnual && series.some(r => Number.isFinite(r.cfo));
     const W = 460, H = 200, pl = 44, pr = 34, pt = 24, pb = 28, iw = W - pl - pr, ih = H - pt - pb;
@@ -461,7 +461,7 @@
         ${legend}${bars}${lineSvg}
       </svg>`,
       footer: isAnnual
-        ? `${annual.basis} · PhdSatyam/Phddata (CC BY 4.0)${cfoConv ? ' · ' + cfoConv : ''} · FCF/ROIC withheld (capex/debt not in feed)`
+        ? `${annual.basis} · Annual dataset${cfoConv ? ' · ' + cfoConv : ''} · FCF/ROIC withheld (capex/debt not in feed)`
         : `Quarterly fallback (${series.length} periods) · Annual cash flow unavailable for this symbol`,
     };
   }

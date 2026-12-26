@@ -540,7 +540,7 @@
           </table></div>`}
         </section>
 
-        <div class="bc-note info"><strong>Notification scope:</strong> Alerts are stored in this browser and evaluate when T1 is open and market data loads or syncs. Unattended Telegram or server-side notifications are not currently implemented; adding repository secrets alone will not enable them.</div>`;
+        <div class="bc-note info"><strong>Notification scope:</strong> Alerts are stored in this browser and evaluate when T1 is open and market data loads or syncs. Unattended push or server-side notifications are not currently implemented; adding repository secrets alone will not enable them.</div>`;
     }
 
     host.innerHTML = `<div class="bc-page">

@@ -149,7 +149,7 @@ function researchFeeds(){
       }catch{}
       return '';
     }
-    for(const r of posts)add(r,r.desk?'NSE via Fundamentals Desk':'NSE');
+    for(const r of posts)add(r,r.desk?'NSE filings':'NSE');
     for(const r of archive)add(r,'Saved NSE filing');
     for(const [date,tags,note,link,title] of snapshot){
       if(tags.includes('earnings_call'))add({date,subject:'Earnings call',text:title,link,note},'Snapshot');

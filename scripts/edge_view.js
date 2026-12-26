@@ -78,7 +78,7 @@
       <p>Five annual blocks, 20 Dec 2021 to 18 Dec 2026. Each ends in December and excludes its last 20 signal dates so trades never cross blocks. The last three blocks form the 3-year column. A year passes when both net return and excess over the index are positive.</p>
       <p>We require 3 of 5 passing years including at least 2 of the first 4. Both the 3-year and 5-year averages and excess returns must be positive. Minimum coverage is 90 signal days, 90% usable outcomes and 95% index matches. At least 12 non-overlapping baskets must also average positive net and excess returns. Recent weakness pauses highlights when there are at least 30 recent signal days with adequate coverage.</p>
       <p>For each setup and condition, the forward test saves a basket before the next open, then waits 20 sessions. The first 12 complete baskets and all completed baskets must both beat zero and the index, with at least 90% complete. This is an initial check. Different baskets can still share market risks.</p>
-      <p>The latest historical year informed this test. Missing trades, overlapping signals, excluded corporate actions and multiple comparisons can bias results. These are simulations of default lists using NSE files via Chartiny, EkDost and NSE archives. No dividends, stops or extra slippage. Rankings and personal filters are unchanged.</p></details>
+      <p>The latest historical year informed this test. Missing trades, overlapping signals, excluded corporate actions and multiple comparisons can bias results. These are simulations of default lists using historical NSE exchange archives. No dividends, stops or extra slippage. Rankings and personal filters are unchanged.</p></details>
     </section>`;
   }
   app.addEventListener('click',ev=>{

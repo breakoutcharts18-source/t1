@@ -152,7 +152,7 @@
     const real=typeof mode!=='undefined'&&mode==='actual';
     const meta=real&&typeof metadata!=='undefined'?metadata||{}:{};
     const metric=real&&typeof metrics!=='undefined'?metrics.find(x=>x.symbol===symbol):null;
-    const source=real?(meta.source||'Local import')+(meta.yahooThrough?' + Yahoo updates':'')+' · EOD':'Synthetic demo';
+    const source=real?(meta.source||'Local import')+(meta.yahooThrough?' + delayed updates':'')+' · EOD':'Synthetic demo';
     const ready=real?completed(series):{rows:series};
     const date=ready.rows?.at(-1)?.[0];
     const stale=real&&date&&typeof eodFreshness==='function'?eodFreshness(date):'';

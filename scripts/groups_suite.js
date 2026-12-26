@@ -706,7 +706,7 @@
       </div>
 
       ${state.matrixCoverageOpen ? `<div class="bc-note info" style="margin:8px 0">
-        Universe: ${mx.stockCount} · Unclassified sector: ${mx.missing.sector} · Unclassified group: ${mx.missing.group} · Unknown cap: ${mx.missing.cap} · Missing 1D: ${mx.missing.d1} · Missing 1W: ${mx.missing.w1} · Missing 1M: ${mx.missing.m1} · Missing RS: ${mx.missing.rs}. Note: USD tiers in Stock Screener are mapped to INR crore bands here using MCapital baseline data.
+        Universe: ${mx.stockCount} · Unclassified sector: ${mx.missing.sector} · Unclassified group: ${mx.missing.group} · Unknown cap: ${mx.missing.cap} · Missing 1D: ${mx.missing.d1} · Missing 1W: ${mx.missing.w1} · Missing 1M: ${mx.missing.m1} · Missing RS: ${mx.missing.rs}. Note: Cap tiers are mapped to INR crore bands using baseline market-cap data.
       </div>` : ''}
 
       <div class="ss-leg-row">${renderMatrixLegend()}</div>

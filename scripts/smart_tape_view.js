@@ -284,7 +284,7 @@
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Market Lab Smart Money Tape · ${shift === 0 ? (snap.isDemo ? 'Sample EOD' : 'Latest EOD') : 'Replay Session'}</div>
+          <div class="bc-eyebrow">Smart Money Tape · ${shift === 0 ? (snap.isDemo ? 'Sample EOD' : 'Latest EOD') : 'Replay Session'}</div>
           <h1>Smart Money Flow &amp; Session Replay</h1>
           <p class="bc-sub">Normalized displacement (<code>1D % ÷ 20D avg range</code>), sector chips, beads distribution, waterfall, 4-column ranked SMC tiles, and historical EOD replay. Live 1-minute broker tape runs in <code>local-companion/market-lab/</code>.</p>
         </div>

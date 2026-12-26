@@ -88,6 +88,6 @@
       <details><summary>Rules and limitations</summary>
         <p>Overview uses the default Swing rules and the previous session’s top ten for tracking. Personal filters and watchlists stay on your device. The six setup lists use their own ranking rules.</p>
         <p>Average net and win rate weight completed signals equally. Average loss includes losing signals only. Drawdown measures the largest peak-to-trough decline at daily closes. Each list starts with ${s.hold} equal cash balances, rotating one each day and splitting it equally across picks. Missing allocations stay in cash.</p>
-        <p>NSE equity reports via EkDost and exchange archives. Unadjusted prices, no dividends, stops or extra slippage. History restarts after gaps or corporate action breaks. Excluding interrupted trades can bias results. Simulated returns can differ from actual fills.</p>
+        <p>NSE equity reports from exchange archives. Unadjusted prices, no dividends, stops or extra slippage. History restarts after gaps or corporate action breaks. Excluding interrupted trades can bias results. Simulated returns can differ from actual fills.</p>
       </details></section>${local}`;
   }

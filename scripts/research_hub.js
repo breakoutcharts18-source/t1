@@ -509,11 +509,11 @@
               <td class="num">₹${BC.fmt(r.priorEps, 2)}</td>
               <td class="num"><strong>₹${BC.fmt(r.eps, 2)}</strong></td>
               <td class="num ${BC.clsSign(r.growthPct)}"><strong>${BC.fmtSigned(r.growthPct, 1, '%')}</strong></td>
-              <td class="num">${src ? `<a href="${BC.esc(src)}" target="_blank" rel="noopener noreferrer">Phddata ↗</a>` : '—'}</td>
+              <td class="num">${src ? '<span class="muted">Annual report</span>' : '—'}</td>
             </tr>`;
           }).join('')}</tbody>
         </table></div>` : '<div class="bc-empty">Annual EPS archive loading or unavailable.</div>'}
-        <p class="bc-panel-meta" style="margin:8px 0 0">Extracted from annual reports via PhdSatyam/Phddata (CC BY 4.0); flagged company-years excluded. Verify against original filings.</p>
+        <p class="bc-panel-meta" style="margin:8px 0 0">Extracted from annual reports; flagged company-years excluded. Verify against original filings.</p>
       </section>`;
     }
 
@@ -662,7 +662,7 @@
     const annualCard = annualEps ? `<div class="bc-note info" style="margin-top:10px">
       <strong>Annual EPS (${BC.esc(annualEps.basis)}):</strong> FY${BC.esc(annualEps.priorYear)} ₹${BC.fmt(annualEps.priorEps, 2)} → FY${BC.esc(annualEps.year)} <strong>₹${BC.fmt(annualEps.eps, 2)}</strong>
       ${Number.isFinite(Number(annualEps.growthPct)) ? ` (<span class="${BC.clsSign(annualEps.growthPct)}">${BC.fmtSigned(annualEps.growthPct, 1, '%')}</span> YoY)` : ''}
-      ${safeAnnualUrl(annualEps.sourceUrl) ? ` · <a href="${BC.esc(safeAnnualUrl(annualEps.sourceUrl))}" target="_blank" rel="noopener noreferrer">Phddata CC BY 4.0 ↗</a>` : ''}
+      ${safeAnnualUrl(annualEps.sourceUrl) ? ' · Annual dataset' : ''}
     </div>` : '';
 
     const pl = mc?.pledge?.[sym];

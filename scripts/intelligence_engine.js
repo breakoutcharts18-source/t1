@@ -813,7 +813,7 @@
     const regime = classifyRegime(snap);
     const sources = [
       `${snap.isDemo ? 'Browser sample tape' : 'Browser EOD tape'} (${snap.latest || 'no date'}, ${snap.active.length} symbols)`,
-      mc.date ? `MCapital snapshot (${mc.date})` : 'MCapital snapshot unavailable',
+      mc.date ? `Baseline snapshot (${mc.date})` : 'Baseline snapshot unavailable',
     ];
 
     if (!q) return { title: 'Ask a grounded market question', bullets: [], rows: [], sources, note: 'All answers execute deterministically against loaded data — zero hallucinated facts.' };

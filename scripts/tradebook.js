@@ -6,7 +6,7 @@ const Tradebook=(()=>{
   const columns=['symbol','isin','trade_date','exchange','segment','trade_type','quantity','price','trade_id','order_id','order_execution_time'];
   function parse(table){
     const first=table.findIndex(r=>r.some(c=>c.trim().toLowerCase()==='order_execution_time'));
-    if(first<0)throw Error('Use a Zerodha equity tradebook CSV with execution times.');
+    if(first<0)throw Error('Use a standard equity tradebook CSV with execution times.');
     const header=table[first].map(x=>x.trim().toLowerCase());
     const missing=columns.filter(k=>!header.includes(k));
     if(missing.length)throw Error('Missing columns: '+missing.join(', '));
