@@ -181,12 +181,20 @@
     if (window.BCHub?.current() === 'datahealth') renderDataHealth(host);
   }
 
+  let baselineRequested = false;
   function renderDataHealth(host) {
     BC.ensureLiveOverlays?.();
     if (!dhCache.loaded) loadHealthFeeds(host);
     const snap = BC.snapshot();
     const audit = I?.auditTape ? I.auditTape(snap) : { ok: true, symbols: snap.metrics.length, totalBars: 0, badOHLC: [], duplicates: [], stale: [], bigGaps: [] };
     const mc = BC.getMcSnapshot();
+    if (!baselineRequested && !Object.keys(mc.m || {}).length) {
+      const loadBase = window.__t1EnsureBaselineMetrics || window.__t1LoadCompanyMetricsBaseline;
+      if (typeof loadBase === 'function') {
+        baselineRequested = true;
+        Promise.resolve(loadBase()).then(() => { if (window.BCHub?.current() === 'datahealth') renderDataHealth(host); }).catch(() => { baselineRequested = false; });
+      }
+    }
     const lm = BC.getLiveMeta?.() || {};
     const lmEv = lm.events || null;
     const lmFn = lm.fundamentals || null;
