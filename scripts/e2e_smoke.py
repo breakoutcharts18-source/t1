@@ -85,6 +85,8 @@ def main(argv: list[str]) -> int:
             assert page.locator("#bcLiveDialog[open]").count() == 1, "Delayed live dialog failed to open"
             assert "EOD stays intact" in page.inner_text("#bcLiveDialog"), "Delayed live dialog missing EOD disclosure"
             page.keyboard.press("Escape")
+            page.wait_for_timeout(150)
+            assert page.locator("#bcLiveDialog[open]").count() == 0, "Delayed live dialog did not close on Escape"
 
             # 2. Research & Filings Hub (#hub): deep dive, search, risk watch, ratios
             page.goto(f"{base_url}/#hub", wait_until="domcontentloaded", timeout=30000)

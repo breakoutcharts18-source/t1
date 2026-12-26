@@ -1815,12 +1815,15 @@ html[data-theme="dark"] .desk header .x-brand svg path[stroke="#b0f8d6"] { strok
   font-size: 12.2px;
   white-space: nowrap;
   min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--bc-muted);
   margin-left: 2px;
 }
-.bc-crumb-sep { color: var(--bc-line-strong); font-weight: 400; }
-.bc-crumb-grp { color: var(--bc-muted); font-weight: 500; }
-.bc-crumb-cur { color: var(--bc-ink); font-weight: 600; letter-spacing: -0.01em; }
+.bc-crumb-sep { color: var(--bc-line-strong); font-weight: 400; flex-shrink: 0; }
+.bc-crumb-grp { color: var(--bc-muted); font-weight: 500; flex-shrink: 0; }
+.bc-crumb-cur { color: var(--bc-ink); font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; }
 
 @media (min-width: 761px) {
   /* Remove redundant legacy nav row from desktop chrome while preserving DOM order for tests */
@@ -1834,20 +1837,20 @@ html[data-theme="dark"] .desk header .x-brand svg path[stroke="#b0f8d6"] { strok
   body.desk[data-sidebar="collapsed"] { --bc-sidebar-w: 56px; }
   .desk header {
     height: 52px !important;
-    padding: 0 18px !important;
-    gap: 14px !important;
+    padding: 0 14px !important;
+    gap: 10px !important;
     display: flex !important;
     align-items: center !important;
   }
   .bc-hdr-search {
     margin-left: auto !important;
     margin-right: auto !important;
-    flex: 1 1 360px !important;
-    max-width: 440px !important;
-    min-width: 220px !important;
+    flex: 1 1 240px !important;
+    max-width: 320px !important;
+    min-width: 170px !important;
     height: 32px !important;
     border-radius: 999px !important;
-    padding: 0 10px 0 13px !important;
+    padding: 0 10px 0 12px !important;
     background: var(--bc-surface) !important;
     border-color: var(--bc-line) !important;
   }
@@ -3284,5 +3287,13 @@ html:not([data-theme="dark"]) .apx-feed-title { color: var(--bc-ink); }
   .bc-live-pill { height: 24px; padding: 0 7px; font-size: 9.8px; }
   .bc-live-idx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bc-live-strip-right { margin-left: 0; }
+  .bc-live-idx-scroll {
+    -webkit-mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+    padding-right: 18px;
+  }
+  .td-regime-kicker { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+  #hubView { padding-bottom: 124px !important; }
+  .desk .center { padding-bottom: 124px !important; }
 }
 

@@ -176,13 +176,21 @@ def load_symbols(
     # Pull equities in descending turnover/RS order when metrics exist so even a
     # partial run interrupted by Yahoo 429 prioritizes the most liquid names.
     metrics = data.get("metrics") or []
+    eod_closes: dict[str, float] = {}
     if metrics and isinstance(metrics[0], dict):
         metrics = sorted(
             metrics,
             key=lambda m: float(m.get("turn") or 0) if _finite(m.get("turn")) is not None else 0.0,
             reverse=True,
         )
-        raw_syms = [str(m.get("symbol") or "") for m in metrics]
+        raw_syms = []
+        for m in metrics:
+            sym_raw = str(m.get("symbol") or "")
+            raw_syms.append(sym_raw)
+            cs = canonical_symbol(sym_raw)
+            cl = _finite(m.get("close"))
+            if cs and cl is not None and cl > 0:
+                eod_closes[cs] = cl
     else:
         raw_syms = [str(s) for s in (data.get("symbols") or [])]
 
@@ -200,7 +208,30 @@ def load_symbols(
         # Always retain indices plus up to `limit` equities.
         ordered = ordered[: len(INDICES) + limit]
 
-    return ordered, str(data.get("latest") or "")
+    return ordered, str(data.get("latest") or ""), eod_closes
+
+
+def filter_eod_mismatches(
+    quotes: dict[str, list[Any]],
+    eod_closes: dict[str, float],
+    *,
+    max_ratio: float = 5.0,
+) -> tuple[dict[str, list[Any]], list[dict[str, Any]]]:
+    """Drop Yahoo symbol-collision outliers (e.g. NV20.NS returning index 12,341 vs ETF ₹14.52)."""
+    if not eod_closes:
+        return quotes, []
+    kept: dict[str, list[Any]] = {}
+    dropped: list[dict[str, Any]] = []
+    for sym, rec in quotes.items():
+        ref = eod_closes.get(sym)
+        price = _finite(rec[0]) if rec else None
+        if ref and ref > 0 and price and price > 0:
+            ratio = price / ref
+            if ratio >= max_ratio or ratio <= (1.0 / max_ratio):
+                dropped.append({"symbol": sym, "yahoo": price, "eod": ref})
+                continue
+        kept[sym] = rec
+    return kept, dropped
 
 
 def _fetch_batch(
@@ -516,7 +547,7 @@ def main(argv: list[str] | None = None) -> int:
         print("SKIP: Outside NSE market window (09:00–15:45 IST Mon–Fri).")
         return 0
 
-    symbols, eod_latest = load_symbols(
+    symbols, eod_latest, eod_closes = load_symbols(
         radar_file=args.radar_file or None,
         radar_url=args.radar_url,
         limit=args.limit,
@@ -590,6 +621,16 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     )
 
+    new_quotes, dropped = filter_eod_mismatches(new_quotes, eod_closes)
+    if dropped:
+        sys.stderr.write(
+            f"WARN: dropped {len(dropped)} Yahoo symbol-collision mismatch(es): {dropped[:10]}\n"
+        )
+    if previous and isinstance(previous.get("quotes"), dict):
+        prev_kept, prev_dropped = filter_eod_mismatches(previous["quotes"], eod_closes)
+        if prev_dropped:
+            previous = {**previous, "quotes": prev_kept}
+
     updated = len(new_indices) + len(new_quotes)
     if updated == 0 and previous is None:
         sys.stderr.write("ERROR: zero quotes fetched and no previous snapshot available.\n")
@@ -619,6 +660,8 @@ def main(argv: list[str] | None = None) -> int:
         eod_latest=eod_latest,
         regime_context=regime_context,
     )
+    if dropped:
+        snapshot["droppedMismatches"] = dropped[:25]
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(snapshot, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
@@ -626,8 +669,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Wrote {out_path} ({out_path.stat().st_size:,} bytes): "
         f"updated={snapshot['updatedCount']}, total={snapshot['totalCount']}, "
-        f"indices={len(snapshot['indices'])}, failedBatches={failed_batches}/{len(batches)}, "
-        f"session={snapshot['sessionDate']}, regimeContext={ctx_note}"
+        f"indices={len(snapshot['indices'])}, dropped={len(dropped)}, "
+        f"failedBatches={failed_batches}/{len(batches)}, session={snapshot['sessionDate']}, regimeContext={ctx_note}"
     )
     return 0
 

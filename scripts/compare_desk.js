@@ -243,14 +243,48 @@
         <text x="${p.l - 5}" y="${(yOf(15) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="${txt}">15%</text>
         <text x="${p.l}" y="${H - 18}" font-size="9.5" fill="${txt}">0×</text>
         <text x="${p.l + iw}" y="${H - 18}" text-anchor="end" font-size="9.5" fill="${txt}">${Math.round(maxPe)}×</text>
-        ${scatterPts.map(pt => {
-          const cx = xOf(pt.pe);
-          const cy = yOf(pt.roe);
-          const flipLeft = pt.pe > maxPe * 0.58;
-          const tx = flipLeft ? cx - 8 : cx + 8;
-          const anchor = flipLeft ? 'end' : 'start';
-          return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="${pt.col}" opacity="0.9"/><text x="${tx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="650" fill="${pt.col}">${BC.esc(pt.s)} (${BC.fmt(pt.rawPe, 0)}×, ${BC.fmt(pt.roe, 0)}%)</text>`;
-        }).join('')}
+        ${(() => {
+          const placed = [];
+          const items = scatterPts.map(pt => {
+            const cx = xOf(pt.pe);
+            const cy = yOf(pt.roe);
+            const label = `${pt.s} (${BC.fmt(pt.rawPe, 0)}×, ${BC.fmt(pt.roe, 0)}%)`;
+            const w = label.length * 5.7;
+            const flipLeft = pt.pe > maxPe * 0.56 || (cx + 8 + w > W - 6);
+            return { pt, cx, cy, label, w, flipLeft, ly: cy + 3.5 };
+          }).sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+
+          const xRange = it => (it.flipLeft ? [it.cx - 8 - it.w, it.cx - 8] : [it.cx + 8, it.cx + 8 + it.w]);
+          const overlaps = (a, b) => {
+            const [a0, a1] = xRange(a), [b0, b1] = xRange(b);
+            return Math.abs(a.ly - b.ly) < 12.5 && a0 < b1 + 3 && b0 < a1 + 3;
+          };
+          for (const it of items) {
+            // Try preferred side, then alternate side if colliding, then step vertically inside plot bounds.
+            let tries = 0;
+            while (placed.some(p => overlaps(it, p)) && tries < 6) {
+              if (tries === 0) {
+                const origFlip = it.flipLeft;
+                const [alt0, alt1] = !origFlip ? [it.cx - 8 - it.w, it.cx - 8] : [it.cx + 8, it.cx + 8 + it.w];
+                if (alt0 >= p.l + 2 && alt1 <= W - 4) {
+                  it.flipLeft = !origFlip;
+                  if (!placed.some(p2 => overlaps(it, p2))) break;
+                  it.flipLeft = origFlip;
+                }
+              }
+              const dir = tries % 2 === 0 ? 1 : -1;
+              const step = Math.ceil((tries + 1) / 2) * 13;
+              it.ly = Math.max(p.t + 11, Math.min(p.t + ih - 4, it.cy + 3.5 + dir * step));
+              tries += 1;
+            }
+            placed.push(it);
+          }
+          return items.map(it => {
+            const tx = it.flipLeft ? it.cx - 8 : it.cx + 8;
+            const anchor = it.flipLeft ? 'end' : 'start';
+            return `<circle cx="${it.cx.toFixed(1)}" cy="${it.cy.toFixed(1)}" r="6" fill="${it.pt.col}" opacity="0.9"/><text x="${tx.toFixed(1)}" y="${it.ly.toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="650" fill="${it.pt.col}">${BC.esc(it.label)}</text>`;
+          }).join('');
+        })()}
       </svg>`; })() : '<div class="bc-empty">Need ≥ 2 symbols with valid positive P/E and ROE data to plot valuation vs quality.</div>';
 
     host.innerHTML = `<div class="bc-page">

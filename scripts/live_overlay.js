@@ -185,25 +185,40 @@
     return out;
   }
 
-  function getMovers(kind = 'gainers', limit = 6) {
+  function getMovers(kind = 'gainers', limit = 6, maxAbsPct = 22) {
     if (!snapshot) return [];
     const rows = [];
     for (const [sym, rec] of Object.entries(snapshot.quotes)) {
       const q = decodeRecord(sym, rec, false);
-      if (q && q.changePct !== null && Number.isFinite(q.changePct)) rows.push(q);
+      if (q && q.changePct !== null && Number.isFinite(q.changePct) && Math.abs(q.changePct) <= maxAbsPct) {
+        rows.push(q);
+      }
     }
     rows.sort((a, b) => (kind === 'losers' ? a.changePct - b.changePct : b.changePct - a.changePct));
     return rows.slice(0, limit);
   }
 
+  function getCorporateActionOutliers(maxAbsPct = 22) {
+    if (!snapshot) return [];
+    const out = [];
+    for (const [sym, rec] of Object.entries(snapshot.quotes)) {
+      const q = decodeRecord(sym, rec, false);
+      if (q && q.changePct !== null && Number.isFinite(q.changePct) && Math.abs(q.changePct) > maxAbsPct) {
+        out.push(q);
+      }
+    }
+    return out;
+  }
+
   function fmtNum(v, digits = 2) {
-    if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
-    return Number(v).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const n = numOrNull(v);
+    if (n === null) return '—';
+    return n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
   function fmtSignedPct(v) {
-    if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
-    const n = Number(v);
+    const n = numOrNull(v);
+    if (n === null) return '—';
     return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
   }
 
@@ -223,6 +238,18 @@
     );
   }
 
+  function mergeRecordsByTimestamp(prevMap, nextMap) {
+    const out = { ...(prevMap || {}) };
+    for (const [sym, nextRec] of Object.entries(nextMap || {})) {
+      if (!Array.isArray(nextRec)) continue;
+      const prevRec = out[sym];
+      const prevTs = Array.isArray(prevRec) ? (numOrNull(prevRec[6]) ?? 0) : 0;
+      const nextTs = numOrNull(nextRec[6]) ?? 0;
+      if (!prevRec || nextTs >= prevTs) out[sym] = nextRec;
+    }
+    return out;
+  }
+
   function mergePatch(patch) {
     if (!isValidSnapshot(patch)) return false;
     if (!snapshot) {
@@ -232,21 +259,24 @@
         quotes: { ...patch.quotes },
       };
     } else {
-      const baseIsFull = (patch.totalCount || 0) >= 500 || (snapshot.totalCount || 0) < 500;
+      const prevFetched = Date.parse(snapshot.fetchedAt || '') || 0;
+      const nextFetched = Date.parse(patch.fetchedAt || '') || 0;
+      const isNewerMeta = nextFetched >= prevFetched;
+      const nextIsWorker = patch.source === 'cloudflare-yahoo-spark';
       snapshot = {
         ...snapshot,
-        source: patch.source || snapshot.source,
+        source: isNewerMeta || (nextIsWorker && snapshot.source !== 'cloudflare-yahoo-spark') ? (patch.source || snapshot.source) : snapshot.source,
         delayedMinutes: patch.delayedMinutes || snapshot.delayedMinutes || '3-5',
-        fetchedAt: patch.fetchedAt || snapshot.fetchedAt,
-        marketOpen: typeof patch.marketOpen === 'boolean' ? patch.marketOpen : snapshot.marketOpen,
-        sessionDate: patch.sessionDate || snapshot.sessionDate,
-        indices: { ...snapshot.indices, ...patch.indices },
-        quotes: baseIsFull ? { ...snapshot.quotes, ...patch.quotes } : { ...snapshot.quotes, ...patch.quotes },
+        fetchedAt: isNewerMeta ? (patch.fetchedAt || snapshot.fetchedAt) : snapshot.fetchedAt,
+        marketOpen: isNewerMeta && typeof patch.marketOpen === 'boolean' ? patch.marketOpen : snapshot.marketOpen,
+        sessionDate: patch.sessionDate && (!snapshot.sessionDate || patch.sessionDate >= snapshot.sessionDate) ? patch.sessionDate : snapshot.sessionDate,
+        indices: mergeRecordsByTimestamp(snapshot.indices, patch.indices),
+        quotes: mergeRecordsByTimestamp(snapshot.quotes, patch.quotes),
         regimeContext: patch.regimeContext && typeof patch.regimeContext === 'object' ? patch.regimeContext : snapshot.regimeContext || null,
-        failedBatches: patch.failedBatches ?? snapshot.failedBatches ?? 0,
+        failedBatches: isNewerMeta ? (patch.failedBatches ?? snapshot.failedBatches ?? 0) : (snapshot.failedBatches ?? 0),
       };
       snapshot.totalCount = Object.keys(snapshot.indices).length + Object.keys(snapshot.quotes).length;
-      snapshot.updatedCount = patch.updatedCount ?? snapshot.updatedCount;
+      snapshot.updatedCount = isNewerMeta ? (patch.updatedCount ?? snapshot.updatedCount) : snapshot.updatedCount;
     }
     if (snapshot.regimeContext) {
       try { root.BCRegime?.setSupportingBenchmark?.(snapshot.regimeContext); } catch {}
@@ -439,6 +469,17 @@
       dlg.addEventListener('click', e => {
         if (e.target === dlg) dlg.close();
       });
+      dlg.addEventListener('cancel', e => {
+        e.preventDefault();
+        dlg.close();
+      });
+      dlg.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          dlg.close();
+        }
+      });
       doc.body.append(dlg);
     }
   }
@@ -510,6 +551,7 @@
     const openNow = isNseCashOpen();
     const indices = getAllIndices();
     const movers = getMovers(moverTab, 6);
+    const corpOutliers = getCorporateActionOutliers(22);
     const qFilter = searchQuery.trim().toUpperCase();
     const searchHits = [];
     if (qFilter && snapshot) {
@@ -585,6 +627,7 @@
                 .join('')}</tbody>
             </table></div>`
           : `<div class="bc-empty">${qFilter ? 'No matching symbol in delayed snapshot.' : 'No equity quotes loaded yet.'}</div>`}
+        ${!qFilter && corpOutliers.length ? `<p class="bc-muted" style="margin:0;font-size:10.5px">Excluded ${corpOutliers.length} probable unadjusted split/bonus move${corpOutliers.length === 1 ? '' : 's'} (&gt;22%): ${corpOutliers.slice(0, 4).map(x => `${esc(x.symbol)} ${esc(fmtSignedPct(x.changePct))}`).join(', ')} (still searchable above).</p>` : ''}
       </div>
 
       <details class="bc-live-settings" ${config.workerEnabled ? 'open' : ''}>
@@ -596,7 +639,7 @@
             <input type="url" id="bcLiveWorkerUrl" value="${esc(config.workerUrl)}" placeholder="https://yahoo-proxy.breakoutcharts18.workers.dev">
             <button type="button" class="bc-btn sm" id="bcLiveSaveCfg">Save &amp; Refresh</button>
           </div>
-          <p class="bc-muted">Deploy <code>workers/yahoo-proxy/worker.js</code> to replace the old HTTP 400 worker before enabling Worker mode.</p>
+          <p class="bc-muted">Deploy <code>workers/yahoo-proxy/worker.js</code> to your Cloudflare Worker (e.g. <code>yahoo-proxy</code> or <code>quiet-salad-da44</code>) before enabling Worker mode.</p>
         </div>
       </details>
     `;
@@ -709,6 +752,7 @@
     getIndex,
     getAllIndices,
     getMovers,
+    getCorporateActionOutliers,
     renderIndicesHtml,
     isNseCashOpen,
     getSnapshot: () => snapshot,
@@ -724,5 +768,8 @@
     },
     _decodeRecord: decodeRecord,
     _isValidSnapshot: isValidSnapshot,
+    _mergeRecordsByTimestamp: mergeRecordsByTimestamp,
+    _fmtNum: fmtNum,
+    _fmtSignedPct: fmtSignedPct,
   };
 });

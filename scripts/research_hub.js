@@ -487,7 +487,7 @@
           <thead><tr><th>Symbol</th><th>Risk</th><th class="num">Score</th><th>Triggered Signals</th><th class="num">Action</th></tr></thead>
           <tbody>${riskRows.slice(0, 80).map(r => `<tr>
             <td><button type="button" class="bc-link-sym" data-comp="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button><div class="muted" style="font-size:10.5px">${BC.esc(companyNameFor(r.symbol, mc))}</div></td>
-            <td><span class="bc-pill ${r.level === 'CRITICAL' || r.level === 'ELEVATED' ? 'neg' : 'warn'}">${BC.esc(r.level)}</span></td>
+            <td><span class="bc-pill ${r.level === 'CRITICAL' ? 'neg' : r.level === 'ELEVATED' ? 'warn' : ''}">${BC.esc(r.level)}</span></td>
             <td class="num"><strong>${r.score}</strong></td>
             <td style="font-size:11.2px">${r.flags.slice(0, 3).map(f => `<span class="bc-pill ${f.severity === 'CRITICAL' ? 'neg' : f.severity === 'HIGH' ? 'warn' : ''}" style="margin:1px 3px 1px 0">${BC.esc(f.label)}</span>`).join('')}${r.flags.length > 3 ? ` <span class="muted">+${r.flags.length - 3}</span>` : ''}</td>
             <td class="num"><button type="button" class="bc-btn sm" data-comp="${BC.esc(r.symbol)}">Inspect</button></td>

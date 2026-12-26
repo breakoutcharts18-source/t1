@@ -127,10 +127,26 @@ class TestFetchLiveYahoo(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            syms, latest = mod.load_symbols(radar_file=str(p))
+            syms, latest, closes = mod.load_symbols(radar_file=str(p))
             self.assertEqual(latest, "2026-12-24")
             self.assertEqual(syms[: len(mod.INDICES)], [x[0] for x in mod.INDICES])
             self.assertEqual(syms[len(mod.INDICES) :], ["BIG.NS", "SMALL.NS"])
+            self.assertIsInstance(closes, dict)
+
+    def test_filter_eod_mismatches_drops_index_collision(self) -> None:
+        kept, dropped = mod.filter_eod_mismatches(
+            {
+                "NV20": [12341.9, 12424.0, -0.66, 12400, 12300, 0, 1798106887],
+                "SBCL": [385.4, 1165.4, -66.93, 390, 380, 10000, 1798106887],
+                "RELIANCE": [1228.8, 1235.0, -0.5, 1235.6, 1223.0, 9095754, 1798106887],
+            },
+            {"NV20": 14.52, "SBCL": 385.4, "RELIANCE": 1228.8},
+        )
+        self.assertNotIn("NV20", kept)
+        self.assertIn("SBCL", kept)
+        self.assertIn("RELIANCE", kept)
+        self.assertEqual(len(dropped), 1)
+        self.assertEqual(dropped[0]["symbol"], "NV20")
 
     def test_index_history_and_regime_context_summaries(self) -> None:
         # 260 ascending trading sessions for Nifty 500

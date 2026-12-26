@@ -607,6 +607,14 @@
       // Cross-dataset search over prebuilt search-index.json (filings, concalls, bulk/block deals)
       const idx = window.__t1SearchIndexCache;
       if (query && query.length >= 2 && idx?.schema === 't1-search-index-v1' && Array.isArray(idx.items)) {
+        const CMD_SYNONYMS = {
+          capex: ['capex', 'capacity', 'expansion', 'plant', 'greenfield', 'brownfield', 'commissioning'],
+          buyback: ['buyback', 'repurchase'],
+          debt: ['debt', 'borrowing', 'deleveraging', 'ncd', 'loan'],
+          pledge: ['pledge', 'encumbrance', 'encumbered'],
+          auditor: ['auditor', 'resignation', 'qualified'],
+          order: ['order', 'contract', 'award', 'bagging'],
+        };
         const terms = query.split(/\s+/).filter(Boolean);
         let ic = 0;
         for (const it of idx.items) {
@@ -617,7 +625,10 @@
               ? `${it.s} ${it.c || ''} ${it.p || ''} concall summary`
               : `${it.s} ${it.cl || ''} ${it.side || ''} ${it.dt || ''} deal`;
           const low = hay.toLowerCase();
-          if (!terms.every(t => low.includes(t))) continue;
+          if (!terms.every(t => {
+            const alts = CMD_SYNONYMS[t];
+            return alts ? alts.some(a => low.includes(a)) : low.includes(t);
+          })) continue;
           if (it.k === 'filing') {
             const label = `${it.s} · ${(it.x || it.ti || 'Exchange filing').slice(0, 62)}`;
             matches.push({ group: 'Filing', kind: 'filing', label, meta: it.d || '', run: () => BC.openStock(it.s, { targetRoute: 'hub' }) });
@@ -700,6 +711,7 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); cmdIndex = (cmdIndex + 1) % Math.max(1, cmdItems.length); renderCmd(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); cmdIndex = (cmdIndex - 1 + Math.max(1, cmdItems.length)) % Math.max(1, cmdItems.length); renderCmd(); }
       else if (e.key === 'Enter' && cmdItems[cmdIndex]) { e.preventDefault(); const fn = cmdItems[cmdIndex].run; cmd.close(); fn(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cmd.close(); }
     };
     cmd.onclick = e => { if (e.target === cmd) cmd.close(); };
 

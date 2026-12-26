@@ -22,4 +22,14 @@ assert.ok(Math.abs(idx.changePct - ((25280.4 / 25300.0 - 1) * 100)) < 1e-6);
 
 assert.equal(BCLive._decodeRecord('BAD', [0, 100, 0], false), null);
 assert.equal(typeof BCLive.getRegimeContext, 'function');
+assert.equal(BCLive._fmtNum(''), '—', 'empty string must not coerce to 0');
+assert.equal(BCLive._fmtSignedPct(''), '—', 'empty string pct must not coerce to 0.00%');
+assert.equal(BCLive._fmtSignedPct(null), '—');
+const merged = BCLive._mergeRecordsByTimestamp(
+  { RELIANCE: [1230, 1235, -0.4, 1236, 1223, 100, 2000], TCS: [2475, 2500, -1, 2509, 2470, 50, 1000] },
+  { RELIANCE: [1220, 1235, -1.2, 1236, 1218, 90, 1500], TCS: [2480, 2500, -0.8, 2509, 2470, 60, 1200], INFY: [1500, 1490, 0.67, 1510, 1488, 10, 1200] },
+);
+assert.equal(merged.RELIANCE[0], 1230, 'older quote must not overwrite newer quote');
+assert.equal(merged.TCS[0], 2480, 'newer quote must update older quote');
+assert.equal(merged.INFY[0], 1500, 'new symbol must be added');
 console.log('Delayed live overlay unit tests passed.');
