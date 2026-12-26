@@ -455,6 +455,7 @@
             <span class="bc-panel-meta">${matches.length} matching stocks</span>
           </div>
           <div class="bc-controls">
+            <button type="button" class="bc-btn sm" data-open-3bo title="Open the 3BO daily scan in Radar">3BO ↗</button>
             ${screens.map(s => `<button class="bc-btn sm ${selectedScreenId === s.id ? 'active' : ''}" data-scpick="${BC.esc(s.id)}">${BC.esc(s.name)}</button>`).join('')}
             <button class="bc-btn sm ${selectedScreenId === 'custom' ? 'active' : ''}" data-scpick="custom">+ New Custom Rule</button>
           </div>
@@ -618,6 +619,7 @@
 
     host.querySelectorAll('[data-atab]').forEach(b => b.onclick = () => { alertsTab = b.dataset.atab; renderAlertsDesk(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
+    host.querySelector('[data-open-3bo]')?.addEventListener('click', () => BC.getModule('radar')?.open3BO());
     host.querySelectorAll('[data-scpick]').forEach(b => b.onclick = () => {
       selectedScreenId = b.dataset.scpick;
       const found = screens.find(s => s.id === selectedScreenId);

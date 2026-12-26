@@ -25,6 +25,7 @@ ASSETS_JS = [
     'apex_fundamentals.js',
     'research_hub.js',
     'alerts_briefing.js',
+    'three_bo_view.js',
     'alpha_view.js',
     'smart_money.js',
     'smart_radar.js',

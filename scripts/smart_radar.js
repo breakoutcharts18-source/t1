@@ -40,6 +40,18 @@
     selected: '',
   });
   let state = DEFAULT_STATE();
+  let beforeBO = null;
+  // Restore the previous filters when leaving 3BO so its independent
+  // liquidity settings do not change other screens.
+  function enterBO() {
+    if (state.filter !== '3bo') beforeBO = state;
+    state = { ...DEFAULT_STATE(), filter: '3bo', sortKey: 'r1', qualityGate: false };
+  }
+  function leaveBO() {
+    if (state.filter === '3bo') state = beforeBO || DEFAULT_STATE();
+    beforeBO = null;
+  }
+  if (typeof URLSearchParams !== 'undefined' && new URLSearchParams(window.location?.search).get('setup') === '3bo') enterBO();
   let cache = { key: '', rows: [], sectors: [], strongest: [], weakest: [], qualityPass: 0 };
 
   let scanMap = null;
@@ -91,7 +103,7 @@
     const ds = BC.getDealsState?.() || {};
     const liveEvRaw = BC.getLiveEvents?.();
     const liveEv = Array.isArray(liveEvRaw) ? liveEvRaw : (Array.isArray(liveEvRaw?.events) ? liveEvRaw.events : []);
-    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${scanMap ? scanMap.size : 0}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}`;
+    const key = `${snap.mode}|${typeof remoteSnapshot !== 'undefined' ? remoteSnapshot?.version : ''}|${snap.latest}|${snap.active.length}|${scanMap ? scanMap.size : 0}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}`;
     if (cache.key === key) return cache;
 
     const deals30 = BC.getAllDealSummaries?.(30)?.bySym || new Map();
@@ -306,6 +318,7 @@
   }
 
   function matchesPreset(r, f) {
+    if (f === '3bo') return !!r.boSignal && (!state.boPro || r.boSignal.pro);
     if (f === 'aplus') return r.passQuality && r.stage2 && r.rs !== null && r.rs >= 75 && r.near52 && (r.actionablePivot || r.tightBase || r.pullback);
     if (f === 'minervini') return r.minerviniPass && !r.failed;
     if (f === 'canslim') return r.rs !== null && r.rs >= 80 && !r.failed && ((BC.finite(r.epsYoy) && r.epsYoy >= 15) || (BC.finite(r.revYoy) && r.revYoy >= 15) || (BC.finite(r.canslimFundScore) && r.canslimFundScore >= 67));
@@ -355,6 +368,7 @@
   }
 
   function renderInspector(sel, watchSet) {
+    if (!sel && state.filter === '3bo') return '';
     if (!sel) return `<aside class="bc-panel smr-detail"><div class="bc-empty">No matching stocks — relax filters or toggle Quality Gate off to widen the scan.</div></aside>`;
     const starred = watchSet.has(sel.symbol);
     const rfCls = sel.rf.level === 'CRITICAL' || sel.rf.level === 'ELEVATED' ? 'neg' : sel.rf.level === 'WATCH' ? 'warn' : 'pos';
@@ -374,6 +388,7 @@
         </div>
       </div>
 
+      ${sel.boSignal ? window.BCThreeBO.inspector(sel.boSignal) : ''}
       <div class="bc-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="bc-kpi" style="padding:8px 10px"><small>RS · Δ21D</small><strong style="font-size:15px">${sel.rs ?? '—'}</strong><span>Δ ${sel.rsDelta !== null ? BC.fmtSigned(sel.rsDelta, 0, '') : '—'} · Off 52W ${BC.fmtSigned(sel.near, 1, '%')}</span></div>
         <div class="bc-kpi" style="padding:8px 10px"><small>RVOL · UDVR</small><strong style="font-size:15px" class="${sel.volExp ? 'bc-pos' : ''}">${BC.finite(sel.rvol) ? BC.fmt(sel.rvol, 2) + '×' : '—'}</strong><span>UDVR ${BC.finite(sel.udvr) ? BC.fmt(sel.udvr, 2) + '×' : '—'}</span></div>
@@ -484,6 +499,11 @@
     loadScanJson(host);
     const snap = BC.snapshot();
     const d = buildData(snap);
+    const isBO = state.view === 'discovery' && state.filter === '3bo';
+    const boData = isBO ? window.BCThreeBO.read(snap, host, 'radar', render) : null;
+    // On missing or stale data, keep the result empty. Leave cached Radar rows untouched.
+    const candidates = isBO ? d.rows.filter(r => boData.bySymbol?.has(r.symbol))
+      .map(r => ({ ...r, boSignal: boData.bySymbol.get(r.symbol) })) : d.rows;
     const q = state.search.trim().toLowerCase();
     const extraAll = buildExtraRows();
     const extraFiltered = extraAll.filter(r => {
@@ -492,11 +512,11 @@
       if (q && !(r.symbol + ' ' + r.name + ' ' + r.sector + ' ' + r.series + ' new listing').toLowerCase().includes(q)) return false;
       return true;
     });
-    const extraSearchHits = q && state.filter !== 'newlist'
+    const extraSearchHits = q && !isBO && state.filter !== 'newlist'
       ? extraAll.filter(r => (r.symbol + ' ' + r.name + ' ' + r.sector).toLowerCase().includes(q)).slice(0, 10)
       : [];
 
-    const filtered = d.rows.filter(r => {
+    const filtered = candidates.filter(r => {
       if (!matchesPreset(r, state.filter)) return false;
       if (!matchesCustom(r, state)) return false;
       if (q && !(r.symbol + ' ' + r.name + ' ' + r.sector + ' ' + r.group + ' ' + r.why).toLowerCase().includes(q)) return false;
@@ -522,6 +542,7 @@
     const arrow = k => state.sortKey === k ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '';
     const PRESETS = [
       ['aplus', 'A+ Ready'],
+      ['3bo', '3BO'],
       ['minervini', 'Minervini TT'],
       ['canslim', 'CANSLIM'],
       ['vcp', 'Tight / VCP'],
@@ -637,7 +658,7 @@
       <span class="smr-wf-track"><i class="${isPos ? 'pos' : 'neg'}" style="width:${Math.max(4, Math.min(100, Math.abs(x.r1) / maxAbs * 100)).toFixed(1)}%"></i></span>
       <span class="num ${isPos ? 'bc-pos' : 'bc-neg'}">${BC.fmtSigned(x.r1, 2, '%')}</span>
     </button>`;
-    const colSpan = 2 + Object.values(cols).filter(Boolean).length;
+    const colSpan = (isBO ? 4 : 2) + Object.values(cols).filter(Boolean).length;
     const availSectors = [...new Set(d.rows.map(r => r.sector).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
     host.innerHTML = `<div class="bc-page">
@@ -686,6 +707,7 @@
         </div>
       </div>
 
+      ${isBO ? window.BCThreeBO.panel(boData, filtered, candidates, state) : ''}
       ${state.filter === 'bulk' ? `<div class="bc-note"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${BC.getDealsState?.()?.windowEnd ? ` (thru ${BC.esc(BC.getDealsState().windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include illiquid/small names.</div>` : ''}
       ${state.filter === 'blocks' ? `<div class="bc-note info"><strong>Matched Blocks (30D):</strong> Large block transfers (≥ ₹25 cr) where buyer ≈ seller (net &lt; ₹5 cr${BC.getDealsState?.()?.windowEnd ? `, thru ${BC.esc(BC.getDealsState().windowEnd)}` : ''}). Cross-tape mirrors deduplicated; disclosed clients ≠ automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include names below price/ADR/liquidity gates.</div>` : ''}
       ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>A+ Ready gate:</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
@@ -759,6 +781,7 @@
             </table>` : `<table class="bc-table">
               <thead><tr>
                 <th data-rsort="symbol">Stock${arrow('symbol')}</th>
+                ${isBO ? '<th class="num">Rally · Age</th><th class="num" title="Previous and latest volume as a percentage of rally volume">Vol / Rally</th>' : ''}
                 ${cols.grade ? `<th data-rsort="score">Grade${arrow('score')}</th>` : ''}
                 ${cols.sector ? '<th>Sector</th>' : ''}
                 <th class="num" data-rsort="close">Close ₹${arrow('close')}</th>
@@ -781,6 +804,8 @@
               <tbody>
                 ${filtered.slice(0, state.limit).map(r => `<tr data-pick="${BC.esc(r.symbol)}" class="${selectedRow?.symbol === r.symbol ? 'is-selected' : ''}" style="cursor:pointer">
                   <td class="smr-nowrap"><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
+                  ${isBO ? `<td class="num smr-nowrap">${r.boSignal.pro ? '<span class="bc-pill pos">Pro</span> ' : ''}+${BC.fmt(r.boSignal.gain, 1)}% · ${r.boSignal.age}D</td>
+                    <td class="num smr-nowrap">${BC.fmt(r.boSignal.prev, 1)}% → ${BC.fmt(r.boSignal.last, 1)}%</td>` : ''}
                   ${cols.grade ? `<td class="smr-nowrap"><span class="bc-pill ${r.gradeCls}">${r.grade}</span></td>` : ''}
                   ${cols.sector ? `<td class="muted smr-nowrap">${BC.esc((r.sector || '—').slice(0, 22))}</td>` : ''}
                   <td class="num smr-nowrap">${BC.fmt(r.close, 2)}</td>
@@ -808,7 +833,7 @@
                     ${r.severeFlag ? `<span class="bc-pill neg">${r.rf.level === 'CRITICAL' ? 'CRIT' : 'Flag'}</span>` : ''}
                   </td>` : ''}
                   ${cols.why ? `<td class="muted smr-why" title="${BC.esc(r.why)}">${BC.esc(r.why)}</td>` : ''}
-                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">${(state.filter === 'bulk' || state.filter === 'blocks') && !BC.getDealsState?.()?.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks pass these filters. Try relaxing one filter or toggling Quality Gate off.'}</td></tr>`}
+                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">${isBO ? BC.esc(boData.message || (candidates.length ? 'No 3BO matches for the selected filters.' : 'No 3BO setups on this session.')) : (state.filter === 'bulk' || state.filter === 'blocks') && !BC.getDealsState?.()?.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks pass these filters. Try relaxing one filter or toggling Quality Gate off.'}</td></tr>`}
               </tbody>
             </table>`}
           </div>
@@ -819,6 +844,7 @@
       </div>
     </div>`;
 
+    if (isBO) window.BCThreeBO.bind(host, state, filtered, () => render(host));
     host.querySelectorAll('[data-open-extra]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       try { sessionStorage.setItem('bc-radar-scroll', String(host.scrollTop || 0)); } catch {}
@@ -835,10 +861,10 @@
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       try { sessionStorage.setItem('bc-radar-scroll', String(host.scrollTop || 0)); } catch {}
-      const ordered = [...new Set(filtered.slice(0, 200).map(r => r.symbol))];
+      const ordered = [...new Set((isBO ? filtered : filtered.slice(0, 200)).map(r => r.symbol))];
       BC.openStock(b.dataset.open, {
         list: ordered.length ? ordered : [b.dataset.open],
-        label: `Radar · ${state.filter}`,
+        label: isBO ? (state.boPro ? '3BO Pro' : '3BO') : `Radar · ${state.filter}`,
         originRoute: 'radar',
         originTitle: 'Radar',
       });
@@ -856,6 +882,8 @@
     host.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { state.view = b.dataset.rview; render(host); });
     host.querySelectorAll('[data-rfilt]').forEach(b => b.onclick = () => {
       const next = b.dataset.rfilt;
+      if (next === '3bo') { enterBO(); render(host); return; }
+      leaveBO();
       if (next === 'bulk' && state.filter !== 'bulk') { state.sortKey = 'dealNetCr'; state.sortDir = -1; }
       else if (next === 'blocks' && state.filter !== 'blocks') { state.sortKey = 'dealBlockCr'; state.sortDir = -1; }
       else if (next !== 'bulk' && next !== 'blocks' && (state.sortKey === 'dealNetCr' || state.sortKey === 'dealBlockCr')) { state.sortKey = 'score'; state.sortDir = -1; }
@@ -900,6 +928,8 @@
     host.querySelectorAll('[data-rload]').forEach(b => b.onclick = () => {
       const v = getSavedViews()[Number(b.dataset.rload)];
       if (!v) return;
+      leaveBO();
+      if (v.state.filter === '3bo') beforeBO = state;
       state = { ...DEFAULT_STATE(), ...v.state, drawerOpen: true };
       render(host);
     });
@@ -910,10 +940,12 @@
       render(host);
     });
     host.querySelector('#smrResetFilters')?.addEventListener('click', () => {
-      state = { ...DEFAULT_STATE(), drawerOpen: state.drawerOpen };
+      if (isBO) { enterBO(); state.drawerOpen = true; }
+      else state = { ...DEFAULT_STATE(), drawerOpen: state.drawerOpen };
       render(host);
     });
     host.querySelector('#smrCsv')?.addEventListener('click', () => {
+      if (isBO && !filtered.length) { BC.toast('No 3BO rows to export'); return; }
       const csv = isNewView
         ? BC.toCSV(
           ['Symbol', 'Name', 'Series', 'Sector', 'Close', '1D %', 'Sessions', 'First Bar', 'Latest Bar', 'Volume', 'Adjusted'],
@@ -927,7 +959,8 @@
           ])
         )
         : BC.toCSV(
-          ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', 'RVOL', 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why'],
+          ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', 'RVOL', 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why',
+            ...(isBO ? ['As of', '3BO Pro', '3BO RS', 'Rally date', 'Rally gain %', 'Rally high', 'Rally volume x', 'Pause range %', 'Prior volume %', 'Last volume %', 'RSI14', 'Vol / 9D', 'Weekly pivot'] : [])],
           filtered.map(r => [
             r.symbol, r.name, r.grade, r.score, r.sector, r.close,
             BC.finite(r.r1) ? r.r1.toFixed(2) : '', BC.finite(r.r21) ? r.r21.toFixed(2) : '',
@@ -939,6 +972,8 @@
             BC.finite(r.fiiD) ? r.fiiD.toFixed(2) : '', BC.finite(r.diiD) ? r.diiD.toFixed(2) : '',
             BC.finite(r.dealNetCr) ? r.dealNetCr.toFixed(2) : '',
             r.rf.level, r.why,
+            ...(isBO ? [snap.latest, r.boSignal.pro ? 'YES' : 'NO', r.boSignal.rs ?? '', r.boSignal.date,
+              ...['gain', 'high', 'multiple', 'range', 'prev', 'last', 'rsi', 'ratio', 'pivot'].map(k => r.boSignal[k].toFixed(2))] : []),
           ])
         );
       BC.downloadFile(`t1-radar-${state.filter}-${snap.latest || 'screen'}.csv`, csv, 'text/csv');
@@ -976,5 +1011,8 @@
     if (hv && window.BCHub?.current?.() === 'radar') render(hv);
   });
 
-  BC.register('radar', { render, title: 'Institutional Screener & Radar' });
+  BC.register('radar', {
+    render, title: 'Institutional Screener & Radar',
+    open3BO() { enterBO(); window.BCHub?.open('radar'); },
+  });
 })();

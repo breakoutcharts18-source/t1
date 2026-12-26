@@ -113,6 +113,7 @@ def main(argv: list[str]) -> int:
             page.wait_for_timeout(1500)
             alpha_text = page.inner_text("#hubView")
             assert "Quantitative Research Lab" in alpha_text, "ALPHA Lab did not render"
+            assert page.locator("#bcAlphaOpen3BO").count() == 1, "3BO shortcut missing from Alpha"
             assert "alpha-lab.html" not in page.locator("#hubView").inner_html(), "Legacy alpha-lab.html link still present"
 
             # 4. 2X Winner Engine (#genesis)
@@ -129,6 +130,22 @@ def main(argv: list[str]) -> int:
             page.goto(f"{base_url}/#radar", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(1500)
             assert page.locator("[data-rfilt='bulk']").count() == 1, "Radar Bulk Buys 30D preset missing"
+            # 3BO must load the same dated EOD report and never leak unrelated stocks.
+            bo = json.loads((site_dir / "eod" / "3bo.json").read_text(encoding="utf-8"))
+            page.locator("[data-rfilt='3bo']").click()
+            page.locator("[data-bo-copy]").wait_for(state="visible", timeout=15000)
+            assert bo["latest"] in page.inner_text("#hubView"), "3BO EOD date missing"
+            for mode in ("all", "pro"):
+                page.locator(f"[data-bo-mode='{mode}']").click()
+                allowed = {x["symbol"] for x in bo["rows"] if mode == "all" or x["pro"]}
+                shown = set(page.locator("#hubView tr[data-pick]").evaluate_all(
+                    "rows => rows.map(r => r.dataset.pick)"))
+                assert shown <= allowed, f"Unexpected {mode} 3BO rows"
+                assert bool(shown) == page.locator("[data-bo-copy]").is_enabled()
+                print(f"3BO {mode} verified for {bo['latest']}, {len(shown)} visible rows")
+            page.locator("[data-bo-research] summary").click()
+            page.locator("[data-bo-research] table").wait_for(state="visible")
+            page.locator("[data-rfilt='aplus']").click()
 
             # 4b. Portfolio Risk X-Ray (#portfolio)
             page.goto(f"{base_url}/#portfolio", wait_until="domcontentloaded", timeout=30000)
@@ -143,6 +160,7 @@ def main(argv: list[str]) -> int:
             assert page.locator("#rMaxRisk").count() == 1, "Alerts fundamental/risk filter missing"
             assert page.locator("#rBulkDays").count() == 1, "Alerts bulk window filter missing"
             assert page.locator("[data-scpick='builtin-bulk-30d']").count() == 1, "Alerts Bulk Buy Leaders (30D) preset missing"
+            assert page.locator("[data-open-3bo]").count() == 1, "3BO shortcut missing from Alerts"
             page.goto(f"{base_url}/#briefing", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(1200)
             br_text = page.inner_text("#hubView").lower()

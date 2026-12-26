@@ -17,6 +17,7 @@ const MH = require('./market_health_engine.js');
 const UH = require('./build_universe_history.cjs');
 const HUG = require('./historical_universe_guard.cjs');
 const SU = require('./security_universe.cjs');
+const ThreeBO = require('./three_bo.cjs');
 
 const [htmlPath, inputPath, outDir] = process.argv.slice(2);
 if (!htmlPath || !inputPath || !outDir) {
@@ -528,6 +529,17 @@ const scanBytes = Buffer.byteLength(scanJson);
 assert(scanBytes <= 4_000_000, `scan.json exceeds size budget after compaction: ${scanBytes} bytes`);
 fs.writeFileSync(path.join(outDir, 'scan.json'), scanJson);
 console.log(`Built compact scan.json: ${scanOutput.coverage.symbolsEvaluated} symbols, ${scanOutput.coverage.fundamentalCoverage} quarterly XBRL rows, ${scanOutput.coverage.listingDateCoverage} NSE listing dates, ${scanOutput.screeners.minervini.length} Minervini leaders, ${scanOutput.screeners.setups.length} setup candidates; ${scanBytes} bytes`);
+
+// Use the adjusted equity histories, before the Swing Lab liquidity cut.
+// Publish only current matches and aggregated historical outcomes.
+const bo = ThreeBO.build({
+  series: scanSeriesMap, active, latest, version,
+  membership: universeByDate, breadth: breadthPayload.history,
+});
+assert(adjustmentEvidenceAvailable && bo.eligible > 0, '3BO requires verified EOD histories');
+assert(bo.rows.every(x => !unresolvedAdjustmentSymbols.has(x.symbol)), '3BO unresolved adjustment');
+fs.writeFileSync(path.join(outDir, '3bo.json'), JSON.stringify(bo));
+console.log(`Built 3bo.json for ${latest}: ${bo.eligible} eligible, ${bo.rows.length} base, ${bo.rows.filter(r => r.pro).length} Pro, ${bo.research.days} replay sessions`);
 
 // 2. Swing Lab (top 260 liquid NSE symbols ranked by 20D median turnover)
 const liqRanked = active

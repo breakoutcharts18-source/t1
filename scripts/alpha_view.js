@@ -80,21 +80,30 @@
     const invalidated = p?.recently_invalidated || [];
     const candidateRows = confluence.length ? confluence : (p?.technical_alpha?.picks || []);
     const candidateSymbols = candidateRows.map(x => x.symbol).filter(Boolean);
-    const patti = p?.three_patti || {};
-    const pattiRows = Array.isArray(patti.candidates) ? patti.candidates : [];
-    const pattiSymbols = pattiRows.map(x => x.symbol).filter(Boolean);
-    const pattiCards = pattiRows.slice(0, 8).map(x => {
-      const smc = x.smc || {};
+    // Both entry points use the same complete EOD screen. Alpha adds any
+    // same-session SMC observations from its smaller liquid universe.
+    const snap = BC.snapshot();
+    const boData = window.BCThreeBO.read(snap, host, 'alpha', render);
+    const bo = boData.report;
+    const boRows = (bo?.rows || []).filter(x => {
+      const stock = snap.metricsMap.get(x.symbol);
+      return stock && !stock.stale && !stock.excluded && stock.close > 0;
+    });
+    const boSymbols = boRows.map(x => x.symbol);
+    const smcRows = p?.three_patti?.as_of === bo?.latest ? p?.three_patti?.candidates || [] : [];
+    const boCards = boRows.slice(0, 8).map(x => {
+      const smc = smcRows.find(r => r.symbol === x.symbol)?.smc || {};
       const fvg = smc.fvg ? (smc.fvg.type + ' FVG · ' + smc.fvg.status) : 'No recent FVG';
       const liquidity = Number.isFinite(smc.liquidity?.distance_pct)
         ? ('Nearest confirmed liquidity ' + BC.fmt(smc.liquidity.distance_pct, 2) + '% away')
         : 'Confirmed liquidity level unavailable';
-      return '<button type="button" class="alpha-candidate" data-alpha-stock="' + BC.esc(x.symbol) + '" data-alpha-group="patti">' +
-        '<span class="alpha-candidate-top"><strong>' + BC.esc(x.symbol) + '</strong><span class="bc-pill ' + (x.pro_match ? 'pos' : '') + '">' + (x.pro_match ? '3 Patti Pro' : '3 Patti') + '</span></span>' +
-        '<span class="alpha-candidate-name">₹' + BC.fmt(x.close, 2) + ' · Rally +' + BC.fmt(x.rally_gain_pct, 1) + '% · ' + x.rally_age + ' sessions ago</span>' +
-        '<span class="alpha-candidate-why">Rally volume ' + BC.fmt(x.rally_volume_multiple, 2) + '× · Pause range ' + BC.fmt(x.pause_range_pct, 1) + '% · RSI ' + BC.fmt(x.rsi14, 0) + ' · RS rank ' + BC.fmt(x.rs_rank, 0) + '</span>' +
-        '<span class="alpha-candidate-evidence">EMA200 ₹' + BC.fmt(x.ema200, 2) + ' · Prior-week pivot ₹' + BC.fmt(x.previous_week_pivot, 2) + '</span>' +
-        '<span class="alpha-candidate-evidence">SMC ' + BC.esc(smc.bias || 'UNAVAILABLE') + ' · ' + BC.esc(fvg) + ' · ' + BC.esc(liquidity) + '</span></button>';
+      return `<button type="button" class="alpha-candidate" data-alpha-stock="${BC.esc(x.symbol)}" data-alpha-group="3bo">
+        <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="bc-pill ${x.pro ? 'pos' : ''}">${x.pro ? '3BO Pro' : '3BO'}</span></span>
+        <span class="alpha-candidate-name">₹${BC.fmt(x.close, 2)} · Rally +${BC.fmt(x.gain, 1)}% · ${x.age} sessions ago</span>
+        <span class="alpha-candidate-why">Rally volume ${BC.fmt(x.multiple, 2)}× · Pause range ${BC.fmt(x.range, 1)}% · RSI ${x.rsi} · 3BO RS ${x.rs ?? '—'}</span>
+        <span class="alpha-candidate-evidence">EMA200 ₹${BC.fmt(x.averages[3], 2)} · Prior-week pivot ₹${BC.fmt(x.pivot, 2)}</span>
+        ${smc.bias ? `<span class="alpha-candidate-evidence">SMC ${BC.esc(smc.bias)} · ${BC.esc(fvg)} · ${BC.esc(liquidity)}</span>` : ''}
+      </button>`;
     }).join('');
     const asOf = p?.session_date || '—';
     const healthAge = p?.data_health?.age_days;
@@ -150,18 +159,18 @@
         ${p ? `<div class="alpha-live-foot"><span>Selection model ${BC.esc(p.model_version || '—')} · ${Number(p.sessions_loaded || 0).toLocaleString('en-IN')} sessions · ${Number(p.eq_symbols_latest || 0).toLocaleString('en-IN')} EQ symbols</span><button type="button" class="bc-btn sm" id="bcAlphaOpenScanner">Open full 5-pillar scanner →</button></div>` : ''}
         <p class="alpha-caveat">Historical +100% figures are analogue touch rates, not predicted returns or guaranteed executable gains. Sample size and drawdown distribution matter; inspect each candidate's risks and invalidation.</p>
       </section>
-      ${p ? `<section class='bc-panel alpha-patti'>
-        <div class='bc-panel-head'><div><div class='bc-eyebrow'>PRICE-ACTION SCAN · SEPARATE FROM 5-PILLAR RANKING</div><h2>3 Patti · Rally &amp; low-volume pause</h2></div>
-          <span class='bc-pill ${patti.status === 'ACTIVE' ? 'pos' : patti.status === 'STALE' ? 'warn' : ''}'>${BC.esc(patti.status || 'UNAVAILABLE')}</span></div>
-        <div class='bc-kpis'>
-          <div class='bc-kpi'><small>Base matches</small><strong>${Number(patti.base_matches || 0)}</strong><span>All five base checks</span></div>
-          <div class='bc-kpi'><small>3 Patti Pro</small><strong>${Number(patti.pro_matches || 0)}</strong><span>Default RS / volume / range filters</span></div>
-          <div class='bc-kpi'><small>Eligible stocks</small><strong>${Number(patti.eligible_symbols || 0).toLocaleString('en-IN')}</strong><span>200 continuous sessions</span></div>
-          <div class='bc-kpi'><small>As of</small><strong>${BC.esc(patti.as_of || '—')}</strong><span>Completed NSE session</span></div>
+      <section class="bc-panel alpha-3bo">
+        <div class="bc-panel-head"><div><div class="bc-eyebrow">DAILY PRICE ACTION</div><h2>3BO · Rally &amp; low-volume pause</h2></div>
+          <button type="button" class="bc-btn sm" id="bcAlphaOpen3BO">Open 3BO in Radar →</button></div>
+        ${bo ? `<div class="bc-kpis">
+          <div class="bc-kpi"><small>3BO</small><strong>${boRows.length}</strong><span>All five checks</span></div>
+          <div class="bc-kpi"><small>3BO Pro</small><strong>${boRows.filter(x => x.pro).length}</strong><span>RS, volume and range</span></div>
+          <div class="bc-kpi"><small>Eligible stocks</small><strong>${bo.eligible.toLocaleString('en-IN')}</strong><span>200 continuous sessions</span></div>
+          <div class="bc-kpi"><small>As of</small><strong>${BC.esc(bo.latest)}</strong><span>Completed NSE session</span></div>
         </div>
-        ${pattiCards ? `<div class='alpha-candidate-grid'>${pattiCards}</div>` : `<div class='bc-note ${patti.status === 'STALE' || patti.status === 'UNAVAILABLE' ? 'warn' : 'info'}'>${BC.esc(patti.reason || (patti.status === 'EMPTY' ? 'No stocks passed all five base conditions on this session.' : 'No current 3 Patti candidates are published.'))}</div>`}
-        <p class='bc-sub'>Base rules: 5%+ rally 2–5 sessions ago, two low-volume pause sessions, price above EMA 10/20/50/200, RSI ≥55, controlled volume and prior-week pivot confirmation. Pro defaults: RS rank ≥80, rally volume ≥1.5× its prior 20-session average, pause range ≤6%. Technical watchlist only—not a buy signal or a forecast.</p>
-      </section>` : ''}
+        ${boCards ? `<div class="alpha-candidate-grid">${boCards}</div>` : '<div class="bc-note info">No 3BO matches for this session.</div>'}
+        <p class="bc-sub">${boRows.length > 8 ? 'Showing 8 matches. ' : ''}Open Radar for the full list, selection rules and historical outcomes.</p>` : window.BCThreeBO.status(boData)}
+      </section>
       <section class="bc-panel alpha-command">
         <div class="bc-eyebrow">THE DISCOVERY WORKFLOW</div>
         <h2 style="margin:5px 0 7px">Find candidates. Understand the setup. Verify the evidence.</h2>
@@ -332,12 +341,14 @@
     host.querySelector('#bcOpenEdgeLab')?.addEventListener('click', () => document.getElementById('labBtn')?.click());
     host.querySelector('#bcAlphaOpenDiscovery')?.addEventListener('click', () => window.BCHub?.open('genesis'));
     host.querySelector('#bcAlphaOpenScanner')?.addEventListener('click', () => window.BCHub?.open('genesis'));
+    host.querySelector('#bcAlphaOpen3BO')?.addEventListener('click', () => BC.getModule('radar')?.open3BO());
+    if (boData.error) window.BCThreeBO.bind(host, {}, [], () => render(host));
     host.querySelectorAll('[data-alpha-stock]').forEach(b => b.addEventListener('click', () => {
       const symbol = b.dataset.alphaStock;
       if (!symbol) return;
-      const isPatti = b.dataset.alphaGroup === 'patti';
-      const list = isPatti && pattiSymbols.length ? pattiSymbols : candidateSymbols.length ? candidateSymbols : [symbol];
-      BC.openStock(symbol, { list, label: isPatti ? '3 Patti · Technical watchlist' : 'ALPHA · High Confluence', originRoute: 'alpha', originTitle: 'ALPHA Discovery', targetRoute: 'hub' });
+      const isBO = b.dataset.alphaGroup === '3bo';
+      const list = isBO && boSymbols.length ? boSymbols : candidateSymbols.length ? candidateSymbols : [symbol];
+      BC.openStock(symbol, { list, label: isBO ? '3BO' : 'ALPHA · High Confluence', originRoute: 'alpha', originTitle: 'ALPHA Discovery', targetRoute: 'hub' });
     }));
   }
 
