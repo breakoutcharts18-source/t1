@@ -21,4 +21,5 @@ assert.equal(idx.label, 'NIFTY 50');
 assert.ok(Math.abs(idx.changePct - ((25280.4 / 25300.0 - 1) * 100)) < 1e-6);
 
 assert.equal(BCLive._decodeRecord('BAD', [0, 100, 0], false), null);
+assert.equal(typeof BCLive.getRegimeContext, 'function');
 console.log('Delayed live overlay unit tests passed.');

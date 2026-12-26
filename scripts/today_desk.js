@@ -324,9 +324,21 @@
         const thrustTxt = Number.isFinite(Number(reg.chg_abv20_5d_pp)) ? ` · ${BC.fmtSigned(reg.chg_abv20_5d_pp, 1, ' pp')} 5D` : '';
         const mhScore = lastMh?.healthScore ?? primaryReg?.supporting?.marketHealth?.healthScore;
         const fullB = snap.breadth;
+        const bench = primaryReg?.supporting?.benchmark || window.BCLive?.getRegimeContext?.();
+        const n500 = bench?.nifty500;
+        const vix = bench?.indiaVix;
+        const benchParts = [
+          n500 && Number.isFinite(Number(n500.vsSma200Pct))
+            ? `Nifty 500 (${BC.fmt(n500.last, 0)}): ${BC.fmtSigned(n500.vsSma50Pct, 1, '%')} vs 50D · ${BC.fmtSigned(n500.vsSma200Pct, 1, '%')} vs 200D${Number.isFinite(Number(n500.off52whPct)) ? ` · ${BC.fmtSigned(n500.off52whPct, 1, '%')} off 52W hi` : ''}`
+            : '',
+          vix && Number.isFinite(Number(vix.last))
+            ? `India VIX ${BC.fmt(vix.last, 2)} (${BC.esc(vix.band || '—')}${Number.isFinite(Number(vix.pctRank1y)) ? `, ${BC.fmt(vix.pctRank1y, 0)}th pct 1Y` : ''})`
+            : '',
+        ].filter(Boolean).join(' · ');
         const supTxt = [
           mhScore != null ? `Market Health ${mhScore}/100 (${lastMh?.exposurePosture || '—'})` : '',
           fullB?.total ? `Loaded tape (${fullB.total}): ${BC.fmt(fullB.above20, 0)}% >20D, ${BC.fmt(fullB.above50, 0)}% >50D` : '',
+          benchParts ? `Yahoo 2Y daily: ${benchParts}` : '',
         ].filter(Boolean).join(' · ');
         const summary = `${abv20 !== null ? `Liquid-500 above-20 DMA breadth sits at ${BC.fmt(abv20, 1)}%` : 'Above-20 DMA breadth unavailable'}${abv50 !== null ? ` with ${BC.fmt(abv50, 1)}% above 50 DMA` : ''}${dd30 !== null && near52 !== null ? `; ${BC.fmt(near52, 1)}% near 52W highs vs ${BC.fmt(dd30, 1)}% ≥30% off highs.` : '.'}`;
         return `<div id="tdLiveIndicesMount">${window.BCLive?.renderIndicesHtml?.() || ''}</div>

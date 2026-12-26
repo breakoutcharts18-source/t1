@@ -44,10 +44,17 @@ R.setPrimaryFromPicks({
   market_regime: { label: 'Mixed', adaptive_state: 'Deteriorating market', pct_abv20: 37.0, pct_abv50: 50.8, pct_abv200: 50.2, chg_abv20_5d_pp: -11.8, exposure_cap_pct: 25 },
 });
 R.setSupportingHealth({ healthScore: 31, exposurePosture: 'Defensive', latest: '2026-12-24' });
+R.setSupportingBenchmark({
+  source: 'yahoo-chart-2y',
+  nifty500: { last: 23664.05, vsSma50Pct: -1.4, vsSma200Pct: 2.8, off52whPct: -6.2 },
+  indiaVix: { last: 12.655, band: 'Low', pctRank1y: 12.5 },
+});
 const prim = R.getPrimary({ latest: '2026-12-24', active: [], breadth: { total: 1857, above20: 32, above50: 35, regime: 'Weak breadth' } });
 assert.equal(prim.label, 'Mixed');
 assert.equal(prim.adaptiveState, 'Deteriorating market');
 assert.equal(prim.supporting.marketHealth.healthScore, 31);
 assert.equal(prim.supporting.fullUniverse.total, 1857);
+assert.equal(prim.supporting.benchmark.nifty500.last, 23664.05);
+assert.equal(prim.supporting.benchmark.indiaVix.band, 'Low');
 
 console.log('T1 unified regime engine tests passed (all 7 adaptive states + parity verified).');

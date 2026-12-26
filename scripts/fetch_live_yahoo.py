@@ -33,6 +33,11 @@ SPARK_HOSTS = (
     "https://query2.finance.yahoo.com/v7/finance/spark",
     "https://query1.finance.yahoo.com/v7/finance/spark",
 )
+CHART_HOSTS = (
+    "https://query2.finance.yahoo.com/v8/finance/chart",
+    "https://query1.finance.yahoo.com/v8/finance/chart",
+)
+REGIME_CONTEXT_TTL_HOURS = 6
 INDICES: tuple[tuple[str, str], ...] = (
     ("^NSEI", "NIFTY 50"),
     ("^NSEBANK", "NIFTY BANK"),
@@ -259,6 +264,191 @@ def derive_session_date(indices: dict[str, list[Any]], quotes: dict[str, list[An
     return datetime.fromtimestamp(max(timestamps), tz=timezone.utc).astimezone(IST).strftime("%Y-%m-%d")
 
 
+def parse_index_history_series(payload: dict[str, Any]) -> list[tuple[str, float, float | None]]:
+    """Extract sorted `(YYYY-MM-DD, close, high)` daily bars from Yahoo v8 chart JSON."""
+    results = ((payload or {}).get("chart") or {}).get("result") or []
+    if not results:
+        return []
+    node = results[0] or {}
+    timestamps = node.get("timestamp") or []
+    quote = (((node.get("indicators") or {}).get("quote") or [{}])[0]) or {}
+    closes = quote.get("close") or []
+    highs = quote.get("high") or []
+    by_date: dict[str, tuple[float, float | None]] = {}
+    for i, ts in enumerate(timestamps):
+        c = _finite(closes[i]) if i < len(closes) else None
+        if c is None or c <= 0:
+            continue
+        t = _finite(ts)
+        if t is None or t <= 0:
+            continue
+        h = _finite(highs[i]) if i < len(highs) else None
+        if h is not None and h <= 0:
+            h = None
+        day = datetime.fromtimestamp(int(t), tz=timezone.utc).astimezone(IST).strftime("%Y-%m-%d")
+        by_date[day] = (c, h)
+    return [(d, vals[0], vals[1]) for d, vals in sorted(by_date.items())]
+
+
+def _sma(values: list[float], period: int) -> float | None:
+    if len(values) < period or period <= 0:
+        return None
+    return sum(values[-period:]) / period
+
+
+def _pct_rank(values: list[float], current: float) -> float | None:
+    if not values:
+        return None
+    le = sum(1 for v in values if v <= current)
+    return round((le / len(values)) * 100.0, 1)
+
+
+def summarize_nifty500(bars: list[tuple[str, float, float | None]]) -> dict[str, Any] | None:
+    """Summarize ^CRSLDX daily history into transparent trend metrics."""
+    if len(bars) < 20:
+        return None
+    closes = [b[1] for b in bars]
+    last_date, last_close = bars[-1][0], closes[-1]
+    sma20 = _sma(closes, 20)
+    sma50 = _sma(closes, 50)
+    sma200 = _sma(closes, 200)
+    vs50 = round(((last_close / sma50) - 1.0) * 100.0, 2) if sma50 and sma50 > 0 else None
+    vs200 = round(((last_close / sma200) - 1.0) * 100.0, 2) if sma200 and sma200 > 0 else None
+    ret21 = round(((last_close / closes[-22]) - 1.0) * 100.0, 2) if len(closes) >= 22 and closes[-22] > 0 else None
+    ret63 = round(((last_close / closes[-64]) - 1.0) * 100.0, 2) if len(closes) >= 64 and closes[-64] > 0 else None
+    win252 = bars[-252:]
+    hi252 = max((b[2] if b[2] and b[2] >= b[1] else b[1]) for b in win252)
+    off52 = round(((last_close / hi252) - 1.0) * 100.0, 2) if hi252 > 0 else None
+    if sma50 is not None and sma200 is not None:
+        if last_close >= sma50 and last_close >= sma200:
+            trend = "Above 50 & 200 DMA"
+        elif last_close < sma50 and last_close >= sma200:
+            trend = "Below 50 / Above 200 DMA"
+        elif last_close >= sma50 and last_close < sma200:
+            trend = "Above 50 / Below 200 DMA"
+        else:
+            trend = "Below 50 & 200 DMA"
+    elif sma50 is not None:
+        trend = "Above 50 DMA" if last_close >= sma50 else "Below 50 DMA"
+    else:
+        trend = "Insufficient history"
+    return {
+        "symbol": "^CRSLDX",
+        "asOf": last_date,
+        "bars": len(bars),
+        "last": round(last_close, 2),
+        "sma20": _round(sma20, 2),
+        "sma50": _round(sma50, 2),
+        "sma200": _round(sma200, 2),
+        "vsSma50Pct": vs50,
+        "vsSma200Pct": vs200,
+        "ret21Pct": ret21,
+        "ret63Pct": ret63,
+        "off52whPct": off52,
+        "trend": trend,
+    }
+
+
+def summarize_india_vix(bars: list[tuple[str, float, float | None]]) -> dict[str, Any] | None:
+    """Summarize ^INDIAVIX daily history into level, volatility band & percentile ranks."""
+    if len(bars) < 20:
+        return None
+    closes = [b[1] for b in bars]
+    last_date, last_val = bars[-1][0], closes[-1]
+    sma20 = _sma(closes, 20)
+    win1y = closes[-252:]
+    if last_val < 13.0:
+        band = "Low"
+    elif last_val < 18.0:
+        band = "Normal"
+    elif last_val < 24.0:
+        band = "Elevated"
+    else:
+        band = "Stress"
+    return {
+        "symbol": "^INDIAVIX",
+        "asOf": last_date,
+        "bars": len(bars),
+        "last": round(last_val, 3),
+        "sma20": _round(sma20, 3),
+        "pctRank1y": _pct_rank(win1y, last_val),
+        "pctRank2y": _pct_rank(closes, last_val),
+        "low1y": round(min(win1y), 3),
+        "high1y": round(max(win1y), 3),
+        "band": band,
+    }
+
+
+def should_refresh_regime_context(
+    previous: dict[str, Any] | None,
+    session_date: str,
+    now_utc: datetime | None = None,
+) -> bool:
+    ctx = (previous or {}).get("regimeContext")
+    if not isinstance(ctx, dict) or not ctx.get("nifty500") or not ctx.get("indiaVix"):
+        return True
+    prev_as_of = str((ctx.get("nifty500") or {}).get("asOf") or "")
+    fetched_raw = str(ctx.get("fetchedAt") or "")
+    if not fetched_raw or (session_date and prev_as_of < session_date):
+        return True
+    try:
+        prev_dt = datetime.fromisoformat(fetched_raw.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    now = now_utc or datetime.now(timezone.utc)
+    return (now - prev_dt) >= timedelta(hours=REGIME_CONTEXT_TTL_HOURS)
+
+
+def _fetch_chart_2y(symbol: str, *, timeout: float, max_retries: int) -> list[tuple[str, float, float | None]]:
+    encoded = urllib.parse.quote(symbol, safe="")
+    for attempt in range(max_retries + 1):
+        host = CHART_HOSTS[attempt % len(CHART_HOSTS)]
+        url = f"{host}/{encoded}?range=2y&interval=1d"
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            bars = parse_index_history_series(payload)
+            if bars:
+                return bars
+        except urllib.error.HTTPError as exc:
+            if exc.code not in RETRY_CODES or attempt >= max_retries:
+                sys.stderr.write(f"WARN: regime context {symbol} HTTP {exc.code}\n")
+                break
+            time.sleep(1.5 * (attempt + 1))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+            if attempt >= max_retries:
+                sys.stderr.write(f"WARN: regime context {symbol} failed: {exc}\n")
+                break
+            time.sleep(1.5 * (attempt + 1))
+    return []
+
+
+def fetch_regime_context(
+    previous: dict[str, Any] | None,
+    session_date: str,
+    *,
+    timeout: float = 12.0,
+    max_retries: int = 1,
+    now_utc: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Fetch 2Y daily Nifty 500 + India VIX context (throttled to 6h TTL per session)."""
+    prev_ctx = (previous or {}).get("regimeContext")
+    now = now_utc or datetime.now(timezone.utc)
+    if not should_refresh_regime_context(previous, session_date, now):
+        return prev_ctx if isinstance(prev_ctx, dict) else None
+    n500 = summarize_nifty500(_fetch_chart_2y("^CRSLDX", timeout=timeout, max_retries=max_retries))
+    vix = summarize_india_vix(_fetch_chart_2y("^INDIAVIX", timeout=timeout, max_retries=max_retries))
+    if not n500 and not vix:
+        return prev_ctx if isinstance(prev_ctx, dict) else None
+    return {
+        "source": "yahoo-chart-2y",
+        "fetchedAt": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "nifty500": n500 or (prev_ctx.get("nifty500") if isinstance(prev_ctx, dict) else None),
+        "indiaVix": vix or (prev_ctx.get("indiaVix") if isinstance(prev_ctx, dict) else None),
+    }
+
+
 def merge_snapshots(
     previous: dict[str, Any] | None,
     new_indices: dict[str, list[Any]],
@@ -268,6 +458,7 @@ def merge_snapshots(
     failed_batches: int,
     total_batches: int,
     eod_latest: str = "",
+    regime_context: dict[str, Any] | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
     """Merge fresh quotes over prior snapshot without fabricating timestamps."""
@@ -281,7 +472,8 @@ def merge_snapshots(
         merged_quotes,
         fallback=str((previous or {}).get("sessionDate") or eod_latest or ""),
     )
-    return {
+    resolved_ctx = regime_context if isinstance(regime_context, dict) else (previous or {}).get("regimeContext")
+    out: dict[str, Any] = {
         "schema": SCHEMA,
         "source": "yahoo-spark",
         "delayedMinutes": "3-5",
@@ -297,6 +489,9 @@ def merge_snapshots(
         "indices": dict(sorted(merged_indices.items())),
         "quotes": dict(sorted(merged_quotes.items())),
     }
+    if isinstance(resolved_ctx, dict):
+        out["regimeContext"] = resolved_ctx
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -314,6 +509,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-consecutive-failures", type=int, default=6)
     parser.add_argument("--only-if-market-hours", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--skip-regime-context", action="store_true")
     args = parser.parse_args(argv)
 
     if args.only_if_market_hours and not args.force and not is_nse_market_window():
@@ -399,6 +595,20 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write("ERROR: zero quotes fetched and no previous snapshot available.\n")
         return 1
 
+    preview_session = derive_session_date(
+        {**((previous or {}).get("indices") or {}), **new_indices},
+        {**((previous or {}).get("quotes") or {}), **new_quotes},
+        fallback=str((previous or {}).get("sessionDate") or eod_latest or ""),
+    )
+    regime_context = None
+    if not args.skip_regime_context:
+        regime_context = fetch_regime_context(
+            previous,
+            preview_session,
+            timeout=args.timeout,
+            max_retries=max(0, min(1, args.max_retries)),
+        )
+
     snapshot = merge_snapshots(
         previous,
         new_indices,
@@ -407,15 +617,17 @@ def main(argv: list[str] | None = None) -> int:
         failed_batches=failed_batches,
         total_batches=len(batches),
         eod_latest=eod_latest,
+        regime_context=regime_context,
     )
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(snapshot, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    ctx_note = "yes" if snapshot.get("regimeContext") else "no"
     print(
         f"Wrote {out_path} ({out_path.stat().st_size:,} bytes): "
         f"updated={snapshot['updatedCount']}, total={snapshot['totalCount']}, "
         f"indices={len(snapshot['indices'])}, failedBatches={failed_batches}/{len(batches)}, "
-        f"session={snapshot['sessionDate']}"
+        f"session={snapshot['sessionDate']}, regimeContext={ctx_note}"
     )
     return 0
 

@@ -242,10 +242,14 @@
         sessionDate: patch.sessionDate || snapshot.sessionDate,
         indices: { ...snapshot.indices, ...patch.indices },
         quotes: baseIsFull ? { ...snapshot.quotes, ...patch.quotes } : { ...snapshot.quotes, ...patch.quotes },
+        regimeContext: patch.regimeContext && typeof patch.regimeContext === 'object' ? patch.regimeContext : snapshot.regimeContext || null,
         failedBatches: patch.failedBatches ?? snapshot.failedBatches ?? 0,
       };
       snapshot.totalCount = Object.keys(snapshot.indices).length + Object.keys(snapshot.quotes).length;
       snapshot.updatedCount = patch.updatedCount ?? snapshot.updatedCount;
+    }
+    if (snapshot.regimeContext) {
+      try { root.BCRegime?.setSupportingBenchmark?.(snapshot.regimeContext); } catch {}
     }
     saveSnapshot(snapshot);
     return true;
@@ -691,6 +695,9 @@
       if (!root.document.hidden && config.enabled) refresh(false);
     });
     schedulePoll();
+    if (snapshot?.regimeContext) {
+      try { root.BCRegime?.setSupportingBenchmark?.(snapshot.regimeContext); } catch {}
+    }
     if (config.enabled) setTimeout(() => refresh(false), 1500);
   }
 
@@ -705,6 +712,7 @@
     renderIndicesHtml,
     isNseCashOpen,
     getSnapshot: () => snapshot,
+    getRegimeContext: () => snapshot?.regimeContext || null,
     getConfig: () => ({ ...config }),
     setConfig: next => {
       if (next && typeof next === 'object') {

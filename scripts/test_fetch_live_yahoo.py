@@ -132,6 +132,65 @@ class TestFetchLiveYahoo(unittest.TestCase):
             self.assertEqual(syms[: len(mod.INDICES)], [x[0] for x in mod.INDICES])
             self.assertEqual(syms[len(mod.INDICES) :], ["BIG.NS", "SMALL.NS"])
 
+    def test_index_history_and_regime_context_summaries(self) -> None:
+        # 260 ascending trading sessions for Nifty 500
+        base_ts = 1760000000
+        ts_list = [base_ts + i * 86400 for i in range(260)]
+        closes = [20000.0 + i * 15.0 for i in range(260)]
+        highs = [c + 80.0 for c in closes]
+        payload = {
+            "chart": {
+                "result": [
+                    {
+                        "timestamp": ts_list,
+                        "indicators": {"quote": [{"close": closes, "high": highs}]},
+                    }
+                ]
+            }
+        }
+        bars = mod.parse_index_history_series(payload)
+        self.assertEqual(len(bars), 260)
+        n500 = mod.summarize_nifty500(bars)
+        assert n500 is not None
+        self.assertEqual(n500["symbol"], "^CRSLDX")
+        self.assertEqual(n500["trend"], "Above 50 & 200 DMA")
+        self.assertGreater(n500["vsSma50Pct"], 0)
+        self.assertGreater(n500["vsSma200Pct"], 0)
+        self.assertLessEqual(n500["off52whPct"], 0)
+
+        # India VIX bars: 259 at 14.0..18.0, latest low at 12.6
+        vix_bars = [(bars[i][0], 12.6 if i == 259 else 14.0 + (i % 6), None) for i in range(260)]
+        vix = mod.summarize_india_vix(vix_bars)
+        assert vix is not None
+        self.assertEqual(vix["band"], "Low")
+        self.assertLess(vix["pctRank1y"], 5.0)
+
+        # TTL throttling: same session + <6h skips refresh; stale or new session refreshes
+        prev = {
+            "schema": mod.SCHEMA,
+            "regimeContext": {
+                "source": "yahoo-chart-2y",
+                "fetchedAt": "2026-12-25T10:00:00Z",
+                "nifty500": n500,
+                "indiaVix": vix,
+            },
+        }
+        self.assertFalse(
+            mod.should_refresh_regime_context(
+                prev, n500["asOf"], datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
+            )
+        )
+        self.assertTrue(
+            mod.should_refresh_regime_context(
+                prev, n500["asOf"], datetime(2026, 12, 25, 17, 0, tzinfo=timezone.utc)
+            )
+        )
+        self.assertTrue(
+            mod.should_refresh_regime_context(
+                prev, "2099-01-01", datetime(2026, 12, 25, 11, 0, tzinfo=timezone.utc)
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

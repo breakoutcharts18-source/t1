@@ -16,6 +16,7 @@
   let serverRegime = null;
   let serverSession = '';
   let serverHealth = null;
+  let serverBenchmark = null;
   let fetchStarted = false;
 
   function classifyAdaptive({
@@ -167,6 +168,20 @@
     }
   }
 
+  function setSupportingBenchmark(ctxPayload) {
+    if (!ctxPayload || typeof ctxPayload !== 'object') return;
+    if (!ctxPayload.nifty500 && !ctxPayload.indiaVix) return;
+    serverBenchmark = {
+      source: ctxPayload.source || 'yahoo-chart-2y',
+      fetchedAt: ctxPayload.fetchedAt || '',
+      nifty500: ctxPayload.nifty500 && typeof ctxPayload.nifty500 === 'object' ? { ...ctxPayload.nifty500 } : null,
+      indiaVix: ctxPayload.indiaVix && typeof ctxPayload.indiaVix === 'object' ? { ...ctxPayload.indiaVix } : null,
+    };
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bc-regime-ready', { detail: serverRegime }));
+    }
+  }
+
   function ensureLoaded() {
     if (fetchStarted || typeof fetch !== 'function') return;
     fetchStarted = true;
@@ -238,6 +253,7 @@
         label: fullB.regime,
       } : null,
       marketHealth: serverHealth,
+      benchmark: serverBenchmark,
     };
     return primary;
   }
@@ -246,6 +262,7 @@
     classifyAdaptive,
     setPrimaryFromPicks,
     setSupportingHealth,
+    setSupportingBenchmark,
     computeFromTape,
     getPrimary,
     ensureLoaded,
