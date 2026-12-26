@@ -463,6 +463,183 @@
     };
   }
 
+  let _liveDeals = null;
+  let _liveDealsLoaded = false;
+  let _liveDealsPromise = null;
+  const _dealSummaryCache = new Map();
+
+  /**
+   * Aggregate NSE/BSE bulk & block deals anchored to the dataset's latest date.
+   * Same-day round-trip flips by the same client (buy & sell same symbol & date)
+   * are netted BEFORE classifying directional accumulation.
+   */
+  function summarizeDeals(rows, opts = {}) {
+    const out = new Map();
+    if (!Array.isArray(rows) || !rows.length) return { bySym: out, windowEnd: '', cutoff: '', days: opts.days || 30 };
+    const days = Number.isFinite(Number(opts.days)) && Number(opts.days) > 0 ? Number(opts.days) : 30;
+    let windowEnd = String(opts.windowEnd || '');
+    if (!windowEnd) {
+      for (const r of rows) {
+        const dt = String(r?.date || '');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dt) && dt > windowEnd) windowEnd = dt;
+      }
+    }
+    if (!windowEnd) return { bySym: out, windowEnd: '', cutoff: '', days };
+    const endMs = Date.parse(windowEnd + 'T00:00:00Z');
+    const cutoff = Number.isFinite(endMs) ? new Date(endMs - days * 86400000).toISOString().slice(0, 10) : '';
+
+    const clientDay = new Map();
+    const rawCounts = new Map();
+    for (const r of rows) {
+      if (!r || !r.symbol || !r.date) continue;
+      const dt = String(r.date).slice(0, 10);
+      if (cutoff && dt < cutoff) continue;
+      const sym = String(r.symbol).trim().toUpperCase();
+      const inv = String(r.investor || 'Disclosed client').trim().toUpperCase();
+      const side = String(r.side || '').toLowerCase();
+      const val = Number(r.valueCr);
+      if (!Number.isFinite(val) || val <= 0 || (side !== 'buy' && side !== 'sell')) continue;
+      const k = `${sym}|${inv}|${dt}`;
+      let leg = clientDay.get(k);
+      if (!leg) {
+        leg = { sym, inv: String(r.investor || 'Disclosed client').trim(), dt, buyCr: 0, sellCr: 0, hasBlockBuy: false, hasBulkBuy: false };
+        clientDay.set(k, leg);
+      }
+      if (side === 'buy') {
+        leg.buyCr += val;
+        if (String(r.dealType || '').toUpperCase() === 'BLOCK') leg.hasBlockBuy = true;
+        else leg.hasBulkBuy = true;
+      } else {
+        leg.sellCr += val;
+      }
+      rawCounts.set(sym, (rawCounts.get(sym) || 0) + 1);
+    }
+
+    const buyerTotals = new Map();
+    for (const leg of clientDay.values()) {
+      let s = out.get(leg.sym);
+      if (!s) {
+        s = {
+          symbol: leg.sym,
+          buyCr: 0,
+          sellCr: 0,
+          netCr: 0,
+          dirBuyCr: 0,
+          dirSellCr: 0,
+          dirBuyCount: 0,
+          dirSellCount: 0,
+          blockBuyCr: 0,
+          bulkBuyCr: 0,
+          flipCount: 0,
+          dealCount: rawCounts.get(leg.sym) || 0,
+          latestBuyDate: '',
+          latestDate: '',
+          topBuyer: '',
+          topBuyerCr: 0,
+          buyers: [],
+        };
+        out.set(leg.sym, s);
+      }
+      s.buyCr += leg.buyCr;
+      s.sellCr += leg.sellCr;
+      if (leg.dt > s.latestDate) s.latestDate = leg.dt;
+      if (leg.buyCr > 0 && leg.sellCr > 0) s.flipCount += 1;
+      const dayNet = leg.buyCr - leg.sellCr;
+      if (dayNet > 0.01) {
+        s.dirBuyCr += dayNet;
+        s.dirBuyCount += 1;
+        if (leg.hasBlockBuy && !leg.hasBulkBuy) s.blockBuyCr += dayNet;
+        else if (leg.hasBlockBuy && leg.hasBulkBuy) s.blockBuyCr += dayNet * 0.5;
+        else s.bulkBuyCr += dayNet;
+        if (leg.dt > s.latestBuyDate) s.latestBuyDate = leg.dt;
+        let bMap = buyerTotals.get(leg.sym);
+        if (!bMap) { bMap = new Map(); buyerTotals.set(leg.sym, bMap); }
+        bMap.set(leg.inv, (bMap.get(leg.inv) || 0) + dayNet);
+      } else if (dayNet < -0.01) {
+        s.dirSellCr += -dayNet;
+        s.dirSellCount += 1;
+      }
+    }
+
+    for (const s of out.values()) {
+      s.netCr = s.dirBuyCr - s.dirSellCr;
+      const bMap = buyerTotals.get(s.symbol);
+      if (bMap && bMap.size) {
+        const sorted = [...bMap.entries()].sort((a, b) => b[1] - a[1]);
+        s.topBuyer = sorted[0][0];
+        s.topBuyerCr = sorted[0][1];
+        s.buyers = sorted.slice(0, 3).map(([investor, valueCr]) => ({ investor, valueCr }));
+      }
+    }
+    return { bySym: out, windowEnd, cutoff, days };
+  }
+
+  function loadLiveDeals() {
+    if (_liveDealsLoaded && _liveDeals) return Promise.resolve(_liveDeals);
+    if (_liveDealsPromise) return _liveDealsPromise;
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    _liveDealsPromise = fetch('./data/live-deals.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!d || !Array.isArray(d.rows)) return null;
+        _liveDeals = d;
+        _liveDealsLoaded = true;
+        _dealSummaryCache.clear();
+        if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bc-live-deals', { detail: { count: d.rows.length, windowEnd: d.window_end || '' } }));
+        }
+        return d;
+      })
+      .catch(() => null)
+      .finally(() => { _liveDealsPromise = null; });
+    return _liveDealsPromise;
+  }
+
+  function getDealsState() {
+    return {
+      loaded: _liveDealsLoaded,
+      count: _liveDeals?.rows?.length || 0,
+      windowStart: _liveDeals?.window_start || '',
+      windowEnd: _liveDeals?.window_end || '',
+      checkedAt: _liveDeals?.checked_at_utc || '',
+    };
+  }
+
+  function getAllDealSummaries(days = 30) {
+    const d = Number(days) || 30;
+    if (!_liveDeals?.rows?.length) {
+      return { bySym: new Map(), windowEnd: '', cutoff: '', days: d };
+    }
+    let cached = _dealSummaryCache.get(d);
+    if (!cached) {
+      cached = summarizeDeals(_liveDeals.rows, { days: d, windowEnd: _liveDeals.window_end || '' });
+      _dealSummaryCache.set(d, cached);
+    }
+    return cached;
+  }
+
+  function getDealSummary(symbol, days = 30) {
+    if (!symbol) return null;
+    const sym = String(symbol).trim().toUpperCase();
+    return getAllDealSummaries(days).bySym.get(sym) || null;
+  }
+
+  function formatDealBadge(sum, compact = true) {
+    if (!sum || !Number.isFinite(sum.netCr) || Math.abs(sum.netCr) < 0.5) return '';
+    const isBuy = sum.netCr > 0;
+    const abs = Math.abs(sum.netCr);
+    const valTxt = abs >= 100 ? Math.round(abs).toLocaleString('en-IN') : abs.toFixed(1);
+    const tipParts = [
+      `Net ${isBuy ? 'Buy' : 'Sell'} ${isBuy ? '+' : '−'}₹${valTxt} cr`,
+      sum.topBuyer ? `Top: ${sum.topBuyer} (₹${sum.topBuyerCr >= 10 ? Math.round(sum.topBuyerCr) : sum.topBuyerCr.toFixed(1)} cr)` : '',
+      sum.latestBuyDate && isBuy ? `Latest buy: ${sum.latestBuyDate}` : sum.latestDate ? `Latest: ${sum.latestDate}` : '',
+      sum.blockBuyCr > 0 ? `Block ₹${sum.blockBuyCr.toFixed(1)} cr` : '',
+      sum.flipCount > 0 ? `${sum.flipCount} flip(s) netted` : '',
+    ].filter(Boolean);
+    const lbl = compact ? `${isBuy ? 'BLK +' : 'BLK −'}₹${valTxt}cr` : `${isBuy ? 'Buy +' : 'Sell −'}₹${valTxt}cr`;
+    return `<span class="bc-pill ${isBuy ? 'pos' : 'neg'}" title="${esc(tipParts.join(' · '))}" style="font-size:9.5px;padding:1px 5px;white-space:nowrap">${lbl}</span>`;
+  }
+
   function getMcapitalData() {
     if (_mcdCache) return _mcdCache;
     try {
@@ -771,6 +948,7 @@
     readStore, writeStore, downloadFile, toCSV, toast,
     getMcapitalData, getMcSnapshot, getOwnershipDeltaMap,
     ensureLiveOverlays, getLiveEvents, getLiveMeta,
+    summarizeDeals, loadLiveDeals, getDealsState, getAllDealSummaries, getDealSummary, formatDealBadge,
     getWatchlist, addToWatchlist, snapshot, ctx, openStock, sparkSVG,
     register(id, mod) { modules[id] = mod; },
     getModule(id) { return modules[id]; },

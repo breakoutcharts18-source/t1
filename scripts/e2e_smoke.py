@@ -87,6 +87,10 @@ def main(argv: list[str]) -> int:
             page.keyboard.press("Escape")
             page.wait_for_timeout(150)
             assert page.locator("#bcLiveDialog[open]").count() == 0, "Delayed live dialog did not close on Escape"
+            assert page.locator("[data-tdtab='bulk']").count() == 1, "Overview Bulk Buys shortlist tab missing"
+            page.locator("[data-tdtab='bulk']").click()
+            page.wait_for_timeout(400)
+            assert "Same-day round-trip flips" in page.inner_text("#hubView"), "Overview Bulk Buys disclosure missing"
 
             # 2. Research & Filings Hub (#hub): deep dive, search, risk watch, ratios
             page.goto(f"{base_url}/#hub", wait_until="domcontentloaded", timeout=30000)
@@ -118,7 +122,13 @@ def main(argv: list[str]) -> int:
             assert "2X Winner Discovery Engine" in gen_text, "Genesis did not render"
             assert "No companies match the active filters." not in gen_text, "Genesis rendered empty default state"
             assert page.locator("#genNoRisk").count() == 1, "Genesis red-flag filter missing"
+            assert page.locator("#genBulkOnly").count() == 1, "Genesis bulk buy filter missing"
             assert page.locator("#genCmpTop3").count() == 1, "Genesis Compare Top 3 button missing"
+
+            # 4a. Smart Money Radar (#radar) Bulk Buys preset
+            page.goto(f"{base_url}/#radar", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1500)
+            assert page.locator("[data-rfilt='bulk']").count() == 1, "Radar Bulk Buys 30D preset missing"
 
             # 4b. Portfolio Risk X-Ray (#portfolio)
             page.goto(f"{base_url}/#portfolio", wait_until="domcontentloaded", timeout=30000)
@@ -131,6 +141,8 @@ def main(argv: list[str]) -> int:
             page.goto(f"{base_url}/#alerts", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(1000)
             assert page.locator("#rMaxRisk").count() == 1, "Alerts fundamental/risk filter missing"
+            assert page.locator("#rBulkDays").count() == 1, "Alerts bulk window filter missing"
+            assert page.locator("[data-scpick='builtin-bulk-30d']").count() == 1, "Alerts Bulk Buy Leaders (30D) preset missing"
             page.goto(f"{base_url}/#briefing", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(1200)
             br_text = page.inner_text("#hubView").lower()

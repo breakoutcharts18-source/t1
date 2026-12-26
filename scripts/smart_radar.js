@@ -3,7 +3,7 @@
   'use strict';
   const BC = window.BC;
   const COL_PREF = 'bc-radar-cols-v1';
-  const DEFAULT_COLS = { sector: true, r1: true, r21: true, rvol: true, rs: true, adx: false, mfi: false, ext: false, score: true, badges: true, why: true };
+  const DEFAULT_COLS = { sector: true, r1: true, r21: true, rvol: true, rs: true, adx: false, mfi: false, ext: false, bulk: true, score: true, badges: true, why: true };
   let cols = { ...DEFAULT_COLS };
   try { cols = { ...DEFAULT_COLS, ...JSON.parse(localStorage.getItem(COL_PREF) || '{}') }; } catch {}
 
@@ -35,8 +35,10 @@
   }
 
   function buildData(snap) {
-    const key = `${snap.mode}|${snap.latest}|${snap.active.length}`;
+    const ds = BC.getDealsState?.() || {};
+    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}`;
     if (cache.key === key) return cache;
+    const deals30 = BC.getAllDealSummaries?.(30)?.bySym || new Map();
 
     const I = window.BCIntel;
     const strongSectors = new Set(snap.sectors.filter(s => s.quadrant === 'Leading' || s.quadrant === 'Improving').map(s => s.name));
@@ -83,6 +85,9 @@
       const hasSweep = (smc?.sweeps?.length || 0) > 0;
       const hasOb = (smc?.openBlocks?.length || 0) > 0;
       const hasFvg = (smc?.activeFvg?.length || 0) > 0;
+      const dealSum = deals30.get(x.symbol) || null;
+      const dealNetCr = dealSum ? dealSum.netCr : NaN;
+      const hasBulkBuy = !!(dealSum && dealSum.netCr >= 5 && dealSum.dirBuyCount > 0);
 
       const breakdown = [];
       let score = 0;
@@ -104,6 +109,7 @@
       if (BC.finite(udvr20) && udvr20 >= 1.35) { score += 5; breakdown.push([`UDVR ${BC.fmt(udvr20, 2)}`, 5]); }
       if (hasBos) { score += 8; breakdown.push([hasChoch ? 'Confirmed CHoCH' : 'Confirmed BOS', 8]); }
       if (hasSweep) { score += 6; breakdown.push(['Liquidity Sweep', 6]); }
+      if (hasBulkBuy) { breakdown.push([`Bulk Net +₹${dealSum.netCr >= 100 ? Math.round(dealSum.netCr) : dealSum.netCr.toFixed(1)}cr (30D)`, 0]); }
       if (extended) { score -= 12; breakdown.push([`Extended +${BC.fmt(ext50, 1)} ATR`, -12]); }
       if (x.failed) { score -= 25; breakdown.push(['Failed Breakout', -25]); }
 
@@ -138,6 +144,7 @@
         obCount: smc?.openBlocks?.length || 0,
         fvgCount: smc?.activeFvg?.length || 0,
         sweepCount: smc?.sweeps?.length || 0,
+        dealSum, dealNetCr, hasBulkBuy,
         score,
         breakdown,
         why: breakdown.length ? breakdown.map(b => b[0]).join(' · ') : (weak ? 'Weak RS below 50 DMA' : 'Neutral tape'),
@@ -167,6 +174,7 @@
     if (f === 'rs') return r.rsLeader && !r.failed;
     if (f === 'near52') return r.near52 && !r.failed;
     if (f === 'pullback') return r.pullback;
+    if (f === 'bulk') return r.hasBulkBuy;
     if (f === 'weak') return r.weak || r.failed;
     if (f === 'sector') return r.secLead && r.rsLeader && !r.failed;
     if (f === 'smc') return r.hasBos || r.hasSweep || r.hasOb || r.hasFvg;
@@ -219,6 +227,7 @@
         <div><span class="bc-panel-meta">Ext 50D:</span> <strong class="${sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.ext50) ? BC.fmtSigned(sel.ext50, 1, ' ATR') : '—'}</strong></div>
         <div><span class="bc-panel-meta">VWAP20:</span> ${BC.finite(sel.vwapDist) ? BC.fmtSigned(sel.vwapDist, 1, '%') : '—'}</div>
         <div style="grid-column:1/-1"><span class="bc-panel-meta">Squeeze:</span> ${sel.sqzOn ? `<strong class="bc-warn">ON (${sel.sqzBars}d)</strong>` : sel.sqzRel ? '<strong class="bc-pos">Fired today</strong>' : 'Off'}${sel.ppFired ? ' · <strong class="bc-pos">Pocket Pivot</strong>' : ''}${sel.obvDiv ? ' · <strong class="bc-pos">OBV 60D Hi</strong>' : ''}</div>
+        <div style="grid-column:1/-1"><span class="bc-panel-meta">Bulk/Block 30D:</span> ${sel.dealSum && (sel.dealSum.dirBuyCount > 0 || sel.dealSum.dirSellCount > 0) ? `${BC.formatDealBadge(sel.dealSum, false) || `<span class="muted">Net ₹${BC.fmt(sel.dealSum.netCr, 1)} cr</span>`}${sel.dealSum.topBuyer ? ` · <span class="bc-panel-meta">${BC.esc(sel.dealSum.topBuyer)}</span>` : ''}${sel.dealSum.latestBuyDate && sel.dealSum.netCr > 0 ? ` <span class="bc-panel-meta">(${BC.esc(sel.dealSum.latestBuyDate)})</span>` : ''}${sel.dealSum.flipCount > 0 ? ` · <span class="bc-panel-meta">${sel.dealSum.flipCount} flip(s) netted</span>` : ''}` : '<span class="muted">No disclosed deals</span>'}</div>
       </div>
 
       <div style="padding-top:8px;border-top:1px solid var(--bc-line);font-size:11.6px;display:flex;flex-direction:column;gap:4px">
@@ -236,6 +245,7 @@
   }
 
   function render(host) {
+    BC.loadLiveDeals?.();
     const snap = BC.snapshot();
     const d = buildData(snap);
     const q = state.search.trim().toLowerCase();
@@ -258,7 +268,7 @@
 
     const arrow = k => state.sortKey === k ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '';
     const PRESETS = [
-      ['all', 'All'], ['leaders', 'Leaders'], ['pre', 'Pre-breakout'], ['squeeze', 'Squeeze'], ['pocket', 'Pocket Pivot'], ['momentum', 'Momentum'],
+      ['all', 'All'], ['leaders', 'Leaders'], ['bulk', 'Bulk Buys 30D'], ['pre', 'Pre-breakout'], ['squeeze', 'Squeeze'], ['pocket', 'Pocket Pivot'], ['momentum', 'Momentum'],
       ['volume', 'Vol Expansion'], ['rs', 'Rel. Strength'], ['near52', 'Near 52W Hi'],
       ['pullback', 'Pullbacks'], ['sector', 'Sector Leaders'], ['smc', 'BOS / Sweep / OB'], ['weak', 'Weak / Failed'],
     ];
@@ -266,6 +276,7 @@
     const boReadyCount = d.rows.filter(r => (r.bo || r.approaching) && !r.failed).length;
     const volExpCount = d.rows.filter(r => r.volExp && !r.failed).length;
     const rsCount = d.rows.filter(r => r.rsLeader && !r.failed).length;
+    const bulkBuyCount = d.rows.filter(r => r.hasBulkBuy).length;
     const failCount = d.rows.filter(r => r.failed).length;
     const activeFilterCount = (state.sector ? 1 : 0) + (state.minRs > 0 ? 1 : 0) + (state.minRvol > 0 ? 1 : 0);
 
@@ -380,6 +391,7 @@
         <div class="smr-stat"><small>Scanned</small><strong>${d.rows.length}</strong></div>
         <div class="smr-stat"><small>Matched</small><strong style="color:var(--bc-accent)">${filtered.length}</strong></div>
         <div class="smr-stat"><small>BO / Ready</small><strong class="bc-pos">${boReadyCount}</strong></div>
+        <div class="smr-stat"><small>Bulk Buy 30D</small><strong class="bc-pos">${bulkBuyCount}</strong></div>
         <div class="smr-stat"><small>Vol ≥1.5×</small><strong>${volExpCount}</strong></div>
         <div class="smr-stat"><small>RS ≥80</small><strong>${rsCount}</strong></div>
         <div class="smr-stat"><small>Failed</small><strong class="bc-neg">${failCount}</strong></div>
@@ -403,6 +415,8 @@
         </div>
       </div>
 
+      ${state.filter === 'bulk' ? `<div class="bc-note"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${BC.getDealsState?.()?.windowEnd ? ` (thru ${BC.esc(BC.getDealsState().windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII.${!BC.getDealsState?.()?.loaded ? ' <em>Loading deals…</em>' : ''}</div>` : ''}
+
       ${state.drawerOpen ? `<section class="smr-drawer" aria-label="Advanced filters and column controls">
         <div class="bc-form-grid">
           <div class="bc-field"><label for="smrMinRs">Min RS Rating</label><select class="bc-select" id="smrMinRs">${[0, 50, 70, 80, 90].map(v => `<option value="${v}" ${state.minRs === v ? 'selected' : ''}>${v ? 'RS ≥ ' + v : 'Any RS'}</option>`).join('')}</select></div>
@@ -419,7 +433,7 @@
         <div>
           <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--bc-muted);margin-bottom:5px">Visible Columns</div>
           <div class="bc-controls">
-            ${[['sector','Sector'],['r1','1D %'],['r21','21D %'],['rvol','RVOL'],['rs','RS'],['adx','ADX'],['mfi','MFI'],['ext','Ext ATR'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
+            ${[['sector','Sector'],['r1','1D %'],['r21','21D %'],['rvol','RVOL'],['rs','RS'],['adx','ADX'],['mfi','MFI'],['ext','Ext ATR'],['bulk','Bulk 30D'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
           </div>
         </div>
       </section>` : ''}
@@ -439,6 +453,7 @@
                 ${cols.adx ? `<th class="num" data-rsort="adx">ADX${arrow('adx')}</th>` : ''}
                 ${cols.mfi ? `<th class="num" data-rsort="mfi">MFI${arrow('mfi')}</th>` : ''}
                 ${cols.ext ? `<th class="num" data-rsort="ext50">Ext ATR${arrow('ext50')}</th>` : ''}
+                ${cols.bulk ? `<th class="num" data-rsort="dealNetCr">Bulk 30D${arrow('dealNetCr')}</th>` : ''}
                 ${cols.score ? `<th class="num" data-rsort="score">Score${arrow('score')}</th>` : ''}
                 ${cols.badges ? '<th>Signals</th>' : ''}
                 ${cols.why ? '<th>Why it appeared</th>' : ''}
@@ -455,6 +470,7 @@
                   ${cols.adx ? `<td class="num smr-nowrap ${r.adxStrong ? 'bc-pos' : ''}">${BC.finite(r.adx) ? BC.fmt(r.adx, 0) : '—'}</td>` : ''}
                   ${cols.mfi ? `<td class="num smr-nowrap">${BC.finite(r.mfi) ? BC.fmt(r.mfi, 0) : '—'}</td>` : ''}
                   ${cols.ext ? `<td class="num smr-nowrap ${r.extended ? 'bc-neg' : ''}">${BC.finite(r.ext50) ? BC.fmtSigned(r.ext50, 1) : '—'}</td>` : ''}
+                  ${cols.bulk ? `<td class="num smr-nowrap">${BC.formatDealBadge(r.dealSum, false) || '<span class="muted">—</span>'}</td>` : ''}
                   ${cols.score ? `<td class="num smr-nowrap"><strong>${r.score}</strong></td>` : ''}
                   ${cols.badges ? `<td class="smr-nowrap">
                     ${r.bo ? '<span class="bc-pill pos">BO</span> ' : ''}
@@ -470,7 +486,7 @@
                     ${r.hasFvg ? '<span class="bc-pill">FVG</span>' : ''}
                   </td>` : ''}
                   ${cols.why ? `<td class="muted smr-why" title="${BC.esc(r.why)}">${BC.esc(r.why)}</td>` : ''}
-                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">No stocks match the selected presets and filters.</td></tr>`}
+                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">${state.filter === 'bulk' && !BC.getDealsState?.()?.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks match the selected presets and filters.'}</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -503,7 +519,14 @@
     host.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { state.selected = el.dataset.pick; render(host); });
     host.querySelectorAll('[data-rsec]').forEach(b => b.onclick = () => { state.sector = b.dataset.rsec; state.limit = 60; render(host); });
     host.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { state.view = b.dataset.rview; render(host); });
-    host.querySelectorAll('[data-rfilt]').forEach(b => b.onclick = () => { state.filter = b.dataset.rfilt; state.limit = 60; render(host); });
+    host.querySelectorAll('[data-rfilt]').forEach(b => b.onclick = () => {
+      const next = b.dataset.rfilt;
+      if (next === 'bulk' && state.filter !== 'bulk') { state.sortKey = 'dealNetCr'; state.sortDir = -1; }
+      else if (next !== 'bulk' && state.sortKey === 'dealNetCr') { state.sortKey = 'score'; state.sortDir = -1; }
+      state.filter = next;
+      state.limit = 60;
+      render(host);
+    });
     host.querySelectorAll('[data-rsort]').forEach(th => th.onclick = () => {
       const k = th.dataset.rsort;
       if (state.sortKey === k) state.sortDir *= -1;
@@ -519,7 +542,7 @@
     host.querySelector('#smrToggleMovers')?.addEventListener('click', () => { state.showMovers = !state.showMovers; render(host); });
     host.querySelector('#smrMinRs')?.addEventListener('change', e => { state.minRs = Number(e.target.value) || 0; render(host); });
     host.querySelector('#smrMinRvol')?.addEventListener('change', e => { state.minRvol = Number(e.target.value) || 0; render(host); });
-    host.querySelector('#smrResetFilters')?.addEventListener('click', () => { state.sector = ''; state.minRs = 0; state.minRvol = 0; state.search = ''; state.filter = 'all'; render(host); });
+    host.querySelector('#smrResetFilters')?.addEventListener('click', () => { state.sector = ''; state.minRs = 0; state.minRvol = 0; state.search = ''; state.filter = 'all'; if (state.sortKey === 'dealNetCr') state.sortKey = 'score'; render(host); });
     host.querySelector('#smrMore')?.addEventListener('click', () => { state.limit += 60; render(host); });
     host.querySelector('#smrOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
     host.querySelector('#smrWatchBtn')?.addEventListener('click', () => {
@@ -540,6 +563,10 @@
   }
 
   window.addEventListener('bc-regime-ready', () => {
+    const hv = document.getElementById('hubView');
+    if (hv && window.BCHub?.current?.() === 'radar') render(hv);
+  });
+  window.addEventListener('bc-live-deals', () => {
     const hv = document.getElementById('hubView');
     if (hv && window.BCHub?.current?.() === 'radar') render(hv);
   });

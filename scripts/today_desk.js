@@ -88,6 +88,7 @@
             <span class="bc-pill info">${BC.esc(setupText)}</span>
             <span class="bc-pill pos">${BC.esc(p.lifecycle || 'Technical')}</span>
             ${liftVal !== null ? `<span class="bc-pill ${liftVal >= 0 ? 'pos' : 'neg'}">${BC.fmtSigned(liftVal, 1, ' pp')} vs base</span>` : ''}
+            ${BC.formatDealBadge(BC.getDealSummary?.(p.symbol, 30), true)}
           </div>
           <div class="td-opportunity-why">${BC.esc(p.why_now || p.why || '')}</div>
         </div>
@@ -142,6 +143,7 @@
           <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
           <span class="bc-panel-meta">${BC.esc(p.name || '')}</span>
           ${p.turnaround ? '<span class="bc-pill warn">Turnaround</span>' : ''}
+          ${BC.formatDealBadge(BC.getDealSummary?.(p.symbol, 30), true)}
         </div>
         <div class="td-price">
           <strong>${p.close != null ? '₹' + BC.fmt(p.close, 2) : '₹' + BC.fmt(p.mcap_cr, 0) + ' cr'}</strong>
@@ -172,6 +174,7 @@
           <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button>
           <span class="bc-pill pos">Confluence</span>
           <span class="bc-pill info">${BC.esc((p.primary_setup || '').replace(/_/g, ' '))}</span>
+          ${BC.formatDealBadge(BC.getDealSummary?.(p.symbol, 30), true)}
         </div>
         <div class="td-price">
           <strong>₹${BC.fmt(p.close, 2)}</strong>
@@ -192,6 +195,7 @@
   }
 
   function render(host) {
+    BC.loadLiveDeals?.();
     if (!picksData && !loadErr) {
       host.innerHTML = `<div class="bc-page">
         <div class="bc-page-head"><div><div class="bc-eyebrow">Overview · Project ALPHA</div><h1>Market Overview</h1></div></div>
@@ -244,6 +248,50 @@
     const excList = cats.exceptional_winners || [];
     const avoidList = cats.avoid_failure_risk || d.recently_invalidated || [];
     const belowBase = d.below_baseline_excluded || [];
+    const dealsState = BC.getDealsState?.() || {};
+    const deals30 = BC.getAllDealSummaries?.(30)?.bySym || new Map();
+    const bulkList = [...deals30.values()]
+      .filter(s => s && s.netCr >= 5 && s.dirBuyCount > 0)
+      .sort((a, b) => b.netCr - a.netCr)
+      .slice(0, 8);
+    const mcForBulk = BC.getMcSnapshot?.() || null;
+    const evForBulk = BC.getModule('hub')?.loadEvents?.()?.events || [];
+    const dealsRawForBulk = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+
+    const renderBulkRow = s => {
+      const m = snap.metricsMap?.get(s.symbol) || null;
+      const rf = window.BCRedFlags?.analyze && mcForBulk
+        ? window.BCRedFlags.analyze(s.symbol, { mc: mcForBulk, tech: m, events: evForBulk.filter(e => e.symbol === s.symbol), deals: dealsRawForBulk.get(s.symbol) || [] })
+        : null;
+      const rfTag = rf && (rf.level === 'CRITICAL' || rf.level === 'ELEVATED')
+        ? `<span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : 'warn'}" title="${BC.esc((rf.flags || []).map(f => f.label).join(' · '))}">${BC.esc(rf.level === 'CRITICAL' ? 'CRIT' : 'ELEV')}</span>`
+        : '';
+      const netTxt = s.netCr >= 100 ? Math.round(s.netCr).toLocaleString('en-IN') : s.netCr.toFixed(1);
+      const topBuyerTxt = s.topBuyer ? `${s.topBuyer} (₹${s.topBuyerCr >= 10 ? Math.round(s.topBuyerCr) : s.topBuyerCr.toFixed(1)} cr)` : 'Disclosed client';
+      return `<article class="td-dossier">
+      <div class="td-card-head">
+        <div class="bc-controls">
+          <button type="button" class="bc-link-sym td-sym" data-open="${BC.esc(s.symbol)}">${BC.esc(s.symbol)}</button>
+          <span class="bc-pill pos">Net +₹${netTxt} cr</span>
+          ${s.blockBuyCr > 0 ? `<span class="bc-pill info">Block ₹${s.blockBuyCr >= 10 ? Math.round(s.blockBuyCr) : s.blockBuyCr.toFixed(1)} cr</span>` : ''}
+          ${rfTag}
+        </div>
+        <div class="td-price">
+          <strong>${m && BC.finite(m.close) ? '₹' + BC.fmt(m.close, 2) : 'Tape n/a'}</strong>
+          <span class="${m && BC.finite(m.change) ? BC.clsSign(m.change) : 'muted'}">${m && BC.finite(m.change) ? BC.fmtSigned(m.change, 2, '%') : 'Unmapped EOD'}</span>
+        </div>
+      </div>
+      <div class="td-stats">
+        <span>RS <strong>${m?.rs ?? '—'}</strong></span>
+        <span>Dir. Buy <strong>₹${BC.fmt(s.dirBuyCr, 1)} cr</strong></span>
+        ${s.dirSellCr > 0 ? `<span>Dir. Sell <strong class="bc-neg">₹${BC.fmt(s.dirSellCr, 1)} cr</strong></span>` : ''}
+        <span>Latest buy <strong>${BC.esc(s.latestBuyDate || s.latestDate || '—')}</strong></span>
+        ${s.flipCount > 0 ? `<span>Flips netted <strong>${s.flipCount}</strong></span>` : ''}
+      </div>
+      <p class="td-text"><strong>Top buyer:</strong> ${BC.esc(topBuyerTxt)}${s.buyers?.length > 1 ? ` · +${s.buyers.length - 1} more` : ''}</p>
+      <p class="td-meta"><button type="button" class="bc-link-sym" style="font-size:11px" data-td-hub="${BC.esc(s.symbol)}">Open Research Hub →</button></p>
+    </article>`;
+    };
 
     const renderAvoidRow = p => `<article class="td-dossier">
       <div class="td-card-head">
@@ -271,6 +319,8 @@
         ? (fund.picks.length ? `<div class="td-dossier-list">${fund.picks.map(renderFundRow).join('')}</div>` : '<div class="bc-empty">No qualifying fundamental transformations in current snapshot.</div>')
         : ui.shortlistTab === 'conf'
         ? (conf.picks.length ? `<div class="td-dossier-list">${conf.picks.map(renderConfRow).join('')}</div>` : '<div class="bc-empty">Zero symbols cleared both Technical and Fundamental gates on this session.</div>')
+        : ui.shortlistTab === 'bulk'
+        ? (bulkList.length ? `<div class="td-dossier-list">${bulkList.map(renderBulkRow).join('')}</div>` : `<div class="bc-empty">${dealsState.loaded ? 'No net directional bulk/block buys ≥ ₹5 cr in the latest 30D window.' : 'Loading disclosed bulk/block deals…'}</div>`)
         : (tech.picks.length ? `<div class="td-dossier-list">${tech.picks.map(renderTechRow).join('')}</div>` : `<div class="bc-empty"><strong>No high-conviction technical opportunities today.</strong> ${BC.esc(tech.message || 'Capital preservation takes priority over forced trades.')}</div>`);
 
     const shortlistNote =
@@ -280,6 +330,7 @@
       : ui.shortlistTab === 'avoid' ? `Failed 5D breakouts (${failed.length}) and setups held out for trailing the ${reg.label || ''} regime baseline (${belowBase.length}).`
       : ui.shortlistTab === 'fund' ? (fund.note || `NSE XBRL ${fund.fundamentals_as_of || '—'} · ${fund.eligible_count || 0} qualified`)
       : ui.shortlistTab === 'conf' ? (conf.message || 'Symbols independently supported by both Technical and Fundamental Alpha gates.')
+      : ui.shortlistTab === 'bulk' ? `Top net directional bulk/block buys over 30D (≥ ₹5 cr, thru ${dealsState.windowEnd || 'latest'}). Same-day round-trip flips by the same client are netted; disclosed clients are not automatically FII/DII.`
       : (tech.message || '');
 
     const histRows = Object.entries(hist.horizons || {}).map(([hk, v]) => `<tr>
@@ -437,6 +488,7 @@
                 <button type="button" class="${ui.shortlistTab === 'winners' ? 'active' : ''}" data-tdtab="winners">DNA Winners (${excList.length})</button>
                 <button type="button" class="${ui.shortlistTab === 'fund' ? 'active' : ''}" data-tdtab="fund">Fundamental (${fund.picks.length})</button>
                 <button type="button" class="${ui.shortlistTab === 'conf' ? 'active' : ''}" data-tdtab="conf">Confluence (${conf.picks.length})</button>
+                <button type="button" class="${ui.shortlistTab === 'bulk' ? 'active' : ''}" data-tdtab="bulk">Bulk Buys (${bulkList.length})</button>
                 <button type="button" class="${ui.shortlistTab === 'avoid' ? 'active' : ''}" data-tdtab="avoid">Avoid / Risk (${avoidList.length})</button>
               </div>
             </div>
@@ -604,6 +656,11 @@
     host.querySelector('#tdOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
     host.querySelectorAll('[data-bc-live-open]').forEach(b => b.addEventListener('click', () => window.BCLive?.openDialog?.()));
   }
+
+  window.addEventListener('bc-live-deals', () => {
+    const hv = document.getElementById('hubView');
+    if (hv && window.BCHub?.current?.() === 'today') render(hv);
+  });
 
   BC.register('today', { render, title: 'Overview' });
 })();

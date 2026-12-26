@@ -151,12 +151,32 @@ assert.equal(BC.toCSV(['A', 'B'], [['x,y', 'he "said"']]), 'A,B\n"x,y","he ""sai
 // 9. Manifest & icons exist and manifest parses
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 assert(!sw.includes("'./v2.html'"), 'Retired second terminal must not be cached');
-assert(sw.includes('bc-shell-v25'), 'Single-terminal shell cache must be versioned');
+assert(sw.includes('bc-shell-v26'), 'Single-terminal shell cache must be versioned');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8'));
 assert(manifest.name && manifest.icons.length >= 2);
 for (const ic of manifest.icons) {
   assert(fs.existsSync(path.join(root, ic.src.replace(/^\.\//, ''))), 'Missing icon ' + ic.src);
 }
+
+// 9b. Bulk/block deal summarization nets same-day flips, classifies block buys, and respects window cutoff
+const dealSum = BC.summarizeDeals([
+  { symbol: 'ASTEC', investor: 'HRTI PRIVATE LIMITED', date: '2026-12-20', side: 'buy', valueCr: 8.98, dealType: 'BULK' },
+  { symbol: 'ASTEC', investor: 'HRTI PRIVATE LIMITED', date: '2026-12-20', side: 'sell', valueCr: 9.38, dealType: 'BULK' },
+  { symbol: 'SYRMA', investor: 'Alpha Fund', date: '2026-12-22', side: 'buy', valueCr: 120.5, dealType: 'BLOCK' },
+  { symbol: 'SYRMA', investor: 'Beta Fund', date: '2026-12-21', side: 'buy', valueCr: 10.0, dealType: 'BULK' },
+  { symbol: 'OLDCO', investor: 'Long Ago Fund', date: '2026-10-01', side: 'buy', valueCr: 50.0, dealType: 'BULK' },
+  { symbol: 'MIXED', investor: 'Split Fund', date: '2026-12-23', side: 'buy', valueCr: 15.0, dealType: 'BULK' },
+  { symbol: 'MIXED', investor: 'Exit Fund', date: '2026-12-23', side: 'sell', valueCr: 6.0, dealType: 'BULK' },
+], { days: 30, windowEnd: '2026-12-24' });
+assert.equal(dealSum.bySym.has('OLDCO'), false, 'Deals older than window cutoff must be excluded');
+const astec = dealSum.bySym.get('ASTEC');
+assert(astec && astec.flipCount === 1 && astec.dirBuyCount === 0 && Math.abs(astec.netCr - -0.4) < 1e-6, 'Same-day round-trip flip must be netted');
+const syrma = dealSum.bySym.get('SYRMA');
+assert(syrma && syrma.dirBuyCount === 2 && syrma.blockBuyCr === 120.5 && syrma.bulkBuyCr === 10.0 && syrma.topBuyer === 'Alpha Fund' && syrma.latestBuyDate === '2026-12-22', 'Directional block & bulk buys must aggregate accurately');
+const mixed = dealSum.bySym.get('MIXED');
+assert(mixed && Math.abs(mixed.netCr - 9.0) < 1e-6, 'Directional buys and sells across different clients must net correctly');
+assert(BC.formatDealBadge(syrma, true).includes('BLK +₹131cr'), 'Compact bulk badge must format rounded crore value');
+assert.equal(BC.formatDealBadge(astec, true), '', 'Sub-0.5cr net flip residue must not render a badge');
 
 // 10. Verify apply_upgrade.py idempotency
 const pyOut = execFileSync('python3', ['-c', `

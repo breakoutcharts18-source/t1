@@ -319,6 +319,7 @@
 
   const PRESETS = [
     { id: 'all', label: 'All Asymmetric' },
+    { id: 'bulk', label: 'Bulk Buys (30D)' },
     { id: 'accel', label: 'Earnings Accel' },
     { id: 'quality', label: 'Quality Compounders' },
     { id: 'turnaround', label: 'Turnaround' },
@@ -337,6 +338,7 @@
     maxPe: '',
     maxDe: '',
     excludeRisk: false,
+    bulkOnly: false,
     sortKey: 'score',
     sortDir: -1,
     limit: 60,
@@ -361,14 +363,15 @@
       if (st.preset === 'excluded') { if (!r.hardExclude) return false; }
       else if (r.hardExclude) return false;
       if (st.excludeRisk && r._rf && (r._rf.level === 'CRITICAL' || r._rf.level === 'ELEVATED')) return false;
+      if ((st.preset === 'bulk' || st.bulkOnly) && !r._hasBulkBuy) return false;
       if (st.preset === 'accel' && !((r.patYoy ?? -999) >= 20 && (r.salesYoy ?? -999) >= 12)) return false;
       if (st.preset === 'quality' && !((r.roce ?? -1) >= 18 && (r.de ?? 99) <= 0.6 && (r.pledgePct ?? 0) <= 5)) return false;
       if (st.preset === 'turnaround' && !(r.isTurnaround && (r.pledgePct ?? 0) <= 10)) return false;
       if (st.preset === 'aligned' && !(r.inTape && (r.pillars.technical ?? 0) >= 60 && (r.pillars.growth ?? 0) >= 55)) return false;
       if (st.cap !== 'all' && r.cap !== st.cap) return false;
-      if (st.preset !== 'excluded' && minMc !== null && finite(minMc) && hasAnyMcap && !((r.mcap ?? -1) >= minMc)) return false;
-      if (st.preset !== 'excluded' && st.minConf === 'high' && hasHighConf && r.availPillars < 4) return false;
-      if (st.preset !== 'excluded' && st.minConf === 'med' && r.availPillars < 3) return false;
+      if (st.preset !== 'excluded' && st.preset !== 'bulk' && minMc !== null && finite(minMc) && hasAnyMcap && !((r.mcap ?? -1) >= minMc)) return false;
+      if (st.preset !== 'excluded' && st.preset !== 'bulk' && st.minConf === 'high' && hasHighConf && r.availPillars < 4) return false;
+      if (st.preset !== 'excluded' && st.preset !== 'bulk' && st.minConf === 'med' && r.availPillars < 3) return false;
       if (minPat !== null && finite(minPat) && !((r.patYoy ?? -999) >= minPat)) return false;
       if (maxPe !== null && finite(maxPe) && !(r.pe !== null && r.pe > 0 && r.pe <= maxPe)) return false;
       if (maxDe !== null && finite(maxDe) && !(r.de !== null && r.de <= maxDe)) return false;
@@ -381,6 +384,7 @@
     const k = st.sortKey, dir = st.sortDir;
     const getVal = r => {
       if (k === 'symbol') return r.symbol;
+      if (k === 'bulk') return r._bulkNetCr;
       if (k === 'growth' || k === 'quality' || k === 'valuation' || k === 'technical' || k === 'safety') return r.pillars[k];
       return r[k];
     };
@@ -440,6 +444,7 @@
         <div><small>ROCE / ROE</small><strong>${BC.fmt(row.roce, 1)}% / ${BC.fmt(row.roe, 1)}%</strong></div>
         <div><small>P/E · PEG proxy</small><strong>${BC.fmt(row.pe, 1)}× · ${row.peg !== null ? BC.fmt(row.peg, 2) + '×' : '—'}</strong></div>
         <div><small>D/E · Pledge</small><strong>${BC.fmt(row.de, 2)}× · ${row.pledgePct !== null ? BC.fmt(row.pledgePct, 1) + '%' : 'N/R'}</strong></div>
+        <div style="grid-column:1/-1"><small>Bulk / Block 30D</small><span>${row._dealSum && (row._dealSum.dirBuyCount > 0 || row._dealSum.dirSellCount > 0) ? `${BC.formatDealBadge(row._dealSum, false) || `Net ₹${BC.fmt(row._dealSum.netCr, 1)} cr`}${row._dealSum.topBuyer ? ` · ${BC.esc(row._dealSum.topBuyer)}` : ''}${row._dealSum.latestBuyDate && row._dealSum.netCr > 0 ? ` (${BC.esc(row._dealSum.latestBuyDate)})` : ''}${row._dealSum.flipCount > 0 ? ` · ${row._dealSum.flipCount} flip(s) netted` : ''}` : '<span class="muted">No disclosed 30D deals</span>'}</span></div>
       </div>
 
       ${row.evidence.length ? `<div class="gen-sec"><h4>Supporting Evidence</h4><ul>${row.evidence.map(e => `<li class="bc-pos-li">${BC.esc(e)}</li>`).join('')}</ul></div>` : ''}
@@ -457,10 +462,19 @@
 
   function render(host) {
     BC.ensureLiveOverlays?.();
+    BC.loadLiveDeals?.();
     const snap = BC.snapshot();
     const mc = BC.getMcSnapshot();
     const weights = readWeights();
     const allRows = buildUniverse(mc, snap, weights);
+    const dealsState = BC.getDealsState?.() || {};
+    const deals30 = BC.getAllDealSummaries?.(30)?.bySym || new Map();
+    for (const r of allRows) {
+      const ds = deals30.get(r.symbol) || null;
+      r._dealSum = ds;
+      r._bulkNetCr = ds ? ds.netCr : NaN;
+      r._hasBulkBuy = !!(ds && ds.netCr >= 5 && ds.dirBuyCount > 0);
+    }
     if (window.BCRedFlags?.analyze) {
       const evAll = BC.getModule('hub')?.loadEvents?.()?.events || [];
       const evBySym = new Map();
@@ -569,6 +583,7 @@
             <input class="bc-input" id="genMaxPe" value="${BC.esc(st.maxPe)}" placeholder="Max P/E" style="width:82px" inputmode="decimal">
             <input class="bc-input" id="genMaxDe" value="${BC.esc(st.maxDe)}" placeholder="Max D/E" style="width:82px" inputmode="decimal">
             <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="genNoRisk" ${st.excludeRisk ? 'checked' : ''}> No Crit/Elevated</label>
+            <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="genBulkOnly" ${st.bulkOnly ? 'checked' : ''}> Bulk Buy 30D</label>
             <div class="bc-controls" style="margin-left:auto">
               <button type="button" class="bc-btn sm" id="genCmpTop3" ${filtered.length >= 2 ? '' : 'disabled'}>Compare Top 3</button>
               <button type="button" class="bc-btn sm" id="genWeightTog">${st.showWeights ? 'Hide Weights' : 'Weights'}</button>
@@ -576,6 +591,7 @@
               <button type="button" class="bc-btn sm" id="genCsv">CSV</button>
             </div>
           </div>
+          ${(st.preset === 'bulk' || st.bulkOnly) ? `<div class="bc-note" style="margin-top:8px"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${dealsState.windowEnd ? ` (thru ${BC.esc(dealsState.windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Excludes hard-risk names (see Excluded tab).${!dealsState.loaded ? ' <em>Loading deals…</em>' : ''}</div>` : ''}
           ${st.showWeights ? `<div class="gen-weights-grid">
             ${['growth', 'quality', 'valuation', 'technical', 'safety'].map(k => `<label class="bc-field"><span>${k.toUpperCase()} (${weights[k]})</span><input type="range" min="0" max="50" step="5" data-gw="${k}" value="${weights[k]}"></label>`).join('')}
           </div>` : ''}
@@ -596,6 +612,7 @@
                   <th class="num" data-gsort="patYoy">PAT YoY${sortArrow('patYoy')}</th>
                   <th class="num" data-gsort="roce">ROCE${sortArrow('roce')}</th>
                   <th class="num" data-gsort="pe">P/E${sortArrow('pe')}</th>
+                  <th class="num" data-gsort="bulk">Bulk 30D${sortArrow('bulk')}</th>
                   <th>Conf.</th>
                 </tr></thead>
                 <tbody>
@@ -616,9 +633,10 @@
                     <td class="num ${r.isTurnaround ? 'bc-pos' : BC.clsSign(r.patYoy)}">${r.isTurnaround ? 'Turn' : r.patYoy !== null ? BC.fmtSigned(r.patYoy, 1, '%') : '—'}</td>
                     <td class="num">${r.roce !== null ? BC.fmt(r.roce, 1) + '%' : '—'}</td>
                     <td class="num">${r.pe !== null && r.pe > 0 ? BC.fmt(r.pe, 1) + '×' : '—'}</td>
+                    <td class="num">${BC.formatDealBadge(r._dealSum, false) || '<span class="muted">—</span>'}</td>
                     <td><span class="bc-pill ${r.hardExclude ? 'neg' : r.availPillars >= 4 ? 'pos' : 'warn'}">${r.hardExclude ? 'Excl' : `${r.availPillars}/5`}</span></td>
                   </tr>`;
-                  }).join('') || '<tr><td colspan="11" class="muted" style="text-align:center;padding:22px">No companies match the active filters.</td></tr>'}
+                  }).join('') || `<tr><td colspan="12" class="muted" style="text-align:center;padding:22px">${(st.preset === 'bulk' || st.bulkOnly) && !dealsState.loaded ? 'Loading disclosed bulk/block deals…' : 'No companies match the active filters.'}</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -656,7 +674,14 @@
 
     /* Wire handlers */
     host.querySelectorAll('[data-gtab]').forEach(b => b.onclick = () => { st.tab = b.dataset.gtab; render(host); });
-    host.querySelectorAll('[data-gpre]').forEach(b => b.onclick = () => { st.preset = b.dataset.gpre; st.limit = 60; render(host); });
+    host.querySelectorAll('[data-gpre]').forEach(b => b.onclick = () => {
+      const next = b.dataset.gpre;
+      if (next === 'bulk' && st.preset !== 'bulk') { st.sortKey = 'bulk'; st.sortDir = -1; }
+      else if (next !== 'bulk' && st.sortKey === 'bulk') { st.sortKey = 'score'; st.sortDir = -1; }
+      st.preset = next;
+      st.limit = 60;
+      render(host);
+    });
     host.querySelectorAll('[data-gpick]').forEach(tr => tr.onclick = e => {
       if (e.target.closest('button')) return;
       st.selected = tr.dataset.gpick;
@@ -685,6 +710,7 @@
     host.querySelector('#genMinMcap')?.addEventListener('change', e => { st.minMcap = e.target.value; st.limit = 60; render(host); });
     host.querySelector('#genConf')?.addEventListener('change', e => { st.minConf = e.target.value; st.limit = 60; render(host); });
     host.querySelector('#genNoRisk')?.addEventListener('change', e => { st.excludeRisk = e.target.checked; st.limit = 60; render(host); });
+    host.querySelector('#genBulkOnly')?.addEventListener('change', e => { st.bulkOnly = e.target.checked; st.limit = 60; render(host); });
     host.querySelector('#genCmpTop3')?.addEventListener('click', () => {
       const top = filtered.slice(0, 3).map(r => r.symbol);
       if (top.length < 2) return;
@@ -732,8 +758,8 @@
     });
     host.querySelector('#genCsv')?.addEventListener('click', () => {
       const csv = BC.toCSV(
-        ['Symbol', 'Name', 'Cap', 'Score', 'Growth', 'Quality', 'Valuation', 'Technical', 'Safety', 'Sales YoY %', 'PAT YoY %', 'ROCE %', 'ROE %', 'P/E', 'P/B', 'D/E', 'Pledge %', 'Confidence', 'Excluded', 'Risk Flags'],
-        filtered.slice(0, 500).map(r => [r.symbol, r.name, r.cap, r.score ?? '', r.pillars.growth ?? '', r.pillars.quality ?? '', r.pillars.valuation ?? '', r.pillars.technical ?? '', r.pillars.safety ?? '', r.salesYoy ?? '', r.patYoy ?? '', r.roce ?? '', r.roe ?? '', r.pe ?? '', r.pb ?? '', r.de ?? '', r.pledgePct ?? '', r.confidence, r.hardExclude ? 'YES' : 'NO', r.riskFlags.join('; ')])
+        ['Symbol', 'Name', 'Cap', 'Score', 'Growth', 'Quality', 'Valuation', 'Technical', 'Safety', 'Sales YoY %', 'PAT YoY %', 'ROCE %', 'ROE %', 'P/E', 'P/B', 'D/E', 'Pledge %', 'Bulk Net 30D Cr', 'Top Buyer', 'Latest Buy Date', 'Confidence', 'Excluded', 'Risk Flags'],
+        filtered.slice(0, 500).map(r => [r.symbol, r.name, r.cap, r.score ?? '', r.pillars.growth ?? '', r.pillars.quality ?? '', r.pillars.valuation ?? '', r.pillars.technical ?? '', r.pillars.safety ?? '', r.salesYoy ?? '', r.patYoy ?? '', r.roce ?? '', r.roe ?? '', r.pe ?? '', r.pb ?? '', r.de ?? '', r.pledgePct ?? '', r._dealSum ? r._dealSum.netCr.toFixed(2) : '', r._dealSum?.topBuyer || '', r._dealSum?.latestBuyDate || '', r.confidence, r.hardExclude ? 'YES' : 'NO', r.riskFlags.join('; ')])
       );
       BC.downloadFile(`genesis-2x-${st.preset}-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv');
       BC.toast('2X Discovery CSV exported');
@@ -742,7 +768,7 @@
     const saveCurrentScreen = () => {
       const label = `${PRESETS.find(p => p.id === st.preset)?.label || st.preset}${st.cap !== 'all' ? ' · ' + st.cap : ''}`;
       const list = BC.readStore(SCREENS_KEY, []);
-      list.push({ name: label, preset: st.preset, cap: st.cap, minMcap: st.minMcap, minConf: st.minConf, minPatYoy: st.minPatYoy, maxPe: st.maxPe, maxDe: st.maxDe, weights: readWeights(), savedAt: new Date().toISOString() });
+      list.push({ name: label, preset: st.preset, cap: st.cap, minMcap: st.minMcap, minConf: st.minConf, minPatYoy: st.minPatYoy, maxPe: st.maxPe, maxDe: st.maxDe, bulkOnly: st.bulkOnly, weights: readWeights(), savedAt: new Date().toISOString() });
       BC.writeStore(SCREENS_KEY, list);
       BC.toast('Screen saved locally');
       render(host);
@@ -753,7 +779,7 @@
       const s = BC.readStore(SCREENS_KEY, [])[+b.dataset.sload];
       if (!s) return;
       st.preset = s.preset || 'all'; st.cap = s.cap || 'all'; st.minMcap = s.minMcap || '500'; st.minConf = s.minConf || 'high';
-      st.minPatYoy = s.minPatYoy || ''; st.maxPe = s.maxPe || ''; st.maxDe = s.maxDe || '';
+      st.minPatYoy = s.minPatYoy || ''; st.maxPe = s.maxPe || ''; st.maxDe = s.maxDe || ''; st.bulkOnly = !!s.bulkOnly;
       if (s.weights) BC.writeStore(WEIGHTS_KEY, s.weights);
       st.tab = 'discover';
       render(host);
@@ -782,6 +808,13 @@
       list.splice(+b.dataset.sndel, 1);
       BC.writeStore(SNAPS_KEY, list);
       render(host);
+    });
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('bc-live-deals', () => {
+      const hv = document.getElementById('hubView');
+      if (hv && window.BCHub?.current?.() === 'genesis') render(hv);
     });
   }
 

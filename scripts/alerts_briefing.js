@@ -4,7 +4,7 @@
   const BC = window.BC;
   const SCREENS_KEY = 'breakouts-custom-screens-v1';
   const ALERTS_KEY = 'breakouts-alerts-v1';
-  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below', 'pledge_above', 'bulk_deal']);
+  const THRESHOLD_TYPES = new Set(['price_above', 'price_below', 'rs_above', 'vol_above', 'rs_below', 'rsi_above', 'rsi_below', 'pledge_above', 'bulk_deal', 'net_bulk_buy']);
   const hasNumeric = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
   const sortNumber = v => hasNumeric(v) ? Number(v) : -Infinity;
 
@@ -15,10 +15,12 @@
     { id: 'builtin-trend', name: 'Low-ADR Trend Leaders', builtin: true, rule: { minRS: 80, maxADR: 4.2, maxNear: 12, above20: true, above50: true, above200: true, setup: 'all', fii: '' } },
     { id: 'builtin-quality', name: 'Quality Compounders', builtin: true, rule: { minRS: 65, minRoe: 15, maxDe: 0.8, maxRisk: 20, above50: true, setup: 'all', fii: '' } },
     { id: 'builtin-clean', name: 'Clean High-RS Leaders', builtin: true, rule: { minRS: 80, maxRisk: 10, minPatYoy: 10, above50: true, above200: true, setup: 'all', fii: '' } },
+    { id: 'builtin-bulk-30d', name: 'Bulk Buy Leaders (30D)', builtin: true, rule: { minTurn: 2, bulkDays: 30, minNetBuyCr: 5, bulkType: 'net_buy', setup: 'all', fii: '' } },
+    { id: 'builtin-bulk-quality', name: 'Smart Accumulation + Quality', builtin: true, rule: { minRS: 60, minRoe: 12, maxDe: 1.0, maxRisk: 20, bulkDays: 60, minNetBuyCr: 5, bulkType: 'net_buy', setup: 'all', fii: '' } },
   ];
 
   let alertsTab = 'screener';
-  let draftRule = { name: '', minRS: 75, maxRS: '', minClose: 30, maxClose: '', minTurn: 2, maxNear: 15, minGap: '', maxGap: '', maxADR: '', minVol: '', above20: false, above50: true, above200: false, sector: '', setup: 'all', fii: '', minRoe: '', maxPe: '', minSalesYoy: '', minPatYoy: '', maxDe: '', maxPledge: '', maxRisk: '' };
+  let draftRule = { name: '', minRS: 75, maxRS: '', minClose: 30, maxClose: '', minTurn: 2, maxNear: 15, minGap: '', maxGap: '', maxADR: '', minVol: '', above20: false, above50: true, above200: false, sector: '', setup: 'all', fii: '', minRoe: '', maxPe: '', minSalesYoy: '', minPatYoy: '', maxDe: '', maxPledge: '', maxRisk: '', bulkDays: '', minNetBuyCr: '', bulkType: '' };
   let selectedScreenId = 'builtin-vcp';
   let lastNotified = new Set();
 
@@ -54,6 +56,16 @@
       const rf = window.BCRedFlags.analyze(sym, { mc, tech: x, events: evBySym.get(sym) || [], deals: dealsBySym.get(sym) || [] });
       if (rf.score > Number(rule.maxRisk)) return false;
     }
+    const wantBulk = rule.bulkType === 'net_buy' || rule.bulkType === 'block_buy' || hasNumeric(rule.minNetBuyCr);
+    if (wantBulk) {
+      const days = hasNumeric(rule.bulkDays) ? Number(rule.bulkDays) : 30;
+      const dSum = BC.getDealSummary?.(sym, days);
+      if (!dSum) return false;
+      if (rule.bulkType === 'block_buy' && !(dSum.blockBuyCr > 0)) return false;
+      if (rule.bulkType === 'net_buy' && !(dSum.netCr > 0 && dSum.dirBuyCount > 0)) return false;
+      const minCr = hasNumeric(rule.minNetBuyCr) ? Number(rule.minNetBuyCr) : 0;
+      if (dSum.netCr < minCr) return false;
+    }
     return true;
   }
 
@@ -83,6 +95,14 @@
       const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === a.symbol);
       const hit = evs.find(e => window.BCRedFlags?.isRiskFiling?.(e));
       return { triggered: !!hit, note: hit ? `${hit.date || ''} ${(hit.summary || hit.title || '').slice(0, 72)}` : 'No risk filings found' };
+    }
+    if (a.type === 'net_bulk_buy') {
+      const dSum = BC.getDealSummary?.(a.symbol, 30);
+      const ok = !!(dSum && dSum.netCr >= (th ?? 5) && dSum.dirBuyCount > 0);
+      return {
+        triggered: ok,
+        note: dSum ? `30D net ${dSum.netCr >= 0 ? '+' : '−'}₹${BC.fmt(Math.abs(dSum.netCr), 1)} cr${dSum.topBuyer ? ` · Top: ${dSum.topBuyer}` : ''}` : 'No 30D bulk/block deals loaded',
+      };
     }
     if (a.type === 'bulk_deal') {
       const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(a.symbol) || (BC.getModule('flows')?.getAllDeals?.() || []).filter(d => d.symbol === a.symbol);
@@ -378,6 +398,7 @@
 
   function renderAlertsDesk(host) {
     BC.ensureLiveOverlays?.();
+    BC.loadLiveDeals?.();
     const snap = BC.snapshot();
     const mc = BC.getMcSnapshot();
     const eventsData = BC.getModule('hub')?.loadEvents?.()?.events || [];
@@ -387,15 +408,26 @@
       evBySym.get(ev.symbol).push(ev);
     }
     const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+    const dealsState = BC.getDealsState?.() || {};
     const screens = loadScreens();
     const ownMap = BC.getOwnershipDeltaMap();
     const { evaluated, triggeredCount } = evaluateAllAlerts();
     const activeScreen = screens.find(s => s.id === selectedScreenId);
     const activeRule = activeScreen ? activeScreen.rule : draftRule;
+    const bulkWinDays = hasNumeric(activeRule.bulkDays) ? Number(activeRule.bulkDays) : 30;
+    const bulkRuleActive = activeRule.bulkType === 'net_buy' || activeRule.bulkType === 'block_buy' || hasNumeric(activeRule.minNetBuyCr);
 
     const matches = snap.active
       .filter(x => BC.evaluateRule(x, activeRule, ownMap.get(x.symbol)) && passesFundRule(x, activeRule, mc, evBySym, dealsBySym))
-      .sort((a, b) => (b.rs || 0) - (a.rs || 0));
+      .sort((a, b) => {
+        if (bulkRuleActive) {
+          const da = BC.getDealSummary?.(a.symbol, bulkWinDays)?.netCr;
+          const db = BC.getDealSummary?.(b.symbol, bulkWinDays)?.netCr;
+          const diff = (Number.isFinite(db) ? db : -1e9) - (Number.isFinite(da) ? da : -1e9);
+          if (Math.abs(diff) > 0.01) return diff;
+        }
+        return (b.rs || 0) - (a.rs || 0);
+      });
 
     let body = '';
     if (alertsTab === 'screener') {
@@ -440,6 +472,9 @@
             <div class="bc-field"><label>Max D/E</label><input class="bc-input" id="rMaxDe" type="number" step="0.1" placeholder="Any" value="${activeRule.maxDe ?? ''}"></div>
             <div class="bc-field"><label>Max Pledge %</label><input class="bc-input" id="rMaxPledge" type="number" step="1" placeholder="Any" value="${activeRule.maxPledge ?? ''}"></div>
             <div class="bc-field"><label>Max Risk Score</label><input class="bc-input" id="rMaxRisk" type="number" step="5" min="0" max="100" placeholder="Any" value="${activeRule.maxRisk ?? ''}"></div>
+            <div class="bc-field"><label>Bulk Window</label><select class="bc-select" id="rBulkDays"><option value="" ${!activeRule.bulkDays ? 'selected' : ''}>Any (30D col)</option><option value="14" ${Number(activeRule.bulkDays) === 14 ? 'selected' : ''}>14 Days</option><option value="30" ${Number(activeRule.bulkDays) === 30 ? 'selected' : ''}>30 Days</option><option value="60" ${Number(activeRule.bulkDays) === 60 ? 'selected' : ''}>60 Days</option><option value="90" ${Number(activeRule.bulkDays) === 90 ? 'selected' : ''}>90 Days</option></select></div>
+            <div class="bc-field"><label>Bulk / Block Type</label><select class="bc-select" id="rBulkType"><option value="" ${!activeRule.bulkType ? 'selected' : ''}>Any</option><option value="net_buy" ${activeRule.bulkType === 'net_buy' ? 'selected' : ''}>Directional Net Buy</option><option value="block_buy" ${activeRule.bulkType === 'block_buy' ? 'selected' : ''}>Block Buy Only</option></select></div>
+            <div class="bc-field"><label>Min Net Buy ₹cr</label><input class="bc-input" id="rMinNetBuyCr" type="number" step="1" min="0" placeholder="Any" value="${activeRule.minNetBuyCr ?? ''}"></div>
           </div>
           <div class="bc-controls" style="margin-top:12px">
             <label style="font-size:12.2px"><input type="checkbox" id="rA20" ${activeRule.above20 ? 'checked' : ''}> &gt; SMA 20</label>
@@ -450,9 +485,9 @@
         </section>
 
         <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Matching Stocks (${matches.length})</h2><span class="bc-panel-meta">Sorted by RS rating</span></div>
-          ${!matches.length ? `<div class="bc-empty">No stocks satisfy every active rule right now. Try relaxing RS, ADR, valuation, risk, or ownership filters.</div>` : `<div class="bc-table-wrap"><table class="bc-table">
-            <thead><tr><th>Symbol</th><th>Sector</th><th>Trend</th><th class="num">Close ₹</th><th class="num">RS</th><th class="num">Gap %</th><th class="num">ADR %</th><th class="num">Vol ×</th><th class="num">Turn ₹cr</th></tr></thead>
+          <div class="bc-panel-head"><h2>Matching Stocks (${matches.length})</h2><span class="bc-panel-meta">${bulkRuleActive ? 'Sorted by Net Bulk Buy ₹cr' : 'Sorted by RS rating'}${!dealsState.loaded ? ' · Loading bulk deals…' : dealsState.windowEnd ? ` · Deals thru ${BC.esc(dealsState.windowEnd)}` : ''}</span></div>
+          ${!matches.length ? `<div class="bc-empty">${bulkRuleActive && !dealsState.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks satisfy every active rule right now. Try relaxing RS, ADR, valuation, risk, bulk buy, or ownership filters.'}</div>` : `<div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Symbol</th><th>Sector</th><th>Trend</th><th class="num">Close ₹</th><th class="num">RS</th><th class="num">Gap %</th><th class="num">ADR %</th><th class="num">Vol ×</th><th class="num">Turn ₹cr</th><th>Bulk ${bulkWinDays}D</th></tr></thead>
             <tbody>${matches.slice(0, 100).map(x => `<tr>
               <td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button></td>
               <td class="muted">${BC.esc(x.industry || '—')}</td>
@@ -463,8 +498,10 @@
               <td class="num">${BC.fmt(x.adr, 1)}%</td>
               <td class="num">${BC.fmt(x.rvol, 2)}×</td>
               <td class="num">${BC.fmt(x.turn, 1)}</td>
+              <td>${BC.formatDealBadge(BC.getDealSummary?.(x.symbol, bulkWinDays), false) || '<span class="muted">—</span>'}</td>
             </tr>`).join('')}</tbody>
           </table></div>`}
+          <div class="bc-note" style="margin-top:10px">Same-day round-trip flips by the same client are netted before ranking; disclosed bulk/block clients are not automatically FII/DII.</div>
         </section>`;
     } else {
       const histRows = loadAlertHistory().slice().reverse().slice(0, 20);
@@ -504,6 +541,7 @@
               <option value="ext_atr_above">Extended vs SMA50 ≥ (ATR)</option>
               <option value="risk_filing">Risk / Governance Filing</option>
               <option value="bulk_deal">Bulk / Block Deal ≥ ₹ cr</option>
+              <option value="net_bulk_buy">Net Bulk/Block Buy ≥ ₹ cr (30D, net of flips)</option>
               <option value="pledge_above">Promoter Pledge ≥ %</option>
               <option value="screen">Custom Multi-Condition Screen</option>
             </select></div>
@@ -590,9 +628,12 @@
       maxDe: host.querySelector('#rMaxDe')?.value ?? '',
       maxPledge: host.querySelector('#rMaxPledge')?.value ?? '',
       maxRisk: host.querySelector('#rMaxRisk')?.value ?? '',
+      bulkDays: host.querySelector('#rBulkDays')?.value ?? '',
+      bulkType: host.querySelector('#rBulkType')?.value ?? '',
+      minNetBuyCr: host.querySelector('#rMinNetBuyCr')?.value ?? '',
       setup: 'all',
     });
-    ['#rMinRS', '#rMinClose', '#rMinTurn', '#rMaxNear', '#rMaxADR', '#rMinVol', '#rMinGap', '#rMaxGap', '#rFii', '#rSector', '#rA20', '#rA50', '#rA200', '#rMinRoe', '#rMaxPe', '#rMinSalesYoy', '#rMinPatYoy', '#rMaxDe', '#rMaxPledge', '#rMaxRisk'].forEach(sel => {
+    ['#rMinRS', '#rMinClose', '#rMinTurn', '#rMaxNear', '#rMaxADR', '#rMinVol', '#rMinGap', '#rMaxGap', '#rFii', '#rSector', '#rA20', '#rA50', '#rA200', '#rMinRoe', '#rMaxPe', '#rMinSalesYoy', '#rMinPatYoy', '#rMaxDe', '#rMaxPledge', '#rMaxRisk', '#rBulkDays', '#rBulkType', '#rMinNetBuyCr'].forEach(sel => {
       const el = host.querySelector(sel);
       if (el) el.onchange = () => { selectedScreenId = 'custom'; draftRule = { ...draftRule, ...readRule(), name: host.querySelector('#rName')?.value || '' }; renderAlertsDesk(host); };
     });
@@ -615,7 +656,13 @@
     };
     const csvBtn = host.querySelector('#bcScCsv');
     if (csvBtn) csvBtn.onclick = () => {
-      const csv = BC.toCSV(['Symbol', 'Sector', 'Close', 'RS', 'Pivot Gap %', 'ADR %', 'Vol Ratio', 'Turnover Cr'], matches.map(x => [x.symbol, x.industry || '', x.close, x.rs ?? '', BC.fmt(x.gap, 2), BC.fmt(x.adr, 2), BC.fmt(x.rvol, 2), BC.fmt(x.turn, 2)]));
+      const csv = BC.toCSV(
+        ['Symbol', 'Sector', 'Close', 'RS', 'Pivot Gap %', 'ADR %', 'Vol Ratio', 'Turnover Cr', `Net Bulk ${bulkWinDays}D Cr`, 'Top Buyer', 'Latest Buy Date'],
+        matches.map(x => {
+          const ds = BC.getDealSummary?.(x.symbol, bulkWinDays);
+          return [x.symbol, x.industry || '', x.close, x.rs ?? '', BC.fmt(x.gap, 2), BC.fmt(x.adr, 2), BC.fmt(x.rvol, 2), BC.fmt(x.turn, 2), ds ? ds.netCr.toFixed(2) : '', ds?.topBuyer || '', ds?.latestBuyDate || ''];
+        })
+      );
       BC.downloadFile('custom-screen.csv', csv, 'text/csv');
       BC.toast('Screener CSV exported');
     };
@@ -685,6 +732,11 @@
       renderAlertsDesk(host);
     };
   }
+
+  window.addEventListener('bc-live-deals', () => {
+    const hv = document.getElementById('hubView');
+    if (hv && window.BCHub?.current?.() === 'alerts') renderAlertsDesk(hv);
+  });
 
   BC.register('briefing', { render: renderBriefing, title: 'Briefing' });
   BC.register('alerts', { render: renderAlertsDesk, evaluateAllAlerts, loadScreens, title: 'Screens & Alerts' });
