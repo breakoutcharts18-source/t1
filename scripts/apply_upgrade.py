@@ -31,6 +31,7 @@ ASSETS_JS = [
     'alpha_view.js',
     'smart_money.js',
     'research_deck.js',
+    'chart_snapshot.js',
     'smart_radar.js',
     'genesis_2x.js',
     'intel_desks.js',

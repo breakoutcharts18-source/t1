@@ -80,6 +80,7 @@ jobs:
           node --check scripts/eod_client.js
           node --check scripts/company_encyclopedia.js
           node --check scripts/research_deck.js
+          node --check scripts/chart_snapshot.js
           node --check scripts/upgrade_shell.js
           node --check scripts/fii_flows.js
           node --check ui/views/market.js
@@ -93,6 +94,7 @@ jobs:
           node --check scripts/suite_snapshot_audit.cjs
           node scripts/test_eod_client_sync_level.cjs
           node scripts/test_research_deck.cjs
+          node scripts/test_chart_snapshot.cjs
           node scripts/test_fii_flows.cjs
           node scripts/test_apply_insights_sync_anchor.cjs
           node scripts/test_market_live_quotes.cjs

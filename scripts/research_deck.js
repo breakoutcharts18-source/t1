@@ -679,6 +679,7 @@
       feedsState = 'ready';
       updateLoadBtn();
       renderDeck(currentSym || getSelectedSymbol());
+      window.dispatchEvent(new CustomEvent('bc-research-deck-ready'));
     });
   }
 
@@ -1000,6 +1001,68 @@
   if (symEl && typeof MutationObserver !== 'undefined') {
     new MutationObserver(syncSymbol).observe(symEl, { childList: true, characterData: true, subtree: true });
   }
+  function getSnapshotData(symOverride) {
+    const sym = String(symOverride || currentSym || getSelectedSymbol() || '').trim().toUpperCase();
+    if (!sym || /^DEMO-/i.test(sym)) return null;
+    const mc = window.__bcMc?.mc || null;
+    const mcDate = window.__bcMc?.date || '';
+    const mRow = mc?.m?.[sym] || null;
+    const masterRow = companyMaster?.get(sym) || null;
+    const taxInfo = window.BCGroups?.resolveTaxonomy?.(sym, null, mRow) || null;
+    const stmt = liveFund?.statements?.[sym] || null;
+    const qRows = dedupeQuarters(stmt, liveFund?.q?.[sym], mc?.q?.[sym]);
+    const qMetrics = computeQuarterlyMetrics(qRows, 12);
+    const hRows = dedupeHoldings([...(Array.isArray(liveFund?.h?.[sym]) ? liveFund.h[sym] : []), ...(Array.isArray(mc?.h?.[sym]) ? mc.h[sym] : [])]);
+    const pledgeRow = mc?.pledge?.[sym] || liveFund?.pledge?.[sym] || null;
+    const chips = computeOwnershipSignals(hRows, pledgeRow);
+    const storyRec = window.businessStoryEngine?.records?.get?.(sym) || null;
+    const savedRes = getSavedResearch(sym);
+    const calls = concallIdx?.companies?.[sym] || [];
+    const digest = extractConcallDigest(calls, concallIdx?.rev || '');
+    const crumbs = [
+      taxInfo?.sector && taxInfo.sector !== 'Unknown sector' ? taxInfo.sector : (masterRow?.sector || ''),
+      taxInfo?.group && taxInfo.group !== 'Unclassified Group' ? taxInfo.group : (masterRow?.group || ''),
+      masterRow?.sub_industry || '',
+    ].filter((v, i, a) => v && a.indexOf(v) === i);
+    const kpis = [
+      ['MCAP', Number.isFinite(num(mRow?.[1])) ? fmtCr(num(mRow[1])) : '—'],
+      ['P/E', Number.isFinite(num(mRow?.[2])) ? fmt(num(mRow[2]), 1) + '×' : '—'],
+      ['P/B', Number.isFinite(num(mRow?.[3])) ? fmt(num(mRow[3]), 1) + '×' : '—'],
+      ['ROE', Number.isFinite(num(mRow?.[5])) ? fmt(num(mRow[5]), 1) + '%' : '—'],
+      ['ROCE', Number.isFinite(num(mRow?.[6])) ? fmt(num(mRow[6]), 1) + '%' : '—'],
+      ['D/E', Number.isFinite(num(mRow?.[7])) ? fmt(num(mRow[7]), 2) : '—'],
+    ];
+    const desc = storyRec?.description || storyRec?.story || savedRes?.story || savedRes?.thesis || savedRes?.notes || '';
+    return {
+      symbol: sym,
+      companyName: mRow?.[0] || masterRow?.company_name || sym,
+      crumbs,
+      mcDate: mRow ? (mcDate ? `Ratios as of ${mcDate}` : 'Baseline ratios') : (feedsState === 'loading' ? 'Loading ratios…' : 'Ratios unavailable'),
+      hasRatios: Boolean(mRow),
+      kpis,
+      desc: String(desc || '').trim(),
+      stmtBasis: stmt?.reporting_basis ? String(stmt.reporting_basis) : (liveFund ? 'XBRL / Baseline' : ''),
+      qMetrics,
+      hRows: hRows.slice(0, 4).reverse(),
+      totalHoldings: hRows.length,
+      chips,
+      digest,
+      feedsLoaded,
+      feedsState,
+    };
+  }
+
+  window.BCResearchDeck = {
+    getSnapshotData,
+    ensureFeeds: loadFeedsOnce,
+    isLoaded: () => feedsLoaded,
+    formatPeriodShort,
+    fmtCr,
+    fmtEps,
+    fmtSigned,
+    fmt,
+  };
+
   window.addEventListener('bc-baseline-loaded', () => renderDeck(currentSym || getSelectedSymbol()));
   window.addEventListener('load', () => setTimeout(syncSymbol, 120));
   syncSymbol();
