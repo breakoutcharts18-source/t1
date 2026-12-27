@@ -163,7 +163,7 @@
   }
   const save=(key,v)=>localStorage.setItem(scope+key,JSON.stringify(v));
   const planList=()=>read('plans-'+mode,[]);
-  const labels={'':'Untagged',...sets,...Lab.extra,strong:'Strong start',other:'Other'};
+  const labels={'':'Untagged',...sets,...Lab.extra,bo3:'3BO Pro',strong:'Strong start',other:'Other'};
   const regimes=['','Broad strength','Mixed breadth','Weak breadth','Limited sample','Stale data'];
   const regimeOptions=Object.fromEntries(regimes.map(s=>[s,s||'Unknown']));
   const drafts=new Map();
@@ -176,7 +176,8 @@
     displayed=signature;
     let plans=[],err='';
     try{plans=planList()}catch{err='Local plans unavailable. Check browser storage.'}
-    const prior=plans.findLast(p=>p.symbol===x.symbol),same=prior?.date===x.date?prior:null;
+    const bookId=window.BC?.getModule('portfolio')?.getActivePortfolio()?.id;
+    const prior=plans.findLast(p=>p.symbol===x.symbol&&(!p.bookId||p.bookId===bookId)),same=prior?.date===x.date?prior:null;
     const settings=plans.at(-1);
     const matched=[...kinds,...Object.keys(Lab.extra)].filter(k=>x[k]);
     const initial={
@@ -242,8 +243,10 @@
       if(!pass&&($('savePlan').disabled||mode==='actual'&&eodFreshness(x.date)))return;
       const saved=nowIST();
       try{
-        const p={...input(),symbol:x.symbol,date:x.date,regime,saved,pass,qty:pass?0:r.qty,loss:pass?0:r.loss};
+        const bookId=window.BC?.getModule('portfolio')?.getActivePortfolio()?.id;
+        const p={...input(),symbol:x.symbol,date:x.date,regime,saved,pass,qty:pass?0:r.qty,loss:pass?0:r.loss,bookId};
         save('plans-'+mode,[...planList(),p]);
+        window.dispatchEvent(new Event('t1-plan-change'));
         $('spStatus').textContent=(pass?'Pass':'Plan')+' saved locally · '+saved.slice(11)+' IST';
       }catch{$('spStatus').textContent='Save failed. Check browser storage.'}
     }
@@ -336,15 +339,15 @@
       const list=plans.slice().reverse();
       $('jHistory').innerHTML=`<div class="sw-row sw-between"><p>${demoMode?'Synthetic plans are separate from real trades.':'Plans and passes saved before a trade can help you review your decisions.'}</p>
         <button id="exportPlans">Export plans</button></div>
-        ${list.length?table(['Saved · IST','Symbol','Decision','Setup','Breadth','Entry','Stop','Shares','Risk','Thesis'],list.map(p=>[p.saved.replace('T',' '),esc(p.symbol),p.pass?'Pass':'Plan',esc(labels[p.kind]),esc(p.regime),p.entry?money(+p.entry):'—',p.stop?money(+p.stop):'—',p.qty,money(p.loss),esc(p.note)])):'<div class="sw-empty">Save your first plan under Research → Trade Plan.</div>'}
+        ${list.length?table(['Saved · IST','Symbol','Decision','Setup','Breadth','Entry','Stop','Shares','Risk','Thesis'],list.map(p=>[p.saved.replace('T',' '),esc(p.symbol),p.pass?'Pass':'Plan',esc(p.setup||labels[p.kind]),esc(p.regime),p.entry?money(+p.entry):'—',p.stop?money(+p.stop):'—',p.qty,money(p.loss),esc(p.note)])):'<div class="sw-empty">Save your first plan under Research → Trade Plan.</div>'}
         <button id="clearPlans">Clear ${demoMode?'demo':'saved'} plans</button>`;
       $('exportPlans').onclick=()=>{
-        const keys=['saved','date','symbol','regime','kind','pass','entry','stop','limit','held','avg','risk','cap','capital','qty','loss','note'];
+        const keys=['saved','date','symbol','regime','kind','pass','entry','stop','limit','held','avg','risk','cap','capital','qty','loss','note','until','bookId','setup'];
         download(demoMode?'demo-plans.csv':'plans.csv',[keys,...list.map(p=>keys.map(k=>p[k]))]);
       };
       $('clearPlans').onclick=()=>{
         if(!confirm('Permanently clear this mode’s saved plans and passes on this device?'))return;
-        try{save('plans-'+(demoMode?'demo':'actual'),[]);plans=[];drafts.clear();displayed='';stock();history(true)}
+        try{save('plans-'+(demoMode?'demo':'actual'),[]);plans=[];drafts.clear();displayed='';stock();history(true);window.dispatchEvent(new Event('t1-plan-change'))}
         catch{$('jHistory').textContent='Could not clear plans. Check browser storage.'}
       };
     }
@@ -469,7 +472,16 @@
     if(fromHistory)history(true);
   }
   $('journalBtn').onclick=journal;
-  window.swingUI={market,stock,readFills:async()=> (await bookTransaction()).fills,marketLabel};
+  window.swingUI={market,stock,readFills:async()=> (await bookTransaction()).fills,marketLabel,
+    readPlans:planList,
+    appendPlan(plan){
+      if(mode!=='actual')throw Error('Sync NSE prices first.');
+      save('plans-actual',[...planList(),{...plan,saved:nowIST()}]);
+      displayed='';
+      if(selected===plan.symbol)drafts.delete(key()+'|'+plan.date);
+      window.dispatchEvent(new Event('t1-plan-change'));
+    }
+  };
   market();stock();
   let expected=Swing.expected();
   function checkDay(){

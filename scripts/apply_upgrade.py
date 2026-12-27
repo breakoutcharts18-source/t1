@@ -5,6 +5,8 @@ import shutil
 
 ASSETS_JS = [
     'upgrade_core.js',
+    'swing_board.js',
+    'swing_board_view.js',
     'regime_engine.js',
     'market_lab_data.js',
     'groups_engine.js',

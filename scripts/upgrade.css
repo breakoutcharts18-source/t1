@@ -3563,3 +3563,100 @@ html[data-theme="dark"] .bc-pill.info {
 }
 
 
+
+/* Swing desk on Overview */
+#t1SwingBoard, .sd-grid > *, .sd-row > * { min-width: 0; }
+.sd-panel, .sd-dialog {
+  color: var(--bc-ink); background: var(--bc-surface); border: 1px solid var(--bc-line-strong);
+  border-radius: 12px; font: 13px/1.45 var(--bc-font); overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.sd-panel { overflow: clip; box-shadow: var(--bc-shadow-sm); }
+.sd-flex, .sd-actions, .sd-switch, .sd-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sd-flex { justify-content: space-between; }
+.sd-head { padding: 14px 18px; }
+.sd-panel h2, .sd-dialog h2 { margin: 0; font-size: 19px; letter-spacing: -.5px; font-weight: 650; }
+.sd-panel h3 { margin: 0; font-size: 13px; font-weight: 630; }
+.sd-section > * + h3, .sd-section .sd-scroll + h3 { margin-top: 18px; }
+.sd-panel small, .sd-meta, .sd-foot { color: var(--bc-muted); font-size: 11.5px; font-weight: 430; }
+.sd-panel small { display: block; }
+.sd-meta { margin: 7px 0; }
+.sd-metrics {
+  background: var(--bc-surface-2); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--bc-line);
+}
+.sd-metrics > *, .sd-switch button, .sd-tabs button, button.sd-more, button.sd-star {
+  border: none; background: transparent; color: inherit; font: inherit; height: auto; border-radius: 0;
+  text-align: left; padding: 0; box-shadow: none;
+}
+.sd-panel button { cursor: pointer; }
+.sd-metrics > * { display: grid; gap: 2px; padding: 10px 18px; border-right: 1px solid var(--bc-line); justify-content: start; }
+.sd-metrics b { font: 600 17px/1.4 var(--bc-font); letter-spacing: -.4px; }
+.sd-metrics button:hover, .sd-tabs button:hover, .sd-row:not(.sd-cols):hover { background: var(--bc-hover); }
+.sd-tabs { gap: 16px; padding: 0 18px; border-bottom: 1px solid var(--bc-line); }
+.sd-tabs button { padding: 12px 0; font-weight: 560; color: var(--bc-muted); border-bottom: 2px solid transparent; }
+.sd-tabs button[aria-pressed=true] { color: var(--bc-ink); border-color: var(--bc-pos); }
+.sd-switch { background: var(--bc-surface-2); padding: 3px; border-radius: 7px; gap: 0; }
+.sd-switch button { font-size: 12px; color: var(--bc-muted); padding: 4px 9px; }
+.sd-switch button[aria-pressed=true] { color: var(--bc-ink); background: var(--bc-surface); border-radius: 5px; box-shadow: var(--bc-shadow-sm); }
+.sd-grid { display: grid; grid-template-columns: minmax(0, 2.8fr) minmax(220px, 1fr); }
+.sd-section { padding: 14px 18px; }
+.sd-grid aside { border-left: 1px solid var(--bc-line); }
+.sd-rows { margin: 8px 0; }
+.sd-row {
+  display: grid; grid-template-columns: minmax(94px, 1.4fr) minmax(106px, 1.35fr) repeat(3, minmax(68px, 1fr)) .55fr 82px;
+  gap: 7px; padding: 9px 0; border-bottom: 1px solid var(--bc-line); align-items: center; font-size: 12px;
+}
+.sd-row > :nth-child(n+3) { text-align: right; }
+.sd-row i { display: none; }
+.sd-row .sd-actions { justify-content: flex-end; gap: 3px; }
+.sd-panel .bc-link-sym { font-weight: 650; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.sd-cols { color: var(--bc-muted); font-size: 11px; }
+.sd-stage { display: inline-block; color: var(--bc-ink-2); background: var(--bc-surface-2); font-size: 11px; font-weight: 600; border-radius: 5px; padding: 2px 7px; }
+.sd-stage.good { color: var(--bc-pos); background: var(--bc-pos-bg); }
+.sd-stage.bad { color: var(--bc-neg); background: var(--bc-neg-bg); }
+.sd-lines > div:not(.sd-empty) { display: flex; align-items: baseline; gap: 12px; padding-block: 6px; font-size: 12px; border-bottom: 1px solid var(--bc-line); }
+.sd-lines .bc-link-sym { flex: 0 0 98px; text-align: left; }
+.sd-scroll { max-height: 190px; overflow-y: auto; }
+.sd-attention, .sd-warn { padding: 9px 18px; background: var(--bc-warn-bg); margin: 0; font-size: 12px; }
+.sd-attention h3, .sd-warn { color: var(--bc-warn); }
+.sd-attention .sd-scroll { max-height: 106px; }
+.sd-sector { border-block-start: 1px solid var(--bc-line); padding: 10px 0; }
+.sd-sector b { font-size: 12px; font-weight: 570; }
+.sd-sector span { color: var(--bc-pos); }
+.sd-sector .bc-link-sym { margin: 4px 4px 0 0; font-size: 11px; color: var(--bc-ink-2); }
+.sd-foot { padding-top: 9px; border-top: 1px solid var(--bc-line); }
+button.sd-more { color: var(--bc-ink-2); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+button.sd-star { font-size: 20px; width: 26px; text-align: center; color: var(--bc-muted); }
+button.sd-star[aria-pressed=true] { color: var(--bc-warn); }
+.sd-empty { color: var(--bc-muted); font-size: 12px; padding: 20px 0; }
+dialog.sd-dialog { width: min(460px, 94vw); padding: 20px; max-height: 90dvh; box-shadow: var(--bc-shadow-lg); }
+.sd-dialog::backdrop { background: rgb(10 14 20 / .54); }
+.sd-dialog .sd-actions { justify-content: flex-end; padding-top: 12px; }
+.sd-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 15px 0; }
+.sd-fields label { min-width: 0; display: grid; gap: 5px; font-size: 12px; color: var(--bc-ink-2); }
+.sd-fields .bc-input { width: 100%; min-width: 0; height: 35px; }
+.sd-dialog .sd-qty { justify-content: flex-start; padding: 0 0 12px; }
+.sd-dialog output { display: block; padding: 12px; background: var(--bc-surface-2); border-radius: 6px; }
+.sd-error { color: var(--bc-neg); }
+@media (max-width: 1040px) {
+  .sd-grid { display: block; }
+  .sd-grid aside { border-top: 1px solid var(--bc-line); border-left: 0; }
+}
+@media (max-width: 780px) {
+  .sd-section, .sd-head { padding: 12px; }
+  .sd-metrics { grid-template-columns: 1fr 1fr; }
+  .sd-metrics > * { padding: 8px 12px; border-bottom: 1px solid var(--bc-line); }
+  .sd-metrics b { font-size: 15px; }
+  .sd-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 12px; padding: 0 12px; }
+  .sd-tabs button { padding: 10px 0; font-size: 12px; }
+  .sd-row { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 9px 6px; padding: 12px 0; }
+  .sd-row > :first-child, .sd-row > :nth-child(2) { grid-column: span 2; }
+  .sd-row > :nth-child(n+3) { text-align: left; }
+  .sd-row .sd-actions { grid-column: span 4; justify-content: space-between; }
+  .sd-row .bc-btn { width: 75%; height: 32px; justify-content: center; }
+  .sd-row .sd-star { width: 18%; height: 32px; }
+  .sd-cols { display: none; }
+  .sd-row i { display: block; color: var(--bc-muted); font: 11px var(--bc-font); }
+  .sd-switch button { padding: 7px 6px; font-size: 11.5px; }
+}
+

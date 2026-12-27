@@ -60,6 +60,7 @@
   }
 
   function isNseCashOpen(nowMs = Date.now()) {
+    if (root.T1Board) return root.T1Board.marketOpen(nowMs);
     const ist = new Date(nowMs + 5.5 * 3600 * 1000);
     const day = ist.getUTCDay();
     if (day === 0 || day === 6) return false;
@@ -414,12 +415,12 @@
     const idx = getAllIndices();
     if (!idx.length) return '';
     const openNow = isNseCashOpen();
-    const stateLabel = openNow ? 'DELAYED 3–5M' : 'CLOSED · DELAYED';
+    const stateLabel = openNow ? 'DELAYED' : 'CLOSED · DELAYED';
     const items = idx
       .map(q => {
         const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
         const digits = q.symbol === '^INDIAVIX' ? 2 : 0;
-        return `<button type="button" class="bc-live-idx-item" data-bc-live-open="1" title="${esc(q.label)} · H ${fmtNum(q.dayHigh)} / L ${fmtNum(q.dayLow)} · ${esc(fmtIstTime(q.timestamp))}">
+        return `<button type="button" class="bc-live-idx-item" data-bc-live-open="1" title="${esc(q.label)} · H ${fmtNum(q.dayHigh)} / L ${fmtNum(q.dayLow)} · ${esc(fmtIstTime(q.timestamp))} · ${esc(quoteAge(q))}">
           <span class="bc-live-idx-name">${esc(q.label)}</span>
           <span class="bc-live-idx-px">${fmtNum(q.price, digits)}</span>
           <span class="bc-live-idx-chg ${cls}">${fmtSignedPct(q.changePct)}</span>
@@ -484,6 +485,7 @@
     }
   }
 
+  const quoteAge = q => root.T1Board?.quoteStatus(q).label || 'Delayed';
   function updateHeaderPill() {
     const doc = root.document;
     const pill = doc?.getElementById('bcLivePill');
@@ -491,7 +493,7 @@
     const dot = doc?.getElementById('bcLiveDot');
     if (!pill || !txt || !dot) return;
     const openNow = isNseCashOpen();
-    dot.classList.toggle('is-open', config.enabled && openNow && lastStatus === 'ok');
+    dot.classList.toggle('is-open', config.enabled && openNow && lastStatus === 'ok' && !!root.T1Board?.quoteStatus(getIndex('^NSEI')).valid);
     dot.classList.toggle('is-off', !config.enabled);
     pill.classList.toggle('is-off', !config.enabled);
 
@@ -501,12 +503,12 @@
     }
     const nifty = getIndex('^NSEI');
     if (nifty && nifty.changePct !== null) {
-      const prefix = openNow ? 'LIVE' : 'DELAYED';
+      const prefix = quoteAge(nifty);
       txt.textContent = `${prefix} · ${fmtSignedPct(nifty.changePct)}`;
-      pill.title = `Delayed overlay: NIFTY 50 ${fmtNum(nifty.price, 0)} (${fmtSignedPct(nifty.changePct)}) · ${fmtIstTime(snapshot?.fetchedAt)}. EOD charts unchanged.`;
+      pill.title = `Delayed overlay: NIFTY 50 ${fmtNum(nifty.price, 0)} (${fmtSignedPct(nifty.changePct)}) · ${fmtIstTime(nifty.timestamp)}. EOD charts unchanged.`;
       return;
     }
-    txt.textContent = lastStatus === 'loading' ? 'LIVE…' : lastStatus === 'waiting' ? 'DELAYED…' : 'DELAYED';
+    txt.textContent = lastStatus === 'loading' ? 'LOADING…' : lastStatus === 'waiting' ? 'DELAYED…' : 'DELAYED';
   }
 
   function updateChartStrip() {
@@ -524,10 +526,10 @@
       return;
     }
     const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
-    const srcTag = snapshot.source === 'cloudflare-yahoo-spark' ? 'Live 3–5m' : 'Delayed feed';
+    const srcTag = quoteAge(q);
     strip.hidden = false;
-    strip.innerHTML = `<span class="bc-live-dot ${isNseCashOpen() ? 'is-open' : ''}"></span>
-      <strong>Delayed Live</strong>
+    strip.innerHTML = `<span class="bc-live-dot ${root.T1Board?.quoteStatus(q).valid ? 'is-open' : ''}"></span>
+      <strong>Delayed price</strong>
       <span class="bc-mono">₹${fmtNum(q.price)}</span>
       <span class="${cls} bc-mono">${fmtSignedPct(q.changePct)}</span>
       <span class="bc-muted">H ${fmtNum(q.dayHigh)} · L ${fmtNum(q.dayLow)}${q.volume ? ' · Vol ' + q.volume.toLocaleString('en-IN') : ''}</span>
@@ -572,7 +574,7 @@
     body.innerHTML = `
       <div class="bc-live-dlg-head">
         <div>
-          <h3>Delayed Live Markets <span class="bc-pill ${openNow ? 'pos' : 'info'}">${openNow ? 'NSE OPEN · 3–5M DELAY' : 'MARKET CLOSED'}</span></h3>
+          <h3>Delayed Live Markets <span class="bc-pill ${openNow ? 'pos' : 'info'}">${openNow ? 'NSE OPEN · DELAYED' : 'MARKET CLOSED'}</span></h3>
           <p class="bc-muted">${esc(statusLine)}</p>
         </div>
         <div class="bc-live-dlg-actions">
@@ -595,7 +597,7 @@
                   <div class="bc-live-card-lbl">${esc(q.label)}</div>
                   <div class="bc-live-card-px bc-mono">${fmtNum(q.price, digits)}</div>
                   <div class="bc-live-card-chg bc-mono ${cls}">${fmtSignedPct(q.changePct)}</div>
-                  <div class="bc-live-card-hl">H ${fmtNum(q.dayHigh, digits)} / L ${fmtNum(q.dayLow, digits)}</div>
+                  <div class="bc-live-card-hl">H ${fmtNum(q.dayHigh, digits)} / L ${fmtNum(q.dayLow, digits)} · ${esc(quoteAge(q))}</div>
                 </div>`;
               })
               .join('')
@@ -621,7 +623,7 @@
                     <td class="num bc-mono">${fmtNum(q.price)}</td>
                     <td class="num bc-mono ${cls}">${fmtSignedPct(q.changePct)}</td>
                     <td class="num bc-mono bc-muted">${fmtNum(q.dayHigh)} / ${fmtNum(q.dayLow)}</td>
-                    <td class="num bc-muted">${esc(fmtIstTime(q.timestamp).replace(/^\d+ \w+,?\s*/, ''))}</td>
+                    <td class="num bc-muted">${esc(quoteAge(q))}</td>
                   </tr>`;
                 })
                 .join('')}</tbody>
@@ -715,6 +717,7 @@
     const ms = isNseCashOpen() ? OPEN_POLL_MS : CLOSED_POLL_MS;
     pollTimer = setInterval(() => {
       if (!root.document?.hidden) refresh(false);
+      if (ms !== (isNseCashOpen() ? OPEN_POLL_MS : CLOSED_POLL_MS)) schedulePoll();
     }, ms);
   }
 
@@ -738,6 +741,9 @@
       if (!root.document.hidden && config.enabled) refresh(false);
     });
     schedulePoll();
+    setInterval(() => {
+      if (!root.document.hidden) { updateHeaderPill(); updateChartStrip(); }
+    }, 30000);
     if (snapshot?.regimeContext) {
       try { root.BCRegime?.setSupportingBenchmark?.(snapshot.regimeContext); } catch {}
     }

@@ -70,7 +70,7 @@ assert(a.bySymbol.get('TEST')[0].link.endsWith('.pdf'));
   const joined=feeds.combined([older],[extra],'TEST');
   assert.equal(joined.length,2);assert.equal(joined[1].link,'');
   assert.equal(feeds.combined([],[extra],'OTHER').length,0);
-  assert.equal(feeds.calls(feeds.combined([],[extra],'TEST'),[],[])[0].origin,'NSE via Fundamentals Desk');
+  assert.equal(feeds.calls(feeds.combined([],[extra],'TEST'),[],[])[0].origin,'NSE filings');
 }
 assert.equal(test('pledge',[['TEST','2026-09-30','60','0','0']]).bySymbol.get('TEST')[0].pledged,0);
 assert.equal(test('industry',[['TEST','Food']]).bySymbol.get('TEST')[0].name,'Food');
