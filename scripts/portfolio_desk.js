@@ -6,23 +6,25 @@
   const MULTI_KEY = 'breakouts-portfolios-v2';
   const defaultStore = () => ({ capital: 500000, positions: [], closed: [] });
   let tab = 'positions';
-  let activePortId = 'default';
+  let activePortId = null;
   let sizer = { symbol: '', riskPct: 1, entry: '', stop: '', target: '', charges: true };
 
   function loadAllPortfolios() {
     const multi = BC.readStore(MULTI_KEY, null);
     if (multi && typeof multi === 'object' && Array.isArray(multi.list) && multi.list.length) {
-      if (!multi.list.some(p => p.id === activePortId)) activePortId = multi.activeId || multi.list[0].id;
+      activePortId = multi.list.some(p => p.id === multi.activeId) ? multi.activeId : multi.list[0].id;
       return multi;
     }
+    activePortId = 'default';
     const leg = BC.readStore(KEY, null);
     const base = leg && typeof leg === 'object' ? { capital: +leg.capital || 500000, positions: Array.isArray(leg.positions) ? leg.positions : [], closed: Array.isArray(leg.closed) ? leg.closed : [] } : defaultStore();
     return { activeId: 'default', list: [{ id: 'default', name: 'Primary Portfolio', ...base }] };
   }
   const saveAllPortfolios = multi => {
-    BC.writeStore(MULTI_KEY, multi);
+    if (!BC.writeStore(MULTI_KEY, multi)) { BC.toast('Portfolio could not be saved. Check browser storage.', 'warn'); return; }
     const cur = multi.list.find(p => p.id === multi.activeId) || multi.list[0];
     if (cur) BC.writeStore(KEY, { capital: cur.capital, positions: cur.positions, closed: cur.closed });
+    window.dispatchEvent(new Event('t1-portfolio-change'));
   };
   const load = () => {
     const multi = loadAllPortfolios();
@@ -86,27 +88,30 @@
   }
 
   function renderPositions(host, store, snap) {
-    let deployed = 0, mtmVal = 0, heat = 0, unreal = 0;
+    let deployed = 0, mtmVal = 0, unreal = 0;
+    const risk = window.T1Board.portfolio(store, snap);
     const secAlloc = new Map();
     const rows = store.positions.map((pos, idx) => {
       const m = snap.metricsMap.get(pos.symbol);
-      const ltp = BC.finite(m?.close) ? m.close : pos.entry;
+      const current = risk.positions[idx];
+      const ltp = current.mark ?? pos.entry;
       const cost = pos.entry * pos.qty;
       const val = ltp * pos.qty;
       const pnl = val - cost;
       const pnlPct = cost > 0 ? (pnl / cost) * 100 : 0;
-      const riskPer = pos.stop > 0 && pos.entry > pos.stop ? pos.entry - pos.stop : NaN;
-      const posHeat = BC.finite(riskPer) ? Math.max(0, (ltp - pos.stop) * pos.qty) : 0;
-      const openR = BC.finite(riskPer) ? (ltp - pos.entry) / riskPer : NaN;
+      const initial = pos.initialStop ?? pos.stop;
+      const riskPer = initial > 0 && pos.entry > initial ? pos.entry - initial : NaN;
+      const issues = current.issues;
+      const openR = current.mark && BC.finite(riskPer) ? (ltp - pos.entry) / riskPer : NaN;
       const wt = store.capital > 0 ? (val / store.capital) * 100 : 0;
       const days = pos.date ? Math.max(0, Math.round((Date.now() - Date.parse(pos.date)) / 86400000)) : NaN;
       const sec = m?.industry || 'Unmapped';
       secAlloc.set(sec, (secAlloc.get(sec) || 0) + val);
-      deployed += cost; mtmVal += val; unreal += pnl; heat += posHeat;
-      return { ...pos, idx, ltp, cost, val, pnl, pnlPct, wt, openR, posHeat, days, sec, hasLive: BC.finite(m?.close) };
+      deployed += cost; mtmVal += val; unreal += pnl;
+      return { ...pos, idx, ltp, cost, val, pnl, pnlPct, wt, openR, issues, days, sec, hasLive: !!current.mark };
     });
     const cash = store.capital - deployed;
-    const heatPct = store.capital > 0 ? (heat / store.capital) * 100 : 0;
+    const heatPct = risk.pct;
     const secList = [...secAlloc.entries()].sort((a, b) => b[1] - a[1]);
 
     return `
@@ -114,9 +119,10 @@
         <div class="bc-kpi"><small>Account Capital</small><strong>${BC.fmtINR(store.capital)}</strong><span>Cash left: ${BC.fmtINR(cash)}</span></div>
         <div class="bc-kpi"><small>Deployed (MTM)</small><strong>${BC.fmtINR(mtmVal)}</strong><span>${BC.fmt(store.capital > 0 ? (deployed / store.capital) * 100 : 0, 1)}% allocated</span></div>
         <div class="bc-kpi"><small>Unrealized P&amp;L</small><strong class="${BC.clsSign(unreal)}">${BC.fmtINR(unreal)}</strong><span>${deployed > 0 ? BC.fmtSigned((unreal / deployed) * 100, 2, '%') : '—'}</span></div>
-        <div class="bc-kpi"><small>Open Portfolio Heat</small><strong class="${heatPct > 6 ? 'bc-neg' : heatPct > 4 ? '' : 'bc-pos'}">${BC.fmt(heatPct, 2)}%</strong><span>${BC.fmtINR(heat)} to active stops</span></div>
+        <div class="bc-kpi"><small>Open Portfolio Heat</small><strong class="${heatPct == null || heatPct > 6 ? 'bc-neg' : heatPct > 4 ? '' : 'bc-pos'}">${heatPct == null ? 'Unknown' : BC.fmt(heatPct, 2) + '%'}</strong><span>${BC.fmtINR(risk.known)} to known stops · ${risk.missing} to review</span></div>
       </div>
 
+      ${risk.missing ? `<div class="bc-note warn">Total risk is unknown. Review ${risk.missing} flagged position(s). Known heat excludes breached stops, missing stops and missing prices. Overnight gaps can increase loss.</div>` : ''}
       ${heatPct > 6 ? `<div class="bc-note warn"><strong>High open risk:</strong> Current stop-loss heat is ${BC.fmt(heatPct, 2)}% of capital (above 6%). Consider tightening stops or trimming size before adding new risk.</div>` : ''}
 
       <section class="bc-panel">
@@ -129,10 +135,10 @@
         <form id="bcPosForm" class="bc-form-grid">
           <div class="bc-field"><label>Symbol</label><input class="bc-input" id="pfSym" required list="pfSymList" value="${BC.esc(snap.selected || '')}" placeholder="RELIANCE"><datalist id="pfSymList">${snap.active.slice(0, 400).map(x => `<option value="${BC.esc(x.symbol)}"></option>`).join('')}</datalist></div>
           <div class="bc-field"><label>Entry Date</label><input class="bc-input" id="pfDate" type="date" value="${snap.latest || new Date().toISOString().slice(0, 10)}"></div>
-          <div class="bc-field"><label>Entry ₹</label><input class="bc-input" id="pfEntry" type="number" step="0.05" min="0.01" required value="${snap.metricsMap.get(snap.selected)?.close?.toFixed(2) || ''}"></div>
+          <div class="bc-field"><label>Entry ₹</label><input class="bc-input" id="pfEntry" type="number" step="0.01" min="0.01" required value="${snap.metricsMap.get(snap.selected)?.close?.toFixed(2) || ''}"></div>
           <div class="bc-field"><label>Qty</label><input class="bc-input" id="pfQty" type="number" step="1" min="1" required placeholder="50"></div>
-          <div class="bc-field"><label>Stop ₹</label><input class="bc-input" id="pfStop" type="number" step="0.05" min="0" placeholder="Optional"></div>
-          <div class="bc-field"><label>Target ₹</label><input class="bc-input" id="pfTarget" type="number" step="0.05" min="0" placeholder="Optional"></div>
+          <div class="bc-field"><label>Stop ₹</label><input class="bc-input" id="pfStop" type="number" step="0.01" min="0" placeholder="Optional"></div>
+          <div class="bc-field"><label>Target ₹</label><input class="bc-input" id="pfTarget" type="number" step="0.01" min="0" placeholder="Optional"></div>
           <div class="bc-field"><label>Setup Tag</label><input class="bc-input" id="pfTag" placeholder="VCP / Pullback"></div>
           <div class="bc-field"><button class="bc-btn primary" type="submit">+ Add Position</button></div>
         </form>
@@ -156,12 +162,13 @@
                   <td class="num">${r.qty}</td>
                   <td class="num">${BC.fmt(r.entry, 2)}</td>
                   <td class="num">${BC.fmt(r.ltp, 2)}${r.hasLive ? '' : '<div class="muted">at cost</div>'}</td>
-                  <td class="num">${r.stop > 0 ? BC.fmt(r.stop, 2) : '—'}</td>
+                  <td class="num">${r.stop > 0 ? BC.fmt(r.stop, 2) : '—'}${r.issues.length ? `<div class="bc-neg">${BC.esc(r.issues.join(' · '))}</div>` : ''}</td>
                   <td class="num">${BC.fmt(r.wt, 1)}%</td>
                   <td class="num ${BC.clsSign(r.pnl)}">${BC.fmtINR(r.pnl)}<div class="muted">${BC.fmtSigned(r.pnlPct, 1, '%')}</div></td>
                   <td class="num ${BC.clsSign(r.openR)}">${BC.finite(r.openR) ? BC.fmtSigned(r.openR, 2, 'R') : '—'}</td>
                   <td class="num">${BC.finite(r.days) ? r.days : '—'}</td>
                   <td class="num" style="white-space:nowrap">
+                    <button class="bc-btn sm" data-edit-stop="${r.idx}">Edit</button>
                     <button class="bc-btn sm" data-close-pos="${r.idx}" data-ltp="${r.ltp}">Close</button>
                     <button class="bc-btn sm danger" data-del-pos="${r.idx}" aria-label="Delete ${BC.esc(r.symbol)}">×</button>
                   </td>
@@ -208,9 +215,9 @@
             <div class="bc-field"><label>Symbol</label><input class="bc-input" id="szSym" value="${BC.esc(sizer.symbol)}" placeholder="SYMBOL"></div>
             <div class="bc-field"><label>Account Capital ₹</label><input class="bc-input" id="szCap" type="number" min="1000" step="1000" value="${store.capital}"></div>
             <div class="bc-field"><label>Risk per Trade %</label><input class="bc-input" id="szRisk" type="number" min="0.1" max="10" step="0.1" value="${sizer.riskPct}"></div>
-            <div class="bc-field"><label>Entry Price ₹</label><input class="bc-input" id="szEntry" type="number" min="0.01" step="0.05" value="${sizer.entry}"></div>
-            <div class="bc-field"><label>Stop Loss ₹</label><input class="bc-input" id="szStop" type="number" min="0.01" step="0.05" value="${sizer.stop}"></div>
-            <div class="bc-field"><label>Target ₹ (optional)</label><input class="bc-input" id="szTarget" type="number" min="0.01" step="0.05" value="${sizer.target}" placeholder="e.g. 3R"></div>
+            <div class="bc-field"><label>Entry Price ₹</label><input class="bc-input" id="szEntry" type="number" min="0.01" step="0.01" value="${sizer.entry}"></div>
+            <div class="bc-field"><label>Stop Loss ₹</label><input class="bc-input" id="szStop" type="number" min="0.01" step="0.01" value="${sizer.stop}"></div>
+            <div class="bc-field"><label>Target ₹ (optional)</label><input class="bc-input" id="szTarget" type="number" min="0.01" step="0.01" value="${sizer.target}" placeholder="e.g. 3R"></div>
           </div>
           <div class="bc-controls" style="margin-top:12px">
             <label style="font-size:12.4px;display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="szCharges" ${sizer.charges ? 'checked' : ''}> Include illustrative Indian delivery charges (STT, stamp, SEBI, GST)</label>
@@ -507,7 +514,7 @@
         if (existing.has(sym)) continue;
         const m = snap.metricsMap.get(sym);
         if (!m || !BC.finite(m.close)) continue;
-        store.positions.push({ symbol: sym, date: snap.latest || new Date().toISOString().slice(0, 10), entry: Number(m.close.toFixed(2)), qty: 1, stop: 0, target: 0, tag: 'From Watchlist' });
+        store.positions.push({ symbol: sym, date: snap.latest || new Date().toISOString().slice(0, 10), entry: Number(m.close.toFixed(2)), qty: 1, stop: 0, target: 0, placeholder: true, tag: 'From Watchlist' });
         added++;
       }
       save(store);
@@ -549,6 +556,19 @@
       save(store); BC.toast('Added ' + sym + ' (' + qty + ' sh)'); render(host);
     };
 
+    host.querySelectorAll('[data-edit-stop]').forEach(b => b.onclick = () => {
+      const pos = store.positions[+b.dataset.editStop];
+      const next = prompt('Current stop ₹ for ' + pos.symbol, pos.stop || '');
+      if (next === null) return;
+      const qty = prompt('Confirm share quantity for ' + pos.symbol, pos.qty);
+      if (qty === null) return;
+      if (!Number.isFinite(+next) || +next <= 0 || !Number.isSafeInteger(+qty) || +qty <= 0) {
+        BC.toast('Enter a positive stop and whole share quantity.', 'warn'); return;
+      }
+      pos.initialStop ??= pos.stop || 0;
+      pos.stop = +next; pos.qty = +qty; pos.placeholder = false;
+      save(store); render(host);
+    });
     host.querySelectorAll('[data-del-pos]').forEach(b => b.onclick = () => {
       store.positions.splice(+b.dataset.delPos, 1); save(store); render(host);
     });
@@ -561,7 +581,8 @@
       if (!BC.finite(exitPx) || exitPx <= 0) { BC.toast('Invalid exit price', 'warn'); return; }
       const charges = BC.calcIndianCharges(pos.entry, exitPx, pos.qty, true);
       const pnl = (exitPx - pos.entry) * pos.qty - charges;
-      const riskPer = pos.stop > 0 && pos.entry > pos.stop ? pos.entry - pos.stop : NaN;
+      const initial = pos.initialStop ?? pos.stop;
+      const riskPer = initial > 0 && pos.entry > initial ? pos.entry - initial : NaN;
       const r = BC.finite(riskPer) ? pnl / (riskPer * pos.qty) : null;
       const exitDate = snap.latest || new Date().toISOString().slice(0, 10);
       const days = pos.date ? Math.max(1, Math.round((Date.parse(exitDate) - Date.parse(pos.date)) / 86400000)) : null;

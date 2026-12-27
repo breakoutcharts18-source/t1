@@ -219,6 +219,7 @@
     if (!picksData) {
       host.innerHTML = `<div class="bc-page">
         <div class="bc-page-head"><div><div class="bc-eyebrow">Overview · Project ALPHA</div><h1>Market Overview</h1></div>${actions}</div>
+        <div id="t1SwingBoard"></div>
         <div class="bc-note warn"><strong>Automated daily picks unavailable (${BC.esc(loadErr)}).</strong> Zero synthetic placeholder picks are shown. The scheduled GitHub Actions workflow generates <code>data/daily_picks.json</code> after market hours. Browse Chart, Radar, Markets, or Research using loaded data.</div>
       </div>`;
       bindNav(host);
@@ -407,13 +408,14 @@
         <div>
           <div class="bc-eyebrow">NSE Cash Equities · Session ${BC.esc(d.session_date || '—')} · ${BC.esc(d.model_version || '')}</div>
           <h1>Market Overview</h1>
-          <p class="bc-sub">Unified Liquid-500 regime breadth, five automated discovery categories, sector rotation, and your watchlist at a glance.</p>
+          <p class="bc-sub">Review open risk, prepare the next session and follow saved plans.</p>
         </div>
         ${actions}
       </div>
 
       ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(d.data_status)}:</strong> ${BC.esc(d.stale_warning || 'Latest session is stale or unavailable.')}</div>` : ''}
 
+      <div id="t1SwingBoard"></div>
       <!-- Hero Regime Card (Single Primary Regime + Expandable 30-Session History & Setup Fit) -->
       ${(() => {
         const abv20 = Number.isFinite(Number(reg.pct_abv20)) ? Number(reg.pct_abv20) : null;
@@ -691,6 +693,7 @@
   }
 
   function bindNav(host) {
+    window.T1Desk?.mount(host.querySelector('#t1SwingBoard'), picksData);
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
       const sym = b.dataset.open;
       if (!sym) return;

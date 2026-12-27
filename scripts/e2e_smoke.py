@@ -104,6 +104,16 @@ def main(argv: list[str]) -> int:
             assert "Choose Sync to load prices." not in body_text, "Stale sync banner visible after EOD load"
             overflow_desktop = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             assert overflow_desktop <= 16, f"Desktop horizontal overflow on Overview: {overflow_desktop}px"
+            desk = page.locator("#t1SwingBoard")
+            assert desk.is_visible(), "Missing swing desk"
+            desk.locator(".sd-tabs [data-sd-tab=morning]").click()
+            assert "Saved plans" in desk.inner_text(), "Morning review missing"
+            desk.locator(".sd-tabs [data-sd-tab=live]").click()
+            assert "Recent alerts" in desk.inner_text(), "Swing monitor missing"
+            desk.locator(".sd-tabs [data-sd-tab=evening]").click()
+            desk.locator("[data-sd-act=settings]").click()
+            assert page.locator(".sd-dialog[open] input[name=heatPct]").is_visible(), "Risk rules missing"
+            page.locator(".sd-dialog[open] [data-cancel]").click()
             assert page.locator("#bcLivePill").count() == 1, "Delayed live market pill (#bcLivePill) missing"
             page.locator("#bcLivePill").click()
             page.wait_for_timeout(300)
@@ -229,6 +239,8 @@ def main(argv: list[str]) -> int:
             mp.on("response", on_response)
             mp.goto(f"{base_url}/#today", wait_until="domcontentloaded", timeout=30000)
             mp.wait_for_timeout(3000)
+            assert mp.locator("#t1SwingBoard .sd-tabs").is_visible(), "Missing mobile swing desk"
+            assert mp.locator("#t1SwingBoard").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
             overflow_mobile = mp.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             assert overflow_mobile <= 20, f"Mobile horizontal overflow: {overflow_mobile}px"
 

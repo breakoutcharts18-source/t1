@@ -13,6 +13,8 @@ assert.equal(BC.normalizeSearch('A.Bond'), 'A.Bond');
 const root = path.resolve(__dirname, '..');
 const files = [
   'scripts/upgrade_core.js',
+  'scripts/swing_board.js',
+  'scripts/swing_board_view.js',
   'scripts/intelligence_engine.js',
   'scripts/today_desk.js',
   'scripts/sector_rotation.js',
@@ -35,6 +37,7 @@ const files = [
 for (const f of files) {
   execFileSync('node', ['--check', path.join(root, f)]);
 }
+execFileSync(process.execPath, ['--test', path.join(root, 'scripts/test_swing_board.cjs')], { stdio: 'inherit' });
 // Minimal navigation keeps core workspaces visible and moves secondary tools into More.
 const shellSrc = fs.readFileSync(path.join(root, 'scripts/upgrade_shell.js'), 'utf8');
 for (const route of ['today', 'sectors', 'groups', 'radar', 'alerts', 'hub', 'scan', 'smartmoney', 'flows', 'events', 'briefing', 'genesis', 'alpha', 'compare', 'assistant', 'swinglab', 'portfolio', 'brokers', 'datahealth']) {
@@ -155,7 +158,7 @@ assert.equal(BC.toCSV(['A', 'B'], [['x,y', 'he "said"']]), 'A,B\n"x,y","he ""sai
 // 9. Manifest & icons exist and manifest parses
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 assert(!sw.includes("'./v2.html'"), 'Retired second terminal must not be cached');
-assert(sw.includes('bc-shell-v37'), 'Single-terminal shell cache must be versioned');
+assert(sw.includes('bc-shell-v38'), 'Single-terminal shell cache must be versioned');
 const groupsSuiteSrc = fs.readFileSync(path.join(root, 'scripts/groups_suite.js'), 'utf8');
 assert(groupsSuiteSrc.includes('p.benchmarkContext') && groupsSuiteSrc.includes('Benchmark Trend'), 'Market Health view must display joined benchmarkContext');
 assert(briefSrc.includes("a.type === 'matched_block'") && briefSrc.includes('value="matched_block">Matched Block Transfer'), 'Alerts must support matched_block rule and dropdown option');

@@ -927,6 +927,8 @@
       'breakouts-custom-screens-v1',
       'breakouts-alerts-v1',
       'breakouts-alert-history-v1',
+      't1-swing-board-v1',
+      'breakouts-swing-v1:' + location.pathname.replace(/index\.html$/, '') + 'plans-actual',
     ];
     function exportWorkspaceBackup() {
       const store = {};
