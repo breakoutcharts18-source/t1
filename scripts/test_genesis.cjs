@@ -103,4 +103,26 @@ assert.equal(BC.ctx.get().originRoute, 'sectors');
 BC.ctx.clear();
 assert.equal(BC.ctx.get().symbol, '');
 
+// 6. Deduplicate legacy CSV-in-first-cell / duplicate holdings & avoid false bank D/E hardExclude
+const bankDup = G.scoreCompany('HDFCBANK', {
+  mRow: ['HDFC Bank', 1200000, 18.0, 2.6, 1.1, 16, 8, 6.2, 0, 'large'],
+  qRowsRaw: [
+    ['2026-09-30', null, null, null, null, null],
+    ['2026-09-30', 50000, 16500, 21.5, 22000, 44],
+    ['2025-09-30', 45000, 15000, 19.6, 20000, 44],
+  ],
+  hRowsRaw: [
+    ['2026-09-30,0,48.5,35.2,16.3'],
+    ['2026-09-30', 0, 48.5, 35.2, 16.3],
+    ['2026-06-30', 0, 47.0, 34.8, 18.2],
+  ],
+  pledgeRow: null,
+  xMeta: null,
+  tech: { close: 1750, rs: 72, s50: 1700, s200: 1620, near: -4.0, rvol: 1.1, industry: 'Private Sector Bank' },
+});
+assert.equal(bankDup.hardExclude, false, 'bank must not be hard-excluded solely for D/E > 2.5');
+assert.ok(bankDup.riskFlags.some(f => /CAR\/GNPA/i.test(f)));
+assert.ok(Math.abs(bankDup.instDelta - 1.9) < 1e-6, `duplicate holdings must deduplicate; got instDelta=${bankDup.instDelta}`);
+assert.ok(Math.abs(bankDup.patYoy - 10) < 1e-6, `richer duplicate quarter must win; got patYoy=${bankDup.patYoy}`);
+
 console.log('Genesis 2X Discovery & BC.ctx unit tests passed.');
