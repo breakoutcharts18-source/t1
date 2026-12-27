@@ -2,10 +2,11 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  const ROUTES = ['today', 'radar', 'genesis', 'briefing', 'sectors', 'groups', 'swinglab', 'smartmoney', 'brokers', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'];
+  const ROUTES = ['today', 'radar', 'genesis', 'briefing', 'sectors', 'groups', 'swinglab', 'smartmoney', 'brokers', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant', 'myscreens'];
 
   const ICONS = {
     today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+    myscreens: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/><path stroke-width="4" d="M8 4v2m8 5v2m-6 5v2"/></svg>',
     radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6.2-6.2"/></svg>',
     genesis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.6 6.4L21 11l-6.4 2.6L12 20l-2.6-6.4L3 11l6.4-2.6z"/></svg>',
     sectors: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="10" rx="1.2"/><rect x="13" y="3" width="8" height="6" rx="1.2"/><rect x="13" y="11" width="8" height="10" rx="1.2"/><rect x="3" y="15" width="8" height="6" rx="1.2"/></svg>',
@@ -308,6 +309,7 @@
           <button type="button" data-mhub="compare">${ICONS.compare}<span>Compare</span></button>
           <button type="button" data-mhub="hub">${ICONS.hub}<span>Company Dossier</span></button>
           <button type="button" data-mhub="assistant">${ICONS.assistant}<span>Assistant</span></button>
+          <button type="button" data-mhub="myscreens">${ICONS.myscreens}<span>My Screens</span></button>
         </div>
       </div>
       <div class="bc-more-section">
@@ -388,6 +390,7 @@
       smartmoney: ['Market', 'Smart Money Tape'],
       flows: ['Market', 'FII / DII Flows'],
       radar: ['Discovery', 'Smart Money Radar'],
+      myscreens: ['Discovery', 'My Screens'],
       genesis: ['Discovery', '2X Winner Engine'],
       alerts: ['Discovery', 'Alerts & Screens'],
       scan: ['Research', 'Chart Terminal'],
@@ -415,7 +418,7 @@
       const cur = activeRoute || 'scan';
       bar.querySelectorAll('[data-hub]').forEach(b => b.classList.toggle('active', b.dataset.hub === cur));
       more.querySelectorAll('[data-mhub]').forEach(b => b.classList.toggle('active', b.dataset.mhub === cur));
-      const moreActive = ['groups', 'swinglab', 'smartmoney', 'brokers', 'genesis', 'briefing', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
+      const moreActive = ['groups', 'swinglab', 'smartmoney', 'brokers', 'genesis', 'briefing', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant', 'myscreens'].includes(cur);
       bar.querySelector('#hubMoreBtn')?.classList.toggle('active', moreActive);
       document.body.dataset.hub = cur;
       const crumb = document.getElementById('bcBreadcrumb');
@@ -522,6 +525,7 @@
         { group: 'Discovery', label: '2X Winner Discovery Engine (All NSE)', meta: '#genesis', run: () => open('genesis') },
         { group: 'Discovery', label: 'Radar — Discovery, SMC & 12-Factor Scores', meta: '#radar', run: () => open('radar') },
         { group: 'Discovery', label: 'Alerts Engine & Custom Screens', meta: '#alerts', run: () => open('alerts') },
+        { group: 'Discovery', label: 'My Screens — Chartink filters', meta: '#myscreens', run: () => open('myscreens') },
         { group: 'Research', label: 'Chart — Price Terminal & Watchlist', meta: 'Terminal', run: () => close() },
         { group: 'Research', label: 'Research — Company Dossier & XBRL Filings', meta: '#hub', run: () => open('hub') },
         { group: 'Research', label: 'Multi-Stock Comparison (up to 5)', meta: '#compare', run: () => open('compare') },
