@@ -506,6 +506,104 @@
     return `<svg class="rd-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)} quarterly trend">${baseLine}${bars.join('')}${lbls}</svg>`;
   }
 
+  function stripMdInline(s) {
+    return String(s || '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`~]+/g, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function parseConcallMarkdown(raw) {
+    let text = String(raw || '').replace(/^\uFEFF/, '');
+    if (/^---\s*\r?\n/.test(text)) {
+      const end = text.search(/\r?\n---\s*(?:\r?\n|$)/);
+      if (end > 0) text = text.slice(end).replace(/^\r?\n---\s*\r?\n?/, '');
+    }
+    const lines = text.split(/\r?\n/);
+    let heading = '';
+    const blocks = [];
+    let current = { label: '', prose: [], bullets: [] };
+    const flush = () => {
+      if (current.prose.length || current.bullets.length) blocks.push(current);
+      current = { label: '', prose: [], bullets: [] };
+    };
+    const skipHeadRe = /^(references?|sources?|disclaimer|table of contents|contents|metadata|appendix|links?)$/i;
+    const isMetaLine = s => /^(?:date|company|symbol|ticker|period|quarter|fiscal|model|source|filing|generated|pdf|disclaimer|note|link)\s*:/i.test(s);
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || /^[-=*_]{3,}$/.test(trimmed) || /^\|[\s:|-]+\|$/.test(trimmed)) continue;
+      const hm = trimmed.match(/^#{1,4}\s+(.+)$/);
+      if (hm) {
+        const cleanH = stripMdInline(hm[1]).replace(/[:—–-]+\s*$/, '').trim();
+        if (!cleanH || skipHeadRe.test(cleanH)) {
+          flush();
+          heading = '__SKIP__';
+          continue;
+        }
+        flush();
+        heading = cleanH;
+        current.label = cleanH;
+        continue;
+      }
+      if (heading === '__SKIP__') continue;
+      if (/^\|.*\|$/.test(trimmed)) {
+        const cells = trimmed.slice(1, -1).split('|').map(stripMdInline).filter(Boolean);
+        if (cells.length >= 2 && !/^(?:metric|parameter|item|quarter|topic|indicator|segment)s?$/i.test(cells[0])) {
+          current.bullets.push(cells.slice(0, 3).join(': '));
+        }
+        continue;
+      }
+      const bm = trimmed.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+      if (bm) {
+        const item = stripMdInline(bm[1]);
+        if (item.length >= 12) current.bullets.push(item);
+        continue;
+      }
+      const cleaned = stripMdInline(trimmed);
+      if (cleaned.length < 18 || isMetaLine(cleaned)) continue;
+      current.prose.push(cleaned);
+    }
+    flush();
+
+    const summaryRe = /^(executive\s+summary|summary|overview|tl;?dr|key\s+takeaways?|highlights?|snapshot|quarter\s+in\s+brief|verdict|headline)/i;
+    let summary = '';
+    const sections = [];
+    for (const b of blocks) {
+      const lbl = b.label.replace(/^\d+[.)]\s*/, '').trim();
+      const shortLbl = lbl.length > 26 ? lbl.slice(0, 24).trimEnd() + '…' : lbl;
+      if (!summary && (!lbl || summaryRe.test(lbl))) {
+        const cand = b.prose[0] || b.bullets[0] || '';
+        if (cand) {
+          summary = cand.length > 300 ? cand.slice(0, 297).trimEnd() + '…' : cand;
+          const restBullets = (!b.prose[0] ? b.bullets.slice(1) : b.bullets).slice(0, 2);
+          if (restBullets.length) {
+            sections.push({
+              label: shortLbl || 'Key points',
+              items: restBullets.map(t => ({ text: t.length > 200 ? t.slice(0, 197).trimEnd() + '…' : t, page: null, unverified: false })),
+            });
+          }
+          continue;
+        }
+      }
+      const picks = (b.bullets.length ? b.bullets : b.prose).slice(0, 2);
+      if (picks.length) {
+        sections.push({
+          label: shortLbl || 'Key points',
+          items: picks.map(t => ({ text: t.length > 200 ? t.slice(0, 197).trimEnd() + '…' : t, page: null, unverified: false })),
+        });
+      }
+    }
+    if (!summary && sections.length && sections[0].items.length) {
+      summary = sections[0].items[0].text;
+      sections[0].items.shift();
+      if (!sections[0].items.length) sections.shift();
+    }
+    return { summary, sections: sections.slice(0, 4) };
+  }
+
   if (typeof document === 'undefined') {
     if (typeof module !== 'undefined') {
       module.exports = {
@@ -519,6 +617,7 @@
         dedupeHoldings,
         computeOwnershipSignals,
         extractConcallDigest,
+        parseConcallMarkdown,
         renderSparkBarsSvg,
         safeBsePdfUrl,
         safeSummaryUrl,
@@ -618,7 +717,59 @@
   let currentSym = '';
   let lastRenderedSym = '';
   let renderEpoch = 0;
-  let previewCache = new Map();
+  const summaryTextCache = new Map();
+  const summaryInflight = new Map();
+  const summaryFailed = new Set();
+  const previewExpanded = new Set();
+
+  function ensureConcallSummary(rawUrl, force = false) {
+    const url = safeSummaryRawUrl(rawUrl || '');
+    if (!url || summaryTextCache.has(url)) return Promise.resolve(summaryTextCache.get(url) || '');
+    if (summaryInflight.has(url)) return summaryInflight.get(url);
+    if (summaryFailed.has(url) && !force) return Promise.resolve('');
+    summaryFailed.delete(url);
+    const p = fetch(url, { cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(12000) })
+      .then(r => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
+      .then(txt => {
+        summaryTextCache.set(url, txt);
+        renderDeck(currentSym || getSelectedSymbol());
+        window.dispatchEvent(new CustomEvent('bc-research-deck-ready'));
+        return txt;
+      })
+      .catch(() => {
+        summaryFailed.add(url);
+        renderDeck(currentSym || getSelectedSymbol());
+        window.dispatchEvent(new CustomEvent('bc-research-deck-ready'));
+        return '';
+      })
+      .finally(() => {
+        summaryInflight.delete(url);
+      });
+    summaryInflight.set(url, p);
+    return p;
+  }
+
+  function hydrateDigest(digest) {
+    if (!digest || !digest.extRaw || digest.summary || digest.sections.length) return digest;
+    const rawText = summaryTextCache.get(digest.extRaw);
+    if (rawText) {
+      const parsed = parseConcallMarkdown(rawText);
+      return {
+        ...digest,
+        summary: parsed.summary,
+        sections: parsed.sections,
+        summaryLoaded: true,
+        summaryLoading: false,
+        summaryFailed: false,
+      };
+    }
+    return {
+      ...digest,
+      summaryLoaded: false,
+      summaryLoading: summaryInflight.has(digest.extRaw),
+      summaryFailed: summaryFailed.has(digest.extRaw),
+    };
+  }
 
   host.dataset.collapsed = isOpen ? '0' : '1';
   host.innerHTML = `
@@ -845,7 +996,26 @@
     const toneCls = /optimistic|constructive/i.test(digest.tone) ? 'pos'
       : /cautious|defensive/i.test(digest.tone) ? 'warn'
         : '';
-    const cachedPreview = digest.extRaw ? previewCache.get(digest.extRaw) : null;
+    const rawText = digest.extRaw ? (summaryTextCache.get(digest.extRaw) || '') : '';
+    const isExpanded = Boolean(digest.extRaw && previewExpanded.has(digest.extRaw));
+    const emptyMsg = digest.summaryLoading
+      ? 'Loading external published summary…'
+      : digest.summaryFailed
+        ? 'Could not load external summary right now. Retry below or open the official transcript PDF.'
+        : digest.summaryLoaded
+          ? 'External published summary loaded. Click “Full note” below to read the full text.'
+          : digest.extRaw
+            ? 'External published summary indexed. Loading preview or open the official transcript PDF.'
+            : 'Official transcript PDF indexed. No structured summary attached yet.';
+    const actionBtn = digest.extRaw
+      ? (rawText
+          ? `<button type="button" class="rd-btn" data-rd-preview="${esc(digest.extRaw)}">${isExpanded ? 'Hide full note' : 'Full note'}</button>`
+          : digest.summaryFailed
+            ? `<button type="button" class="rd-btn" data-rd-retry="${esc(digest.extRaw)}">Retry summary</button>`
+            : digest.summaryLoading
+              ? `<button type="button" class="rd-btn" disabled>Loading note…</button>`
+              : `<button type="button" class="rd-btn" data-rd-retry="${esc(digest.extRaw)}">Load summary</button>`)
+      : '';
 
     return `
       <article class="rd-card" aria-label="Latest earnings call digest">
@@ -872,11 +1042,11 @@
               </div>
             `).join('')}
           </div>
-        ` : (!digest.summary ? `<div class="rd-empty">${digest.extRaw ? 'External published summary indexed. Click “Preview summary” below or open the official transcript PDF.' : 'Official transcript PDF indexed. No structured summary attached yet.'}</div>` : '')}
-        ${cachedPreview ? `<pre class="rd-pre">${esc(cachedPreview)}</pre>` : ''}
+        ` : (!digest.summary ? `<div class="rd-empty">${esc(emptyMsg)}</div>` : '')}
+        ${isExpanded && rawText ? `<pre class="rd-pre">${esc('External published summary · verify figures against original transcript PDF.\n\n' + rawText.slice(0, 6000))}</pre>` : ''}
         <div class="rd-links">
           ${digest.pdf ? `<a class="rd-link" href="${esc(digest.pdf)}" target="_blank" rel="noopener noreferrer">Transcript PDF ↗</a>` : ''}
-          ${digest.extRaw ? `<button type="button" class="rd-btn" data-rd-preview="${esc(digest.extRaw)}">${cachedPreview ? 'Hide preview' : 'Preview summary'}</button>` : ''}
+          ${actionBtn}
           ${digest.extUrl ? `<a class="rd-link" href="${esc(digest.extUrl)}" target="_blank" rel="noopener noreferrer">Source note ↗</a>` : ''}
           <button type="button" class="rd-btn" data-rd-dossier="1">${digest.totalCalls > 1 ? `All ${digest.totalCalls} calls →` : 'Open dossier →'}</button>
         </div>
@@ -910,7 +1080,11 @@
     const masterRow = companyMaster?.get(sym) || null;
     const taxInfo = window.BCGroups?.resolveTaxonomy?.(sym, null, mc?.m?.[sym]) || null;
     const calls = concallIdx?.companies?.[sym] || [];
-    const digest = extractConcallDigest(calls, concallIdx?.rev || '');
+    const rawDigest = extractConcallDigest(calls, concallIdx?.rev || '');
+    if (rawDigest?.extRaw && !rawDigest.summary && !rawDigest.sections.length && !summaryTextCache.has(rawDigest.extRaw) && !summaryInflight.has(rawDigest.extRaw) && !summaryFailed.has(rawDigest.extRaw)) {
+      ensureConcallSummary(rawDigest.extRaw);
+    }
+    const digest = hydrateDigest(rawDigest);
 
     body.innerHTML = `
       <div class="rd-grid">
@@ -938,26 +1112,23 @@
       btn.addEventListener('click', () => {
         const url = safeSummaryRawUrl(btn.dataset.rdPreview || '');
         if (!url) return;
-        if (previewCache.has(url)) {
-          previewCache.delete(url);
+        if (previewExpanded.has(url)) {
+          previewExpanded.delete(url);
           renderDeck(currentSym);
           return;
         }
-        const myEpoch = renderEpoch;
-        btn.disabled = true;
-        btn.textContent = 'Loading…';
-        fetch(url, { cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(12000) })
-          .then(r => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
-          .then(txt => {
-            if (myEpoch !== renderEpoch) return;
-            previewCache.set(url, 'External published summary · verify figures against original transcript PDF.\n\n' + txt.slice(0, 6000));
-            renderDeck(currentSym);
-          })
-          .catch(() => {
-            if (myEpoch !== renderEpoch) return;
-            previewCache.set(url, 'Could not load external summary right now. Use the official transcript PDF or Source note link.');
-            renderDeck(currentSym);
-          });
+        previewExpanded.add(url);
+        if (!summaryTextCache.has(url)) ensureConcallSummary(url, true);
+        renderDeck(currentSym);
+      });
+    });
+
+    body.querySelectorAll('[data-rd-retry]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const url = safeSummaryRawUrl(btn.dataset.rdRetry || '');
+        if (!url) return;
+        ensureConcallSummary(url, true);
+        renderDeck(currentSym);
       });
     });
   }
@@ -1018,7 +1189,7 @@
     const storyRec = window.businessStoryEngine?.records?.get?.(sym) || null;
     const savedRes = getSavedResearch(sym);
     const calls = concallIdx?.companies?.[sym] || [];
-    const digest = extractConcallDigest(calls, concallIdx?.rev || '');
+    const digest = hydrateDigest(extractConcallDigest(calls, concallIdx?.rev || ''));
     const crumbs = [
       taxInfo?.sector && taxInfo.sector !== 'Unknown sector' ? taxInfo.sector : (masterRow?.sector || ''),
       taxInfo?.group && taxInfo.group !== 'Unclassified Group' ? taxInfo.group : (masterRow?.group || ''),
@@ -1055,6 +1226,7 @@
   window.BCResearchDeck = {
     getSnapshotData,
     ensureFeeds: loadFeedsOnce,
+    ensureConcallSummary,
     isLoaded: () => feedsLoaded,
     formatPeriodShort,
     fmtCr,

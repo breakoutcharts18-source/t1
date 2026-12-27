@@ -60,6 +60,7 @@
     hasDesc = false,
     chipRows = 0,
     holdingRows = 0,
+    digestH = 0,
   } = {}) {
     const pad = 28;
     const innerPad = 22;
@@ -69,7 +70,7 @@
     const statsH = hasStats ? 68 : 0;
     const topRowH = hasResearch ? (hasDesc ? 268 : 238) : 0;
     const bottomRowH = (hasResearch && includeBottom)
-      ? Math.max(210, 96 + chipRows * 26 + holdingRows * 25)
+      ? Math.max(210, 96 + chipRows * 26 + holdingRows * 25, digestH)
       : 0;
     const footerH = 38;
     const gap = 14;
@@ -223,7 +224,12 @@
     const range = (document.querySelector('.charttools [data-range].active')?.textContent || '').trim();
     const xRange = ($('xRange')?.textContent || '').trim();
     const xLegend = ($('xLegend')?.textContent || $('legend')?.textContent || '').replace(/\s+/g, ' ').trim();
-    const xAverages = ($('xAverages')?.textContent || '').replace(/\s+/g, ' ').trim();
+    const avgEl = $('xAverages');
+    const xAverages = avgEl
+      ? ([...avgEl.children].length
+          ? [...avgEl.children].map(el => (el.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('  ·  ')
+          : (avgEl.textContent || '').replace(/\s+/g, ' ').trim())
+      : '';
     const stats = [...document.querySelectorAll('#xStats > div')].slice(0, 6).map(div => ({
       label: (div.querySelector('small')?.textContent || '').trim(),
       value: (div.querySelector('b')?.textContent || '—').trim(),
@@ -317,9 +323,56 @@
     const srcH = chartCanvas?.height || 420;
     const targetChartW = W - 56;
     const chartH = Math.max(300, Math.min(480, Math.round(targetChartW * (srcH / Math.max(1, srcW)))));
+    const ctx = outCanvas.getContext('2d');
+    const pad = 28;
+    const colW = (W - pad * 2 - 14) / 2;
     const hasMf = Boolean(rd?.hRows?.some(r => Number.isFinite(r[9])));
     const holdingRows = rd?.hRows?.length ? (hasMf ? 5 : 4) : 0;
-    const chipRows = rd?.chips?.length ? Math.min(2, Math.ceil(rd.chips.length / 2)) : 0;
+    let chipRows = 0;
+    if (hasResearch && includeBottom && rd?.chips?.length) {
+      ctx.font = `600 10px ${pal.font}`;
+      let cx = 0;
+      let rowsUsed = 1;
+      for (const chip of rd.chips.slice(0, 4)) {
+        const txt = truncateText(chip.text, 56);
+        const cw = ctx.measureText(txt).width + 16;
+        if (cx > 0 && cx + cw > colW - 32) {
+          rowsUsed++;
+          if (rowsUsed > 2) break;
+          cx = cw + 6;
+        } else {
+          cx += cw + 6;
+        }
+      }
+      chipRows = Math.min(2, rowsUsed);
+    }
+
+    let digestSummaryLines = [];
+    let digestSecBlocks = [];
+    let digestH = 0;
+    if (hasResearch && includeBottom && rd?.digest) {
+      if (rd.digest.summary) {
+        ctx.font = `450 11.5px ${pal.font}`;
+        digestSummaryLines = wrapLines(ctx, rd.digest.summary, colW - 32, 3);
+      }
+      if (rd.digest.sections?.length) {
+        ctx.font = `450 10.5px ${pal.font}`;
+        digestSecBlocks = rd.digest.sections.slice(0, 4).map(sec => {
+          const rawTxt = sec.items.map(it => `${it.text}${it.page ? ' (p.' + it.page + ')' : ''}`).join(' · ');
+          const lines = wrapLines(ctx, rawTxt, colW - 140, 2);
+          return { label: truncateText(sec.label, 18), lines };
+        });
+      }
+      digestH = 44 + 34;
+      if (digestSummaryLines.length) digestH += digestSummaryLines.length * 16 + 10;
+      if (digestSecBlocks.length) {
+        digestH += digestSecBlocks.reduce((acc, b) => acc + Math.max(22, b.lines.length * 14 + 12), 0);
+      } else if (!digestSummaryLines.length) {
+        digestH += 56;
+      }
+      digestH += 14;
+    }
+
     const layout = computeCardLayout({
       mode,
       width: W,
@@ -330,12 +383,12 @@
       hasDesc: Boolean(rd?.desc),
       chipRows,
       holdingRows,
+      digestH,
     });
 
     const SCALE = 2;
     outCanvas.width = W * SCALE;
     outCanvas.height = layout.height * SCALE;
-    const ctx = outCanvas.getContext('2d');
     ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
     ctx.textBaseline = 'alphabetic';
 
@@ -419,7 +472,7 @@
 
     ctx.fillStyle = pal.ink2;
     ctx.font = `500 10.5px ${pal.font}`;
-    const legendTxt = truncateText([dom.xLegend, dom.xAverages].filter(Boolean).join('   '), 145);
+    const legendTxt = truncateText([dom.xLegend, dom.xAverages].filter(Boolean).join('  ·  '), 165);
     ctx.fillText(legendTxt || 'OHLCV price chart', x0 + 14, layout.chartY + 18);
 
     if (chartCanvas && chartCanvas.width > 0 && chartCanvas.height > 0) {
@@ -595,7 +648,7 @@
           let rowUsed = 0;
           ctx.font = `600 10px ${pal.font}`;
           for (const chip of rd.chips.slice(0, 4)) {
-            const txt = truncateText(chip.text, 44);
+            const txt = truncateText(chip.text, 56);
             const cw = ctx.measureText(txt).width + 16;
             if (cx + cw > lx + colW - 16 && cx > lx + 16) {
               cx = lx + 16;
@@ -697,16 +750,15 @@
           }
           callY += 34;
 
-          if (rd.digest.summary) {
+          if (digestSummaryLines.length) {
             ctx.fillStyle = pal.ink2;
             ctx.font = `450 11.5px ${pal.font}`;
-            const sLines = wrapLines(ctx, rd.digest.summary, colW - 32, 3);
-            sLines.forEach((ln, i) => { ctx.fillText(ln, rx + 16, callY + i * 16); });
-            callY += sLines.length * 16 + 10;
+            digestSummaryLines.forEach((ln, i) => { ctx.fillText(ln, rx + 16, callY + i * 16); });
+            callY += digestSummaryLines.length * 16 + 10;
           }
-          if (rd.digest.sections?.length) {
-            for (const sec of rd.digest.sections.slice(0, 3)) {
-              if (callY > by + bh - 26) break;
+          if (digestSecBlocks.length) {
+            for (const sec of digestSecBlocks) {
+              if (callY > by + bh - 20) break;
               ctx.strokeStyle = pal.line;
               ctx.beginPath();
               ctx.moveTo(rx + 16, callY - 6);
@@ -717,17 +769,21 @@
               ctx.fillText(sec.label, rx + 16, callY + 9);
               ctx.fillStyle = pal.ink2;
               ctx.font = `450 10.5px ${pal.font}`;
-              const rawTxt = sec.items.map(it => `${it.text}${it.page ? ' (p.' + it.page + ')' : ''}`).join(' · ');
-              const wrapped = wrapLines(ctx, rawTxt, colW - 130, 2);
-              wrapped.forEach((ln, wi) => ctx.fillText(ln, rx + 114, callY + 9 + wi * 14));
-              callY += Math.max(22, wrapped.length * 14 + 12);
+              sec.lines.forEach((ln, wi) => ctx.fillText(ln, rx + 124, callY + 9 + wi * 14));
+              callY += Math.max(22, sec.lines.length * 14 + 12);
             }
-          } else if (!rd.digest.summary) {
+          } else if (!digestSummaryLines.length) {
             ctx.fillStyle = pal.muted;
             ctx.font = `500 11px ${pal.font}`;
-            const hint = rd.digest.extRaw
-              ? 'External published summary indexed. Preview inside Research Deck or verify via original transcript PDF.'
-              : 'Official transcript PDF indexed. No structured summary attached yet.';
+            const hint = rd.digest.summaryLoading
+              ? 'Loading published call summary…'
+              : rd.digest.summaryFailed
+                ? 'Could not load external summary right now. Verify via original transcript PDF or Source note.'
+                : rd.digest.summaryLoaded
+                  ? 'External published summary loaded. Click “Full note” inside Research Deck to inspect the full text.'
+                  : rd.digest.extRaw
+                    ? 'External published summary indexed. Preview inside Research Deck or verify via original transcript PDF.'
+                    : 'Official transcript PDF indexed. No structured summary attached yet.';
             wrapLines(ctx, hint, colW - 32, 3).forEach((ln, i) => ctx.fillText(ln, rx + 16, callY + i * 16));
           }
         } else {
@@ -755,8 +811,21 @@
 
     const status = $('bcSnapStatus');
     if (status) {
-      const loadingNote = mode === 'full' && rd && !rd.feedsLoaded && rd.feedsState === 'loading' ? ' · loading live Research Deck feeds…' : '';
+      const loadingNote = mode === 'full' && rd
+        ? (!rd.feedsLoaded && rd.feedsState === 'loading'
+            ? ' · loading live Research Deck feeds…'
+            : (rd.digest?.summaryLoading ? ' · loading call summary…' : ''))
+        : '';
       status.textContent = `${safeFilename(lastMeta.symbol, lastMeta.date, lastMeta.tf)} · ${outCanvas.width}×${outCanvas.height}px${loadingNote}`;
+    }
+  }
+
+  function ensureSnapshotData() {
+    window.BCResearchDeck?.ensureFeeds?.();
+    const dom = readChartDom();
+    const rd = window.BCResearchDeck?.getSnapshotData?.(dom.symbol);
+    if (rd?.digest?.extRaw && !rd.digest.summary && !rd.digest.sections?.length && !rd.digest.summaryLoaded && !rd.digest.summaryFailed) {
+      window.BCResearchDeck?.ensureConcallSummary?.(rd.digest.extRaw);
     }
   }
 
@@ -765,7 +834,7 @@
     dialog.querySelectorAll('[data-snap-mode]').forEach(b => b.classList.toggle('active', b.dataset.snapMode === mode));
     const incWrap = $('bcSnapIncWrap');
     if (incWrap) incWrap.hidden = mode !== 'full';
-    if (mode === 'full') window.BCResearchDeck?.ensureFeeds?.();
+    if (mode === 'full') ensureSnapshotData();
     renderSnapshot();
     if (!dialog.open) dialog.showModal();
   }
@@ -778,7 +847,7 @@
       dialog.querySelectorAll('[data-snap-mode]').forEach(b => b.classList.toggle('active', b.dataset.snapMode === mode));
       const incWrap = $('bcSnapIncWrap');
       if (incWrap) incWrap.hidden = mode !== 'full';
-      if (mode === 'full') window.BCResearchDeck?.ensureFeeds?.();
+      if (mode === 'full') ensureSnapshotData();
       renderSnapshot();
     });
   });
@@ -823,7 +892,10 @@
   });
 
   window.addEventListener('bc-research-deck-ready', () => {
-    if (dialog.open && mode === 'full') renderSnapshot();
+    if (dialog.open && mode === 'full') {
+      ensureSnapshotData();
+      renderSnapshot();
+    }
   });
 
   // Mount Snapshot button in chart toolbar (right before #xFocus)
