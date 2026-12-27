@@ -38,6 +38,9 @@ assert.ok(fullL.researchBottomY > fullL.researchTopY + fullL.topRowH - 1, 'botto
 assert.ok(fullL.footerY > fullL.researchBottomY + fullL.bottomRowH - 1, 'footer must sit below bottom row');
 assert.equal(chartL.researchTopY, 0);
 assert.equal(chartL.researchBottomY, 0);
+const tallDigestL = snap.computeCardLayout({ mode: 'full', hasStats: true, hasResearch: true, includeBottom: true, chipRows: 1, holdingRows: 4, digestH: 310 });
+assert.equal(tallDigestL.bottomRowH, 310, 'bottomRowH must expand to fit tall concall digest');
+assert.ok(tallDigestL.footerY >= tallDigestL.researchBottomY + tallDigestL.bottomRowH, 'footer must stay below expanded digest card');
 
 // 6. Asset registration & execution order (must load after research_deck.js)
 const upgradePy = fs.readFileSync(path.join(__dirname, 'apply_upgrade.py'), 'utf8');

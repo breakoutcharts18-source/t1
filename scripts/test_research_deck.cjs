@@ -111,6 +111,60 @@ const mismatchedSha = rd.extractConcallDigest([
 ]);
 assert.equal(mismatchedSha.summary, '', 'AI digest with mismatched source SHA must be ignored');
 
+// 6b. Markdown summary parser (external published concall summaries)
+const parsedMd = rd.parseConcallMarkdown(`---
+symbol: LAURUSLABS
+quarter: Q2 FY27
+---
+# Laurus Labs Q2 FY27 Concall
+Date: 2026-11-03
+
+## Executive Summary
+Revenue rose **33.5% YoY** with [strong CDMO execution](https://example.com) and <b>improved margins</b>.
+- CDMO share expanded materially on commercial ramp-up.
+- Management reiterated steady second-half delivery.
+
+## Growth Drivers
+- New peptide capacity commissioned on schedule.
+- ARV volumes stayed stable across tender markets.
+
+## Financial Metrics
+| Metric | Value | Note |
+| --- | --- | --- |
+| EBITDA Margin | 26.8% | Up YoY |
+| Net Debt | Rs 2,140 Cr | Lower QoQ |
+
+## Guidance
+- FY27 capex guided near Rs 900 Cr.
+
+## Risks
+- Customer launch phasing may shift quarterly revenue.
+
+## Extra Section
+- Should be capped at 4 sections total.
+
+## Disclaimer
+Do not include disclaimer text.
+
+## Sources
+- https://example.com/should-not-appear
+`);
+assert.equal(parsedMd.summary, 'Revenue rose 33.5% YoY with strong CDMO execution and improved margins.');
+assert.equal(parsedMd.sections.length, 4, 'sections must be capped at 4');
+assert.ok(!parsedMd.summary.includes('**') && !parsedMd.summary.includes('<b>') && !parsedMd.summary.includes('https://'), 'inline markdown and HTML must be stripped');
+assert.equal(parsedMd.sections[0].label, 'Executive Summary');
+assert.ok(parsedMd.sections.some(s => s.label === 'Growth Drivers' && /peptide capacity/.test(s.items[0].text)));
+assert.ok(parsedMd.sections.some(s => s.label === 'Financial Metrics' && /EBITDA Margin: 26\.8%: Up YoY/.test(s.items[0].text)));
+assert.ok(!parsedMd.sections.some(s => /disclaimer|sources/i.test(s.label)), 'disclaimer/sources sections must be skipped');
+
+const flatParsed = rd.parseConcallMarkdown('- First meaningful bullet point for fallback.\n- Second meaningful bullet point for details.');
+assert.equal(flatParsed.summary, 'First meaningful bullet point for fallback.');
+assert.equal(flatParsed.sections.length, 1);
+assert.equal(flatParsed.sections[0].label, 'Key points');
+
+assert.deepEqual(rd.parseConcallMarkdown(''), { summary: '', sections: [] });
+assert.deepEqual(rd.parseConcallMarkdown('---\na: 1\n---\n'), { summary: '', sections: [] });
+
 // 7. Installer registration check
 const upgradePy = fs.readFileSync(path.join(__dirname, 'apply_upgrade.py'), 'utf8');
 assert.equal(upgradePy.split("'research_deck.js'").length, 2, 'research_deck.js must appear once in ASSETS_JS');
