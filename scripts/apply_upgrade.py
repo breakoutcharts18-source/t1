@@ -30,6 +30,7 @@ ASSETS_JS = [
     'three_bo_view.js',
     'alpha_view.js',
     'smart_money.js',
+    'research_deck.js',
     'smart_radar.js',
     'genesis_2x.js',
     'intel_desks.js',
