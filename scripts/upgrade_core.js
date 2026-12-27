@@ -775,6 +775,19 @@
 
   let _fiiRawLen = -1;
   let _fiiParsed = null;
+  // Query text can contain a ticker plus free text. Keep dots within names.
+  function normalizeSearch(value) {
+    return String(value || '').trim().replace(/([A-Za-z0-9&_-])\.(?:NS|BO)(?=\s|$)/gi, '$1');
+  }
+
+  // The browser may still have an older ownership archive cached during
+  // deployment. Validate dates before overlays can replace a valid quarter.
+  function eligibleHolding(row, cutoff) {
+    if (!Array.isArray(row) || !/^\d{4}-(03-31|06-30|09-30|12-31)$/.test(row[0]) || row[0] > cutoff) return false;
+    const filed = row[8];
+    return !filed || (/^\d{4}-\d{2}-\d{2}$/.test(filed) && filed >= row[0] && filed <= cutoff);
+  }
+
   function getMcSnapshot() {
     try {
       ensureLiveOverlays();
@@ -796,7 +809,13 @@
         _mergedBaseKey.dt === liveDt;
       if (_mergedMcCache && keyMatch) return _mergedMcCache;
 
+      const cutoff = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
       const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };
+      for (const [sym, history] of Object.entries(baseH)) {
+        const rows = Array.isArray(history) ? history.filter(row => eligibleHolding(row, cutoff)) : [];
+        if (rows.length) baseH[sym] = rows;
+        else delete baseH[sym];
+      }
       const baseM = { ...(fiiData?.m || {}), ...(liveMc?.m || {}) };
       const baseQ = { ...(liveMc?.q || {}) };
       const baseDt = liveDt || fiiData?.date || '';
@@ -821,7 +840,7 @@
         const byQe = new Map();
         for (const r of prev) if (Array.isArray(r) && typeof r[0] === 'string' && r[0]) byQe.set(r[0], r);
         const incoming = Array.isArray(lh[0]) ? lh : [lh];
-        for (const r of incoming) if (Array.isArray(r) && typeof r[0] === 'string' && r[0]) byQe.set(r[0], r); // Live official SHP XBRL wins on same/newer QE
+        for (const r of incoming) if (eligibleHolding(r, cutoff)) byQe.set(r[0], r); // Live official SHP XBRL wins on same/newer QE
         mergedH[sym] = [...byQe.values()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
       }
       _mergedBaseKey = { m: liveMc?.m, h: liveMc?.h, q: liveMc?.q, fii: fiiData, live: _liveFund, dt: liveDt };
@@ -1123,7 +1142,7 @@
 
   const modules = {};
   return {
-    finite, mean, median, esc, fmt, fmtSigned, fmtCr, fmtINR, clsSign,
+    normalizeSearch, finite, mean, median, esc, fmt, fmtSigned, fmtCr, fmtINR, clsSign,
     returnsFromBars, dailyReturnMap, pearson, correlationMatrix, normalizeSeries,
     maxDrawdown, tradeMetrics, calcIndianCharges, positionSize,
     computeSectorRotation, evaluateRule, evaluateAlert,

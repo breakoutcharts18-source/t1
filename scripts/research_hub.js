@@ -803,7 +803,7 @@
         <div class="bc-kpi"><small>Technical Strength</small>${(() => {
           if (tech) return `<strong>RS ${tech.rs ?? '—'}</strong><span>₹${BC.fmt(tech.close, 2)} · ${BC.fmtSigned(tech.near, 1, '%')} 52W · ${BC.esc(sm?.bias || '—')}</span>`;
           const em = BC.getExtraChartMeta?.(sym);
-          if (em) return `<strong>₹${BC.fmt(em.close, 2)}</strong><span>New listing · ${em.n}D (${BC.esc(em.series)}) · Chart ready</span>`;
+          if (em) return `<strong>₹${BC.fmt(em.close, 2)}</strong><span>${em.newListing ? 'New listing' : 'Chart'} · ${em.n}D (${BC.esc(em.series)}) · ${BC.esc(em.last)}</span>`;
           return `<strong>—</strong><span>Not in loaded price tape</span>`;
         })()}</div>
       </div>
@@ -873,7 +873,7 @@
   }
 
   function renderGlobalSearch(events, mc) {
-    const rawQ = globalQuery.trim();
+    const rawQ = BC.normalizeSearch(globalQuery);
     if (!rawQ) return '';
     const terms = rawQ.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = [];
@@ -1136,10 +1136,10 @@
     host.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => { state.company = b.dataset.comp; tab = 'company'; ddSubTab = 'overview'; render(host); });
     const goC = host.querySelector('#bcCompGo'), inpC = host.querySelector('#bcCompInput');
     if (goC && inpC) {
-      const load = () => { const v = inpC.value.trim().toUpperCase(); if (v) { state.company = v; render(host); } };
+      const load = () => { const v = BC.normalizeSearch(inpC.value).toUpperCase(); if (v) { state.company = v; render(host); } };
       goC.onclick = load;
       inpC.onkeydown = e => { if (e.key === 'Enter') load(); };
-      inpC.onchange = () => { const v = inpC.value.trim().toUpperCase(); if (v && (snap.metricsMap?.has(v) || masterBySym.has(v) || mc?.m?.[v])) load(); };
+      inpC.onchange = () => { const v = BC.normalizeSearch(inpC.value).toUpperCase(); if (v && (snap.metricsMap?.has(v) || masterBySym.has(v) || mc?.m?.[v])) load(); };
     }
     host.querySelectorAll('[data-watch]').forEach(b => b.onclick = () => {
       const sym = b.dataset.watch;

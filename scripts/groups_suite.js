@@ -45,6 +45,7 @@
     breadthDir: -1,
     scanType: 'minervini',
     scanSearch: '',
+    scanLimit: 500,
     scanMinRs: 0,
   };
 
@@ -207,15 +208,22 @@
       '</section>';
   }
 
+  function filteredScanRows(p) {
+    const source = p.screeners || {};
+    const type = state.scanType;
+    const rowBySymbol = new Map(p.rows.map(x => [x.symbol, x]));
+    const rows = type === 'all' ? p.rows : (source[type] || []).map(symbol => rowBySymbol.get(symbol)).filter(Boolean);
+    const q = BC.normalizeSearch(state.scanSearch).toUpperCase();
+    return rows.filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
+  }
+
   function renderScanView() {
     const p = _scanSrv.data || window.T1ScanServer;
     if (!p) return '<div class="bc-empty">India Scan snapshot is loading. If it remains unavailable, check the latest EOD build.</div>';
     const source = p.screeners || {};
     const type = state.scanType;
-    const rowBySymbol = new Map(p.rows.map(x => [x.symbol, x]));
-    const rows = type === 'all' ? p.rows : (source[type] || []).map(symbol => rowBySymbol.get(symbol)).filter(Boolean);
-    const q = state.scanSearch.trim().toUpperCase();
-    const filtered = rows.filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
+    const filtered = filteredScanRows(p);
+    const visible = filtered.slice(0, state.scanLimit);
     const pct = v => BC.finite(v) ? (v > 0 ? '+' : '') + v.toFixed(1) + '%' : '—';
     const n = p.coverage?.symbolsEvaluated || p.rows.length;
     return `<section class="bc-section">
@@ -226,8 +234,9 @@
         <label>Minimum RS <input id="t1ScanRs" type="number" min="0" max="99" value="${state.scanMinRs}" style="width:64px"></label>
         <button id="t1ScanCsv" type="button">Export CSV</button>
       </div>
-      <div class="bc-panel-meta" style="margin:8px 0">Showing ${filtered.length} results · CANSLIM is L/N/S technical evidence only; IPO scan is disabled until verified listing dates are available.</div>
-      <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Symbol</th><th>RS</th><th>Close</th><th>1W</th><th>1M</th><th>3M</th><th>vs 52W high</th><th>RVOL</th><th>Setup / evidence</th></tr></thead><tbody>${filtered.slice(0,500).map(x=>`<tr><td><strong>${BC.esc(x.symbol)}</strong><div class="bc-panel-meta">${BC.esc(x.name||x.sector||'')}</div></td><td>${BC.fmt(x.rs,0)}</td><td>${BC.fmt(x.close,2)}</td><td>${pct(x.ret5)}</td><td>${pct(x.ret21)}</td><td>${pct(x.ret63)}</td><td>${pct(x.fromHigh)}</td><td>${BC.fmt(x.rvol50,2)}×</td><td>${BC.esc((x.setups?.signals||[]).join(', ') || (x.minervini?.pass?'Minervini pass':x.volumeBreakthrough?'Volume high':'' )||'—')}</td></tr>`).join('')}</tbody></table></div>
+      <div class="bc-panel-meta" style="margin:8px 0">Showing ${visible.length} of ${filtered.length} results · CSV includes all matches · CANSLIM uses technical evidence only.</div>
+      <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Symbol</th><th>RS</th><th>Close</th><th>1W</th><th>1M</th><th>3M</th><th>vs 52W high</th><th>RVOL</th><th>Setup / evidence</th></tr></thead><tbody>${visible.map(x=>`<tr><td><strong>${BC.esc(x.symbol)}</strong><div class="bc-panel-meta">${BC.esc(x.name||x.sector||'')}</div></td><td>${BC.fmt(x.rs,0)}</td><td>${BC.fmt(x.close,2)}</td><td>${pct(x.ret5)}</td><td>${pct(x.ret21)}</td><td>${pct(x.ret63)}</td><td>${pct(x.fromHigh)}</td><td>${BC.fmt(x.rvol50,2)}×</td><td>${BC.esc((x.setups?.signals||[]).join(', ') || (x.minervini?.pass?'Minervini pass':x.volumeBreakthrough?'Volume high':'' )||'—')}</td></tr>`).join('')}</tbody></table></div>
+      ${visible.length < filtered.length ? `<button type="button" class="bc-btn sm" id="t1ScanMore">Show more (${filtered.length - visible.length} remaining)</button>` : ''}
       <details style="margin-top:14px"><summary>Methodology and data coverage</summary><p class="bc-panel-meta">Minervini: RS ≥70, price above stacked 50/150/200-day averages, rising 200-day average, 30% above 252-session low and within 25% of 252-session high. CANSLIM does not include current/annual EPS growth or institutional sponsorship. Volume records use 252 sessions, not five years. Setup labels are transparent proxies, not confirmed chart-pattern detections.</p><p class="bc-panel-meta">Coverage: ${p.coverage.fundamentalCoverage} fundamentals joined; ${p.coverage.listingDateCoverage} verified listing dates joined. Source: ${BC.esc(p.source.price)} and ${BC.esc(p.source.volume)}.</p></details>
     </section>`;
   }
@@ -1351,14 +1360,13 @@
 
   function wire(host, data) {
     host.querySelector('#ssOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
-    host.querySelector('#t1ScanType')?.addEventListener('change', e => { state.scanType = e.target.value; render(host); });
-    host.querySelector('#t1ScanSearch')?.addEventListener('change', e => { state.scanSearch = e.target.value; render(host); });
-    host.querySelector('#t1ScanRs')?.addEventListener('change', e => { state.scanMinRs = Math.max(0, Math.min(99, Number(e.target.value)||0)); render(host); });
+    host.querySelector('#t1ScanMore')?.addEventListener('click', () => { state.scanLimit += 500; render(host); });
+    host.querySelector('#t1ScanType')?.addEventListener('change', e => { state.scanLimit = 500; state.scanType = e.target.value; render(host); });
+    host.querySelector('#t1ScanSearch')?.addEventListener('change', e => { state.scanLimit = 500; state.scanSearch = e.target.value; render(host); });
+    host.querySelector('#t1ScanRs')?.addEventListener('change', e => { state.scanLimit = 500; state.scanMinRs = Math.max(0, Math.min(99, Number(e.target.value)||0)); render(host); });
     host.querySelector('#t1ScanCsv')?.addEventListener('click', () => {
       const p = _scanSrv.data || window.T1ScanServer; if (!p) return;
-      const q = state.scanSearch.trim().toUpperCase();
-      const rowBySymbol = new Map(p.rows.map(x => [x.symbol, x]));
-      const list = (state.scanType === 'all' ? p.rows : (p.screeners[state.scanType] || []).map(symbol => rowBySymbol.get(symbol)).filter(Boolean)).filter(x => (!q || x.symbol.includes(q) || (x.name || '').toUpperCase().includes(q)) && (state.scanMinRs === 0 || (x.rs != null && x.rs >= state.scanMinRs)));
+      const list = filteredScanRows(p);
       const keys = ['symbol','name','date','close','rs','ret5','ret21','ret63','fromHigh','fromLow','rvol50','upDownVolumeRatio'];
       const lines = [keys.join(','), ...list.map(x => keys.map(k => JSON.stringify(x[k] ?? '')).join(','))];
       BC.downloadFile('t1-india-scan-' + p.latest + '.csv', lines.join(String.fromCharCode(10)), 'text/csv');

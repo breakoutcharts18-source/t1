@@ -69,7 +69,12 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
 
   const symbols=new Set(scan.rows.map(x=>x.symbol));
   assert.equal(symbols.size,scan.rows.length,'Scanner contains duplicate symbols');
+  const equities = radar.equitySymbols && new Set(radar.equitySymbols);
+  if (equities) assert.equal(equities.size, groups.assetUniverse.commonEquitySymbols, 'Radar common-equity count mismatch');
+  const excluded = new Set((radar.metrics || []).filter(x => x.excluded).map(x => x.symbol));
   for(const row of scan.rows) {
+    assert.ok(!excluded.has(row.symbol), 'Excluded Radar symbol in Scanner: ' + row.symbol);
+    if (equities) assert.ok(equities.has(row.symbol), 'Scanner member missing from Radar equities: ' + row.symbol);
     assert.equal(row.date,latest,'Scanner row has stale date: '+row.symbol);
     assert.equal(row.dataQuality?.priceDate,latest,'Scanner adjusted-price date mismatch: '+row.symbol);
     assert.equal(row.dataQuality?.volumeDate,latest,'Scanner raw-volume date mismatch: '+row.symbol);
@@ -114,11 +119,21 @@ function auditSnapshots({radar,groups,breadth,health,scan}) {
     health:{score:health.healthScore,posture:health.exposurePosture,availableWeight:health.coverage?.availableWeight,components:health.components?.map(x=>({key:x.key,value:x.value,weight:x.weight}))},
   };
 }
-module.exports={auditSnapshots};
+function validateQuarterlyCoverage(scan) {
+  // Count actual dated joins, independently of the provider's success status.
+  const count = scan.rows.filter(r => r.fundamentals?.latestQuarter).length;
+  assert.equal(count, scan.coverage.fundamentalCoverage, 'Quarterly coverage does not match scan rows');
+  assert.ok(scan.rows.length && count >= 0.9 * scan.rows.length,
+    `Quarterly coverage ${count}/${scan.rows.length} below 90%. Check XBRL downloads before publishing.`);
+}
+module.exports={auditSnapshots, validateQuarterlyCoverage};
 if(require.main===module){
   const dir=process.argv[2]||'_site/eod';
   const read=n=>JSON.parse(fs.readFileSync(path.join(dir,n+'.json'),'utf8'));
-  const report=auditSnapshots({radar:read('radar'),groups:read('groups'),breadth:read('breadth'),health:read('market-health'),scan:read('scan')});
+  const scan = read('scan');
+  const report=auditSnapshots({radar:read('radar'),groups:read('groups'),breadth:read('breadth'),health:read('market-health'),scan});
+  // A failed build leaves the last successful Pages deployment intact.
+  validateQuarterlyCoverage(scan);
   console.log('T1 suite snapshot integrity audit passed');
   console.log(JSON.stringify(report,null,2));
 }

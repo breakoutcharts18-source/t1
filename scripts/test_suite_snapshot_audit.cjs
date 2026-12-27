@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {auditSnapshots}=require('./suite_snapshot_audit.cjs');
+const {auditSnapshots,validateQuarterlyCoverage}=require('./suite_snapshot_audit.cjs');
 const latest='2026-12-22';
 const row={symbol:'TEST',date:latest,dataQuality:{priceDate:latest,volumeDate:latest}};
 const radar={latest};
@@ -11,4 +11,9 @@ const scan={latest,schema:'t1-india-scan-v1',assetUniverse:{commonEquitySymbols:
 assert.equal(auditSnapshots({radar,groups,breadth,health,scan}).groups.mappedPct,100);
 assert.throws(()=>auditSnapshots({radar,groups,breadth,health,scan:{...scan,screeners:{minervini:['MISSING']}}}),/Unknown scanner member/);
 assert.throws(()=>auditSnapshots({radar,groups,breadth,health:{...health,healthScore:30},scan}),/does not reconcile/);
+assert.throws(()=>auditSnapshots({radar:{...radar,metrics:[{symbol:'TEST',excluded:true}]},groups,breadth,health,scan}),/Excluded Radar symbol/);
+const feed=n=>({coverage:{fundamentalCoverage:n},rows:Array.from({length:10},(_,i)=>({fundamentals:{latestQuarter:i<n?'2026-09-30':null}}))});
+validateQuarterlyCoverage(feed(9));
+assert.throws(()=>validateQuarterlyCoverage(feed(4)),/below 90%/);
+assert.throws(()=>validateQuarterlyCoverage({...feed(4),coverage:{fundamentalCoverage:10}}),/does not match/);
 console.log('T1 suite snapshot integrity audit tests passed.');

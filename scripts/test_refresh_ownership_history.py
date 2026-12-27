@@ -41,6 +41,19 @@ class T(unittest.TestCase):
   self.assertEqual(rows[0][8:10],["2026-10-19",18.41])
   self.assertIn("SHP_1741965_19102026071436_WEB.xml",rows[0][10])
 
+ def test_merge_rejects_future_periods_and_impossible_filings(self):
+  def row(qe, filed):
+   return [qe,50,10,5,35,None,None,None,filed,None,""]
+  past=row("2026-09-30","2026-10-19")
+  future=row("2026-12-31","2026-12-02")
+  premature=row("2026-06-30","2026-06-03")
+  late=row("2026-09-30","2027-01-01")
+  archive={"SHERA":{r[0]:r for r in (future,past,premature)},"FOODLINK":{future[0]:future},
+           "LATE":{late[0]:late}}
+  result=M.merge({"h":{"ABC":[future,late,premature]}},archive,"2026-12-26T00:00:00+00:00")
+  self.assertEqual(result["h"],{"SHERA":[past]})
+  self.assertEqual(result["holdings_qe"],"2026-09-30")
+  self.assertEqual(result["ownership_archive"]["historical_rows_added"],1)
  def test_rejects_inconsistent_promoter_public(self):
   csv="ticker,period,promoter_pct,fii_pct,dii_pct,public_pct,noninst_pct\nABC,2026-09,50,10,5,20,95\n"
   with self.assertRaises(ValueError): M.parse_archive(csv)
