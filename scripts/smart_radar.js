@@ -59,12 +59,14 @@
   let scanLatest = '';
   let scanCoverage = null;
   let scanLoaded = false;
+  let scanFailed = false;
   let scanPromise = null;
 
-  function loadScanJson(host) {
-    if (scanLoaded) return Promise.resolve(scanMap);
+  function loadScanJson(host, force = false) {
+    if (scanLoaded && !force) return Promise.resolve(scanMap);
     if (scanPromise) return scanPromise;
     if (typeof fetch !== 'function') return Promise.resolve(null);
+    scanFailed = false;
     scanPromise = fetch('./eod/scan.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
@@ -77,9 +79,12 @@
           scanVersion = j.version;
           scanLatest = j.latest;
           scanCoverage = j.coverage;
+          scanFailed = false;
+        } else {
+          scanFailed = true;
         }
       })
-      .catch(() => {})
+      .catch(() => { scanFailed = true; })
       .finally(() => {
         scanLoaded = true;
         scanPromise = null;
@@ -110,15 +115,15 @@
     const mc = BC.getMcSnapshot?.() || {};
     const liveEvRaw = BC.getLiveEvents?.();
     const liveEv = Array.isArray(liveEvRaw) ? liveEvRaw : (Array.isArray(liveEvRaw?.events) ? liveEvRaw.events : []);
-    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${requireScan}|${scan ? scanVersion : ''}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}`;
+    const ownDeltaMap = BC.getOwnershipDeltaMap?.() || new Map();
+    const dealRawMap = BC.getModule?.('hub')?.getDealsBySym?.() || new Map();
+    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${requireScan}|${scan ? scanVersion : ''}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}|${ownDeltaMap.size}|${dealRawMap.size}|${(snap.sectors || []).length}|${Object.keys(mc?.m || {}).length}`;
     // The ownership overlay can finish after the events file with no change
     // in row counts. Invalidate on the data object, not just the count.
     if (cache.key === key && cache.mc === mc && cache.liveEvRaw === liveEvRaw) return cache;
     const checksReady = !requireScan || !!(mc.liveMeta && liveEvRaw && ds.loaded);
 
     const deals30 = BC.getAllDealSummaries?.(30)?.bySym || new Map();
-    const dealRawMap = BC.getModule?.('hub')?.getDealsBySym?.() || new Map();
-    const ownDeltaMap = BC.getOwnershipDeltaMap?.() || new Map();
 
     const evBySym = new Map();
     for (const ev of liveEv) {
@@ -169,6 +174,7 @@
       const gap = BC.finite(x.gap) ? x.gap : NaN;
 
       const stage2 = BC.finite(x.s50) && BC.finite(x.s200) && x.close > x.s50 && x.s50 > x.s200;
+      const below200 = BC.finite(x.s200) && x.close < x.s200;
       const maAligned = stage2 && BC.finite(x.s20) && x.close > x.s20 && x.s20 > x.s50;
       const minerviniPass = !!sc?.minervini?.pass;
       const minerviniScore = BC.finite(sc?.minervini?.score) ? sc.minervini.score : NaN;
@@ -181,12 +187,15 @@
       const annualYear = sc?.fundamentals?.annualEpsYear;
       const patYoy = BC.finite(sc?.fundamentals?.patYoy) ? sc.fundamentals.patYoy : NaN;
 
-      // Ownership (quarterly FII/DII Δ in pp)
+      // Ownership (quarterly FII/DII Δ in pp; scan.json carries combined fiiDiiChangePp)
       const own = ownDeltaMap.get(sym) || null;
       const fiiD = own && BC.finite(own.change) ? own.change : (BC.finite(sc?.ownership?.fiiDelta) ? sc.ownership.fiiDelta : NaN);
       const diiD = own && BC.finite(own.dii) ? own.dii : (BC.finite(sc?.ownership?.diiDelta) ? sc.ownership.diiDelta : NaN);
+      const instDelta = BC.finite(fiiD) && BC.finite(diiD)
+        ? fiiD + diiD
+        : (BC.finite(sc?.ownership?.fiiDiiChangePp) ? sc.ownership.fiiDiiChangePp : NaN);
       const dualInstUp = BC.finite(fiiD) && BC.finite(diiD) && fiiD > 0 && diiD > 0;
-      const anyInstUp = (BC.finite(fiiD) && fiiD > 0) || (BC.finite(diiD) && diiD > 0);
+      const anyInstUp = (BC.finite(fiiD) && fiiD > 0) || (BC.finite(diiD) && diiD > 0) || (BC.finite(instDelta) && instDelta > 0);
 
       // Works even without lazy OHLCV bars!
       const ext50Pct = BC.finite(x.s50) && x.s50 > 0 ? ((x.close - x.s50) / x.s50) * 100 : NaN;
@@ -203,7 +212,7 @@
       const bo = (!!x.triggered || (BC.finite(gap) && gap >= -1 && gap <= 3.5 && BC.finite(rvol) && rvol >= 1.2)) && !x.failed;
       const tightBase = !!(x.vcp || x.tight || x.contraction || x.swing?.three || x.dry);
       const approaching = (!!x.ready || !!x.vcp || (tightBase && actionablePivot)) && !x.failed;
-      const pullback = !!(x.swing?.pull || x.swing?.seed || (BC.finite(x.s20) && BC.finite(x.s50) && x.close > x.s50 && x.close >= x.s20 * 0.98 && x.close <= x.s20 * 1.03 && BC.finite(r21) && r21 > 0)) && !x.failed;
+      const pullback = !!(x.swing?.pull || x.swing?.seed || (stage2 && !extended && BC.finite(x.s20) && x.close >= x.s20 * 0.98 && x.close <= x.s20 * 1.03 && BC.finite(r21) && r21 > 0)) && !x.failed;
       const weak = rs !== null && rs <= 25 && BC.finite(x.s50) && x.close < x.s50;
 
       // Red flags (governance / promoter pledge / auditor / regulatory)
@@ -237,7 +246,7 @@
       const sqzRel = !!ind?.squeeze?.released;
       const ppFired = !!ind?.pocketPivot?.fired;
 
-      // Transparent Institutional Quality Score (0–100, clamped)
+      // Balanced Institutional Quality Score (pillar caps sum to exactly 100: 25+20+20+15+20)
       const breakdown = [];
       let score = 0;
 
@@ -250,25 +259,25 @@
       else if (near52) { score += 3; breakdown.push([`${BC.fmt(near, 1)}% off 52W Hi`, 3]); }
 
       // 2. RS Leadership (0–20)
-      if (rs !== null && rs >= 90) { score += 20; breakdown.push([`RS Leader (${rs})`, 20]); }
-      else if (rsLeader) { score += 16; breakdown.push([`RS Strong (${rs})`, 16]); }
-      else if (rs !== null && rs >= 70) { score += 10; breakdown.push([`RS Solid (${rs})`, 10]); }
+      if (rs !== null && rs >= 90) { score += 16; breakdown.push([`RS Leader (${rs})`, 16]); }
+      else if (rsLeader) { score += 13; breakdown.push([`RS Strong (${rs})`, 13]); }
+      else if (rs !== null && rs >= 70) { score += 9; breakdown.push([`RS Solid (${rs})`, 9]); }
       if (momImp) { score += 4; breakdown.push([`RS Δ +${rsDelta}`, 4]); }
 
       // 3. Setup Tightness & Timing (0–20)
-      if (x.vcp || x.contraction) { score += 12; breakdown.push(['VCP / Contraction', 12]); }
-      else if (x.tight || x.swing?.three) { score += 10; breakdown.push([x.swing?.three ? '3 Weeks Tight' : 'Tight Base', 10]); }
-      if (x.dry) { score += 5; breakdown.push(['Volume Dry-Up', 5]); }
+      if (x.vcp || x.contraction) { score += 8; breakdown.push(['VCP / Contraction', 8]); }
+      else if (x.tight || x.swing?.three) { score += 6; breakdown.push([x.swing?.three ? '3 Weeks Tight' : 'Tight Base', 6]); }
+      if (x.dry) { score += 4; breakdown.push(['Volume Dry-Up', 4]); }
       if (actionablePivot) { score += 8; breakdown.push([`Tight Pivot (${BC.fmtSigned(gap, 1)}%)`, 8]); }
       else if (pullback) { score += 8; breakdown.push([x.swing?.pull ? 'First Pullback' : x.swing?.seed ? 'Seed Stage' : '20D Pullback', 8]); }
 
       // 4. Volume & Accumulation (0–15)
-      if (unusualVol && r1 >= 0) { score += 9; breakdown.push([`Up-Vol ${BC.fmt(rvol, 1)}×`, 9]); }
-      else if (volExp && r1 >= 0) { score += 7; breakdown.push([`Vol Exp ${BC.fmt(rvol, 1)}×`, 7]); }
-      if (BC.finite(udvr) && udvr >= 1.3) { score += 6; breakdown.push([`UDVR ${BC.fmt(udvr, 2)}×`, 6]); }
-      else if (BC.finite(udvr) && udvr >= 1.15) { score += 3; breakdown.push([`UDVR ${BC.fmt(udvr, 2)}×`, 3]); }
-      if (hasBulkBuy) { score += 4; breakdown.push([`Bulk +₹${dealSum.netCr >= 100 ? Math.round(dealSum.netCr) : dealSum.netCr.toFixed(1)}cr`, 4]); }
-      if (secLead) { score += 4; breakdown.push([`${secName.slice(0, 18)} (${secMap.get(secName)?.quadrant})`, 4]); }
+      if (unusualVol && BC.finite(r1) && r1 >= 0) { score += 6; breakdown.push([`Up-Vol ${BC.fmt(rvol, 1)}×`, 6]); }
+      else if (volExp && BC.finite(r1) && r1 >= 0) { score += 4; breakdown.push([`Vol Exp ${BC.fmt(rvol, 1)}×`, 4]); }
+      if (BC.finite(udvr) && udvr >= 1.3) { score += 4; breakdown.push([`UDVR ${BC.fmt(udvr, 2)}×`, 4]); }
+      else if (BC.finite(udvr) && udvr >= 1.15) { score += 2; breakdown.push([`UDVR ${BC.fmt(udvr, 2)}×`, 2]); }
+      if (hasBulkBuy) { score += 3; breakdown.push([`Bulk +₹${dealSum.netCr >= 100 ? Math.round(dealSum.netCr) : dealSum.netCr.toFixed(1)}cr`, 3]); }
+      if (secLead) { score += 2; breakdown.push([`${secName.slice(0, 18)} (${secMap.get(secName)?.quadrant})`, 2]); }
 
       // 5. Fundamentals & Institutional Sponsorship (0–20)
       if (BC.finite(epsYoy) && epsYoy >= 20) { score += 8; breakdown.push([`EPS YoY +${Math.round(epsYoy)}%`, 8]); }
@@ -276,9 +285,10 @@
       if (BC.finite(revYoy) && revYoy >= 15) { score += 6; breakdown.push([`Sales YoY +${Math.round(revYoy)}%`, 6]); }
       else if (BC.finite(revYoy) && revYoy >= 8) { score += 3; breakdown.push([`Sales YoY +${Math.round(revYoy)}%`, 3]); }
       if (dualInstUp) { score += 6; breakdown.push(['FII + DII ↑', 6]); }
-      else if (anyInstUp) { score += 3; breakdown.push([BC.finite(fiiD) && fiiD > 0 ? 'FII ↑' : 'DII ↑', 3]); }
+      else if (anyInstUp) { score += 3; breakdown.push([BC.finite(fiiD) && fiiD > 0 ? 'FII ↑' : (BC.finite(diiD) && diiD > 0 ? 'DII ↑' : `F+D +${BC.fmt(instDelta, 1)} pp`), 3]); }
 
       // Strict Quality Penalties (eliminates low-quality junk from top ranks!)
+      if (below200) { score -= 10; breakdown.push(['Below 200 DMA', -10]); }
       if (extended) { score -= 18; breakdown.push([BC.finite(gap) && gap > 5 ? `Extended +${BC.fmt(gap, 1)}% piv` : `Extended +${BC.fmt(ext50Pct, 1)}% 50D`, -18]); }
       if (x.failed) { score -= 30; breakdown.push(['Failed Breakout', -30]); }
       if (!passLiq) { score -= 20; breakdown.push([`Low Liq (₹${BC.fmt(turn, 1)}cr)`, -20]); }
@@ -286,6 +296,7 @@
       if (!passAdr) { score -= 12; breakdown.push([`Wild ADR ${BC.fmt(adr, 1)}%`, -12]); }
       if (severeFlag) { score -= 20; breakdown.push([`Red Flag (${rf.level})`, -20]); }
       if (BC.finite(epsYoy) && epsYoy < -15) { score -= 10; breakdown.push([`EPS Drop ${Math.round(epsYoy)}%`, -10]); }
+      if (BC.finite(revYoy) && revYoy < -10) { score -= 6; breakdown.push([`Sales Drop ${Math.round(revYoy)}%`, -6]); }
 
       const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
       const grade = gradeFor(clampedScore, !!x.failed, rf.level);
@@ -302,8 +313,8 @@
         rs, rsDelta,
         minerviniPass, minerviniScore, canslimFundScore, canslimTechScore, fundChecks, annualYear,
         epsYoy, revYoy, patYoy,
-        fiiD, diiD, dualInstUp, anyInstUp,
-        stage2, maAligned, near52, nearTight52, volExp, unusualVol, rsLeader, momImp, secLead,
+        fiiD, diiD, instDelta, dualInstUp, anyInstUp,
+        stage2, below200, maAligned, near52, nearTight52, volExp, unusualVol, rsLeader, momImp, secLead,
         bo, approaching, tightBase, pullback, weak, actionablePivot,
         vcp: !!x.vcp, tight: !!(x.tight || x.swing?.three), dry: !!x.dry,
         failed: !!x.failed, extended,
@@ -336,15 +347,15 @@
     if (f === '3bo') return !!r.boSignal && (!state.boPro || r.boSignal.pro);
     if (f === 'aplus') return r.passQuality && r.stage2 && r.rs !== null && r.rs >= 75 && r.near52 && (r.actionablePivot || r.tightBase || r.pullback);
     if (f === 'minervini') return r.minerviniPass && !r.failed;
-    if (f === 'canslim') return r.rs !== null && r.rs >= 80 && !r.failed && ((BC.finite(r.epsYoy) && r.epsYoy >= 15) || (BC.finite(r.revYoy) && r.revYoy >= 15));
-    if (f === 'vcp') return r.stage2 && r.tightBase && !r.failed;
+    if (f === 'canslim') return r.rs !== null && r.rs >= 80 && !r.failed && ((BC.finite(r.epsYoy) && r.epsYoy >= 15) || (BC.finite(r.revYoy) && r.revYoy >= 15 && !(BC.finite(r.epsYoy) && r.epsYoy < 0)));
+    if (f === 'vcp') return r.stage2 && r.tightBase && !r.failed && !r.extended;
     if (f === 'breakout') return r.bo && r.rs !== null && r.rs >= 70 && !r.failed;
     if (f === 'pullback') return r.pullback;
     if (f === 'momentum') return r.maAligned && r.rs !== null && r.rs >= 85 && BC.finite(r.r21) && r.r21 > 0 && (!BC.finite(r.udvr) || r.udvr >= 1.15) && !r.failed;
-    if (f === 'smart') return (r.dualInstUp || r.hasBulkBuy) && !r.failed;
+    if (f === 'smart') return (r.dualInstUp || r.hasBulkBuy || (BC.finite(r.instDelta) && r.instDelta >= 0.5)) && !r.failed;
     if (f === 'bulk') return r.hasBulkBuy;
     if (f === 'blocks') return r.isMatchedBlock;
-    if (f === 'volume') return r.volExp && r.r1 >= 0 && !r.failed;
+    if (f === 'volume') return r.volExp && BC.finite(r.r1) && r.r1 >= 0 && !r.failed;
     if (f === 'weak') return r.weak || r.failed || r.severeFlag;
     return true;
   }
@@ -370,7 +381,7 @@
     if (st.minSales !== '' && !(BC.finite(r.revYoy) && r.revYoy >= Number(st.minSales))) return false;
     if (st.instFilter === 'fii' && !(BC.finite(r.fiiD) && r.fiiD > 0)) return false;
     if (st.instFilter === 'dii' && !(BC.finite(r.diiD) && r.diiD > 0)) return false;
-    if (st.instFilter === 'both' && !r.dualInstUp) return false;
+    if (st.instFilter === 'both' && !(r.dualInstUp || (!BC.finite(r.fiiD) && !BC.finite(r.diiD) && BC.finite(r.instDelta) && r.instDelta > 0))) return false;
     if (st.instFilter === 'bulk' && !r.hasBulkBuy) return false;
     if (st.stage2Only && !r.stage2) return false;
     if (st.hideExtended && r.extended) return false;
@@ -383,6 +394,7 @@
     const parts = [];
     if (BC.finite(r.fiiD)) parts.push(`<span class="${BC.clsSign(r.fiiD)}">F${BC.fmtSigned(r.fiiD, 1)}</span>`);
     if (BC.finite(r.diiD)) parts.push(`<span class="${BC.clsSign(r.diiD)}">D${BC.fmtSigned(r.diiD, 1)}</span>`);
+    if (!parts.length && BC.finite(r.instDelta)) return `<span class="${BC.clsSign(r.instDelta)}" title="Combined FII+DII pp change from scan.json">F+D${BC.fmtSigned(r.instDelta, 1)}</span>`;
     return parts.length ? parts.join(' ') : '<span class="muted">—</span>';
   }
 
@@ -526,7 +538,7 @@
     const isBO = state.view === 'discovery' && state.filter === '3bo';
     const boData = isBO ? window.BCThreeBO.read(snap, host, 'radar', render) : null;
     // On missing or stale data, keep the result empty. Leave cached Radar rows untouched.
-    const candidates = isBO ? d.rows.filter(r => boData.bySymbol?.has(r.symbol))
+    const candidates = isBO ? d.rows.filter(r => boData?.bySymbol?.has(r.symbol))
       .map(r => ({ ...r, boSignal: boData.bySymbol.get(r.symbol) })) : d.rows;
     const q = BC.normalizeSearch(state.search).toLowerCase();
     const extraAll = (q || state.filter === 'newlist')
@@ -583,10 +595,11 @@
       ['weak', 'Weak / Avoid'],
     ];
 
+    const gateOk = r => !state.qualityGate || r.passQuality;
     const aplusCount = d.rows.filter(r => matchesPreset(r, 'aplus')).length;
-    const minerviniCount = d.rows.filter(r => r.passQuality && r.minerviniPass).length;
-    const vcpCount = d.rows.filter(r => r.passQuality && r.stage2 && r.tightBase).length;
-    const bulkBuyCount = d.rows.filter(r => r.hasBulkBuy).length;
+    const minerviniCount = d.rows.filter(r => gateOk(r) && r.minerviniPass && !r.failed).length;
+    const vcpCount = d.rows.filter(r => gateOk(r) && r.stage2 && r.tightBase && !r.failed && !r.extended).length;
+    const bulkBuyCount = d.rows.filter(r => gateOk(r) && r.hasBulkBuy).length;
     const avoidCount = d.rows.filter(r => r.failed || r.severeFlag).length;
     const activeFilterCount = (isNewView ? [state.sector, state.minPrice] : [
       state.sector, state.minRs, state.minPrice, state.minTurn, state.maxAdr, state.minRvol,
@@ -739,7 +752,8 @@
       ${isBO ? window.BCThreeBO.panel(boData, filtered, candidates, state) : ''}
       ${state.filter === 'bulk' ? `<div class="bc-note"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${BC.getDealsState?.()?.windowEnd ? ` (thru ${BC.esc(BC.getDealsState().windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include illiquid/small names.</div>` : ''}
       ${state.filter === 'blocks' ? `<div class="bc-note info"><strong>Matched Blocks (30D):</strong> Large block transfers (≥ ₹25 cr) where buyer ≈ seller (net &lt; ₹5 cr${BC.getDealsState?.()?.windowEnd ? `, thru ${BC.esc(BC.getDealsState().windowEnd)}` : ''}). Cross-tape mirrors deduplicated; disclosed clients ≠ automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include names below price/ADR/liquidity gates.</div>` : ''}
-      ${state.filter === 'canslim' ? '<div class="bc-note info">RS ≥ 80 with quarterly EPS or sales growth of at least 15% year over year. Failed setups are excluded.</div>' : ''}
+      ${state.filter === 'canslim' ? '<div class="bc-note info"><strong>CANSLIM:</strong> RS ≥ 80 with quarterly EPS YoY ≥ 15% (or Sales YoY ≥ 15% provided EPS is not contracting). Failed setups excluded.</div>' : ''}
+      ${state.filter === 'vcp' ? '<div class="bc-note info"><strong>Tight / VCP:</strong> Stage 2 (Close &gt; 50 &gt; 200 DMA), tight/contracting base, non-extended, not failed.</div>' : ''}
       ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>Stage 2 Setups</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
       ${isNewView ? `<div class="bc-note info"><strong>New Listings (&lt;274 sessions)</strong> · Verified NSE listing date and a current close required. ${state.qualityGate ? 'EQ series only.' : 'All eligible series.'} Price, sector and search apply to both results and CSV. Other charts remain available in search.</div>` : ''}
       ${extraSearchHits.length ? `<div class="bc-note info" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><strong>New listings matching "${BC.esc(state.search.trim())}":</strong> ${extraSearchHits.map(r => `<button type="button" class="smr-chip" data-open-extra="${BC.esc(r.symbol)}">${BC.esc(r.symbol)} · ${r.sessions}D ↗</button>`).join('')} <button type="button" class="bc-btn sm" data-rfilt="newlist" style="margin-left:auto">View all in New Listings</button></div>` : ''}
@@ -865,7 +879,7 @@
                     ${r.severeFlag ? `<span class="bc-pill neg">${r.rf.level === 'CRITICAL' ? 'CRIT' : 'Flag'}</span>` : ''}
                   </td>` : ''}
                   ${cols.why ? `<td class="muted smr-why" title="${BC.esc(r.why)}">${BC.esc(r.why)}</td>` : ''}
-                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">${isBO ? BC.esc(boData.message || (candidates.length ? 'No 3BO matches for the selected filters.' : 'No 3BO setups on this session.')) : (state.filter === 'bulk' || state.filter === 'blocks') && !BC.getDealsState?.()?.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks pass these filters. Try relaxing one filter or toggling Quality Gate off.'}</td></tr>`}
+                </tr>`).join('') || `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:22px">${isBO ? BC.esc(boData?.message || (candidates.length ? 'No 3BO matches for the selected filters.' : 'No 3BO setups on this session.')) : (state.filter === 'bulk' || state.filter === 'blocks') && !BC.getDealsState?.()?.loaded ? 'Loading disclosed bulk/block deals…' : 'No stocks pass these filters. Try relaxing one filter or toggling Quality Gate off.'}</td></tr>`}
               </tbody>
             </table>`}
           </div>
@@ -962,7 +976,12 @@
       if (!v) return;
       leaveBO();
       if (v.state.filter === '3bo') beforeBO = state;
-      state = { ...DEFAULT_STATE(), ...v.state, drawerOpen: true };
+      const loaded = { ...DEFAULT_STATE(), ...v.state, drawerOpen: true };
+      for (const k of ['minRs', 'minPrice', 'minTurn', 'maxAdr', 'minRvol', 'minUdvr']) {
+        const n = Number(loaded[k]);
+        loaded[k] = BC.finite(n) && n >= 0 ? n : 0;
+      }
+      state = loaded;
       render(host);
     });
     host.querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => {
@@ -976,7 +995,13 @@
       else state = { ...DEFAULT_STATE(), filter: state.filter, drawerOpen: state.drawerOpen };
       render(host);
     });
-    host.querySelector('#smrRetry')?.addEventListener('click', () => render(host));
+    host.querySelector('#smrRetry')?.addEventListener('click', () => {
+      cache.key = '';
+      loadScanJson(host, true);
+      BC.loadLiveDeals?.(true);
+      BC.loadLiveEvents?.(true);
+      render(host);
+    });
     host.querySelector('#smrCsv')?.addEventListener('click', () => {
       if (isBO && !filtered.length) { BC.toast('No 3BO rows to export'); return; }
       const csv = isNewView
@@ -992,10 +1017,11 @@
           ])
         )
         : BC.toCSV(
-          ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', 'RVOL', 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why',
+          ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', 'RVOL', 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Inst Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why',
             ...(isBO ? ['As of', '3BO Pro', '3BO RS', 'Rally date', 'Rally gain %', 'Rally high', 'Rally volume x', 'Pause range %', 'Prior volume %', 'Last volume %', 'RSI14', 'Vol / 9D', 'Weekly pivot'] : [])],
           filtered.map(r => [
-            r.symbol, r.name, r.grade, r.score, r.sector, r.close,
+            r.symbol, r.name, r.grade, r.score, r.sector,
+            BC.finite(r.close) ? r.close.toFixed(2) : '',
             BC.finite(r.r1) ? r.r1.toFixed(2) : '', BC.finite(r.r21) ? r.r21.toFixed(2) : '',
             BC.finite(r.turn) ? r.turn.toFixed(2) : '', BC.finite(r.gap) ? r.gap.toFixed(2) : '',
             BC.finite(r.rvol) ? r.rvol.toFixed(2) : '', BC.finite(r.udvr) ? r.udvr.toFixed(2) : '',
@@ -1003,10 +1029,11 @@
             r.minerviniPass ? 'PASS' : 'NO',
             BC.finite(r.epsYoy) ? r.epsYoy.toFixed(1) : '', BC.finite(r.revYoy) ? r.revYoy.toFixed(1) : '',
             BC.finite(r.fiiD) ? r.fiiD.toFixed(2) : '', BC.finite(r.diiD) ? r.diiD.toFixed(2) : '',
+            BC.finite(r.instDelta) ? r.instDelta.toFixed(2) : '',
             BC.finite(r.dealNetCr) ? r.dealNetCr.toFixed(2) : '',
             r.rf.level, r.why,
-            ...(isBO ? [snap.latest, r.boSignal.pro ? 'YES' : 'NO', r.boSignal.rs ?? '', r.boSignal.date,
-              ...['gain', 'high', 'multiple', 'range', 'prev', 'last', 'rsi', 'ratio', 'pivot'].map(k => r.boSignal[k].toFixed(2))] : []),
+            ...(isBO ? [snap.latest, r.boSignal?.pro ? 'YES' : 'NO', r.boSignal?.rs ?? '', r.boSignal?.date ?? '',
+              ...['gain', 'high', 'multiple', 'range', 'prev', 'last', 'rsi', 'ratio', 'pivot'].map(k => BC.finite(r.boSignal?.[k]) ? r.boSignal[k].toFixed(2) : '')] : []),
           ])
         );
       BC.downloadFile(`t1-radar-${state.filter}-${snap.latest || 'screen'}.csv`, csv, 'text/csv');

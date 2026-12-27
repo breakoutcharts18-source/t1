@@ -43,9 +43,15 @@
     const cap = mRow?.[9] || (mcap === null ? 'unknown' : mcap >= 50000 ? 'large' : mcap >= 15000 ? 'mid' : mcap >= 2000 ? 'small' : 'micro');
     const name = xMeta?.name || mRow?.[0] || sym;
 
-    const qRows = Array.isArray(qRowsRaw)
-      ? qRowsRaw.filter(r => Array.isArray(r) && /^\d{4}-\d{2}-\d{2}$/.test(r[0])).sort((a, b) => a[0].localeCompare(b[0]))
-      : [];
+    const qMap = new Map();
+    const qScore = x => [x[1], x[2], x[3], x[4], x[5]].filter(finite).length;
+    for (const r of (Array.isArray(qRowsRaw) ? qRowsRaw : [])) {
+      if (!Array.isArray(r) || typeof r[0] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r[0])) continue;
+      const key = r[0].slice(0, 7);
+      const prev = qMap.get(key);
+      if (!prev || qScore(r) > qScore(prev)) qMap.set(key, r);
+    }
+    const qRows = [...qMap.values()].sort((a, b) => a[0].localeCompare(b[0]));
     const lastQ = qRows.length ? qRows[qRows.length - 1] : null;
     const prevQ = qRows.length >= 2 ? qRows[qRows.length - 2] : null;
     const yoyQ = lastQ ? prevYearQuarter(qRows, lastQ) : null;
@@ -60,9 +66,23 @@
     const prevPatYoy = prevQ && prevYoyQ ? yoyPct(prevQ[2], prevYoyQ[2]) : null;
     const accelerating = finite(patYoy) && finite(prevPatYoy) && patYoy > prevPatYoy + 5;
 
-    const hRows = Array.isArray(hRowsRaw)
-      ? hRowsRaw.filter(r => Array.isArray(r) && /^\d{4}-\d{2}-\d{2}$/.test(r[0])).sort((a, b) => b[0].localeCompare(a[0]))
-      : [];
+    const hMap = new Map();
+    const hScore = x => [x[1], x[2], x[3], x[4]].filter(v => finite(Number(v)) && v !== null && v !== '').length;
+    for (const raw of (Array.isArray(hRowsRaw) ? hRowsRaw : [])) {
+      if (!Array.isArray(raw)) continue;
+      let r = raw;
+      if (typeof r[0] === 'string' && r[0].includes(',')) {
+        const parts = r[0].split(',');
+        r = parts.length >= 5 ? parts : [...parts, ...r.slice(1)];
+      }
+      if (typeof r[0] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r[0].trim())) continue;
+      const pDate = r[0].trim();
+      const norm = [pDate, ...r.slice(1, 5).map(v => (v === null || v === undefined || String(v).trim() === '' || !finite(Number(v))) ? null : Number(v)), ...r.slice(5)];
+      const key = pDate.slice(0, 7);
+      const prev = hMap.get(key);
+      if (!prev || hScore(norm) > hScore(prev)) hMap.set(key, norm);
+    }
+    const hRows = [...hMap.values()].sort((a, b) => b[0].localeCompare(a[0]));
     const h0 = hRows[0] || null;
     const h1 = hRows[1] || null;
     const prom = h0 && finite(h0[1]) ? h0[1] : (mRow && finite(mRow[8]) ? mRow[8] : null);
@@ -187,9 +207,14 @@
     }
 
     /* 5. Risk & Exclusion Engine (higher safety = lower risk) */
+    const isFinancial = /\b(bank|banking|nbfc|housing finance|financial services|insurance|lending|microfinance)\b/i.test(String(tech?.industry || ''));
     let safety = 92;
-    if (de !== null && de > 2.5) { hardExclude = true; riskFlags.push(`High Debt (D/E ${round1(de)}×)`); safety -= 42; }
-    else if (de !== null && de > 1.5) { riskFlags.push(`Elevated Debt (D/E ${round1(de)}×)`); safety -= 20; }
+    if (de !== null && de > 2.5) {
+      if (isFinancial) { riskFlags.push(`Financial leverage (D/E ${round1(de)}×) — check CAR/GNPA`); safety -= 12; }
+      else { hardExclude = true; riskFlags.push(`High Debt (D/E ${round1(de)}×)`); safety -= 42; }
+    } else if (de !== null && de > 1.5 && !isFinancial) {
+      riskFlags.push(`Elevated Debt (D/E ${round1(de)}×)`); safety -= 20;
+    }
 
     if (pledgePct !== null && pledgePct > 35) { hardExclude = true; riskFlags.push(`Heavy Pledge (${round1(pledgePct)}%)`); safety -= 45; }
     else if (pledgePct !== null && pledgePct > 10) { riskFlags.push(`Promoter Pledge (${round1(pledgePct)}%)`); safety -= 20; }
@@ -768,7 +793,7 @@
     host.querySelector('#genCsv')?.addEventListener('click', () => {
       const csv = BC.toCSV(
         ['Symbol', 'Name', 'Cap', 'Score', 'Growth', 'Quality', 'Valuation', 'Technical', 'Safety', 'Sales YoY %', 'PAT YoY %', 'ROCE %', 'ROE %', 'P/E', 'P/B', 'D/E', 'Pledge %', 'Bulk Net 30D Cr', 'Top Buyer', 'Latest Buy Date', 'Confidence', 'Excluded', 'Risk Flags'],
-        filtered.slice(0, 500).map(r => [r.symbol, r.name, r.cap, r.score ?? '', r.pillars.growth ?? '', r.pillars.quality ?? '', r.pillars.valuation ?? '', r.pillars.technical ?? '', r.pillars.safety ?? '', r.salesYoy ?? '', r.patYoy ?? '', r.roce ?? '', r.roe ?? '', r.pe ?? '', r.pb ?? '', r.de ?? '', r.pledgePct ?? '', r._dealSum ? r._dealSum.netCr.toFixed(2) : '', r._dealSum?.topBuyer || '', r._dealSum?.latestBuyDate || '', r.confidence, r.hardExclude ? 'YES' : 'NO', r.riskFlags.join('; ')])
+        filtered.slice(0, 500).map(r => [r.symbol, r.name, r.cap, r.score ?? '', r.pillars.growth ?? '', r.pillars.quality ?? '', r.pillars.valuation ?? '', r.pillars.technical ?? '', r.pillars.safety ?? '', r.salesYoy ?? '', r.patYoy ?? '', r.roce ?? '', r.roe ?? '', r.pe ?? '', r.pb ?? '', r.de ?? '', r.pledgePct ?? '', finite(r._dealSum?.netCr) ? r._dealSum.netCr.toFixed(2) : '', r._dealSum?.topBuyer || '', r._dealSum?.latestBuyDate || '', r.confidence, r.hardExclude ? 'YES' : 'NO', r.riskFlags.join('; ')])
       );
       BC.downloadFile(`genesis-2x-${st.preset}-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv');
       BC.toast('2X Discovery CSV exported');

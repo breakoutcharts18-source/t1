@@ -81,4 +81,20 @@ assert.equal(compact.fundamentals.sourceUrl,undefined,'Large per-row source URLs
 const compactFixture=Array.from({length:1853},(_,i)=>({...compact,symbol:'T'+String(i).padStart(5,'0')}));
 assert.ok(Buffer.byteLength(JSON.stringify(compactFixture))<4_000_000,'1,853 compact scanner rows must fit the published 4 MB budget');
 assert.deepEqual(joinedWithListing.screeners.recentNseListings,['TEST']);
-assert.match(joinedWithListing.methodology.ipo,/original IPO age/);const bad=raw.map(x=>x.slice());bad[269][0]='2026-01-01';assert.equal(S.evaluate('TEST',p,bad,stock,dates.at(-1)),null);const missingVol=raw.map(x=>x.slice());missingVol[269][5]=null;assert.equal(S.evaluate('TEST',p,missingVol,stock,dates.at(-1)),null,'null volume must not be coerced to zero');console.log('T1 India scan engine tests passed.');
+assert.match(joinedWithListing.methodology.ipo,/original IPO age/);const bad=raw.map(x=>x.slice());bad[269][0]='2026-01-01';assert.equal(S.evaluate('TEST',p,bad,stock,dates.at(-1)),null);const missingVol=raw.map(x=>x.slice());missingVol[269][5]=null;assert.equal(S.evaluate('TEST',p,missingVol,stock,dates.at(-1)),null,'null volume must not be coerced to zero');
+// Regression checks: OHLC integrity, VCP downtrend exclusion, duplicate quarter dedupe, peak 5D volume, metadata
+const badHigh=p.map(x=>x.slice());badHigh[100][2]=badHigh[100][4]*0.5;assert.equal(S.evaluate('TEST',badHigh,raw,stock,dates.at(-1)),null,'high < close bar must be rejected');
+const zeroLow=p.map(x=>x.slice());zeroLow[100][3]=0;assert.equal(S.evaluate('TEST',zeroLow,raw,stock,dates.at(-1)),null,'zero low bar must be rejected');
+const downBars=dates.map((d,i)=>{const c=Math.max(10,300-i*0.9);const k=i>=260?0.005:i>=250?0.03:i>=240?0.08:0.02;return [d,c,c*(1+k),c*(1-k),c,30000];});
+const downEval=S.evaluate('DOWN',downBars,downBars,{symbol:'DOWN',rs:82},dates.at(-1));
+assert.ok(downEval&&!downEval.setups.signals.includes('VCP (range-contraction proxy)'),'downtrend stock must not trigger VCP proxy');
+const dupQ=[['2025-06-30',null,null,null,null,null],['2025-06-30',120,20,2,10,8],['2024-06-30',100,10,1.5,9,9]];
+const dupEval=S.evaluate('TEST',p,raw,stock,dates.at(-1),dupQ,{filed:'2025-08-10',basis:'Consolidated'},listingMeta);
+assert.equal(dupEval.fundamentals.revenueYoy,20,'richer duplicate quarter row must win');
+assert.equal(dupEval.fundamentals.basis,'Consolidated');
+assert.equal(S.compactRow(dupEval).listing.series,'EQ');
+assert.equal(S.compactRow(dupEval).fundamentals.filed,'2025-08-10');
+const spikeVol=raw.map(x=>x.slice());spikeVol[266][5]=999999;
+const spikeEval=S.evaluate('TEST',p,spikeVol,stock,dates.at(-1));
+assert.ok(spikeEval.volumeBreakthrough&&spikeEval.volumeBreakthrough.peakVolumeMultiple>spikeEval.volumeBreakthrough.volumeMultiple*5,'peakVolumeMultiple must capture 5D spike');
+console.log('T1 India scan engine tests passed.');
