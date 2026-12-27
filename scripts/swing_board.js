@@ -137,6 +137,9 @@
     const prior = new Map((previous?.rows || []).map(r => [r.symbol, r]));
     const matched = picks?.session_date === session && picks.data_status === 'FRESH';
     const regime = matched ? picks.market_regime?.label || null : null;
+    const rawCap = matched ? picks.market_regime?.exposure_cap_pct : null;
+    const exposureCapPct = rawCap !== null && rawCap !== undefined && rawCap !== '' && Number.isFinite(Number(rawCap)) ? Number(rawCap) : null;
+    const adaptiveState = matched ? picks.market_regime?.adaptive_state || null : null;
     const alpha = new Map();
     if (matched && regime !== 'Weak') {
       for (const pick of [...(picks.categories?.breakout_ready || []), ...(picks.technical_alpha?.picks || [])]) {
@@ -206,7 +209,7 @@
         changes.push({ symbol: old.symbol, from: old.stage, to: 'Off list' });
       }
     }
-    return { schema: 't1-swing-v1', asOf: new Date(now).toISOString(), session, current, expected, regime, config,
+    return { schema: 't1-swing-v1', asOf: new Date(now).toISOString(), session, current, expected, regime, exposureCapPct, adaptiveState, config,
       previous: previous?.session || null, changes, eventFresh, checked: events?.checked_at_utc || null,
       risk, rows, shortlist: shortlist.map(r => r.symbol), sectors: sectorList.sort((a, b) => b.move - a.move) };
   }
