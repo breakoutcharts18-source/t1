@@ -2698,8 +2698,8 @@ html:not([data-theme="dark"]) .smr-shell .bc-table tbody tr.is-selected td:first
   display: grid;
   grid-template-columns: auto minmax(0, 1.45fr) minmax(240px, 1fr);
   align-items: center;
-  gap: 18px 24px;
-  padding: 20px 24px 20px 22px;
+  gap: 14px 20px;
+  padding: 16px 20px 16px 19px;
   background: var(--bc-surface);
   border: 1px solid var(--bc-line);
   border-radius: 16px;

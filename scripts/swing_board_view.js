@@ -230,7 +230,7 @@
         <button class="bc-btn sm" data-sd-act="export" ${report.current ? '' : 'disabled'}>Export for MCP</button></div>
       </div>
       <div class="sd-metrics">
-        <div><small>Market</small><b>${esc(report.current && report.regime || '—')}</b></div>
+        <div><small>Market</small><b class="${!report.current || !report.regime ? '' : (report.regime === 'Weak' || report.adaptiveState === 'High-volatility instability' || report.exposureCapPct === 0 ? 'bc-neg' : (report.regime === 'Strong' || report.regime === 'EarlyRecovery' ? 'bc-pos' : 'bc-warn-txt'))}">${esc(report.current && report.regime ? (report.exposureCapPct != null ? `${report.regime} · Cap ${report.exposureCapPct}%` : report.regime) : '—')}</b></div>
         <button data-sd-route="portfolio"><small>Open risk →</small><b class="${risk.pct === null || risk.pct > report.config.heatPct ? 'bc-neg' : ''}">${pct(risk.pct)}</b></button>
         <button data-sd-tab="morning"><small>Changes</small><b>${report.previous && report.current ? report.changes.length : '—'}</b></button>
         <button data-sd-tab="live"><small>Alerts today</small><b id="sdAlertCount">${todayCount}</b></button>

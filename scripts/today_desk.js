@@ -228,7 +228,8 @@
 
     const d = picksData;
     const reg = d.market_regime || {};
-    const regCls = reg.label === 'Strong' || reg.label === 'EarlyRecovery' ? 'pos' : reg.label === 'Weak' ? 'neg' : 'warn';
+    const isZeroCap = reg.adaptive_state === 'High-volatility instability' || (reg.exposure_cap_pct !== null && reg.exposure_cap_pct !== undefined && reg.exposure_cap_pct !== '' && Number(reg.exposure_cap_pct) === 0);
+    const regCls = isZeroCap || reg.label === 'Weak' ? 'neg' : reg.label === 'Strong' || reg.label === 'EarlyRecovery' ? 'pos' : 'warn';
     const tech = d.technical_alpha || { picks: [] };
     const fund = d.fundamental_alpha || { picks: [] };
     const conf = d.high_confluence || { picks: [] };
@@ -415,8 +416,7 @@
 
       ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(d.data_status)}:</strong> ${BC.esc(d.stale_warning || 'Latest session is stale or unavailable.')}</div>` : ''}
 
-      <div id="t1SwingBoard"></div>
-      <!-- Hero Regime Card (Single Primary Regime + Expandable 30-Session History & Setup Fit) -->
+      <!-- Hero Regime Card (Single Primary Regime + Breadth Zone Gauge + Expandable History) -->
       ${(() => {
         const abv20 = Number.isFinite(Number(reg.pct_abv20)) ? Number(reg.pct_abv20) : null;
         const abv50 = Number.isFinite(Number(reg.pct_abv50)) ? Number(reg.pct_abv50) : null;
@@ -481,6 +481,30 @@
           </div>
         </section>
 
+        <!-- 4-Card Semantic Breadth Strip -->
+        <section class="td-tape" aria-label="Market breadth metrics">
+          <div class="td-tape-cell" data-accent="${a20}">
+            <small>Above 20 DMA</small>
+            <strong>${BC.fmt(reg.pct_abv20, 1)}%</strong>
+            <span>5D thrust ${BC.fmtSigned(reg.chg_abv20_5d_pp, 1, ' pp')}</span>
+          </div>
+          <div class="td-tape-cell" data-accent="${a50}">
+            <small>Above 50 / 200 DMA</small>
+            <strong>${BC.fmt(reg.pct_abv50, 1)}% <span class="bc-flat">/</span> ${BC.fmt(reg.pct_abv200, 1)}%</strong>
+            <span>Swing &amp; primary trend</span>
+          </div>
+          <div class="td-tape-cell" data-accent="${a52}">
+            <small>52W Hi / ≥30% Off</small>
+            <strong>${BC.fmt(reg.pct_near_52wh, 1)}% <span class="bc-flat">/</span> ${BC.fmt(reg.pct_dd30, 1)}%</strong>
+            <span>Liquid-500 breadth</span>
+          </div>
+          <div class="td-tape-cell" data-accent="${am}">
+            <small>Median 21D / 5D</small>
+            <strong>${BC.fmtSigned(reg.med_ret21_pct, 1, '%')}</strong>
+            <span>5D ${BC.fmtSigned(reg.med_ret5_pct, 1, '%')}</span>
+          </div>
+        </section>
+
         ${(regHistory.length || setupFit.length) ? `<details class="bc-panel" style="padding:10px 14px">
           <summary style="cursor:pointer;font-weight:600;font-size:12.5px">Regime History (${regHistory.length} sessions) &amp; Historically Favoured Setups in ${BC.esc(reg.label || 'Current')} Regime</summary>
           <div class="bc-grid-2" style="margin-top:10px">
@@ -506,32 +530,10 @@
               </tr>`).join('')}</tbody>
             </table></div>` : ''}
           </div>
-        </details>` : ''}
-
-        <!-- 4-Card Semantic Breadth Strip -->
-        <section class="td-tape" aria-label="Market breadth metrics">
-          <div class="td-tape-cell" data-accent="${a20}">
-            <small>Above 20 DMA</small>
-            <strong>${BC.fmt(reg.pct_abv20, 1)}%</strong>
-            <span>5D thrust ${BC.fmtSigned(reg.chg_abv20_5d_pp, 1, ' pp')}</span>
-          </div>
-          <div class="td-tape-cell" data-accent="${a50}">
-            <small>Above 50 / 200 DMA</small>
-            <strong>${BC.fmt(reg.pct_abv50, 1)}% <span class="bc-flat">/</span> ${BC.fmt(reg.pct_abv200, 1)}%</strong>
-            <span>Swing &amp; primary trend</span>
-          </div>
-          <div class="td-tape-cell" data-accent="${a52}">
-            <small>52W Hi / ≥30% Off</small>
-            <strong>${BC.fmt(reg.pct_near_52wh, 1)}% <span class="bc-flat">/</span> ${BC.fmt(reg.pct_dd30, 1)}%</strong>
-            <span>Liquid-500 breadth</span>
-          </div>
-          <div class="td-tape-cell" data-accent="${am}">
-            <small>Median 21D / 5D</small>
-            <strong>${BC.fmtSigned(reg.med_ret21_pct, 1, '%')}</strong>
-            <span>5D ${BC.fmtSigned(reg.med_ret5_pct, 1, '%')}</span>
-          </div>
-        </section>`;
+        </details>` : ''}`;
       })()}
+
+      <div id="t1SwingBoard"></div>
 
       <!-- Main Split Analytical Layout -->
       <div class="bc-grid-2">
