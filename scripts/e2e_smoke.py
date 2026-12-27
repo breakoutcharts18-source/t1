@@ -213,6 +213,20 @@ def main(argv: list[str]) -> int:
             page.locator("#bcCmdList").get_by_text("TCS", exact=False).first.wait_for()
             page.keyboard.press("Escape")
 
+            # My Screens opens from More and must scan the entire versioned tape.
+            page.locator("#hubMoreBtn").click()
+            page.locator('[data-mhub="myscreens"]').click()
+            page.locator('[data-ms="plan"]').wait_for(timeout=45000)
+            assert page.locator(".ms-card").count() == 9
+            page.locator('[data-screen="7"]').click()
+            page.locator(".ms-rules summary").click()
+            assert page.locator(".ms-rule").count() == 6
+            symbol = page.locator("#ms-names option").first.get_attribute("value")
+            page.locator("#ms-symbol").fill(symbol)
+            page.locator(".ms-why button").click()
+            page.locator(".ms-details").wait_for(timeout=10000)
+            assert symbol in page.inner_text(".ms-details")
+
             # 5. Chart Terminal: Events pin button & single-row Expand button at 1280px
             page.goto(f"{base_url}/#scan", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(2000)
