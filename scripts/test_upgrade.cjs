@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const BC = require('./upgrade_core.js');
+assert.equal(BC.normalizeSearch(' TCS.NS '), 'TCS');
+assert.equal(BC.normalizeSearch('INCRDFIN.ns results'), 'INCRDFIN results');
+assert.equal(BC.normalizeSearch('M&M.BO'), 'M&M');
+assert.equal(BC.normalizeSearch('A.Bond'), 'A.Bond');
 
 // 1. Check JS syntax on every new script & service worker
 const root = path.resolve(__dirname, '..');
@@ -151,7 +155,7 @@ assert.equal(BC.toCSV(['A', 'B'], [['x,y', 'he "said"']]), 'A,B\n"x,y","he ""sai
 // 9. Manifest & icons exist and manifest parses
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 assert(!sw.includes("'./v2.html'"), 'Retired second terminal must not be cached');
-assert(sw.includes('bc-shell-v36'), 'Single-terminal shell cache must be versioned');
+assert(sw.includes('bc-shell-v37'), 'Single-terminal shell cache must be versioned');
 const groupsSuiteSrc = fs.readFileSync(path.join(root, 'scripts/groups_suite.js'), 'utf8');
 assert(groupsSuiteSrc.includes('p.benchmarkContext') && groupsSuiteSrc.includes('Benchmark Trend'), 'Market Health view must display joined benchmarkContext');
 assert(briefSrc.includes("a.type === 'matched_block'") && briefSrc.includes('value="matched_block">Matched Block Transfer'), 'Alerts must support matched_block rule and dropdown option');

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 # Reuse the official-ingestion canonicalizer at the final archive-merge boundary.
-from refresh_live_data import normalize_ownership_history
+from refresh_live_data import eligible_ownership_period, normalize_ownership_history
 
 BASE = "https://raw.githubusercontent.com/aditya-jha/nse-historical-membership/main/"
 CSV_URL = BASE + "shareholding_history/data/parsed/_flat.csv"
@@ -108,6 +108,8 @@ def parse_archive(raw: str) -> dict[str, dict[str, list[Any]]]:
                 for fmt in ("%d-%b-%Y","%Y-%m-%d"):
                     try: filed=dt.datetime.strptime(filed_raw,fmt).date().isoformat(); break
                     except ValueError: pass
+            if filed_raw and not filed:
+                continue
             filename=str(row.get("source_filename") or "").strip()
             filing_url=("https://www.bseindia.com/xml-data/corpfiling/AttachHis/"+filename
                         if __import__("re").fullmatch(r"SHP_[A-Za-z0-9_-]{1,80}\.xml",filename) else "")
@@ -120,8 +122,10 @@ def merge(primary: dict[str, Any], archive: dict[str, dict[str, list[Any]]], che
     # Canonicalize before indexing by quarter. Legacy rows can contain the entire
     # CSV record in cell zero; treating that string as a period lets a duplicate
     # survive the archive merge and reach the browser.
+    cutoff = dt.datetime.fromisoformat(checked).astimezone(
+        dt.timezone(dt.timedelta(hours=5, minutes=30))).date().isoformat()
     merged = {
-        k: normalize_ownership_history(v, checked[:10])
+        k: normalize_ownership_history(v, cutoff)
         for k, v in h.items() if isinstance(v, list)
     }
     merged = {k: rows for k, rows in merged.items() if rows}
@@ -130,10 +134,16 @@ def merge(primary: dict[str, Any], archive: dict[str, dict[str, list[Any]]], che
     for sym, periods in archive.items():
         by_qe={r[0]:r for r in merged.get(sym,[]) if isinstance(r,list) and r and isinstance(r[0],str)}
         for qe,row in periods.items():
+            if not isinstance(row, list) or len(row) < 5 or row[0] != qe:
+                continue
+            if not eligible_ownership_period(qe, row[8] if len(row) > 8 else "", cutoff):
+                continue
             if qe not in by_qe:
                 by_qe[qe]=row
                 archive_periods+=1
             # Official rows are intentionally never overwritten by archive data.
+        if not by_qe:
+            continue
         merged[sym]=sorted(by_qe.values(),key=lambda r:r[0],reverse=True)
         sources[sym]={"archive":"NSE Historical Membership (community parsed XBRL archive)",
           "archive_url":REPO_URL,
@@ -148,6 +158,7 @@ def merge(primary: dict[str, Any], archive: dict[str, dict[str, list[Any]]], che
       "historical_rows_added":archive_periods,"official_rows_precedence":"NSE XBRL wins on matching symbol/quarter",
       "symbol_filing_indexes":sources}
     result["holdings_count"]=len(merged)
+    result["holdings_qe"]=max((rows[0][0] for rows in merged.values()), default="")
     return result
 
 def main(argv: list[str]) -> int:

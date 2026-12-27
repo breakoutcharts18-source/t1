@@ -28,6 +28,7 @@ import adjust_eod  # noqa: E402
 
 FIELDS = ("SYMBOL", "SERIES", "DATE1", "OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE", "TTL_TRD_QNTY")
 MAX_HISTORY = 300
+SCAN_SESSIONS = 274
 BAD_SYMBOLS = {"__PROTO__", "CONSTRUCTOR", "PROTOTYPE", ".", ".."}
 SERIES_PRIORITY = ("EQ", "BE", "SM", "ST")
 SYM_RE = re.compile(r"^[A-Z0-9&_.-]{1,40}$")
@@ -111,6 +112,25 @@ def _collect_watch_symbols(deals_path: Path | None, ownership_path: Path | None)
     return watch
 
 
+def listing_fields(record: dict[str, Any], session_dates: list[str], bars: list[list[Any]]) -> dict[str, Any]:
+    """Chart availability alone cannot establish a recent NSE listing."""
+    date = record.get("listingDate") or ""
+    latest = session_dates[-1]
+    try:
+        valid = dt.date.fromisoformat(date).isoformat() == date and date <= latest
+    except (TypeError, ValueError):
+        valid = False
+    # At the start of the 274th trading day the issue is no longer new,
+    # even if it traded infrequently or changed series.
+    recent = (valid and len(bars) < SCAN_SESSIONS and bars[-1][0] == latest
+              and date >= session_dates[-(SCAN_SESSIONS - 1):][0])
+    return {
+        "name": str(record.get("companyName") or "").strip()[:160],
+        "listingDate": date if valid else None,
+        "newListing": recent,
+    }
+
+
 def build(
     repo_dir: Path,
     radar_path: Path,
@@ -137,13 +157,15 @@ def build(
         if latest not in selected:
             selected.append(latest)
 
+    listing_path = out_dir.parent / "data" / "listing-dates.json"
+    listings = json.loads(listing_path.read_text(encoding="utf-8")).get("records", {}) if listing_path.is_file() else {}
     watch = _collect_watch_symbols(deals_path, ownership_path)
     include_series = set(SERIES_PRIORITY)
 
     histories: dict[str, list[list[Any]]] = {}
     series_by_sym: dict[str, str] = {}
     prev_close_by_sym: dict[str, float | None] = {}
-    last_date_by_sym: dict[str, str] = {}
+    eq_sessions: dict[str, int] = {}
 
     for day in selected:
         p = bhav_dir / f"sec_bhavdata_full_{day[8:10]}{day[5:7]}{day[:4]}.csv"
@@ -157,12 +179,11 @@ def build(
             radar_syms=radar_syms,
         )
         for sym, (ser, bar, prev) in day_rows.items():
-            # Keep single series history per symbol: pick best series seen for that symbol on the day.
-            prev_ser = series_by_sym.get(sym)
-            if prev_ser is None or (ser == "EQ" and prev_ser != "EQ"):
-                series_by_sym[sym] = ser
+            # The display series is the most recent one, not the best ever seen.
+            series_by_sym[sym] = ser
+            if ser == "EQ":
+                eq_sessions[sym] = eq_sessions.get(sym, 0) + 1
             histories.setdefault(sym, []).append(bar)
-            last_date_by_sym[sym] = day
             if day == latest:
                 prev_close_by_sym[sym] = prev
 
@@ -228,7 +249,12 @@ def build(
         digest.update(str(bars[-1][0]).encode("utf-8"))
         digest.update(str(round(close, 4)).encode("utf-8"))
 
+        listing = listing_fields(listings.get(sym, {}), selected, bars)
+        digest.update(json.dumps(listing, sort_keys=True).encode("utf-8"))
         symbols_meta[sym] = {
+            **listing,
+            "excluded": sym in unresolved_syms,
+            "eqSessions": eq_sessions.get(sym, 0),
             "n": len(bars),
             "first": bars[0][0],
             "last": bars[-1][0],

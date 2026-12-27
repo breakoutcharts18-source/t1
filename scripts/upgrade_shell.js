@@ -510,7 +510,7 @@
 
     /* ---------- Universal Command Palette (Workspaces · Sectors · Live Tape · All 3,309 NSE Cos) ---------- */
     function buildCmdEntries(q) {
-      const query = q.trim().toLowerCase();
+      const query = BC.normalizeSearch(q).toLowerCase();
       const snap = BC.snapshot();
       const mc = BC.getMcSnapshot();
       const entries = [
@@ -602,7 +602,7 @@
           const exHits = [];
           for (const [sym, m] of Object.entries(exSyms)) {
             if (addedSyms.has(sym) || !m) continue;
-            const nm = mc?.m?.[sym]?.[0] || '';
+            const nm = m.name || mc?.m?.[sym]?.[0] || '';
             if (!(sym + ' ' + nm).toLowerCase().includes(query)) continue;
             exHits.push([sym, m, nm]);
           }
@@ -610,9 +610,9 @@
           for (const [sym, m, nm] of exHits) {
             addedSyms.add(sym);
             matches.push({
-              group: m.series === 'EQ' ? 'New Listing' : `${m.series} Chart`,
+              group: m.newListing ? 'New Listing' : `${m.series} Chart`,
               label: sym + (nm ? ' — ' + nm.slice(0, 30) : ''),
-              meta: `₹${BC.fmt(m.close, 1)} · ${m.n}D · Chart`,
+              meta: `₹${BC.fmt(m.close, 2)} · ${m.last} · ${m.n}D`,
               run: () => BC.openStock(sym, { targetRoute: 'scan', forceChart: true }),
             });
             if (++sc >= stockLimit) break;

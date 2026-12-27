@@ -20,6 +20,13 @@ const ownershipRows=[
  ['2025-03-31',50,10,5,35,null,null,null,'2025-05-10',null,'https://www.nseindia.com/xbrl/ownership-q1.xml'],
  ['2024-12-31',50,9,5,36,null,null,null,'2025-02-10',null,'https://www.nseindia.com/xbrl/ownership-q4.xml'],
 ];
+const ownershipOnly=S.evaluate('TEST',p,raw,stock,dates.at(-1),[],{}, {},ownershipRows);
+assert.equal(ownershipOnly.canslim.fundamentalAvailable,1);
+assert.equal(ownershipOnly.canslim.fundamentalScore,null,'Sponsorship alone is not growth evidence');
+assert.equal(withFund.canslim.fundamentalScore,20,'One confirmed pass earns 20 of 100');
+assert.equal(S.compactRow(withFund).canslim.fundamentalMissingCount,3);
+const staleQuarter=S.evaluate('TEST',p,raw,stock,dates.at(-1),quarterRows.slice(1),{filed:'2024-08-10'});
+assert.equal(staleQuarter.fundamentals.latestQuarter,null);
 const withDeepFund=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10',basis:'Consolidated'}, {},ownershipRows);
 assert.equal(withDeepFund.fundamentals.ttmEps,7.1);
 assert.equal(withDeepFund.fundamentals.priorTtmEps,3.4);
@@ -33,6 +40,10 @@ assert.equal(withAnnualEps.fundamentals.annualEpsGrowth,40);
 assert.equal(withAnnualEps.fundamentals.annualEpsYear,2025);
 assert.ok(withAnnualEps.fundamentals.annualEpsSourceUrl.includes('PhdSatyam/Phddata'));
 assert.equal(withAnnualEps.canslim.fundamentalChecks.annualEpsGrowth,true);
+assert.equal(withAnnualEps.canslim.fundamentalScore,80,'Only four of five tests passed');
+const oldAnnual=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},ownershipRows,{...annualEpsRecord,year:2017,priorYear:2016});
+assert.equal(oldAnnual.fundamentals.annualEpsGrowth,null);
+assert.equal(oldAnnual.canslim.fundamentalChecks.annualEpsGrowth,null);
 const futureAnnualEps=S.evaluate('TEST',p,raw,stock,dates.at(-1),eightQuarters,{filed:'2025-08-10'}, {},ownershipRows,{...annualEpsRecord,year:2026,priorYear:2025});
 assert.equal(futureAnnualEps.fundamentals.annualEpsGrowth,null,'Annual EPS periods after the scan financial year must be excluded');
 

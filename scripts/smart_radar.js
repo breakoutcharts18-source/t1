@@ -55,6 +55,9 @@
   let cache = { key: '', rows: [], sectors: [], strongest: [], weakest: [], qualityPass: 0 };
 
   let scanMap = null;
+  let scanVersion = '';
+  let scanLatest = '';
+  let scanCoverage = null;
   let scanLoaded = false;
   let scanPromise = null;
 
@@ -65,12 +68,15 @@
     scanPromise = fetch('./eod/scan.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
-        if (j && Array.isArray(j.rows)) {
+        if (j?.schema === 't1-india-scan-v1' && Array.isArray(j.rows) && j.rows.length) {
           const m = new Map();
           for (const row of j.rows) {
             if (row?.symbol) m.set(String(row.symbol).toUpperCase(), row);
           }
           scanMap = m;
+          scanVersion = j.version;
+          scanLatest = j.latest;
+          scanCoverage = j.coverage;
         }
       })
       .catch(() => {})
@@ -99,16 +105,19 @@
     return { label: 'C', cls: 'warn' };
   }
 
-  function buildData(snap) {
+  function buildData(snap, scan, requireScan) {
     const ds = BC.getDealsState?.() || {};
+    const mc = BC.getMcSnapshot?.() || {};
     const liveEvRaw = BC.getLiveEvents?.();
     const liveEv = Array.isArray(liveEvRaw) ? liveEvRaw : (Array.isArray(liveEvRaw?.events) ? liveEvRaw.events : []);
-    const key = `${snap.mode}|${typeof remoteSnapshot !== 'undefined' ? remoteSnapshot?.version : ''}|${snap.latest}|${snap.active.length}|${scanMap ? scanMap.size : 0}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}`;
-    if (cache.key === key) return cache;
+    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${requireScan}|${scan ? scanVersion : ''}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}`;
+    // The ownership overlay can finish after the events file with no change
+    // in row counts. Invalidate on the data object, not just the count.
+    if (cache.key === key && cache.mc === mc && cache.liveEvRaw === liveEvRaw) return cache;
+    const checksReady = !requireScan || !!(mc.liveMeta && liveEvRaw && ds.loaded);
 
     const deals30 = BC.getAllDealSummaries?.(30)?.bySym || new Map();
     const dealRawMap = BC.getModule?.('hub')?.getDealsBySym?.() || new Map();
-    const mc = BC.getMcSnapshot?.() || {};
     const ownDeltaMap = BC.getOwnershipDeltaMap?.() || new Map();
 
     const evBySym = new Map();
@@ -130,7 +139,10 @@
     for (const x of snap.active) {
       if (x.stale || x.excluded) continue;
       const sym = x.symbol;
-      const sc = scanMap?.get(sym) || null;
+      const sc = scan?.get(sym) || null;
+      // The published scan is the common-equity allowlist for this EOD build.
+      // Do not silently reintroduce ETFs while the join is loading or offline.
+      if (requireScan && !sc) continue;
       const bars = snap.series(sym) || [];
       const ind = bars.length >= 25 && window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(bars) : null;
 
@@ -160,10 +172,13 @@
       const maAligned = stage2 && BC.finite(x.s20) && x.close > x.s20 && x.s20 > x.s50;
       const minerviniPass = !!sc?.minervini?.pass;
       const minerviniScore = BC.finite(sc?.minervini?.score) ? sc.minervini.score : NaN;
-      const canslimFundScore = BC.finite(sc?.canslim?.fundamentalScore) ? sc.canslim.fundamentalScore : NaN;
       const canslimTechScore = BC.finite(sc?.canslim?.technicalScore) ? sc.canslim.technicalScore : NaN;
       const epsYoy = BC.finite(sc?.fundamentals?.epsYoy) ? sc.fundamentals.epsYoy : NaN;
       const revYoy = BC.finite(sc?.fundamentals?.revenueYoy) ? sc.fundamentals.revenueYoy : NaN;
+      const hasGrowthData = BC.finite(epsYoy) || BC.finite(revYoy);
+      const canslimFundScore = hasGrowthData && BC.finite(sc?.canslim?.fundamentalScore) ? sc.canslim.fundamentalScore : NaN;
+      const fundChecks = sc?.canslim?.fundamentalAvailable ?? 0;
+      const annualYear = sc?.fundamentals?.annualEpsYear;
       const patYoy = BC.finite(sc?.fundamentals?.patYoy) ? sc.fundamentals.patYoy : NaN;
 
       // Ownership (quarterly FII/DII Δ in pp)
@@ -214,7 +229,7 @@
       const passPrice = x.close >= 50;
       const passLiq = BC.finite(turn) && turn >= 5;
       const passAdr = !BC.finite(adr) || adr <= 6.0;
-      const passQuality = passPrice && passLiq && passAdr && !x.failed && !extended && !severeFlag;
+      const passQuality = checksReady && passPrice && passLiq && passAdr && !x.failed && !extended && !severeFlag;
       if (passQuality) qualityPass++;
 
       // Optional lazy-bar extras when available
@@ -285,7 +300,7 @@
         turn, adr, gap, near, ext50Pct, estRiskPct,
         rvol, udvr,
         rs, rsDelta,
-        minerviniPass, minerviniScore, canslimFundScore, canslimTechScore,
+        minerviniPass, minerviniScore, canslimFundScore, canslimTechScore, fundChecks, annualYear,
         epsYoy, revYoy, patYoy,
         fiiD, diiD, dualInstUp, anyInstUp,
         stage2, maAligned, near52, nearTight52, volExp, unusualVol, rsLeader, momImp, secLead,
@@ -307,7 +322,7 @@
     rows.sort((a, b) => b.score - a.score || (b.rs ?? 0) - (a.rs ?? 0) || (b.turn ?? 0) - (a.turn ?? 0));
     const by1d = rows.filter(r => BC.finite(r.r1) && r.passQuality).sort((a, b) => b.r1 - a.r1);
     cache = {
-      key,
+      key, mc, liveEvRaw, checksReady,
       rows,
       qualityPass,
       sectors: snap.sectors || [],
@@ -321,7 +336,7 @@
     if (f === '3bo') return !!r.boSignal && (!state.boPro || r.boSignal.pro);
     if (f === 'aplus') return r.passQuality && r.stage2 && r.rs !== null && r.rs >= 75 && r.near52 && (r.actionablePivot || r.tightBase || r.pullback);
     if (f === 'minervini') return r.minerviniPass && !r.failed;
-    if (f === 'canslim') return r.rs !== null && r.rs >= 80 && !r.failed && ((BC.finite(r.epsYoy) && r.epsYoy >= 15) || (BC.finite(r.revYoy) && r.revYoy >= 15) || (BC.finite(r.canslimFundScore) && r.canslimFundScore >= 67));
+    if (f === 'canslim') return r.rs !== null && r.rs >= 80 && !r.failed && ((BC.finite(r.epsYoy) && r.epsYoy >= 15) || (BC.finite(r.revYoy) && r.revYoy >= 15));
     if (f === 'vcp') return r.stage2 && r.tightBase && !r.failed;
     if (f === 'breakout') return r.bo && r.rs !== null && r.rs >= 70 && !r.failed;
     if (f === 'pullback') return r.pullback;
@@ -334,11 +349,15 @@
     return true;
   }
 
+  function matchesPriceAndSector(r, st) {
+    if (st.sector && r.sector !== st.sector) return false;
+    return !(st.minPrice > 0) || (BC.finite(r.close) && r.close >= st.minPrice);
+  }
+
   function matchesCustom(r, st) {
     if (st.qualityGate && st.filter !== 'weak' && !r.passQuality) return false;
-    if (st.sector && r.sector !== st.sector) return false;
+    if (!matchesPriceAndSector(r, st)) return false;
     if (st.minRs > 0 && (r.rs === null || r.rs < st.minRs)) return false;
-    if (st.minPrice > 0 && (!BC.finite(r.close) || r.close < st.minPrice)) return false;
     if (st.minTurn > 0 && (!BC.finite(r.turn) || r.turn < st.minTurn)) return false;
     if (st.maxAdr > 0 && (!BC.finite(r.adr) || r.adr > st.maxAdr)) return false;
     if (st.minRvol > 0 && (!BC.finite(r.rvol) || r.rvol < st.minRvol)) return false;
@@ -413,6 +432,7 @@
       <div style="padding-top:8px;border-top:1px solid var(--bc-line);font-size:11.2px;display:grid;grid-template-columns:1fr 1fr;gap:4px 8px">
         <div><span class="bc-panel-meta">Minervini:</span> <strong class="${sel.minerviniPass ? 'bc-pos' : ''}">${sel.minerviniPass ? 'PASS' : '—'}${BC.finite(sel.minerviniScore) ? ` (${Math.round(sel.minerviniScore)})` : ''}</strong></div>
         <div><span class="bc-panel-meta">CANSLIM F:</span> <strong>${BC.finite(sel.canslimFundScore) ? Math.round(sel.canslimFundScore) : '—'}</strong></div>
+        <div style="grid-column:1/-1" class="bc-panel-meta">${sel.fundChecks}/5 checks available · Annual EPS ${sel.annualYear ? 'FY' + BC.esc(sel.annualYear) : 'unavailable'}. Each confirmed pass earns 20 points. A score requires comparable quarterly EPS or sales.</div>
         <div><span class="bc-panel-meta">EPS YoY:</span> <strong class="${BC.clsSign(sel.epsYoy)}">${BC.finite(sel.epsYoy) ? BC.fmtSigned(sel.epsYoy, 1, '%') : '—'}</strong></div>
         <div><span class="bc-panel-meta">Sales YoY:</span> <strong class="${BC.clsSign(sel.revYoy)}">${BC.finite(sel.revYoy) ? BC.fmtSigned(sel.revYoy, 1, '%') : '—'}</strong></div>
         <div><span class="bc-panel-meta">FII Δ (pp):</span> <strong class="${BC.clsSign(sel.fiiD)}">${BC.finite(sel.fiiD) ? BC.fmtSigned(sel.fiiD, 2) : '—'}</strong></div>
@@ -451,7 +471,7 @@
       <div class="bc-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="bc-kpi" style="padding:8px 10px"><small>Sessions</small><strong style="font-size:15px">${sel.sessions}</strong><span>Needs ≥274D for RS</span></div>
         <div class="bc-kpi" style="padding:8px 10px"><small>Series · Basis</small><strong style="font-size:13.5px">${BC.esc(sel.series)}</strong><span>${sel.adjusted ? 'Split/bonus adj.' : 'Raw OHLCV'}</span></div>
-        <div class="bc-kpi" style="padding:8px 10px"><small>First Bar</small><strong style="font-size:12.5px">${BC.esc(sel.firstDate || '—')}</strong><span>Listing window</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>Listed on NSE</small><strong style="font-size:12.5px">${BC.esc(sel.listingDate)}</strong><span>${sel.eqSessions} EQ sessions</span></div>
         <div class="bc-kpi" style="padding:8px 10px"><small>Latest Bar</small><strong style="font-size:12.5px">${BC.esc(sel.lastDate || '—')}</strong><span>Vol ${BC.finite(sel.vol) ? sel.vol.toLocaleString('en-IN') : '—'}</span></div>
       </div>
       <div class="bc-panel-meta" style="line-height:1.45">Official NSE EOD candlestick chart is ready to open. RS percentile, moving-average Stage-2 checks, and scanner scores are withheld until ≥274 EQ sessions accumulate.</div>
@@ -469,7 +489,7 @@
     const mc = BC.getMcSnapshot?.() || {};
     const rows = [];
     for (const [sym, em] of Object.entries(idx.symbols)) {
-      if (!em) continue;
+      if (!em?.newListing || em.excluded || !em.listingDate || em.last !== idx.latest || !(em.n > 0 && em.n < 274)) continue;
       let secName = '';
       if (window.BCGroups?.resolveTaxonomy) {
         const t = window.BCGroups.resolveTaxonomy(sym, null, null);
@@ -477,7 +497,9 @@
       }
       rows.push({
         symbol: sym,
-        name: mc?.m?.[sym]?.[0] || '',
+        name: em.name || mc?.m?.[sym]?.[0] || '',
+        listingDate: em.listingDate,
+        eqSessions: em.eqSessions,
         sector: secName,
         close: BC.finite(em.close) ? em.close : NaN,
         r1: BC.finite(em.chg) ? em.chg : NaN,
@@ -489,7 +511,7 @@
         adjusted: !!em.adjusted,
       });
     }
-    rows.sort((a, b) => (a.series === 'EQ' ? 0 : 1) - (b.series === 'EQ' ? 0 : 1) || b.firstDate.localeCompare(a.firstDate) || a.symbol.localeCompare(b.symbol));
+    rows.sort((a, b) => (a.series === 'EQ' ? 0 : 1) - (b.series === 'EQ' ? 0 : 1) || b.listingDate.localeCompare(a.listingDate) || a.symbol.localeCompare(b.symbol));
     return rows;
   }
 
@@ -498,22 +520,25 @@
     BC.loadExtraCharts?.();
     loadScanJson(host);
     const snap = BC.snapshot();
-    const d = buildData(snap);
+    const serverVersion = !snap.isDemo && typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version;
+    const scan = !snap.isDemo && scanLatest === snap.latest && (!serverVersion || scanVersion === serverVersion) ? scanMap : null;
+    const d = buildData(snap, scan, !!serverVersion);
     const isBO = state.view === 'discovery' && state.filter === '3bo';
     const boData = isBO ? window.BCThreeBO.read(snap, host, 'radar', render) : null;
     // On missing or stale data, keep the result empty. Leave cached Radar rows untouched.
     const candidates = isBO ? d.rows.filter(r => boData.bySymbol?.has(r.symbol))
       .map(r => ({ ...r, boSignal: boData.bySymbol.get(r.symbol) })) : d.rows;
-    const q = state.search.trim().toLowerCase();
-    const extraAll = buildExtraRows();
+    const q = BC.normalizeSearch(state.search).toLowerCase();
+    const extraAll = (q || state.filter === 'newlist')
+      ? buildExtraRows().filter(r => !state.qualityGate || r.series === 'EQ')
+      : [];
     const extraFiltered = extraAll.filter(r => {
-      if (state.qualityGate && r.series !== 'EQ') return false;
-      if (state.sector && r.sector !== state.sector) return false;
+      if (!matchesPriceAndSector(r, state)) return false;
       if (q && !(r.symbol + ' ' + r.name + ' ' + r.sector + ' ' + r.series + ' new listing').toLowerCase().includes(q)) return false;
       return true;
     });
     const extraSearchHits = q && !isBO && state.filter !== 'newlist'
-      ? extraAll.filter(r => (r.symbol + ' ' + r.name + ' ' + r.sector).toLowerCase().includes(q)).slice(0, 10)
+      ? extraFiltered.slice(0, 10)
       : [];
 
     const filtered = candidates.filter(r => {
@@ -541,7 +566,7 @@
 
     const arrow = k => state.sortKey === k ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '';
     const PRESETS = [
-      ['aplus', 'A+ Ready'],
+      ['aplus', 'Stage 2 Setups'],
       ['3bo', '3BO'],
       ['minervini', 'Minervini TT'],
       ['canslim', 'CANSLIM'],
@@ -563,11 +588,11 @@
     const vcpCount = d.rows.filter(r => r.passQuality && r.stage2 && r.tightBase).length;
     const bulkBuyCount = d.rows.filter(r => r.hasBulkBuy).length;
     const avoidCount = d.rows.filter(r => r.failed || r.severeFlag).length;
-    const activeFilterCount = [
+    const activeFilterCount = (isNewView ? [state.sector, state.minPrice] : [
       state.sector, state.minRs, state.minPrice, state.minTurn, state.maxAdr, state.minRvol,
       state.minUdvr, state.gapWin, state.minEps, state.minSales, state.instFilter,
       state.stage2Only, state.hideExtended, state.hideFailed, state.hideRedFlags,
-    ].filter(v => v && v !== '0').length;
+    ]).filter(v => v && v !== '0').length;
 
     const primaryReg = window.BCRegime?.getPrimary ? window.BCRegime.getPrimary(snap) : null;
     const regime = window.BCIntel?.classifyRegime ? window.BCIntel.classifyRegime(snap) : null;
@@ -578,7 +603,7 @@
           <span class="bc-pill ${primaryReg.tone}">${BC.esc(primaryReg.displayTitle || primaryReg.label)}</span>
           <span class="bc-panel-meta">Cap ${primaryReg.exposureCapPct ?? '—'}% · ${BC.esc(primaryReg.adaptiveState || primaryReg.label)}${regime ? ` · A/D ${regime.advCount}/${regime.decCount}` : ''}</span>
         </div>
-        <span class="bc-panel-meta">${scanMap ? `Fundamentals joined (${scanMap.size.toLocaleString('en-IN')})` : 'Loading Minervini & EPS data…'}</span>
+        <span class="bc-panel-meta">${scan && scanCoverage ? `Quarterly results ${scanCoverage.fundamentalCoverage.toLocaleString('en-IN')}/${scan.size.toLocaleString('en-IN')} · YoY comparisons ${scanCoverage.fundamentalYoYCoverage.toLocaleString('en-IN')}` : scanLoaded ? 'No matching quarterly snapshot' : 'Loading Minervini & EPS data…'}</span>
       </div>
     </section>` : '';
 
@@ -591,8 +616,8 @@
       const I = window.BCIntel;
       const savedW = BC.readStore('bc-factor-weights-v1', null) || {};
       const weights = { ...I.DEFAULT_WEIGHTS, ...savedW };
-      const qSet = new Set(d.rows.filter(x => x.passQuality).map(x => x.symbol));
-      const ranked = I.scoreUniverse(snap, weights, BC.getMcSnapshot()).filter(r => !state.qualityGate || qSet.has(r.symbol));
+      const qSet = new Set(d.rows.filter(x => !state.qualityGate || x.passQuality).map(x => x.symbol));
+      const ranked = I.scoreUniverse(snap, weights, BC.getMcSnapshot()).filter(r => qSet.has(r.symbol));
       host.innerHTML = `<div class="bc-page">
         <div class="bc-page-head">
           <div>
@@ -659,7 +684,9 @@
       <span class="num ${isPos ? 'bc-pos' : 'bc-neg'}">${BC.fmtSigned(x.r1, 2, '%')}</span>
     </button>`;
     const colSpan = (isBO ? 4 : 2) + Object.values(cols).filter(Boolean).length;
-    const availSectors = [...new Set(d.rows.map(r => r.sector).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const sectorRows = isNewView ? extraAll : d.rows;
+    const canExport = isNewView ? !!BC.getExtraIndex?.() : !serverVersion || (!!scan && d.checksReady);
+    const availSectors = [...new Set(sectorRows.map(r => r.sector).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
@@ -669,10 +696,10 @@
           <p class="bc-sub">Combine liquidity, Stage-2 structure, RS leadership, pivot tightness, Minervini/CANSLIM checks, EPS/Sales growth, FII/DII filings, and red-flag exclusion across ${d.rows.length.toLocaleString('en-IN')} stocks.</p>
         </div>
         <div class="bc-head-actions">
-          <button type="button" class="bc-btn sm ${state.qualityGate ? 'is-on' : ''}" id="smrQualityGate" title="Requires price ≥ ₹50, turnover ≥ ₹5 cr, ADR ≤ 6%, not extended, not failed, and no elevated/critical red flag">Quality Gate: ${state.qualityGate ? 'ON' : 'OFF'}</button>
+          <button type="button" class="bc-btn sm ${state.qualityGate ? 'is-on' : ''}" id="smrQualityGate" title="${isNewView ? 'Filter by the latest trading series' : 'Requires price ≥ ₹50, turnover ≥ ₹5 cr, ADR ≤ 6%, not extended, not failed, and no elevated/critical red flag'}">${isNewView ? 'EQ only' : 'Quality Gate'}: ${state.qualityGate ? 'ON' : 'OFF'}</button>
           <button type="button" class="bc-btn sm ${state.showMovers ? 'active' : ''}" id="smrToggleMovers">1D Movers</button>
-          <button type="button" class="bc-btn sm ${state.drawerOpen ? 'active' : ''}" id="smrToggleDrawer">Filters &amp; Columns${activeFilterCount ? ` (${activeFilterCount})` : ''}</button>
-          <button type="button" class="bc-btn sm" id="smrCsv">CSV</button>
+          <button type="button" class="bc-btn sm ${state.drawerOpen ? 'active' : ''}" id="smrToggleDrawer">${isNewView ? 'Filters' : 'Filters &amp; Columns'}${activeFilterCount ? ` (${activeFilterCount})` : ''}</button>
+          <button type="button" class="bc-btn sm" id="smrCsv" ${canExport ? '' : 'disabled'}>CSV</button>
         </div>
       </div>
 
@@ -682,7 +709,7 @@
       <div class="smr-summary-strip">
         <div class="smr-stat"><small>Quality Pass</small><strong>${d.qualityPass} <span class="muted" style="font-size:10px">/ ${d.rows.length}</span></strong></div>
         <div class="smr-stat"><small>Matched</small><strong style="color:var(--bc-accent)">${isNewView ? extraFiltered.length : filtered.length}</strong></div>
-        <div class="smr-stat"><small>A+ Ready</small><strong class="bc-pos">${aplusCount}</strong></div>
+        <div class="smr-stat"><small>Stage 2 Setups</small><strong class="bc-pos">${aplusCount}</strong></div>
         <div class="smr-stat"><small>Minervini TT</small><strong class="bc-pos">${minerviniCount}</strong></div>
         <div class="smr-stat"><small>Tight / VCP</small><strong>${vcpCount}</strong></div>
         <div class="smr-stat"><small>Bulk Buy 30D</small><strong class="bc-pos">${bulkBuyCount}</strong></div>
@@ -700,6 +727,8 @@
         </section>
       </div>` : ''}
 
+      ${serverVersion && !scan && !isNewView ? `<div class="bc-note info">${scanLoaded ? 'The stock list is unavailable or belongs to another session. Refresh to retry.' : 'Loading eligible equities…'}</div>` : ''}
+      ${!d.checksReady && !isNewView ? `<div class="bc-note info">Waiting for filings, ownership and deals. Quality checks and exports will resume when all three load. <button type="button" class="bc-btn sm" id="smrRetry">Retry</button></div>` : ''}
       <div class="smr-preset-bar">
         <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, sector, signal…">
         <div class="smr-presets" role="group" aria-label="Screening presets">
@@ -710,14 +739,16 @@
       ${isBO ? window.BCThreeBO.panel(boData, filtered, candidates, state) : ''}
       ${state.filter === 'bulk' ? `<div class="bc-note"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${BC.getDealsState?.()?.windowEnd ? ` (thru ${BC.esc(BC.getDealsState().windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include illiquid/small names.</div>` : ''}
       ${state.filter === 'blocks' ? `<div class="bc-note info"><strong>Matched Blocks (30D):</strong> Large block transfers (≥ ₹25 cr) where buyer ≈ seller (net &lt; ₹5 cr${BC.getDealsState?.()?.windowEnd ? `, thru ${BC.esc(BC.getDealsState().windowEnd)}` : ''}). Cross-tape mirrors deduplicated; disclosed clients ≠ automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include names below price/ADR/liquidity gates.</div>` : ''}
-      ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>A+ Ready gate:</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
-      ${isNewView ? `<div class="bc-note info"><strong>New Listings (&lt;274 sessions):</strong> ${extraFiltered.length} newly listed / short-history NSE stocks (${state.qualityGate ? 'EQ only — toggle Quality Gate OFF for BE/SM/ST series' : 'all series'}). Candlestick charts open immediately; RS percentiles and Stage-2 scans remain withheld until 274 EQ sessions accumulate.</div>` : ''}
+      ${state.filter === 'canslim' ? '<div class="bc-note info">RS ≥ 80 with quarterly EPS or sales growth of at least 15% year over year. Failed setups are excluded.</div>' : ''}
+      ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>Stage 2 Setups</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
+      ${isNewView ? `<div class="bc-note info"><strong>New Listings (&lt;274 sessions)</strong> · Verified NSE listing date and a current close required. ${state.qualityGate ? 'EQ series only.' : 'All eligible series.'} Price, sector and search apply to both results and CSV. Other charts remain available in search.</div>` : ''}
       ${extraSearchHits.length ? `<div class="bc-note info" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><strong>New listings matching "${BC.esc(state.search.trim())}":</strong> ${extraSearchHits.map(r => `<button type="button" class="smr-chip" data-open-extra="${BC.esc(r.symbol)}">${BC.esc(r.symbol)} · ${r.sessions}D ↗</button>`).join('')} <button type="button" class="bc-btn sm" data-rfilt="newlist" style="margin-left:auto">View all in New Listings</button></div>` : ''}
 
       ${state.drawerOpen ? `<section class="smr-drawer" aria-label="Custom screener filters and column controls">
         <div class="bc-form-grid">
-          <div class="bc-field"><label for="smrMinRs">Min RS Rating</label><select class="bc-select" id="smrMinRs">${[0, 60, 70, 80, 85, 90].map(v => `<option value="${v}" ${state.minRs === v ? 'selected' : ''}>${v ? 'RS ≥ ' + v : 'Any RS'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinPrice">Min Price (₹)</label><select class="bc-select" id="smrMinPrice">${[0, 50, 100, 250, 500].map(v => `<option value="${v}" ${state.minPrice === v ? 'selected' : ''}>${v ? '≥ ₹' + v : 'Any'}</option>`).join('')}</select></div>
+          ${isNewView ? '' : `
+          <div class="bc-field"><label for="smrMinRs">Min RS Rating</label><select class="bc-select" id="smrMinRs">${[0, 60, 70, 80, 85, 90].map(v => `<option value="${v}" ${state.minRs === v ? 'selected' : ''}>${v ? 'RS ≥ ' + v : 'Any RS'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinTurn">Min Turnover</label><select class="bc-select" id="smrMinTurn">${[0, 2, 5, 10, 25, 50].map(v => `<option value="${v}" ${state.minTurn === v ? 'selected' : ''}>${v ? '≥ ₹' + v + ' cr' : 'Any'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMaxAdr">Max ADR (20D)</label><select class="bc-select" id="smrMaxAdr">${[0, 4, 5, 6, 8].map(v => `<option value="${v}" ${state.maxAdr === v ? 'selected' : ''}>${v ? '≤ ' + v + '%' : 'Any'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinRvol">Min RVOL</label><select class="bc-select" id="smrMinRvol">${[0, 1.0, 1.2, 1.5, 2.0, 3.0].map(v => `<option value="${v}" ${state.minRvol === v ? 'selected' : ''}>${v ? '≥ ' + v + '×' : 'Any'}</option>`).join('')}</select></div>
@@ -726,9 +757,10 @@
           <div class="bc-field"><label for="smrMinEps">Min EPS YoY</label><select class="bc-select" id="smrMinEps">${[['','Any'],['0','≥ 0%'],['15','≥ 15%'],['25','≥ 25%'],['50','≥ 50%']].map(([v, l]) => `<option value="${v}" ${state.minEps === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinSales">Min Sales YoY</label><select class="bc-select" id="smrMinSales">${[['','Any'],['0','≥ 0%'],['10','≥ 10%'],['20','≥ 20%'],['30','≥ 30%']].map(([v, l]) => `<option value="${v}" ${state.minSales === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrInst">Institutions</label><select class="bc-select" id="smrInst">${[['','Any'],['fii','FII ↑'],['dii','DII ↑'],['both','Both FII+DII ↑'],['bulk','30D Bulk Buy']].map(([v, l]) => `<option value="${v}" ${state.instFilter === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          `}
         </div>
         <div class="bc-controls" style="margin-top:8px">
-          ${[['stage2Only','Stage 2 (C>50>200)'],['hideExtended','Hide Extended'],['hideFailed','Hide Failed'],['hideRedFlags','Hide Red Flags']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rchk="${k}" ${state[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
+          ${isNewView ? '' : [['stage2Only','Stage 2 (C>50>200)'],['hideExtended','Hide Extended'],['hideFailed','Hide Failed'],['hideRedFlags','Hide Red Flags']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rchk="${k}" ${state[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
           <button type="button" class="bc-btn sm" id="smrSaveView">Save Screen</button>
           <button type="button" class="bc-btn sm" id="smrResetFilters">Reset All</button>
         </div>
@@ -736,16 +768,16 @@
         <div style="margin-top:8px">
           <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--bc-muted);margin-bottom:5px">Sector</div>
           <div class="smr-chip-row">
-            <button type="button" class="smr-chip ${!state.sector ? 'active' : ''}" data-rsec="">All (${d.rows.length})</button>
-            ${availSectors.slice(0, 20).map(s => `<button type="button" class="smr-chip ${state.sector === s ? 'active' : ''}" data-rsec="${BC.esc(s)}">${BC.esc(s)}</button>`).join('')}
+            <button type="button" class="smr-chip ${!state.sector ? 'active' : ''}" data-rsec="">All (${sectorRows.length})</button>
+            ${availSectors.map(s => `<button type="button" class="smr-chip ${state.sector === s ? 'active' : ''}" data-rsec="${BC.esc(s)}">${BC.esc(s)}</button>`).join('')}
           </div>
         </div>
-        <div style="margin-top:8px">
+        ${isNewView ? '' : `<div style="margin-top:8px">
           <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--bc-muted);margin-bottom:5px">Visible Columns</div>
           <div class="bc-controls">
             ${[['grade','Grade'],['sector','Sector'],['r1','1D %'],['r21','21D %'],['turn','Turn ₹cr'],['gap','Pivot Gap'],['rvol','RVOL'],['udvr','UDVR'],['rs','RS'],['adr','ADR %'],['eps','EPS YoY'],['sales','Sales YoY'],['inst','FII/DII Δ'],['bulk','Bulk 30D'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
           </div>
-        </div>
+        </div>`}
       </section>` : ''}
 
       <div class="smr-shell">
@@ -759,20 +791,20 @@
                 <th class="num">Close ₹</th>
                 <th class="num">1D %</th>
                 <th class="num">Sessions</th>
-                <th>First Bar</th>
+                <th>NSE Listing</th>
                 <th>Latest Bar</th>
                 <th class="num">Volume</th>
                 <th>Basis</th>
               </tr></thead>
               <tbody>
                 ${extraFiltered.slice(0, state.limit).map(r => `<tr data-pick="${BC.esc(r.symbol)}" class="${selectedRow?.symbol === r.symbol ? 'is-selected' : ''}" style="cursor:pointer">
-                  <td class="smr-nowrap"><button type="button" class="bc-link-sym" data-open-extra="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
+                  <td class="smr-nowrap"><button type="button" class="bc-link-sym" data-open-extra="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button><div class="bc-panel-meta" title="${BC.esc(r.name)}">${BC.esc(r.name.slice(0, 22))}</div></td>
                   <td class="smr-nowrap"><span class="bc-pill ${r.series === 'EQ' ? 'info' : 'warn'}">${BC.esc(r.series)}</span></td>
                   <td class="muted smr-nowrap">${BC.esc((r.sector || '—').slice(0, 22))}</td>
                   <td class="num smr-nowrap">${BC.fmt(r.close, 2)}</td>
                   <td class="num smr-nowrap ${BC.clsSign(r.r1)}">${BC.finite(r.r1) ? BC.fmtSigned(r.r1, 1, '%') : '—'}</td>
                   <td class="num smr-nowrap"><strong>${r.sessions}D</strong></td>
-                  <td class="smr-nowrap muted">${BC.esc(r.firstDate || '—')}</td>
+                  <td class="smr-nowrap muted">${BC.esc(r.listingDate)}</td>
                   <td class="smr-nowrap muted">${BC.esc(r.lastDate || '—')}</td>
                   <td class="num smr-nowrap muted">${BC.finite(r.vol) ? r.vol.toLocaleString('en-IN') : '—'}</td>
                   <td class="smr-nowrap"><span class="bc-pill ${r.adjusted ? 'pos' : 'warn'}">${r.adjusted ? 'Adj.' : 'Raw'}</span></td>
@@ -941,21 +973,22 @@
     });
     host.querySelector('#smrResetFilters')?.addEventListener('click', () => {
       if (isBO) { enterBO(); state.drawerOpen = true; }
-      else state = { ...DEFAULT_STATE(), drawerOpen: state.drawerOpen };
+      else state = { ...DEFAULT_STATE(), filter: state.filter, drawerOpen: state.drawerOpen };
       render(host);
     });
+    host.querySelector('#smrRetry')?.addEventListener('click', () => render(host));
     host.querySelector('#smrCsv')?.addEventListener('click', () => {
       if (isBO && !filtered.length) { BC.toast('No 3BO rows to export'); return; }
       const csv = isNewView
         ? BC.toCSV(
-          ['Symbol', 'Name', 'Series', 'Sector', 'Close', '1D %', 'Sessions', 'First Bar', 'Latest Bar', 'Volume', 'Adjusted'],
+          ['Symbol', 'Name', 'Series', 'Sector', 'Close', '1D %', 'Sessions', 'First Bar', 'Latest Bar', 'Volume', 'Adjusted', 'NSE Listing Date', 'EQ Sessions'],
           extraFiltered.map(r => [
             r.symbol, r.name, r.series, r.sector,
             BC.finite(r.close) ? r.close.toFixed(2) : '',
             BC.finite(r.r1) ? r.r1.toFixed(2) : '',
             r.sessions, r.firstDate, r.lastDate,
             BC.finite(r.vol) ? r.vol : '',
-            r.adjusted ? 'YES' : 'NO',
+            r.adjusted ? 'YES' : 'NO', r.listingDate, r.eqSessions,
           ])
         )
         : BC.toCSV(

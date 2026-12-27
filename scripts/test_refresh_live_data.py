@@ -16,6 +16,20 @@ import refresh_live_data as R
 
 
 class TestRefreshLiveData(unittest.TestCase):
+    def test_transient_download_failure_retries_but_not_permanent_errors(self):
+        url = R.DESK_BASE + "index.json"
+        with patch.object(R, "_RAW_OPENER") as opener, patch.object(R.time, "sleep"):
+            response = opener.open.return_value
+            response.__enter__.return_value.geturl.return_value = url
+            response.__enter__.return_value.read.return_value = b"{}"
+            opener.open.side_effect = [TimeoutError(), response]
+            self.assertEqual(R._fetch_json(url), {})
+            self.assertEqual(opener.open.call_count, 2)
+            opener.open.side_effect = R.urllib.error.HTTPError(url, 404, "missing", {}, None)
+            with self.assertRaises(R.urllib.error.HTTPError):
+                R._fetch_json(url)
+            self.assertEqual(opener.open.call_count, 3)
+
     def test_upstream_raw_github_allowlist_and_redirect_block(self):
         self.assertTrue(R._safe_raw_source_url(R.EKDOST_BASE + "status.json"))
         self.assertTrue(R._safe_raw_source_url(R.DESK_BASE + "index.json"))

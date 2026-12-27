@@ -22,6 +22,8 @@ import json
 import math
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -122,10 +124,18 @@ def _fetch_bytes(url: str, timeout: int = 18, max_bytes: int = 24_000_000) -> by
     if not _safe_raw_source_url(url):
         raise ValueError("Upstream URL is not an approved GitHub raw source")
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with _RAW_OPENER.open(req, timeout=timeout) as resp:
-        if not _safe_raw_source_url(resp.geturl()):
-            raise ValueError("Upstream redirected outside the approved GitHub raw source")
-        raw = resp.read(max_bytes + 1)
+    for attempt in range(3):
+        try:
+            with _RAW_OPENER.open(req, timeout=timeout) as resp:
+                if not _safe_raw_source_url(resp.geturl()):
+                    raise ValueError("Upstream redirected outside the approved GitHub raw source")
+                raw = resp.read(max_bytes + 1)
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            if attempt == 2 or (isinstance(exc, urllib.error.HTTPError)
+                                and exc.code not in (408, 429, 500, 502, 503, 504)):
+                raise
+            time.sleep(2 ** attempt)
     if len(raw) > max_bytes:
         raise ValueError(f"Payload too large from {url}")
     return raw
@@ -418,6 +428,12 @@ def parse_holdings_doc(doc: Any, qe: str, today: str) -> dict[str, list[list[Any
     return out
 
 
+def eligible_ownership_period(period: str, filed: str, cutoff: str) -> bool:
+    """Undated historical rows remain viewable, but never admit an impossible filing."""
+    return bool(isinstance(period, str) and QE_RE.fullmatch(period) and period <= cutoff
+                and (not filed or (_valid_date(filed) and period <= filed <= cutoff)))
+
+
 def normalize_ownership_history(rows: Any, today: str) -> list[list[Any]]:
     """Canonicalize ownership rows at ingestion and keep one validated row per quarter.
 
@@ -457,25 +473,14 @@ def normalize_ownership_history(rows: Any, today: str) -> list[list[Any]]:
         if len(cells) < 5:
             continue
         period = str(cells[0] or "").replace("\ufeff", "").strip()
-        # Validate the actual calendar date and quarter-end independently of
-        # the regex so valid filings are not discarded by a malformed legacy key.
-        try:
-            parsed_period = dt.date.fromisoformat(period)
-            if parsed_period.isoformat() != period or (parsed_period.month, parsed_period.day) not in {
-                (3, 31), (6, 30), (9, 30), (12, 31)
-            }:
-                continue
-        except ValueError:
-            continue
         promoter, fii, dii = (numeric(cells[i]) for i in (1, 2, 3))
         other = numeric(cells[4])
         if all(v is None for v in (promoter, fii, dii, other)):
             continue
         filed_raw = str(cells[8] or "").strip() if len(cells) > 8 else ""
-        if _valid_date(filed_raw):
-            filed = filed_raw if period <= filed_raw <= today else ""
-        else:
-            filed = _parse_filed_date(filed_raw, period, today)
+        filed = filed_raw if _valid_date(filed_raw) else _parse_filed_date(filed_raw, period, today)
+        if (filed_raw and not filed) or not eligible_ownership_period(period, filed, today):
+            continue
         mf = numeric(cells[9]) if len(cells) > 9 else None
         url = _safe_nse_url(str(cells[10] or ""), xbrl_only=True) if len(cells) > 10 else ""
         row = [period, promoter, fii, dii, other, None, None, None, filed, mf, url]
@@ -601,6 +606,9 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
             except Exception as e:
                 errors.append(f"fund/{futs[f]}: {type(e).__name__}")
 
+    missing_shards = [error for error in errors if error.startswith("fund/")]
+    if missing_shards:
+        print(f"::warning::{len(missing_shards)} XBRL files failed after retries. {', '.join(missing_shards)}")
     if q_all:
         results_qe = max(rows[0][0] for rows in q_all.values() if rows)
 

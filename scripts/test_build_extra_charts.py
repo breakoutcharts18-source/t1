@@ -13,6 +13,19 @@ import build_extra_charts as bec  # noqa: E402
 
 
 class TestBuildExtraCharts(unittest.TestCase):
+    def test_verified_listing_requires_recent_date_and_current_short_history(self):
+        import datetime as dt
+        dates = [(dt.date(2025, 1, 1) + dt.timedelta(days=i)).isoformat() for i in range(300)]
+        bars = [[d] for d in dates]
+        recent = {"listingDate": dates[-273]}
+        fields = bec.listing_fields
+        self.assertTrue(fields(recent, dates, bars[-273:])["newListing"])
+        self.assertFalse(fields({"listingDate": dates[-274]}, dates, bars[-2:])["newListing"])
+        self.assertFalse(fields(recent, dates, bars[-274:])["newListing"])
+        self.assertFalse(fields(recent, dates, bars[-3:-1])["newListing"])
+        self.assertFalse(fields({}, dates, bars[-1:])["newListing"])
+        self.assertFalse(fields({"listingDate": "2030-04-01"}, dates, bars[-1:])["newListing"])
+
     def test_builds_new_listing_and_skips_radar_symbols(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -43,6 +56,10 @@ class TestBuildExtraCharts(unittest.TestCase):
             deals = root / "live-deals.json"
             deals.write_text(json.dumps({"rows": [{"symbol": "ACETEC"}, {"symbol": "BSE:500001"}]}), encoding="utf-8")
             out = root / "out"
+            (root / "data").mkdir()
+            (root / "data/listing-dates.json").write_text(json.dumps({"records": {
+                "INCRDFIN": {"companyName": "InCred Holdings Limited", "listingDate": "2026-12-23"}
+            }}), encoding="utf-8")
             idx = bec.build(root, radar, out, deals_path=deals)
 
             self.assertEqual(idx["latest"], "2026-12-24")
@@ -54,6 +71,10 @@ class TestBuildExtraCharts(unittest.TestCase):
 
             inc = idx["symbols"]["INCRDFIN"]
             self.assertEqual(inc["n"], 2)
+            self.assertTrue(inc["newListing"])
+            self.assertEqual(inc["name"], "InCred Holdings Limited")
+            self.assertEqual(inc["eqSessions"], 2)
+            self.assertFalse(idx["symbols"]["ACETEC"]["newListing"])
             self.assertEqual(inc["first"], "2026-12-23")
             self.assertEqual(inc["last"], "2026-12-24")
             self.assertAlmostEqual(inc["close"], 147.99, places=2)

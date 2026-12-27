@@ -75,6 +75,16 @@ def build(site_dir: Path) -> dict:
         })
         counts["company"] += 1
 
+    # New listings often reach the exchange master before the company directory.
+    listings = read_json(data_dir / "listing-dates.json")
+    for sym, record in (listings.get("records") or {}).items():
+        if not sym or sym in seen_sym or not isinstance(record, dict):
+            continue
+        seen_sym.add(sym)
+        items.append({"k": "company", "s": sym, "n": str(record.get("companyName") or "")[:120],
+                      "isin": str(record.get("isin") or "")[:16]})
+        counts["company"] += 1
+
     events = read_json(data_dir / "live-events.json")
     for ev in events.get("events", []):
         if not isinstance(ev, dict):

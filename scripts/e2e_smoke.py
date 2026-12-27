@@ -7,6 +7,7 @@ overflow on desktop (1280x720) / mobile (390x844).
 """
 from __future__ import annotations
 
+import csv
 import functools
 import http.server
 import json
@@ -29,6 +30,30 @@ def start_server(site_dir: Path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, f"http://127.0.0.1:{port}"
+
+
+def check_new_listings(page, site_dir: Path) -> None:
+    index = json.loads((site_dir / "eod/extra-index.json").read_text(encoding="utf-8"))
+    eligible = {sym: m for sym, m in index["symbols"].items()
+                if m.get("newListing") and not m.get("excluded") and m["series"] == "EQ"}
+    assert eligible, "No verified EQ listings were published"
+    assert all(0 < m["n"] < 274 and m["listingDate"] <= m["last"] == index["latest"]
+               for m in eligible.values()), "A stale or long-history chart was marked new"
+
+    page.locator("[data-rfilt='newlist']").click()
+    page.locator("#smrToggleDrawer").click()
+    for minimum in (0, 500):
+        page.locator("#smrMinPrice").select_option(str(minimum))
+        expected = {sym for sym, m in eligible.items() if m["close"] >= minimum}
+        with page.expect_download() as download:
+            page.locator("#smrCsv").click()
+        with download.value.path().open(encoding="utf-8-sig", newline="") as exported:
+            rows = list(csv.DictReader(exported))
+        assert len(rows) == len(expected) and {r["Symbol"] for r in rows} == expected, (
+            f"New Listings export diverged from eligible symbols at ₹{minimum}")
+        assert all(float(r["Close"]) >= minimum and r["Name"] for r in rows), "Bad listing price or missing name"
+        visible = page.locator("tr[data-pick]").evaluate_all("rows => rows.map(r => r.dataset.pick)")
+        assert visible == [r["Symbol"] for r in rows[:60]], "New Listings table and CSV disagree"
 
 
 def main(argv: list[str]) -> int:
@@ -102,6 +127,9 @@ def main(argv: list[str]) -> int:
             assert page.locator("#bcGlobalSearch").count() == 1, "Global search bar missing in Research Hub"
             assert "ratios)" in hub_text and "(0 ratios)" not in hub_text, "Baseline ratios did not hydrate in #hub"
 
+            page.locator("#bcGlobalSearch").fill("TCS.NS")
+            page.locator('.bc-gsearch-results [data-open="TCS"]').first.wait_for()
+            page.locator("#bcGlobalClear").click()
             page.get_by_role("button", name="Ownership, Deals & EPS").click()
             page.wait_for_timeout(1200)
             assert "Risk Watch" in page.inner_text("#hubView"), "Risk Watch sub-tab missing in #hub"
@@ -147,6 +175,8 @@ def main(argv: list[str]) -> int:
             page.locator("[data-bo-research] table").wait_for(state="visible")
             page.locator("[data-rfilt='aplus']").click()
 
+            check_new_listings(page, site_dir)
+
             # 4b. Portfolio Risk X-Ray (#portfolio)
             page.goto(f"{base_url}/#portfolio", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(1000)
@@ -179,6 +209,8 @@ def main(argv: list[str]) -> int:
             page.locator("#bcCmdInput").fill("Backup")
             page.wait_for_timeout(300)
             assert "Workspace Backup" in page.inner_text("#bcCmdList"), "Workspace backup action missing in Cmd+K"
+            page.locator("#bcCmdInput").fill("TCS.NS")
+            page.locator("#bcCmdList").get_by_text("TCS", exact=False).first.wait_for()
             page.keyboard.press("Escape")
 
             # 5. Chart Terminal: Events pin button & single-row Expand button at 1280px
