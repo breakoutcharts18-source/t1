@@ -231,6 +231,7 @@ jobs:
           repository: prathmeshgupta/nse-security-master
           ref: main
           path: _sources/nse-security-master-current
+          fetch-depth: 8  # Include prior weekly snapshots when the latest postdates the close.
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -398,18 +399,6 @@ jobs:
           mkdir -p _site/data
           timeout 180s python3 -u scripts/refresh_live_data.py _site/data || echo "::warning::Live events/XBRL fundamentals refresh unavailable."
 
-      - name: Import pinned GitHub listing-date master
-        shell: bash
-        run: |
-          set -euo pipefail
-          SOURCE_MASTER_REVISION="$(git -C _sources/nse-security-master-current rev-parse HEAD)"
-          SOURCE_MASTER_DATE="$(git -C _sources/nse-security-master-current show -s --format=%cs HEAD)"
-          python3 scripts/import_published_listing_dates.py \
-            --input _sources/nse-security-master-current/output/security_master.csv \
-            --commit "$SOURCE_MASTER_REVISION" \
-            --as-of-date "$SOURCE_MASTER_DATE" \
-            --output _site/data/listing-dates.json
-
       - name: Restore prior daily FII DII history
         shell: bash
         run: |
@@ -499,23 +488,37 @@ jobs:
           python3 scripts/adjust_eod.py _site/eod-raw-input.json _site/eod-input.json public-market/meta/corpactions.csv "$CORPORATE_ACTIONS_REVISION"
           EOD_REQUIRE_ADJUSTED=1 node scripts/build_eod.mjs index.html _site/eod-input.json _site/eod
           RADAR_LATEST="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest)")"
-          # If today's NSE CM MII file is published late, use the immediately
-          # preceding exchange session's validated master. Keep its true asOf date;
-          # build_suite_snapshots enforces a four-calendar-day maximum and discloses fallback.
+          # A weekly release can arrive during a market holiday or weekend.
+          # Join both datasets to the newest source published by the radar session.
           SOURCE_MASTER_REVISION="$(git -C _sources/nse-security-master-current rev-parse HEAD)"
           SOURCE_MASTER_DATE="$(git -C _sources/nse-security-master-current show -s --format=%cs HEAD)"
+          if [[ "$SOURCE_MASTER_DATE" > "$RADAR_LATEST" ]]; then
+            SOURCE_MASTER_REVISION="$(git -C _sources/nse-security-master-current log --first-parent --format='%cs %H' |
+              awk -v cutoff="$RADAR_LATEST" '$1 <= cutoff && !selected {selected=$2} END {print selected}')"
+            if [ -z "$SOURCE_MASTER_REVISION" ]; then
+              echo "::error::No security master published by $RADAR_LATEST in the retrieved history."
+              exit 1
+            fi
+            SOURCE_MASTER_DATE="$(git -C _sources/nse-security-master-current show -s --format=%cs "$SOURCE_MASTER_REVISION")"
+          fi
+          git -C _sources/nse-security-master-current show "$SOURCE_MASTER_REVISION:output/security_master.csv" > /tmp/t1-security-master.csv
           python3 scripts/import_published_security_master.py \
-            --input _sources/nse-security-master-current/output/security_master.csv \
+            --input /tmp/t1-security-master.csv \
             --commit "$SOURCE_MASTER_REVISION" \
             --as-of-date "$SOURCE_MASTER_DATE" \
             --output _site/eod/nse-security-master.json
           SECURITY_MASTER_DATE="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/nse-security-master.json')).asOf)")"
           SECURITY_MASTER_AGE="$(( $(date -u -d "$RADAR_LATEST" +%s) - $(date -u -d "$SECURITY_MASTER_DATE" +%s) ))"
           if [ "$SECURITY_MASTER_AGE" -lt 0 ] || [ "$SECURITY_MASTER_AGE" -gt 345600 ]; then
-            echo "::error::Pinned GitHub security master is more than four days from the EOD session."
+            echo "::error::Security master $SECURITY_MASTER_DATE must be on or within four days before EOD $RADAR_LATEST."
             exit 1
           fi
           echo "Using pinned GitHub security master as of $SECURITY_MASTER_DATE for EOD $RADAR_LATEST."
+          python3 scripts/import_published_listing_dates.py \
+            --input /tmp/t1-security-master.csv \
+            --commit "$SOURCE_MASTER_REVISION" \
+            --as-of-date "$SOURCE_MASTER_DATE" \
+            --output _site/data/listing-dates.json
           if ! curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/nse-isin-universe-history.json" --output /tmp/t1-nse-isin-universe-history.json; then
             rm -f /tmp/t1-nse-isin-universe-history.json
             if [ -s _site/data/nse-isin-universe-history.json ]; then
