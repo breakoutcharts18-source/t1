@@ -22,8 +22,23 @@
     }catch{localOnly=true}
   };
   const row=(kind,symbol)=>feeds[kind]?.bySymbol.get(symbol)||[];
+  const fetchWithRetry=async(url,timeoutMs=15000,retries=1)=>{
+    for(let i=0;;i++){
+      try{
+        const r=await fetch(url,{cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(timeoutMs)});
+        if(!r.ok&&(r.status===429||r.status>=500)&&i<retries){
+          await new Promise(res=>setTimeout(res,700*(i+1)));
+          continue;
+        }
+        return r;
+      }catch(e){
+        if(i>=retries)throw e;
+        await new Promise(res=>setTimeout(res,700*(i+1)));
+      }
+    }
+  };
   const json=async url=>{
-    const r=await fetch(url,{cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(11000)});
+    const r=await fetchWithRetry(url,15000,1);
     if(!r.ok)throw Error('HTTP '+r.status);
     return r.json();
   };
@@ -74,7 +89,7 @@
   }
   async function loadBatch(kind,version,proof,updated){
     const url=root+version+'/'+kit.specs[kind][0];
-    const r=await fetch(url,{cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(42000)});
+    const r=await fetchWithRetry(url,42000,1);
     if(!r.ok)throw Error('HTTP '+r.status);
     const buffer=await r.arrayBuffer();
     if(buffer.byteLength>24000000)throw Error('File too large');
@@ -138,19 +153,25 @@
         const fresh=kit.updateStamp(status?.updated),pinned=kit.updateStamp(manifest?.updated);
         const candidates=[];
         if(pinned&&meta?.ok&&/^[a-f0-9]{40}$/.test(manifest.revision)&&/^[a-f0-9]{64}$/.test(meta.sha256))
-          candidates.push([manifest.revision,meta.sha256,pinned]);
-        if(fresh&&status.parts?.[kind]==='ok')candidates.push(['main','',fresh]);
+          candidates.push([manifest.revision,meta.sha256,pinned,false,false]);
+        const part=status?.parts?.[kind];
+        if(fresh&&(part==='ok'||(kind==='pledge'&&part==='kept old list')))
+          candidates.push(['main','',fresh,false,part==='kept old list']);
         candidates.sort((a,b)=>b[2].localeCompare(a[2]));
         // A checksum proves which file was read, not when the exchange updated it.
         // Only fill an empty device from a retained file, after fresh sources fail.
         if(!feeds[kind]&&pinned&&meta?.ok===false&&/^[a-f0-9]{40}$/.test(manifest.revision)&&/^[a-f0-9]{64}$/.test(meta.sha256))
-          candidates.push([manifest.revision,meta.sha256,pinned,true]);
+          candidates.push([manifest.revision,meta.sha256,pinned,true,false]);
         issues[kind]='Feed unavailable';
-        for(const [revision,proof,stamp,retained=false] of candidates){
-          if(!feeds[kind]?.retained&&feeds[kind]?.updated===stamp&&(!proof||feeds[kind].verified)){delete issues[kind];break}
+        for(const [revision,proof,stamp,retained=false,keptOld=false] of candidates){
+          if(!feeds[kind]?.retained&&feeds[kind]?.updated===stamp&&(!proof||feeds[kind].verified)){
+            if(keptOld!==Boolean(feeds[kind].keptOld))feeds[kind].keptOld=keptOld;
+            delete issues[kind];break;
+          }
           try{
             const next=await loadBatch(kind,revision,proof,stamp);
             next.retained=retained;
+            next.keptOld=keptOld;
             if(!kit.accept(kind,feeds[kind],next))throw Error('Incomplete or older feed');
             apply(kind,next);await cached(kind,next);
             if(kind==='announcements'){
@@ -171,7 +192,7 @@
     }
   }
   const showDate=k=>feeds[k]?.retained?'Archived file':feeds[k]?.updated||'Unavailable';
-  const notice=k=>feeds[k]?.retained?' · Refresh unavailable':issues[k]?' · Saved data, refresh unavailable':stale(feeds[k]?.updated)?' · Older source':'';
+  const notice=k=>feeds[k]?.retained?' · Refresh unavailable':issues[k]?' · Saved data, refresh unavailable':feeds[k]?.keptOld?' · Quarterly list retained':stale(feeds[k]?.updated)?' · Older source':'';
   function panel(node,sym,scope='finance'){
     const same=node.dataset.liveResearch===sym&&node.dataset.scope===scope;
     const open=same?[...node.querySelectorAll('details[open]')].map(d=>d.dataset.section):[];

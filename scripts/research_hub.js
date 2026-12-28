@@ -1048,6 +1048,7 @@
       allSymOptions,
       onSelectSymbol: next => {
         state.company = String(next || '').trim().toUpperCase();
+        lastCtxSym = String(BC.ctx?.get?.()?.symbol || '').trim().toUpperCase();
         render(host);
       },
     };
@@ -1058,7 +1059,17 @@
     return window.BCApexFundamentals.renderHTML(ctx);
   }
 
+  let lastCtxSym = '';
+  function syncCompanyFromCtx() {
+    const cur = String(BC.ctx?.get?.()?.symbol || '').trim().toUpperCase();
+    if (cur && cur !== lastCtxSym) {
+      lastCtxSym = cur;
+      state.company = cur;
+    }
+  }
+
   function render(host) {
+    syncCompanyFromCtx();
     ensureConcalls(host);
     ensureSearchIndex(host);
     ensureEnrichmentDatasets(host);
@@ -1123,8 +1134,9 @@
     if (gs) gs.oninput = () => { globalQuery = gs.value; clearTimeout(gs._t); gs._t = setTimeout(() => { render(host); const n = host.querySelector('#bcGlobalSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
     host.querySelector('#bcGlobalClear')?.addEventListener('click', () => { globalQuery = ''; render(host); });
 
+    const markCtxSeen = () => { lastCtxSym = String(BC.ctx?.get?.()?.symbol || '').trim().toUpperCase(); };
     host.querySelectorAll('[data-rtab]').forEach(b => b.onclick = () => { tab = b.dataset.rtab; state.limit = 60; render(host); });
-    host.querySelectorAll('[data-go-apex]').forEach(b => b.onclick = () => { state.company = b.dataset.goApex; tab = 'apex'; render(host); });
+    host.querySelectorAll('[data-go-apex]').forEach(b => b.onclick = () => { state.company = b.dataset.goApex; markCtxSeen(); tab = 'apex'; render(host); });
     if (tab === 'apex' && lastApexCtx && window.BCApexFundamentals?.bindInteractions) {
       window.BCApexFundamentals.bindInteractions(host, lastApexCtx, () => render(host));
     }
@@ -1133,10 +1145,10 @@
     host.querySelectorAll('[data-htag]').forEach(b => b.onclick = () => { state.tag = b.dataset.htag; state.limit = 60; render(host); });
     host.querySelectorAll('[data-dfilt]').forEach(b => b.onclick = () => { state.dealFilter = b.dataset.dfilt; state.limit = 60; render(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open, { keepCtx: true, forceChart: true, targetRoute: 'scan' }));
-    host.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => { state.company = b.dataset.comp; tab = 'company'; ddSubTab = 'overview'; render(host); });
+    host.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => { state.company = b.dataset.comp; markCtxSeen(); tab = 'company'; ddSubTab = 'overview'; render(host); });
     const goC = host.querySelector('#bcCompGo'), inpC = host.querySelector('#bcCompInput');
     if (goC && inpC) {
-      const load = () => { const v = BC.normalizeSearch(inpC.value).toUpperCase(); if (v) { state.company = v; render(host); } };
+      const load = () => { const v = BC.normalizeSearch(inpC.value).toUpperCase(); if (v) { state.company = v; markCtxSeen(); render(host); } };
       goC.onclick = load;
       inpC.onkeydown = e => { if (e.key === 'Enter') load(); };
       inpC.onchange = () => { const v = BC.normalizeSearch(inpC.value).toUpperCase(); if (v && (snap.metricsMap?.has(v) || masterBySym.has(v) || mc?.m?.[v])) load(); };
@@ -1291,6 +1303,7 @@
     const raw = String(sym).trim().toUpperCase();
     const mRow = masterBySym.get(raw);
     state.company = resolveSearchSym(raw, mRow?.isin);
+    lastCtxSym = String(BC.ctx?.get?.()?.symbol || '').trim().toUpperCase();
     if (!keepSubTab || !wasDeep) ddSubTab = 'overview';
     window.BCHub?.open('hub');
   }
