@@ -64,7 +64,14 @@ const reports=(()=>{
         }
       }catch{}
       try{
-        const res=await fetch(base+path+'.json',{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-cache',signal:AbortSignal.timeout(12000)});
+        let res;
+        for(let i=0;;i++){
+          try{
+            res=await fetch(base+path+'.json',{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-cache',signal:AbortSignal.timeout(15000)});
+            if(!res.ok&&(res.status===429||res.status>=500)&&i<1){await new Promise(r=>setTimeout(r,700));continue}
+            break;
+          }catch(e){if(i>=1)throw e;await new Promise(r=>setTimeout(r,700))}
+        }
         if(!res.ok)throw Error('HTTP '+res.status);
         const text=await res.text();
         if(text.length>5000000)throw Error('Large file');
