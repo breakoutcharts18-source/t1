@@ -203,8 +203,11 @@
       } else {
         lines.push(cur);
         if (lines.length >= maxLines - 1) {
-          const rest = words.slice(i).join(' ');
-          lines.push(truncateText(rest, Math.max(12, Math.floor(maxW / 6.2))));
+          let rest = words.slice(i).join(' ');
+          while (rest.length > 1 && ctx.measureText(rest + '…').width > maxW) {
+            rest = rest.slice(0, -1).trimEnd();
+          }
+          lines.push(rest + '…');
           return lines;
         }
         cur = words[i];
@@ -353,24 +356,24 @@
     if (hasResearch && includeBottom && rd?.digest) {
       if (rd.digest.summary) {
         ctx.font = `450 11.5px ${pal.font}`;
-        digestSummaryLines = wrapLines(ctx, rd.digest.summary, colW - 32, 3);
+        digestSummaryLines = wrapLines(ctx, rd.digest.summary, colW - 32, 5);
       }
       if (rd.digest.sections?.length) {
         ctx.font = `450 10.5px ${pal.font}`;
         digestSecBlocks = rd.digest.sections.slice(0, 4).map(sec => {
           const rawTxt = sec.items.map(it => `${it.text}${it.page ? ' (p.' + it.page + ')' : ''}`).join(' · ');
-          const lines = wrapLines(ctx, rawTxt, colW - 140, 2);
-          return { label: truncateText(sec.label, 18), lines };
+          const lines = wrapLines(ctx, rawTxt, colW - 32, 4);
+          return { label: truncateText(sec.label, 40), lines };
         });
       }
       digestH = 44 + 34;
-      if (digestSummaryLines.length) digestH += digestSummaryLines.length * 16 + 10;
+      if (digestSummaryLines.length) digestH += digestSummaryLines.length * 16 + 12;
       if (digestSecBlocks.length) {
-        digestH += digestSecBlocks.reduce((acc, b) => acc + Math.max(22, b.lines.length * 14 + 12), 0);
+        digestH += digestSecBlocks.reduce((acc, b) => acc + 16 + b.lines.length * 14 + 12, 0);
       } else if (!digestSummaryLines.length) {
         digestH += 56;
       }
-      digestH += 14;
+      digestH += 16;
     }
 
     const layout = computeCardLayout({
@@ -766,11 +769,11 @@
               ctx.stroke();
               ctx.fillStyle = pal.muted;
               ctx.font = `600 10px ${pal.font}`;
-              ctx.fillText(sec.label, rx + 16, callY + 9);
+              ctx.fillText(sec.label, rx + 16, callY + 8);
               ctx.fillStyle = pal.ink2;
               ctx.font = `450 10.5px ${pal.font}`;
-              sec.lines.forEach((ln, wi) => ctx.fillText(ln, rx + 124, callY + 9 + wi * 14));
-              callY += Math.max(22, sec.lines.length * 14 + 12);
+              sec.lines.forEach((ln, wi) => ctx.fillText(ln, rx + 16, callY + 24 + wi * 14));
+              callY += 16 + sec.lines.length * 14 + 12;
             }
           } else if (!digestSummaryLines.length) {
             ctx.fillStyle = pal.muted;
