@@ -3660,3 +3660,14 @@ dialog.sd-dialog { width: min(460px, 94vw); padding: 20px; max-height: 90dvh; bo
   .sd-switch button { padding: 7px 6px; font-size: 11.5px; }
 }
 
+.bc-page { padding-bottom: 72px; }
+.bc-panel-head .bc-tabs[role="tablist"] {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: thin;
+}
+.bc-panel-head .bc-tabs[role="tablist"] button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

@@ -8,6 +8,193 @@
   let loading = false;
   const ui = { shortlistTab: 'tech', bulkSubTab: 'net', queueTab: 'emerging', sectorTab: 'improving' };
 
+  const STOP_TICKERS = new Set([
+    'SYMBOL', 'SYMBOLS', 'INSTRUMENT', 'TICKER', 'TICKERS', 'TRADING', 'TRADINGSYMBOL',
+    'QTY', 'QUANTITY', 'TOTAL', 'NIL', 'NA', 'EQ', 'BE', 'BZ', 'NSE', 'BSE', 'ISIN',
+    'HOLDINGS', 'PORTFOLIO', 'NAME', 'STOCK', 'DATE', 'PRICE', 'LTP', 'VALUE', 'PNL',
+    'AVG', 'COST', 'SERIES', 'BUY', 'SELL', 'CODE', 'SCRIP', 'CHANGE', 'PCT', 'CUR', 'NET',
+    'CLOSE', 'OPEN', 'HIGH', 'LOW', 'VOLUME', 'MARKET', 'CAP', 'STATUS', 'TYPE', 'NOTES',
+  ]);
+  const BACKUP_SKIP_KEYS = new Set([
+    'breakouts-server-radar-v1',
+    'breakouts-server-radar-next-auto-v1',
+    'breakouts-index-500',
+  ]);
+  function isBackupKey(k) {
+    const key = String(k || '');
+    if (!key || BACKUP_SKIP_KEYS.has(key)) return false;
+    return key.startsWith('breakouts-') || key.startsWith('bcl-') || key === 't1-swing-board-v1';
+  }
+  function splitCsvLine(line) {
+    const out = [];
+    let cur = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = !inQ;
+      } else if ((ch === ',' || ch === '\t') && !inQ) {
+        out.push(cur.trim()); cur = '';
+      } else cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  }
+  function normalizeTickerToken(raw) {
+    let s = String(raw || '').trim().toUpperCase();
+    s = s.replace(/^["']+|["']+$/g, '').replace(/^(?:NSE|BSE):/, '').replace(/\.(?:NS|BO)$/, '').replace(/-(?:EQ|BE|BZ|BL|IL)$/, '').trim();
+    if (!s || s.length > 25 || !/^[A-Z0-9&_.-]+$/.test(s) || !/[A-Z]/.test(s)) return '';
+    if (STOP_TICKERS.has(s) || /-RE\d*$/.test(s)) return '';
+    return s;
+  }
+  function parseWatchlistInput(text, limit = 250) {
+    const raw = String(text || '').replace(/^\uFEFF/, '');
+    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (!lines.length) return [];
+    const seen = new Set(), out = [];
+    const pushSym = cand => {
+      const sym = normalizeTickerToken(cand);
+      if (!sym || seen.has(sym) || out.length >= limit) return;
+      seen.add(sym); out.push(sym);
+    };
+    const first = lines[0];
+    if (lines.length >= 2 && /[,\t]/.test(first)) {
+      const headers = splitCsvLine(first).map(h => h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+      const prio = ['trading symbol', 'tradingsymbol', 'symbol', 'nse code', 'instrument', 'ticker', 'scrip', 'stock symbol', 'stock name'];
+      let colIdx = -1;
+      for (const target of prio) {
+        colIdx = headers.findIndex(h => h === target || h.startsWith(target + ' ') || (target !== 'stock name' && h.includes(target)));
+        if (colIdx >= 0) break;
+      }
+      if (colIdx >= 0) {
+        for (let i = 1; i < lines.length; i++) {
+          const cols = splitCsvLine(lines[i]);
+          const cell = cols[colIdx] || '';
+          if (!cell || /\s{2,}/.test(cell)) continue;
+          if (headers[colIdx] === 'stock name' && /\s/.test(cell)) continue;
+          pushSym(cell);
+        }
+        if (out.length) return out;
+      }
+    }
+    for (const token of raw.split(/[\s,;|\t]+/)) pushSym(token);
+    return out;
+  }
+  window.__t1TodayTools = { parseWatchlistInput, isBackupKey };
+
+  function ensureTdDialog() {
+    let d = document.getElementById('tdToolsDialog');
+    if (!d) {
+      d = document.createElement('dialog');
+      d.id = 'tdToolsDialog';
+      d.className = 'sd-dialog';
+      d.style.width = 'min(560px, 94vw)';
+      d.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px"><h3 id="tdToolsTitle" style="margin:0;font-size:15px"></h3><button type="button" class="bc-btn sm" id="tdToolsClose">Close ×</button></div><div id="tdToolsBody"></div>`;
+      document.body.appendChild(d);
+      d.querySelector('#tdToolsClose').onclick = () => d.close();
+      d.addEventListener('click', e => { if (e.target === d) d.close(); });
+    }
+    return d;
+  }
+
+  function openImportDialog(host) {
+    const d = ensureTdDialog();
+    d.querySelector('#tdToolsTitle').textContent = 'Import Broker Holdings / Watchlist CSV';
+    d.querySelector('#tdToolsBody').innerHTML = `
+      <p class="td-meta" style="margin-top:0">Upload a Zerodha Kite, Groww, or Upstox CSV, or paste NSE tickers (e.g. <code>TCS, INFY.NS, HDFCBANK-EQ</code>).</p>
+      <input type="file" id="tdImpFile" accept=".csv,.txt,text/csv,text/plain" style="margin-bottom:8px;font-size:12px">
+      <textarea id="tdImpText" class="bc-input" rows="5" style="width:100%;height:auto;padding:8px" placeholder="Paste tickers or CSV rows here…"></textarea>
+      <div id="tdImpPrev" class="td-meta" style="margin-top:8px">No symbols parsed yet.</div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+        <button type="button" class="bc-btn primary" id="tdImpApply" disabled>Star All (0)</button>
+      </div>
+      <div id="tdImpStatus" class="td-meta" style="margin-top:6px"></div>`;
+    let parsed = [];
+    const refresh = () => {
+      parsed = parseWatchlistInput(d.querySelector('#tdImpText').value);
+      const btn = d.querySelector('#tdImpApply');
+      btn.textContent = `Star All (${parsed.length})`;
+      btn.disabled = !parsed.length;
+      d.querySelector('#tdImpPrev').innerHTML = parsed.length
+        ? `<strong>${parsed.length}</strong> ticker(s): ${parsed.slice(0, 40).map(s => `<span class="bc-pill" style="margin:2px">${BC.esc(s)}</span>`).join('')}${parsed.length > 40 ? ` +${parsed.length - 40} more` : ''}`
+        : 'No valid NSE tickers detected.';
+    };
+    d.querySelector('#tdImpText').addEventListener('input', refresh);
+    d.querySelector('#tdImpFile').addEventListener('change', async e => {
+      const f = e.target.files?.[0];
+      if (!f || f.size > 2 * 1024 * 1024) return;
+      d.querySelector('#tdImpText').value = await f.text();
+      refresh();
+    });
+    d.querySelector('#tdImpApply').addEventListener('click', () => {
+      let ok = 0;
+      for (const s of parsed) if (BC.addToWatchlist?.(s, true)) ok++;
+      d.querySelector('#tdImpStatus').textContent = `Starred ${ok} ticker(s) into your active Watchlist.`;
+      BC.toast?.(`Imported ${ok} symbol(s)`);
+      if (host && window.BCHub?.current?.() === 'today') render(host);
+    });
+    if (!d.open) d.showModal();
+  }
+
+  function openBackupDialog(host) {
+    let count = 0;
+    try { for (let i = 0; i < localStorage.length; i++) if (isBackupKey(localStorage.key(i))) count++; } catch {}
+    const d = ensureTdDialog();
+    d.querySelector('#tdToolsTitle').textContent = 'Local Workspace Backup & Restore';
+    d.querySelector('#tdToolsBody').innerHTML = `
+      <p class="td-meta" style="margin-top:0">Offline JSON backup covering <strong>${count}</strong> local browser section(s) (watchlist, notes, drawings, portfolios, alerts, swing plans). Schema: <code>t1-workspace-backup-v1</code>.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px">
+        <button type="button" class="bc-btn primary" id="tdBkDownBtn">Download JSON Backup</button>
+        <label class="bc-btn" style="cursor:pointer">Restore JSON<input type="file" id="tdBkFile" accept=".json,application/json" hidden></label>
+      </div>
+      <div id="tdBkStatus" class="td-meta" style="margin-top:10px"></div>`;
+    d.querySelector('#tdBkDownBtn').addEventListener('click', () => {
+      const keys = {};
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!isBackupKey(k)) continue;
+          const raw = localStorage.getItem(k);
+          if (raw === null) continue;
+          try { keys[k] = JSON.parse(raw); } catch { keys[k] = raw; }
+        }
+      } catch {}
+      const payload = { schema: 't1-workspace-backup-v1', exportedAt: new Date().toISOString(), keys };
+      const fname = `t1-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      if (typeof BC.downloadFile === 'function') {
+        BC.downloadFile(fname, JSON.stringify(payload, null, 2), 'application/json');
+      } else {
+        const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+        const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      d.querySelector('#tdBkStatus').textContent = `Downloaded ${Object.keys(keys).length} local section(s).`;
+    });
+    d.querySelector('#tdBkFile').addEventListener('change', async e => {
+      const st = d.querySelector('#tdBkStatus');
+      const f = e.target.files?.[0];
+      if (!f || f.size > 5 * 1024 * 1024) { st.textContent = 'Select a JSON file under 5 MB.'; return; }
+      try {
+        const parsed = JSON.parse(await f.text());
+        if (!parsed || typeof parsed !== 'object' || !parsed.keys || typeof parsed.keys !== 'object') {
+          throw new Error('Invalid backup JSON (missing keys)');
+        }
+        let restored = 0;
+        for (const [k, v] of Object.entries(parsed.keys)) {
+          if (!isBackupKey(k) || v === undefined) continue;
+          localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
+          restored++;
+        }
+        st.textContent = `Restored ${restored} local section(s). Reload page to apply all views.`;
+        window.BCHub?.updateBadge?.();
+        if (host && window.BCHub?.current?.() === 'today') render(host);
+      } catch (err) {
+        st.textContent = `Restore failed: ${err.message || 'invalid JSON'}`;
+      }
+    });
+    if (!d.open) d.showModal();
+  }
+
   let lastMh = null;
   async function loadAll(host) {
     if (loading) return;
@@ -542,7 +729,7 @@
           <section class="bc-panel">
             <div class="bc-panel-head" style="flex-wrap:wrap;gap:8px">
               <h2>Discovery Shortlists</h2>
-              <div class="bc-tabs" role="tablist" style="flex-wrap:wrap">
+              <div class="bc-tabs" role="tablist" style="flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:thin">
                 <button type="button" class="${ui.shortlistTab === 'tech' ? 'active' : ''}" data-tdtab="tech">Top (${tech.picks.length})</button>
                 <button type="button" class="${ui.shortlistTab === 'early' ? 'active' : ''}" data-tdtab="early">Early (${earlyList.length})</button>
                 <button type="button" class="${ui.shortlistTab === 'breakout' ? 'active' : ''}" data-tdtab="breakout">Breakout (${boList.length})</button>
@@ -572,9 +759,13 @@
         <!-- Right: Watchlist + Sector Leadership + Emerging / Invalidated -->
         <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
           <section class="bc-panel">
-            <div class="bc-panel-head">
+            <div class="bc-panel-head" style="flex-wrap:wrap;gap:6px">
               <h2>Watchlist Movements</h2>
-              <span class="bc-panel-meta">${watchRows.length} starred · ${snap.isDemo ? 'Sample' : BC.esc(snap.latest || 'EOD')}</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <button type="button" class="bc-btn sm" id="tdImportBtn" style="height:22px;font-size:10.5px" title="Import Zerodha/Groww/Upstox CSV or ticker list">★ Import</button>
+                <button type="button" class="bc-btn sm" id="tdBackupBtn" style="height:22px;font-size:10.5px" title="Export or restore local workspace JSON backup">Backup</button>
+                <span class="bc-panel-meta">${watchRows.length} starred · ${snap.isDemo ? 'Sample' : BC.esc(snap.latest || 'EOD')}</span>
+              </div>
             </div>
             ${watchRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
               <thead><tr><th>Symbol</th><th class="num">Close ₹</th><th class="num">1D %</th><th class="num">RS</th></tr></thead>
@@ -717,6 +908,8 @@
     host.querySelectorAll('[data-td-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.tdHub, { targetRoute: 'hub' }));
     host.querySelector('#tdOpenAlpha')?.addEventListener('click', () => window.BCHub?.open('alpha'));
     host.querySelector('#tdOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
+    host.querySelector('#tdImportBtn')?.addEventListener('click', () => openImportDialog(host));
+    host.querySelector('#tdBackupBtn')?.addEventListener('click', () => openBackupDialog(host));
     host.querySelectorAll('[data-bc-live-open]').forEach(b => b.addEventListener('click', () => window.BCLive?.openDialog?.()));
   }
 
