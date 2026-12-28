@@ -1,5 +1,5 @@
 /* Chart Snapshot Card Exporter — zero-dependency 2x Retina PNG generator.
- * Composites the live #chart canvas, price header, technical stats strip, and
+ * Renders the selected price series, price header, technical stats strip, and
  * synced Research Deck (ratios, 2x2 quarterly bars, shareholding, latest call)
  * into a shareable Dark/Light card matching T1 design tokens.
  * Zero external libraries, zero CORS canvas taint, works offline in PWA.
@@ -50,63 +50,74 @@
     };
   }
 
+  // All layout measurements are logical pixels. The canvas and chart use the same 2× scale.
   function computeCardLayout({
-    mode = 'full',
-    width = 1200,
-    chartH = 420,
-    hasStats = true,
-    hasResearch = true,
-    includeBottom = true,
-    hasDesc = false,
-    chipRows = 0,
-    holdingRows = 0,
-    digestH = 0,
+    mode = 'full', width = 1200, chartH, hasStats = true,
+    hasResearch = true, includeBottom = true, hasDesc = false,
+    chipRows = 0, holdingRows = 0, digestH = 0,
   } = {}) {
-    const pad = 28;
-    const innerPad = 22;
-    const innerW = width - pad * 2;
-    const headerH = 82;
-    const legendH = 26;
-    const statsH = hasStats ? 68 : 0;
-    const topRowH = hasResearch ? (hasDesc ? 268 : 238) : 0;
-    const bottomRowH = (hasResearch && includeBottom)
-      ? Math.max(210, 96 + chipRows * 26 + holdingRows * 25, digestH)
-      : 0;
-    const footerH = 38;
-    const gap = 14;
-
-    let y = pad;
-    const headerY = y; y += headerH;
-    const chartY = y; y += legendH + chartH + 10;
-    const statsY = y; y += statsH ? statsH + gap : gap;
-    const researchTopY = mode === 'full' && hasResearch ? y : 0;
-    if (mode === 'full' && hasResearch) y += topRowH + gap;
-    const researchBottomY = mode === 'full' && hasResearch && includeBottom ? y : 0;
-    if (mode === 'full' && hasResearch && includeBottom) y += bottomRowH + gap;
-    const footerY = y; y += footerH;
-    const totalH = y + pad - 6;
-
+    const research = mode === 'full' && hasResearch;
+    const bottom = research && includeBottom;
+    const pad = 24, gap = 12, innerW = width - 2 * pad;
+    const chartY = 82, legendH = 40, statsH = hasStats ? 60 : 0, footerH = research ? 46 : 44;
+    const plot = chartH ?? (bottom ? 446 : research ? 504 : 567);
+    const statsY = chartY + legendH + plot + 1;
+    const researchTopY = research ? statsY + statsH + gap : 0;
+    const infoH = 141 + (hasDesc ? 50 : 0);
+    const tableH = 73 + (chipRows ? chipRows * 24 : 0) + Math.ceil(holdingRows * 22.5);
+    const topRowH = !research ? 0 : bottom ? Math.max(364, infoH + gap + tableH) : 310;
+    const companyH = bottom ? infoH : topRowH;
+    const holdingY = bottom ? researchTopY + companyH + gap : 0;
+    const holdingH = bottom ? topRowH - companyH - gap : 0;
+    const researchBottomY = bottom ? researchTopY + topRowH + gap : 0;
+    const bottomRowH = bottom ? Math.max(176, digestH) : 0;
+    const footerY = bottom ? researchBottomY + bottomRowH
+      : research ? researchTopY + topRowH : statsY + statsH;
     return {
-      width,
-      height: totalH,
-      pad,
-      innerPad,
-      innerW,
-      headerY,
-      headerH,
-      chartY,
-      legendH,
-      chartH,
-      statsY,
-      statsH,
-      researchTopY,
-      topRowH,
-      researchBottomY,
-      bottomRowH,
-      footerY,
-      footerH,
-      gap,
+      width, height: footerY + footerH, pad, gap, innerW, colW: (innerW - gap) / 2,
+      chartY, legendH, chartH: plot, statsY, statsH, researchTopY, companyH,
+      holdingY, holdingH, topRowH, researchBottomY, bottomRowH, footerY, footerH,
     };
+  }
+
+  function fitText(ctx, text, maxW) {
+    const s = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (ctx.measureText(s).width <= maxW) return s;
+    if (ctx.measureText('…').width > maxW) return '';
+    const chars = Array.from(s);
+    let lo = 0, hi = chars.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return chars.slice(0, lo).join('').trimEnd() + '…';
+  }
+
+  function wrapLines(ctx, text, maxW, limit) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    const lines = [];
+    for (let i = 0; i < words.length;) {
+      if (lines.length === limit - 1) {
+        lines.push(fitText(ctx, words.slice(i).join(' '), maxW));
+        break;
+      }
+      let row = words[i++];
+      while (i < words.length && ctx.measureText(row + ' ' + words[i]).width <= maxW) {
+        row += ' ' + words[i++];
+      }
+      lines.push(fitText(ctx, row, maxW));
+    }
+    return lines;
+  }
+
+  // A missing quarter leaves a gap. Negative values extend below the shared zero line.
+  function barScale(points, top, bottom) {
+    const values = points.map(p => p?.value).filter(Number.isFinite);
+    if (!values.length) return null;
+    const min = Math.min(0, ...values), max = Math.max(0, ...values);
+    const at = n => bottom - (n - min) * (bottom - top) / (max - min || 1);
+    return { at, zero: at(0), last: points.findLastIndex(p => Number.isFinite(p?.value)) };
   }
 
   function changeTone(changeText, pal) {
@@ -118,7 +129,7 @@
 
   if (typeof document === 'undefined') {
     if (typeof module !== 'undefined') {
-      module.exports = { safeFilename, truncateText, resolveThemePalette, computeCardLayout, changeTone };
+      module.exports = { safeFilename, truncateText, resolveThemePalette, computeCardLayout, changeTone, fitText, wrapLines, barScale };
     }
     return;
   }
@@ -130,7 +141,9 @@
   const style = document.createElement('style');
   style.id = 'bcSnapCss';
   style.textContent = `
-    #bcSnapDialog{max-width:min(96vw,960px);width:100%;border:1px solid var(--bc-line-strong,var(--line));border-radius:14px;background:var(--bc-surface,var(--pane,#181f2a));color:var(--bc-ink,var(--ink,#eef2f6));padding:0;box-shadow:var(--bc-shadow-lg,0 24px 60px rgba(0,0,0,.5));font-family:var(--bc-font,inherit)}
+    #bcSnapDialog{max-width:min(96vw,1234px);width:100%;border:1px solid var(--bc-line-strong,var(--line));border-radius:14px;background:var(--bc-surface,var(--pane,#181f2a));color:var(--bc-ink,var(--ink,#eef2f6));padding:0;box-shadow:var(--bc-shadow-lg,0 24px 60px rgba(0,0,0,.5));font-family:var(--bc-font,inherit)}
+    #bcSnapDialog[open]{display:flex;flex-direction:column;max-height:96dvh}
+    #bcSnapDialog .snap-opt[hidden]{display:none}
     #bcSnapDialog::backdrop{background:rgba(5,8,14,.72);backdrop-filter:blur(4px)}
     .snap-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--bc-line,var(--line));flex-wrap:wrap}
     .snap-head h2{margin:0;font-size:14px;font-weight:650;letter-spacing:-.01em}
@@ -139,12 +152,17 @@
     .snap-modes button{border:0;background:transparent;color:var(--bc-ink-2,var(--muted));padding:5px 11px;font-size:11.5px;font-weight:550;cursor:pointer}
     .snap-modes button.active{background:var(--bc-surface-2,var(--accent));color:var(--bc-ink,var(--ink))}
     .snap-opt{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--bc-ink-2,var(--muted));cursor:pointer}
-    .snap-body{padding:14px 16px;max-height:68vh;overflow:auto;display:flex;justify-content:center;background:var(--bc-bg,#0f131a)}
-    #bcSnapPreview{max-width:100%;height:auto;border-radius:10px;border:1px solid var(--bc-line,var(--line));display:block}
+    .snap-body{padding:8px;overflow:auto;min-height:0;background:var(--bc-bg,#0f131a)}
+    #bcSnapPreview{width:100%;max-width:100%;height:auto;box-sizing:border-box;border-radius:10px;border:1px solid var(--bc-line,var(--line));display:block}
     .snap-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;border-top:1px solid var(--bc-line,var(--line));flex-wrap:wrap}
     .snap-status{font-size:11.5px;color:var(--bc-muted,var(--muted))}
     .snap-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     .snap-btn{border:1px solid var(--bc-line-strong,var(--line));background:var(--bc-surface-2,transparent);color:var(--bc-ink,var(--ink));border-radius:7px;padding:6px 12px;font-size:12px;font-weight:580;cursor:pointer}
+    @media(max-width:700px){
+      #bcSnapDialog{max-width:98vw}
+      #bcSnapDialog .snap-body{padding:0}
+      #bcSnapDialog .snap-head,#bcSnapDialog .snap-bar,#bcSnapDialog .snap-foot{padding:8px 10px;gap:7px}
+    }
     .snap-btn:hover{filter:brightness(1.08)}
     .snap-btn.primary{background:var(--bc-ink,#eef2f6);color:var(--bc-bg,#0f131a);border-color:transparent}
   `;
@@ -191,32 +209,6 @@
     ctx.closePath();
   }
 
-  function wrapLines(ctx, text, maxW, maxLines = 3) {
-    const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-    if (!words.length) return [];
-    const lines = [];
-    let cur = words[0];
-    for (let i = 1; i < words.length; i++) {
-      const next = cur + ' ' + words[i];
-      if (ctx.measureText(next).width <= maxW) {
-        cur = next;
-      } else {
-        lines.push(cur);
-        if (lines.length >= maxLines - 1) {
-          let rest = words.slice(i).join(' ');
-          while (rest.length > 1 && ctx.measureText(rest + '…').width > maxW) {
-            rest = rest.slice(0, -1).trimEnd();
-          }
-          lines.push(rest + '…');
-          return lines;
-        }
-        cur = words[i];
-      }
-    }
-    lines.push(cur);
-    return lines;
-  }
-
   function readChartDom() {
     const symbol = ($('symbol')?.textContent || $('rightSymbol')?.textContent || '').trim().toUpperCase();
     const dateLine = ($('date')?.textContent || '').trim();
@@ -253,61 +245,344 @@
     };
   }
 
-  function drawMiniBars(ctx, x, y, w, h, metric, pal) {
-    const pts = Array.isArray(metric?.points) ? metric.points : [];
-    const valid = pts.map(p => p?.value).filter(Number.isFinite);
-    if (!valid.length) {
-      ctx.fillStyle = pal.muted;
-      ctx.font = `500 10px ${pal.font}`;
-      ctx.fillText('No quarters reported', x, y + h / 2);
+  function paint(ctx, p) {
+    const font = (size, weight = 400) => { ctx.font = weight + ' ' + size + 'px ' + p.font; };
+    function text(s, x, y, size = 13, weight = 400, color = p.ink, align = 'left', max = Infinity) {
+      font(size, weight);
+      ctx.fillStyle = color;
+      ctx.textAlign = align;
+      ctx.textBaseline = 'middle';
+      const label = fitText(ctx, s, max);
+      ctx.fillText(label, x, y);
+      return ctx.measureText(label).width;
+    }
+    function box(x, y, w, h, radius, fill, stroke) {
+      roundRect(ctx, x, y, w, h, radius);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+    function rule(x, y, x2, y2, color = p.lineStrong, width = 1) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x2, y2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    function tag(label, x, y, size, fg, bg, right = false, max = 300, h = 24) {
+      font(size, 700);
+      const s = fitText(ctx, label, max - 18);
+      const width = ctx.measureText(s).width + 18;
+      const left = right ? x - width : x;
+      box(left, y - h / 2, width, h, 6, bg);
+      text(s, left + width / 2, y, size, 700, fg, 'center');
+      return width;
+    }
+    return { ctx, p, font, text, box, rule, tag };
+  }
+
+  function drawHeader(d, layout, dom, rd, plot, stamp) {
+    const { text, tag, p } = d;
+    const l = layout.pad, r = l + layout.innerW;
+    const tone = changeTone(dom.change, p);
+    const change = /^\d/.test(dom.change) && parseFloat(dom.change) > 0 ? '+' + dom.change : dom.change;
+    const changeW = change ? tag(change, r, 32, 15, tone.fg, tone.bg, true, 170, 30) + 13 : 0;
+    const priceW = text(dom.price, r - changeW, 32, 29, 700, p.ink, 'right', 275);
+    const rightEdge = r - changeW - priceW - 20;
+    let x = l + text(dom.symbol, l, 32, 30, 700, p.ink, 'left', rightEdge - l - 160) + 14;
+    x += tag([dom.tf, dom.range].filter(Boolean).join(' · '), x, 32, 13, p.ink2, p.surface2, false, 130) + 13;
+    if (rd?.companyName && rd.companyName !== dom.symbol && rightEdge > x + 24) {
+      text(rd.companyName, x, 33, 16, 400, p.ink2, 'left', rightEdge - x);
+    }
+    // Keep the terminal's freshness and adjustment flags with the original quote.
+    const details = [dom.dateLine, plot?.range || dom.xRange].filter(Boolean).join('   ·   ');
+    text(details, l + 1, 61, 13.5, 500, p.muted, 'left', layout.innerW - 270);
+    text('Captured ' + stamp, r, 61, 13, 500, p.muted, 'right', 265);
+  }
+
+  function drawLegend(d, layout, dom, plot) {
+    const { ctx, text, rule, font, p } = d;
+    const left = layout.pad + 17, right = layout.width - left;
+    const y = layout.chartY + layout.legendH / 2;
+    if (!plot) {
+      const label = [dom.xLegend, dom.xAverages].filter(Boolean).join('  ·  ');
+      text(label || 'Price and volume', left, y, 13, 500, p.ink2, 'left', right - left);
       return;
     }
-    const maxV = Math.max(0, ...valid);
-    const minV = Math.min(0, ...valid);
-    const span = (maxV - minV) || Math.max(1, Math.abs(maxV));
-    const plotT = y + 4;
-    const plotB = y + h - 14;
-    const plotH = Math.max(12, plotB - plotT);
-    const zeroY = plotT + (maxV / span) * plotH;
-
-    ctx.strokeStyle = pal.lineStrong;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, zeroY);
-    ctx.lineTo(x + w, zeroY);
-    ctx.stroke();
-
-    const n = pts.length;
-    const slot = w / Math.max(1, n);
-    const barW = Math.max(4, Math.min(13, slot * 0.66));
-    let lastValid = -1;
-    for (let i = n - 1; i >= 0; i--) if (Number.isFinite(pts[i]?.value)) { lastValid = i; break; }
-
-    for (let i = 0; i < n; i++) {
-      const v = pts[i]?.value;
-      if (!Number.isFinite(v)) continue;
-      const yVal = plotT + ((maxV - v) / span) * plotH;
-      const top = Math.min(yVal, zeroY);
-      const bh = Math.max(2, Math.abs(zeroY - yVal));
-      const bx = x + i * slot + (slot - barW) / 2;
-      ctx.globalAlpha = i === lastValid ? 1 : 0.68;
-      ctx.fillStyle = v < 0 ? pal.neg : pal.pos;
-      roundRect(ctx, bx, top, barW, bh, 2);
-      ctx.fill();
+    let x = left + text(plot.day, left, y, 13.5, 700, p.ink2) + 17;
+    rule(x, y - 8, x, y + 8);
+    x += 17;
+    plot.ohlc.forEach((value, i) => {
+      x += text('OHLC'[i], x, y, 13, 500, p.muted) + 6;
+      x += text(value, x, y, 14, 700, i === 3 ? (plot.up ? p.pos : p.neg) : p.ink) + 19;
+    });
+    // Scale the complete legend together if several optional studies are enabled.
+    const studies = plot.studies;
+    if (!studies.length) return;
+    let required = -20;
+    for (const s of studies) {
+      font(13.5, 700);
+      required += ctx.measureText(s.value).width + 50;
+      font(12.5, 500);
+      required += ctx.measureText(s.label).width;
     }
-    ctx.globalAlpha = 1;
-
-    ctx.fillStyle = pal.muted;
-    ctx.font = `500 9px ${pal.font}`;
-    ctx.textAlign = 'left';
-    ctx.fillText(pts[0]?.short || '', x, y + h - 2);
-    if (pts.length >= 5) {
-      ctx.textAlign = 'center';
-      ctx.fillText(pts[Math.floor((pts.length - 1) / 2)]?.short || '', x + w / 2, y + h - 2);
+    ctx.save();
+    ctx.translate(right, y);
+    const scale = Math.min(1, (right - x) / required);
+    ctx.scale(scale, scale);
+    let end = 0;
+    for (let i = studies.length - 1; i >= 0; i--) {
+      const s = studies[i];
+      end -= text(s.value, end, 0, 13.5, 700, p.ink, 'right') + 6;
+      end -= text(s.label, end, 0, 12.5, 500, p.ink2, 'right') + 7;
+      rule(end - 17, 0, end, 0, s.color, 2.6);
+      end -= 37;
     }
-    ctx.textAlign = 'right';
-    ctx.fillText(pts[pts.length - 1]?.short || '', x + w, y + h - 2);
-    ctx.textAlign = 'left';
+    ctx.restore();
+  }
+
+  function drawMain(d, layout, dom, plot) {
+    const { ctx, text, box, rule, p } = d;
+    const { pad, chartY, statsY, statsH, legendH, chartH, innerW } = layout;
+    const top = chartY + legendH;
+    box(pad, chartY, innerW, statsY + statsH - chartY, 12, p.surface, p.line);
+    drawLegend(d, layout, dom, plot);
+    const canvas = plot?.canvas || (window.proChart?.snapshot ? null : dom.chartCanvas);
+    if (canvas?.width && canvas.height) {
+      ctx.save();
+      roundRect(ctx, pad + 1, chartY + 1, innerW - 2, statsY + statsH - chartY - 2, 11);
+      ctx.clip();
+      ctx.fillStyle = plot?.background || p.bg;
+      ctx.fillRect(pad + 1, top, innerW - 2, chartH);
+      if (plot) {
+        ctx.drawImage(canvas, pad + 6, top, innerW - 12, chartH);
+      } else {
+        // A browser may briefly have the previous cached shell. Never distort its canvas.
+        const scale = Math.min((innerW - 12) / canvas.width, chartH / canvas.height);
+        const w = canvas.width * scale, h = canvas.height * scale;
+        ctx.drawImage(canvas, (layout.width - w) / 2, top + (chartH - h) / 2, w, h);
+      }
+      ctx.restore();
+    } else {
+      text('Waiting for price history', layout.width / 2, top + chartH / 2, 16, 500, p.muted, 'center');
+    }
+    if (!statsH) return;
+    rule(pad + 1, statsY, pad + innerW - 1, statsY, p.line);
+    const w = innerW / dom.stats.length;
+    dom.stats.forEach((stat, i) => {
+      const x = pad + w * i;
+      if (i) rule(x, statsY + 12, x, statsY + statsH - 12);
+      text(stat.label.toUpperCase(), x + 17, statsY + 17, 12, 700, p.muted, 'left', w - 28);
+      const highlight = i === 0 && /^(ready|triggered|vcp)/i.test(stat.value);
+      text(stat.value, x + 17, statsY + 40, 17.5, 700, highlight ? p.pos : p.ink, 'left', w - 28);
+    });
+  }
+
+  function drawCompany(d, layout, rd) {
+    const { ctx, p, text, font, rule, box } = d;
+    const { pad: x, researchTopY: y, colW: w, companyH: h, holdingH } = layout;
+    box(x, y, w, h, 11, p.surface, p.line);
+    text('Company ratios', x + 15, y + 20, 15, 700);
+    text(rd.mcDate, x + w - 15, y + 20, 12.5, 500, p.muted, 'right', w - 185);
+    const crumbs = (rd.crumbs || []).join('  ›  ');
+    text(crumbs || rd.companyName, x + 15, y + 41, 12, 500, p.ink2, 'left', w - 30);
+    const cell = (w - 30) / 3;
+    const start = holdingH ? 65 : 83, step = holdingH ? 41 : 75;
+    for (let i = 1; i < 3; i++) {
+      const sx = x + 15 + i * cell;
+      rule(sx, y + start - 6, sx, y + start + step + (holdingH ? 22 : 35));
+    }
+    (rd.kpis || []).slice(0, 6).forEach(([name, value], i) => {
+      const col = i % 3;
+      const xx = x + 15 + cell * col + (col ? 15 : 0);
+      const yy = y + start + Math.floor(i / 3) * step;
+      text(name === 'MCAP' ? 'Market cap' : name, xx, yy, holdingH ? 12.5 : 14, 500, p.muted, 'left', cell - 23);
+      text(value ?? '—', xx, yy + (holdingH ? 18 : 25), holdingH ? 16.5 : 19, 700, p.ink, 'left', cell - 23);
+    });
+    if (rd.desc) {
+      font(12.5);
+      wrapLines(ctx, rd.desc, w - 30, holdingH ? 3 : 5).forEach((line, i) =>
+        text(line, x + 15, y + (holdingH ? 143 : 220) + i * 15.5, 12.5, 400, p.ink2));
+    }
+  }
+
+  function drawBars(d, points, x, y, w, h) {
+    const { ctx, p, text, box, rule } = d;
+    const bottom = y + h;
+    const scale = barScale(points, y, bottom);
+    if (!scale) {
+      text('No quarters reported', x + w / 2, y + h / 2, 12, 500, p.muted, 'center');
+      return;
+    }
+    const slot = w / points.length, bw = Math.min(30, slot * .62);
+    ctx.setLineDash([3, 4]);
+    rule(x, y + h / 2, x + w, y + h / 2, p.lineStrong, .8);
+    ctx.setLineDash([]);
+    rule(x, scale.zero, x + w, scale.zero, p.lineStrong);
+    points.forEach((point, i) => {
+      const v = point?.value;
+      if (!Number.isFinite(v) || v === 0) return;
+      const end = scale.at(v);
+      const height = Math.abs(end - scale.zero);
+      ctx.globalAlpha = i === scale.last ? 1 : .68;
+      box(x + (i + .5) * slot - bw / 2, Math.min(scale.zero, end), bw, height, 2, v < 0 ? p.neg : p.pos);
+      ctx.globalAlpha = 1;
+    });
+    text(points[0]?.short || '', x, bottom + 14, 12, 500, p.muted, 'left', w * .33);
+    if (points.length >= 5) {
+      const mid = Math.floor((points.length - 1) / 2);
+      text(points[mid]?.short || '', x + (mid + .5) * slot, bottom + 14, 12, 500, p.muted, 'center', w * .3);
+    }
+    if (points.length > 1) text(points.at(-1)?.short || '', x + w, bottom + 14, 12, 500, p.muted, 'right', w * .33);
+  }
+
+  function drawResults(d, layout, rd) {
+    const { p, text, box } = d;
+    const { colW: w, pad, gap, researchTopY: y, topRowH: h } = layout;
+    const x = pad + w + gap;
+    const deck = window.BCResearchDeck;
+    const metrics = (rd.qMetrics || []).slice(0, 4);
+    const period = metrics[0]?.periodLabel;
+    const common = period && metrics.every(m => m.periodLabel === period);
+    const basis = rd.stmtBasis || (rd.feedsLoaded ? 'XBRL / Baseline' : 'Loading…');
+    box(x, y, w, h, 11, p.surface, p.line);
+    text('Quarterly results', x + 15, y + 20, 15, 700);
+    text(common ? basis + '   ·   ' + period : basis, x + w - 15, y + 20, 12.5, 500, p.muted, 'right', w - 190);
+    if (!metrics.length) text('No quarterly data available', x + 15, y + 65, 14, 500, p.muted);
+    const cw = (w - 38) / 2, ch = (h - 64) / 2;
+    metrics.forEach((m, i) => {
+      const xx = x + 14 + i % 2 * (cw + 10), yy = y + 40 + Math.floor(i / 2) * (ch + 10);
+      box(xx, yy, cw, ch, 8, p.surface2);
+      text(m.label, xx + 12, yy + 17, 14, 500, p.ink2, 'left', common ? cw - 24 : cw - 105);
+      if (!common) text(m.periodLabel || '—', xx + cw - 12, yy + 17, 11.5, 500, p.muted, 'right', 82);
+      const value = m.unit === 'eps' ? deck.fmtEps(m.latest) : deck.fmtCr(m.latest);
+      const yoy = Number.isFinite(m.yoy) ? deck.fmtSigned(m.yoy, 1, '%') + ' YoY' : 'YoY —';
+      const tone = m.yoy > 0 ? p.pos : m.yoy < 0 ? p.neg : p.muted;
+      const valWidth = text(value, xx + 12, yy + 40, 18, 700, p.ink, 'left', cw - 114);
+      text(yoy, xx + cw - 12, yy + 40, 13, 700, tone, 'right', cw - valWidth - 32);
+      drawBars(d, m.points || [], xx + 12, yy + 57, cw - 24, ch - 83);
+    });
+  }
+
+  function ownershipChips(d, rd, available) {
+    const { font, ctx } = d;
+    font(11.5, 700);
+    const chips = [];
+    let row = 0, x = 0;
+    for (const chip of (rd.chips || []).slice(0, 4)) {
+      const label = fitText(ctx, chip.text.replace(/(\d)Q running/, '$1Q'), available - 18);
+      const w = ctx.measureText(label).width + 18;
+      if (x && x + w > available) { x = 0; row++; }
+      if (row > 1) break;
+      chips.push({ x, row, label, tone: chip.tone });
+      x += w + 8;
+    }
+    return chips;
+  }
+
+  function drawOwnership(d, layout, rd, chips, holders) {
+    const { p, text, box, rule, tag } = d;
+    const { pad: x, holdingY: y, holdingH: h, colW: w } = layout;
+    const rows = (rd.hRows || []).slice(-4);
+    const deck = window.BCResearchDeck;
+    box(x, y, w, h, 11, p.surface, p.line);
+    text('Quarterly shareholding', x + 15, y + 20, 15, 700);
+    text(rd.totalHoldings ? rd.totalHoldings + ' Q indexed' : 'No data', x + w - 15, y + 20, 12.5, 500, p.muted, 'right');
+    chips.forEach(chip => {
+      const tone = ['pos', 'neg', 'warn'].includes(chip.tone) ? chip.tone : '';
+      tag(chip.label, x + 15 + chip.x, y + 45 + 24 * chip.row, 11.5,
+        tone ? p[tone] : p.ink2, tone ? p[tone + 'Bg'] : p.surface2, false, w - 30, 22);
+    });
+    if (!rows.length) {
+      text('No quarterly shareholding filings loaded.', x + 15, y + h / 2, 13, 400, p.muted);
+      return;
+    }
+    const first = x + 14, tableW = w - 28;
+    const header = y + 50 + ((chips.at(-1)?.row ?? -1) + 1) * 24;
+    const step = (tableW - 119) / rows.length;
+    const rowH = (y + h - header - 24) / holders.length;
+    const right = i => first + 119 + step * (i + 1) - 9;
+    box(first, header - 11, tableW, 22, 5, p.surface2);
+    text('Holder', first + 7, header, 11.5, 700, p.muted);
+    rows.forEach((row, i) => text(deck.formatPeriodShort(row[0]), right(i), header, 11.5, 700,
+      i === rows.length - 1 ? p.ink : p.muted, 'right', step - 10));
+    holders.forEach(([label, k], j) => {
+      const cy = header + 11 + (j + .5) * rowH;
+      if (j) rule(first, cy - rowH / 2, first + tableW, cy - rowH / 2, p.line, .8);
+      text(label, first + 7, cy, 13, 500, p.ink2);
+      rows.forEach((row, i) => {
+        const latest = i === rows.length - 1;
+        const value = Number.isFinite(row[k]) ? deck.fmt(row[k], 2) + '%' : '—';
+        text(value, right(i), cy, 13, latest ? 700 : 500, latest ? p.ink : p.ink2, 'right', step - 10);
+      });
+    });
+  }
+
+  // Use only the selected report's own words. Keep verification warnings visible
+  // independently of the available room for the source, model or call summary.
+  function callColumns(digest) {
+    if (!digest) return [];
+    const sections = (digest.sections || []).map(sec => ({
+      label: sec.label,
+      body: (sec.items || []).map(it => it.text + (it.page ? ' (p.' + it.page + ')' : '')).join(' · '),
+    })).filter(s => s.body);
+    const summary = String(digest.summary || '').trim();
+    if (summary) {
+      // Some external reports repeat the report heading and filing metadata as a
+      // fourth topic. Prefer the actual results, changes and business segments.
+      if (sections.length > 3 && /concall|earnings call/i.test(sections[0].label)) sections.shift();
+      const key = sections.findIndex(sec => /^key (numbers|metrics|figures)/i.test(sec.label));
+      if (key > 0) sections.unshift(...sections.splice(key, 1));
+      if (sections.length < 3) sections.unshift({ label: 'Summary', body: summary });
+      else sections[0].body = summary + ' ' + sections[0].body;
+    }
+    return sections.slice(0, 3);
+  }
+
+  function drawCall(d, layout, digest) {
+    const { ctx, p, box, text, rule, font, tag } = d;
+    const { pad: x, innerW: w, researchBottomY: y, bottomRowH: h } = layout;
+    box(x, y, w, h, 11, p.surface, p.line);
+    const title = ['Latest call', digest?.period].filter(Boolean).join('   ·   ');
+    const lw = text(title, x + 16, y + 22, 15, 700, p.ink, 'left', 295);
+    text(digest?.date, x + lw + 30, y + 22, 12.5, 500, p.muted, 'left', 115);
+    let end = x + w - 16;
+    if (digest?.unverifiedCount) {
+      const warning = digest.unverifiedCount + ' unverified ' + (digest.unverifiedCount === 1 ? 'figure' : 'figures');
+      end -= tag(warning, end, y + 22, 11.5, p.warn, p.warnBg, true, 240, 23) + 14;
+    }
+    const source = [digest?.originLabel, digest?.tone, digest?.model].filter(Boolean).join('  ·  ');
+    text(source, end, y + 22, 12, 500, p.muted, 'right', end - x - lw - 160);
+    rule(x + 16, y + 43, x + w - 16, y + 43);
+    const cols = callColumns(digest);
+    if (!cols.length) {
+      const note = !digest ? 'No verified earnings-call transcript indexed for this company.'
+        : digest.summaryLoading ? 'Loading published call summary…'
+        : digest.summaryFailed ? 'Published summary unavailable. Check the source note in the Research Deck.'
+        : digest.extRaw ? 'Open the full note in the Research Deck to read this report.'
+        : 'Transcript indexed. No structured summary is available.';
+      text(note, x + 17, y + 72, 14, 500, p.ink2);
+      return;
+    }
+    const cw = w / cols.length;
+    cols.forEach((col, i) => {
+      const xx = x + i * cw;
+      if (i) rule(xx, y + 57, xx, y + h - 16);
+      text(col.label, xx + 17, y + 65, 14, 700, p.ink, 'left', cw - 34);
+      font(14);
+      let lines = wrapLines(ctx, col.body, cw - 34, 5);
+      // Prefer complete source bullets to a cut-off number where possible.
+      if (lines.at(-1)?.endsWith('…') && col.body.includes(' · ')) {
+        const first = wrapLines(ctx, col.body.split(' · ')[0], cw - 34, 5);
+        if (first.length >= 3 && !first.at(-1).endsWith('…')) lines = first;
+      }
+      lines.forEach((line, j) => text(line, xx + 17, y + 88 + j * 18, 14, 400, p.ink2));
+    });
   }
 
   function renderSnapshot() {
@@ -317,500 +592,46 @@
     const rd = window.BCResearchDeck?.getSnapshotData?.(dom.symbol) || null;
     const hasResearch = Boolean(rd && mode === 'full');
     const isDark = document.documentElement.dataset.theme !== 'light';
-    const rootCss = getComputedStyle(document.documentElement);
-    const pal = resolveThemePalette(name => rootCss.getPropertyValue(name), isDark);
-
-    const chartCanvas = dom.chartCanvas;
-    const W = 1200;
-    const srcW = chartCanvas?.width || 1140;
-    const srcH = chartCanvas?.height || 420;
-    const targetChartW = W - 56;
-    const chartH = Math.max(300, Math.min(480, Math.round(targetChartW * (srcH / Math.max(1, srcW)))));
-    const ctx = outCanvas.getContext('2d');
-    const pad = 28;
-    const colW = (W - pad * 2 - 14) / 2;
-    const hasMf = Boolean(rd?.hRows?.some(r => Number.isFinite(r[9])));
-    const holdingRows = rd?.hRows?.length ? (hasMf ? 5 : 4) : 0;
-    let chipRows = 0;
-    if (hasResearch && includeBottom && rd?.chips?.length) {
-      ctx.font = `600 10px ${pal.font}`;
-      let cx = 0;
-      let rowsUsed = 1;
-      for (const chip of rd.chips.slice(0, 4)) {
-        const txt = truncateText(chip.text, 56);
-        const cw = ctx.measureText(txt).width + 16;
-        if (cx > 0 && cx + cw > colW - 32) {
-          rowsUsed++;
-          if (rowsUsed > 2) break;
-          cx = cw + 6;
-        } else {
-          cx += cw + 6;
-        }
-      }
-      chipRows = Math.min(2, rowsUsed);
-    }
-
-    let digestSummaryLines = [];
-    let digestSecBlocks = [];
-    let digestH = 0;
-    if (hasResearch && includeBottom && rd?.digest) {
-      if (rd.digest.summary) {
-        ctx.font = `450 11.5px ${pal.font}`;
-        digestSummaryLines = wrapLines(ctx, rd.digest.summary, colW - 32, 5);
-      }
-      if (rd.digest.sections?.length) {
-        ctx.font = `450 10.5px ${pal.font}`;
-        digestSecBlocks = rd.digest.sections.slice(0, 4).map(sec => {
-          const rawTxt = sec.items.map(it => `${it.text}${it.page ? ' (p.' + it.page + ')' : ''}`).join(' · ');
-          const lines = wrapLines(ctx, rawTxt, colW - 32, 4);
-          return { label: truncateText(sec.label, 40), lines };
-        });
-      }
-      digestH = 44 + 34;
-      if (digestSummaryLines.length) digestH += digestSummaryLines.length * 16 + 12;
-      if (digestSecBlocks.length) {
-        digestH += digestSecBlocks.reduce((acc, b) => acc + 16 + b.lines.length * 14 + 12, 0);
-      } else if (!digestSummaryLines.length) {
-        digestH += 56;
-      }
-      digestH += 16;
-    }
-
-    const layout = computeCardLayout({
-      mode,
-      width: W,
-      chartH,
-      hasStats: dom.stats.length > 0,
-      hasResearch,
-      includeBottom,
-      hasDesc: Boolean(rd?.desc),
-      chipRows,
-      holdingRows,
-      digestH,
+    const css = getComputedStyle(document.documentElement);
+    const pal = resolveThemePalette(name => css.getPropertyValue(name), isDark);
+    if (isDark) Object.assign(pal, {
+      bg: '#0c1119', surface: '#161f2c', surface2: '#1d2939', line: '#2b3849', lineStrong: '#304053',
+      ink: '#f2f6fc', ink2: '#c8d5e4', muted: '#a3b3c8', pos: '#42daa1', neg: '#ff6d70',
+      posBg: '#153633', warn: '#ffb967', warnBg: '#3a2c21',
     });
-
-    const SCALE = 2;
-    outCanvas.width = W * SCALE;
-    outCanvas.height = layout.height * SCALE;
-    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
-    ctx.textBaseline = 'alphabetic';
-
-    lastMeta = { symbol: dom.symbol, date: dom.date || 'EOD', tf: dom.tf || '1D' };
-
-    // Background + outer card
-    ctx.fillStyle = pal.bg;
-    ctx.fillRect(0, 0, W, layout.height);
-
-    const x0 = layout.pad;
-    const cW = layout.innerW;
-
-    // Header
-    ctx.textAlign = 'left';
-    ctx.fillStyle = pal.ink;
-    ctx.font = `700 28px ${pal.font}`;
-    ctx.fillText(dom.symbol, x0, layout.headerY + 26);
-
-    const symW = ctx.measureText(dom.symbol).width;
-    if (dom.tf || dom.range) {
-      const tag = [dom.tf, dom.range].filter(Boolean).join(' · ');
-      ctx.font = `600 11px ${pal.font}`;
-      const tw = ctx.measureText(tag).width + 14;
-      ctx.fillStyle = pal.surface2;
-      roundRect(ctx, x0 + symW + 12, layout.headerY + 8, tw, 22, 6);
-      ctx.fill();
-      ctx.strokeStyle = pal.lineStrong;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = pal.ink2;
-      ctx.fillText(tag, x0 + symW + 19, layout.headerY + 23);
-    }
-
-    const subBits = [
-      rd?.companyName && rd.companyName !== dom.symbol ? rd.companyName : '',
-      rd?.crumbs?.length ? rd.crumbs.join(' › ') : '',
-    ].filter(Boolean).join(' · ');
-    ctx.fillStyle = pal.ink2;
-    ctx.font = `500 12.5px ${pal.font}`;
-    ctx.fillText(truncateText(subBits || dom.dateLine, 84), x0, layout.headerY + 48);
-
-    ctx.fillStyle = pal.muted;
-    ctx.font = `500 11px ${pal.font}`;
-    const metaLine = [dom.dateLine, dom.xRange].filter(Boolean).join(' · ');
-    ctx.fillText(truncateText(metaLine, 96), x0, layout.headerY + 66);
-
-    // Price + change pill (right)
-    ctx.textAlign = 'right';
-    ctx.fillStyle = pal.ink;
-    ctx.font = `700 26px ${pal.font}`;
-    const chgText = dom.change;
-    let chgW = 0;
-    if (chgText) {
-      ctx.font = `650 13px ${pal.font}`;
-      chgW = ctx.measureText(chgText).width + 18;
-      const tone = changeTone(chgText, pal);
-      ctx.fillStyle = tone.bg;
-      roundRect(ctx, x0 + cW - chgW, layout.headerY + 6, chgW, 28, 7);
-      ctx.fill();
-      ctx.fillStyle = tone.fg;
-      ctx.textAlign = 'center';
-      ctx.fillText(chgText, x0 + cW - chgW / 2, layout.headerY + 24);
-      ctx.textAlign = 'right';
-    }
-    ctx.fillStyle = pal.ink;
-    ctx.font = `700 26px ${pal.font}`;
-    ctx.fillText(dom.price, x0 + cW - (chgW ? chgW + 12 : 0), layout.headerY + 27);
-    ctx.fillStyle = pal.muted;
-    ctx.font = `500 11px ${pal.font}`;
-    ctx.fillText('EOD snapshot · Breakout Charts T1', x0 + cW, layout.headerY + 49);
-    ctx.textAlign = 'left';
-
-    // Chart frame + live canvas image
-    const frameH = layout.legendH + layout.chartH + 10;
-    ctx.fillStyle = pal.surface;
-    roundRect(ctx, x0, layout.chartY, cW, frameH, 12);
-    ctx.fill();
-    ctx.strokeStyle = pal.line;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.fillStyle = pal.ink2;
-    ctx.font = `500 10.5px ${pal.font}`;
-    const legendTxt = truncateText([dom.xLegend, dom.xAverages].filter(Boolean).join('  ·  '), 165);
-    ctx.fillText(legendTxt || 'OHLCV price chart', x0 + 14, layout.chartY + 18);
-
-    if (chartCanvas && chartCanvas.width > 0 && chartCanvas.height > 0) {
-      ctx.save();
-      roundRect(ctx, x0 + 4, layout.chartY + layout.legendH, cW - 8, layout.chartH, 8);
-      ctx.clip();
-      ctx.drawImage(chartCanvas, x0 + 4, layout.chartY + layout.legendH, cW - 8, layout.chartH);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = pal.muted;
-      ctx.font = `500 14px ${pal.font}`;
-      ctx.textAlign = 'center';
-      ctx.fillText('Chart canvas unavailable for this view.', x0 + cW / 2, layout.chartY + layout.legendH + layout.chartH / 2);
-      ctx.textAlign = 'left';
-    }
-
-    // 6-cell technical stats strip
-    if (dom.stats.length) {
-      const gap = 8;
-      const cellW = (cW - gap * (dom.stats.length - 1)) / dom.stats.length;
-      dom.stats.forEach((st, i) => {
-        const cx = x0 + i * (cellW + gap);
-        ctx.fillStyle = pal.surface;
-        roundRect(ctx, cx, layout.statsY, cellW, layout.statsH - 6, 10);
-        ctx.fill();
-        ctx.strokeStyle = pal.line;
-        ctx.stroke();
-
-        ctx.fillStyle = pal.muted;
-        ctx.font = `600 10px ${pal.font}`;
-        ctx.fillText(st.label.toUpperCase(), cx + 12, layout.statsY + 22);
-
-        const isGap = /pivot gap/i.test(st.label);
-        const isPos = isGap ? /^[-−]/.test(st.value) === false && /[1-9]/.test(st.value) : /^ready|^triggered|^vcp/i.test(st.value);
-        ctx.fillStyle = isGap ? (isPos ? pal.pos : pal.ink) : (i === 0 && isPos ? pal.pos : pal.ink);
-        ctx.font = `650 15px ${pal.font}`;
-        ctx.fillText(truncateText(st.value, 22), cx + 12, layout.statsY + 46);
-      });
-    }
-
-    // Full Research Deck 2x2 section
-    if (hasResearch && rd) {
-      const colW = (cW - layout.gap) / 2;
-      const fmtCr = window.BCResearchDeck?.fmtCr || (v => String(v));
-      const fmtEps = window.BCResearchDeck?.fmtEps || (v => String(v));
-      const fmtSigned = window.BCResearchDeck?.fmtSigned || (v => String(v));
-      const fmtPct = window.BCResearchDeck?.fmt || (v => String(v));
-      const fmtShort = window.BCResearchDeck?.formatPeriodShort || (v => String(v));
-
-      // Top-left: Company Snapshot & Ratios
-      const lx = x0, ty = layout.researchTopY, th = layout.topRowH;
-      ctx.fillStyle = pal.surface;
-      roundRect(ctx, lx, ty, colW, th, 12);
-      ctx.fill();
-      ctx.strokeStyle = pal.line;
-      ctx.stroke();
-
-      ctx.fillStyle = pal.ink;
-      ctx.font = `650 13.5px ${pal.font}`;
-      ctx.fillText(truncateText(rd.companyName, 38), lx + 16, ty + 26);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = pal.muted;
-      ctx.font = `500 10.5px ${pal.font}`;
-      ctx.fillText(rd.mcDate, lx + colW - 16, ty + 26);
-      ctx.textAlign = 'left';
-
-      if (rd.crumbs?.length) {
-        ctx.fillStyle = pal.ink2;
-        ctx.font = `500 10.5px ${pal.font}`;
-        ctx.fillText(truncateText(rd.crumbs.join(' › '), 68), lx + 16, ty + 44);
-      }
-
-      const kpiW = (colW - 32 - 16) / 3;
-      const kpiH = 48;
-      const kpiStartY = ty + 58;
-      rd.kpis.slice(0, 6).forEach(([k, v], i) => {
-        const col = i % 3, row = Math.floor(i / 3);
-        const kx = lx + 16 + col * (kpiW + 8);
-        const ky = kpiStartY + row * (kpiH + 8);
-        ctx.fillStyle = pal.surface2;
-        roundRect(ctx, kx, ky, kpiW, kpiH, 8);
-        ctx.fill();
-        ctx.strokeStyle = pal.line;
-        ctx.stroke();
-        ctx.fillStyle = pal.muted;
-        ctx.font = `600 9.5px ${pal.font}`;
-        ctx.fillText(k, kx + 10, ky + 17);
-        ctx.fillStyle = pal.ink;
-        ctx.font = `700 14px ${pal.font}`;
-        ctx.fillText(v, kx + 10, ky + 36);
-      });
-
-      const descY = kpiStartY + kpiH * 2 + 28;
-      ctx.fillStyle = rd.desc ? pal.ink2 : pal.muted;
-      ctx.font = `450 11px ${pal.font}`;
-      const descLines = wrapLines(ctx, rd.desc || 'No business summary indexed yet. Open the Company dossier for filings & thesis.', colW - 32, 3);
-      descLines.forEach((ln, idx) => ctx.fillText(ln, lx + 16, descY + idx * 15));
-
-      // Top-right: Results at a glance (2x2 mini quarterly bar charts)
-      const rx = x0 + colW + layout.gap;
-      ctx.fillStyle = pal.surface;
-      roundRect(ctx, rx, ty, colW, th, 12);
-      ctx.fill();
-      ctx.strokeStyle = pal.line;
-      ctx.stroke();
-
-      ctx.fillStyle = pal.ink;
-      ctx.font = `650 13.5px ${pal.font}`;
-      ctx.fillText('Results at a glance · Quarterly', rx + 16, ty + 26);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = pal.muted;
-      ctx.font = `500 10.5px ${pal.font}`;
-      ctx.fillText(rd.stmtBasis || (rd.feedsLoaded ? 'XBRL / Baseline' : 'Loading…'), rx + colW - 16, ty + 26);
-      ctx.textAlign = 'left';
-
-      const mw = (colW - 32 - 10) / 2;
-      const mh = Math.floor((th - 56 - 10) / 2);
-      (rd.qMetrics || []).slice(0, 4).forEach((m, i) => {
-        const mcCol = i % 2, mcRow = Math.floor(i / 2);
-        const mx = rx + 16 + mcCol * (mw + 10);
-        const my = ty + 42 + mcRow * (mh + 10);
-        ctx.fillStyle = pal.surface2;
-        roundRect(ctx, mx, my, mw, mh, 8);
-        ctx.fill();
-        ctx.strokeStyle = pal.line;
-        ctx.stroke();
-
-        ctx.fillStyle = pal.ink2;
-        ctx.font = `600 10.5px ${pal.font}`;
-        ctx.fillText(m.label, mx + 10, my + 16);
-        ctx.textAlign = 'right';
-        ctx.fillStyle = pal.muted;
-        ctx.font = `500 9.5px ${pal.font}`;
-        ctx.fillText(m.periodLabel || '—', mx + mw - 10, my + 16);
-        ctx.textAlign = 'left';
-
-        const valStr = m.unit === 'eps' ? fmtEps(m.latest) : fmtCr(m.latest);
-        ctx.fillStyle = pal.ink;
-        ctx.font = `700 13.5px ${pal.font}`;
-        ctx.fillText(valStr, mx + 10, my + 34);
-        const vw = ctx.measureText(valStr).width;
-        const yoyStr = Number.isFinite(m.yoy) ? `${fmtSigned(m.yoy, 1, '%')} YoY` : 'YoY —';
-        ctx.fillStyle = Number.isFinite(m.yoy) ? (m.yoy > 0 ? pal.pos : m.yoy < 0 ? pal.neg : pal.muted) : pal.muted;
-        ctx.font = `600 10px ${pal.font}`;
-        ctx.fillText(yoyStr, mx + 10 + vw + 7, my + 34);
-
-        drawMiniBars(ctx, mx + 10, my + 40, mw - 20, mh - 46, m, pal);
-      });
-
-      // Bottom row: Shareholding summary + Latest call digest
-      if (includeBottom) {
-        const by = layout.researchBottomY, bh = layout.bottomRowH;
-
-        // Bottom-left: Shareholding
-        ctx.fillStyle = pal.surface;
-        roundRect(ctx, lx, by, colW, bh, 12);
-        ctx.fill();
-        ctx.strokeStyle = pal.line;
-        ctx.stroke();
-
-        ctx.fillStyle = pal.ink;
-        ctx.font = `650 13.5px ${pal.font}`;
-        ctx.fillText('Shareholding summary · Quarterly', lx + 16, by + 26);
-        ctx.textAlign = 'right';
-        ctx.fillStyle = pal.muted;
-        ctx.font = `500 10.5px ${pal.font}`;
-        ctx.fillText(rd.totalHoldings ? `${rd.totalHoldings} Q indexed` : 'No data', lx + colW - 16, by + 26);
-        ctx.textAlign = 'left';
-
-        let curY = by + 40;
-        if (rd.chips?.length) {
-          let cx = lx + 16;
-          let rowUsed = 0;
-          ctx.font = `600 10px ${pal.font}`;
-          for (const chip of rd.chips.slice(0, 4)) {
-            const txt = truncateText(chip.text, 56);
-            const cw = ctx.measureText(txt).width + 16;
-            if (cx + cw > lx + colW - 16 && cx > lx + 16) {
-              cx = lx + 16;
-              curY += 24;
-              rowUsed++;
-              if (rowUsed >= 2) break;
-            }
-            ctx.fillStyle = chip.tone === 'pos' ? pal.posBg : chip.tone === 'neg' ? pal.negBg : chip.tone === 'warn' ? pal.warnBg : pal.surface2;
-            roundRect(ctx, cx, curY, cw, 20, 99);
-            ctx.fill();
-            ctx.fillStyle = chip.tone === 'pos' ? pal.pos : chip.tone === 'neg' ? pal.neg : chip.tone === 'warn' ? pal.warn : pal.ink2;
-            ctx.fillText(txt, cx + 8, curY + 13.5);
-            cx += cw + 6;
-          }
-          curY += 30;
-        }
-
-        if (rd.hRows?.length) {
-          const tableX = lx + 16, tableW = colW - 32;
-          const catW = 112;
-          const qW = (tableW - catW) / rd.hRows.length;
-          ctx.fillStyle = pal.surface2;
-          roundRect(ctx, tableX, curY, tableW, 24, 6);
-          ctx.fill();
-          ctx.fillStyle = pal.muted;
-          ctx.font = `600 10px ${pal.font}`;
-          ctx.fillText('Category', tableX + 8, curY + 15.5);
-          ctx.textAlign = 'right';
-          rd.hRows.forEach((hr, i) => ctx.fillText(fmtShort(hr[0]), tableX + catW + qW * (i + 1) - 8, curY + 15.5));
-          ctx.textAlign = 'left';
-
-          const hDefs = [
-            ['Promoters', 1],
-            ['FIIs', 2],
-            ['DIIs', 3],
-            ...(hasMf ? [['Mutual funds', 9]] : []),
-            ['Public / other', 4],
-          ];
-          hDefs.forEach(([lbl, idx], ri) => {
-            const ry = curY + 24 + ri * 24;
-            ctx.strokeStyle = pal.line;
-            ctx.beginPath();
-            ctx.moveTo(tableX, ry + 24);
-            ctx.lineTo(tableX + tableW, ry + 24);
-            ctx.stroke();
-            ctx.fillStyle = pal.ink2;
-            ctx.font = `550 11px ${pal.font}`;
-            ctx.fillText(lbl, tableX + 8, ry + 16);
-            ctx.textAlign = 'right';
-            ctx.fillStyle = pal.ink;
-            ctx.font = `600 11px ${pal.font}`;
-            rd.hRows.forEach((hr, ci) => {
-              const v = hr[idx];
-              ctx.fillText(Number.isFinite(v) ? fmtPct(v, 2) + '%' : '—', tableX + catW + qW * (ci + 1) - 8, ry + 16);
-            });
-            ctx.textAlign = 'left';
-          });
-        } else {
-          ctx.fillStyle = pal.muted;
-          ctx.font = `500 11.5px ${pal.font}`;
-          ctx.fillText('No quarterly shareholding filings loaded for this symbol.', lx + 16, curY + 20);
-        }
-
-        // Bottom-right: Latest call digest
-        ctx.fillStyle = pal.surface;
-        roundRect(ctx, rx, by, colW, bh, 12);
-        ctx.fill();
-        ctx.strokeStyle = pal.line;
-        ctx.stroke();
-
-        ctx.fillStyle = pal.ink;
-        ctx.font = `650 13.5px ${pal.font}`;
-        ctx.fillText(rd.digest ? `Latest call · ${rd.digest.period}` : 'Latest call digest', rx + 16, by + 26);
-        ctx.textAlign = 'right';
-        ctx.fillStyle = pal.muted;
-        ctx.font = `500 10.5px ${pal.font}`;
-        ctx.fillText(rd.digest ? rd.digest.date : 'Not available', rx + colW - 16, by + 26);
-        ctx.textAlign = 'left';
-
-        let callY = by + 44;
-        if (rd.digest) {
-          const badges = [
-            { text: rd.digest.originLabel, tone: '' },
-            ...(rd.digest.tone ? [{ text: rd.digest.tone, tone: /optimistic|constructive/i.test(rd.digest.tone) ? 'pos' : /cautious|defensive/i.test(rd.digest.tone) ? 'warn' : '' }] : []),
-            ...(rd.digest.model ? [{ text: rd.digest.model, tone: '' }] : []),
-            ...(rd.digest.unverifiedCount ? [{ text: `${rd.digest.unverifiedCount} unverified fig.`, tone: 'warn' }] : []),
-          ];
-          let bx = rx + 16;
-          ctx.font = `600 10px ${pal.font}`;
-          for (const b of badges) {
-            const cw = ctx.measureText(b.text).width + 16;
-            if (bx + cw > rx + colW - 16) break;
-            ctx.fillStyle = b.tone === 'pos' ? pal.posBg : b.tone === 'warn' ? pal.warnBg : pal.surface2;
-            roundRect(ctx, bx, callY, cw, 20, 99);
-            ctx.fill();
-            ctx.fillStyle = b.tone === 'pos' ? pal.pos : b.tone === 'warn' ? pal.warn : pal.ink2;
-            ctx.fillText(b.text, bx + 8, callY + 13.5);
-            bx += cw + 6;
-          }
-          callY += 34;
-
-          if (digestSummaryLines.length) {
-            ctx.fillStyle = pal.ink2;
-            ctx.font = `450 11.5px ${pal.font}`;
-            digestSummaryLines.forEach((ln, i) => { ctx.fillText(ln, rx + 16, callY + i * 16); });
-            callY += digestSummaryLines.length * 16 + 10;
-          }
-          if (digestSecBlocks.length) {
-            for (const sec of digestSecBlocks) {
-              if (callY > by + bh - 20) break;
-              ctx.strokeStyle = pal.line;
-              ctx.beginPath();
-              ctx.moveTo(rx + 16, callY - 6);
-              ctx.lineTo(rx + colW - 16, callY - 6);
-              ctx.stroke();
-              ctx.fillStyle = pal.muted;
-              ctx.font = `600 10px ${pal.font}`;
-              ctx.fillText(sec.label, rx + 16, callY + 8);
-              ctx.fillStyle = pal.ink2;
-              ctx.font = `450 10.5px ${pal.font}`;
-              sec.lines.forEach((ln, wi) => ctx.fillText(ln, rx + 16, callY + 24 + wi * 14));
-              callY += 16 + sec.lines.length * 14 + 12;
-            }
-          } else if (!digestSummaryLines.length) {
-            ctx.fillStyle = pal.muted;
-            ctx.font = `500 11px ${pal.font}`;
-            const hint = rd.digest.summaryLoading
-              ? 'Loading published call summary…'
-              : rd.digest.summaryFailed
-                ? 'Could not load external summary right now. Verify via original transcript PDF or Source note.'
-                : rd.digest.summaryLoaded
-                  ? 'External published summary loaded. Click “Full note” inside Research Deck to inspect the full text.'
-                  : rd.digest.extRaw
-                    ? 'External published summary indexed. Preview inside Research Deck or verify via original transcript PDF.'
-                    : 'Official transcript PDF indexed. No structured summary attached yet.';
-            wrapLines(ctx, hint, colW - 32, 3).forEach((ln, i) => ctx.fillText(ln, rx + 16, callY + i * 16));
-          }
-        } else {
-          ctx.fillStyle = pal.muted;
-          ctx.font = `500 11.5px ${pal.font}`;
-          wrapLines(ctx, `Not available — no verified earnings-call transcript indexed for ${dom.symbol}. Summaries are never generated from memory.`, colW - 32, 3)
-            .forEach((ln, i) => ctx.fillText(ln, rx + 16, callY + 8 + i * 16));
-        }
-      }
-    }
-
-    // Footer watermark
-    ctx.strokeStyle = pal.line;
-    ctx.beginPath();
-    ctx.moveTo(x0, layout.footerY + 4);
-    ctx.lineTo(x0 + cW, layout.footerY + 4);
-    ctx.stroke();
-    ctx.fillStyle = pal.muted;
-    ctx.font = `500 10.5px ${pal.font}`;
-    ctx.fillText('Breakout Charts T1 · EOD research snapshot · Not investment advice', x0, layout.footerY + 24);
-    ctx.textAlign = 'right';
+    const ctx = outCanvas.getContext('2d');
+    const d = paint(ctx, pal);
+    const holders = [['Promoters', 1], ['FIIs', 2], ['DIIs', 3]];
+    if (rd?.hRows?.some(row => Number.isFinite(row[9]))) holders.push(['Mutual funds', 9]);
+    holders.push(['Public / other', 4]);
+    const options = { mode, hasStats: !!dom.stats.length, hasResearch, includeBottom, hasDesc: !!rd?.desc };
+    const chips = hasResearch && includeBottom ? ownershipChips(d, rd, computeCardLayout(options).colW - 30) : [];
+    const layout = computeCardLayout({
+      ...options, chipRows: (chips.at(-1)?.row ?? -1) + 1, holdingRows: holders.length,
+    });
+    const plot = window.proChart?.snapshot?.(layout.innerW - 12, layout.chartH);
     const stamp = new Date(Date.now() + 19800000).toISOString().slice(0, 16).replace('T', ' ') + ' IST';
-    ctx.fillText(`Captured ${stamp} · ${outCanvas.width}×${outCanvas.height}px`, x0 + cW, layout.footerY + 24);
-    ctx.textAlign = 'left';
+    lastMeta = { symbol: dom.symbol, date: dom.date || 'EOD', tf: dom.tf || '1D' };
+    outCanvas.width = layout.width * 2;
+    outCanvas.height = layout.height * 2;
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, layout.width, layout.height);
+    drawHeader(d, layout, dom, rd, plot, stamp);
+    drawMain(d, layout, dom, plot);
+    if (hasResearch) {
+      drawCompany(d, layout, rd);
+      drawResults(d, layout, rd);
+      if (includeBottom) {
+        drawOwnership(d, layout, rd, chips, holders);
+        drawCall(d, layout, rd.digest);
+      }
+    }
+    const footer = layout.height - 22;
+    const brand = d.text('Breakout Charts T1', layout.pad, footer, 12, 700, pal.ink2);
+    d.text('·    Research snapshot    ·    Not investment advice', layout.pad + brand + 12, footer, 12, 500, pal.muted);
+    d.text(dom.symbol + '   /   ' + dom.tf + '     ·     ' + outCanvas.width + ' × ' + outCanvas.height + ' px',
+      layout.width - layout.pad, footer, 12, 500, pal.muted, 'right', 560);
 
     const status = $('bcSnapStatus');
     if (status) {
@@ -929,6 +750,10 @@
     }
   }
 
+  // Redraw a pending export when its symbol's history or fonts finish loading.
+  const refreshOpen = () => { if (dialog.open) renderSnapshot(); };
+  document.addEventListener('terminal:data-ready', refreshOpen);
+  document.fonts?.addEventListener?.('loadingdone', refreshOpen);
   window.BCChartSnapshot = { open: openModal, render: renderSnapshot };
   mountButtons();
   window.addEventListener('load', mountButtons);

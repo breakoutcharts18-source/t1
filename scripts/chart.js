@@ -3,7 +3,7 @@ const ChartDesk=(()=>{
   'use strict';
   const canvas=$('chart'),wrap=$('chartwrap'),tools=document.querySelector('.charttools');
   const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,volColor:false,equivol:false,marks:false,events:true,shade:true,bb:false,kc:false,vwap:false,osc:'off',smc:{ob:false,fvg:false,swings:false,bos:false,choch:false,liq:false}};
-  let cfg={...defaults,smc:{...defaults.smc}},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,bars=[],lastId='',count=innerWidth<=760?58:126;
+  let cfg={...defaults,smc:{...defaults.smc}},trades=[],saved={},scratch=null,tool='pan',geom=null,frame=0,liveBars=[],lastId='',count=innerWidth<=760?58:126;
   let dragState,pinch,planning=null,eventStore=null,eventLoading=false;
   const touches=new Map(),cache=new WeakMap();
   try{
@@ -162,10 +162,10 @@ const ChartDesk=(()=>{
     offset=0;hover=null;dragState=null;drawing('pan');
   }
   function zoom(scale,x){
-    if(!geom||!bars.length)return;
+    if(!geom||!liveBars.length)return;
     const p=geom,g=clamp(((x??p.r)-p.l)/(p.step*p.n),0,1);
-    const next=clamp(Math.round(p.n*scale),Math.min(bars.length,12),bars.length);
-    offset=clamp(offset+Math.round((p.n-next)*(1-g)),0,bars.length-next);
+    const next=clamp(Math.round(p.n*scale),Math.min(liveBars.length,12),liveBars.length);
+    offset=clamp(offset+Math.round((p.n-next)*(1-g)),0,liveBars.length-next);
     count=next;period=0;paintControls();draw();
   }
   function focus(){
@@ -192,8 +192,8 @@ const ChartDesk=(()=>{
   function snap(point){
     const g=geom;
     if(!g||!point)return null;
-    let i;if(g.edges&&g.edges.length===g.n+1){i=g.start;for(let k=0;k<g.n;k++){if(point.x>=g.edges[k]&&point.x<g.edges[k+1]){i=g.start+k;break}if(point.x>=g.edges[k+1])i=g.start+k}}else i=Math.floor((point.x-g.l)/g.step)+g.start;i=clamp(i,0,bars.length-1);
-    return {date:bars[i][0],price:g.hi-(point.y-g.top)*(g.hi-g.lo)/(g.bottom-g.top),i};
+    let i;if(g.edges&&g.edges.length===g.n+1){i=g.start;for(let k=0;k<g.n;k++){if(point.x>=g.edges[k]&&point.x<g.edges[k+1]){i=g.start+k;break}if(point.x>=g.edges[k+1])i=g.start+k}}else i=Math.floor((point.x-g.l)/g.step)+g.start;i=clamp(i,0,liveBars.length-1);
+    return {date:liveBars[i][0],price:g.hi-(point.y-g.top)*(g.hi-g.lo)/(g.bottom-g.top),i};
   }
   const distance=()=>{const [a,b]=[...touches.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
   canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.15:.86,coords(e).x)},{passive:false});
@@ -220,7 +220,7 @@ const ChartDesk=(()=>{
       return;
     }
     hover=p;
-    if(dragState)offset=clamp(dragState.offset+Math.round((p.x-dragState.x)/geom.step),0,bars.length-geom.n);
+    if(dragState)offset=clamp(dragState.offset+Math.round((p.x-dragState.x)/geom.step),0,liveBars.length-geom.n);
     draw();
   });
   for(const type of ['pointercancel','pointerup','lostpointercapture'])canvas.addEventListener(type,e=>{touches.delete(e.pointerId);dragState=null;pinch=null});
@@ -240,40 +240,56 @@ const ChartDesk=(()=>{
     }
     return item;
   }
-  // Browser layout sets the available height. All coordinates are CSS pixels.
-  function render(){
-    const w=wrap.clientWidth,h=wrap.clientHeight;
+  // Export directly from the selected series. The visible canvas, pointer geometry
+  // and pan position belong to the interactive chart, even during a PNG export.
+  function snapshot(width,height){
+    const target=document.createElement('canvas');
+    return render(target,width,height);
+  }
+  function render(target=canvas,w=wrap.clientWidth,h=wrap.clientHeight){
+    const exporting=target!==canvas;
     if(!w||!h)return;
-    if(lastId!==id()){lastId=id();offset=0;hover=scratch=dragState=null;tool='pan';paintControls();hint()}
-    const dpr=Math.min(3,devicePixelRatio||1),W=Math.round(w*dpr),H=Math.round(h*dpr);
-    if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
-    const ctx=canvas.getContext('2d');
+    if(!exporting&&lastId!==id()){lastId=id();offset=0;hover=scratch=dragState=null;tool='pan';paintControls();hint()}
+    const dpr=exporting?2:Math.min(3,devicePixelRatio||1),W=Math.round(w*dpr),H=Math.round(h*dpr);
+    if(target.width!==W||target.height!==H){target.width=W;target.height=H}
+    const ctx=target.getContext('2d');
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
-    const dark=ink(),narrow=w<580,bg=dark?'#0f131a':'#fafafa',grid=dark?'rgba(148,163,184,0.09)':'#e4e4e7',muted=dark?'#8391a6':'#52525b';
-    const up=monochrome?(dark?'#eef2f6':'#18181b'):dark?'#38d388':'#059669',down=monochrome?up:dark?'#ef6461':'#e11d48';
-    const palette=dark?['#eef2f6','#f59042','#8391a6']:['#18181b','#b45309','#71717a'];
-    const note=dark?'#a9b4c4':'#3f3f46';
+    const dark=ink(),narrow=w<580,printDark=exporting&&dark;
+    const bg=printDark?'#101721':dark?'#0f131a':'#fafafa';
+    const grid=printDark?'rgba(167,185,208,0.14)':dark?'rgba(148,163,184,0.09)':'#e4e4e7';
+    const muted=printDark?'#a7b8ce':dark?'#8391a6':'#52525b';
+    const up=monochrome?(dark?'#eef2f6':'#18181b'):printDark?'#34d79b':dark?'#38d388':'#059669';
+    const down=monochrome?up:printDark?'#ff6d70':dark?'#ef6461':'#e11d48';
+    const palette=dark?['#eef2f6',printDark?'#ffab56':'#f59042',muted]:['#18181b','#b45309','#71717a'];
+    const note=printDark?'#b6c4d5':dark?'#a9b4c4':'#3f3f46';
     function rect(x,y,width,height,col,alpha=1){ctx.globalAlpha=alpha;ctx.fillStyle=col;ctx.fillRect(x,y,width,height);ctx.globalAlpha=1}
     function line(x,y,x2,y2,col,width=1,dash=[]){
       ctx.beginPath();ctx.strokeStyle=col;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([]);
     }
-    function label(text,x,y,col=muted,align='left',size=11,bold=500){
+    function label(text,x,y,col=muted,align='left',size=exporting?13:11,bold=500){
       ctx.fillStyle=col;ctx.textBaseline='middle';ctx.textAlign=align;ctx.font=bold+' '+size+"px 'Inter',system-ui,sans-serif";ctx.fillText(text,x,y);
     }
     const a=data[selected];
     rect(0,0,w,h,bg);
     if(!a?.length){
-      geom=null;bars=[];label(selected?'Waiting for price history':'Choose a symbol from Radar',w/2,h/2,muted,'center',14);
+      if(exporting)return null;
+      geom=null;liveBars=[];label(selected?'Waiting for price history':'Choose a symbol from Radar',w/2,h/2,muted,'center',14);
       for(const el of ['xRange','xLegend','xAverages','legend','xBadge'])$(el).textContent='';return;
     }
-    const item=series(a);bars=item.b;
-    const n=Math.max(1,Math.min(bars.length,count));offset=clamp(offset,0,bars.length-n);
-    const end=bars.length-offset,start=end-n,visible=bars.slice(start,end),lastBar=bars[end-1];
-    const l=narrow?8:14,r=w-(narrow?65:81),space=offset?0:Math.min(narrow?22:75,(r-l)*.08),step=(r-l-space)/n;
+    const item=series(a),bars=item.b;
+    const n=Math.max(1,Math.min(bars.length,count));
+    const scroll=clamp(lastId===id()?offset:0,0,bars.length-n);
+    if(!exporting){liveBars=bars;offset=scroll}
+    const end=bars.length-scroll,start=end-n,visible=bars.slice(start,end),lastBar=bars[end-1];
+    const l=narrow?8:14,r=w-(exporting?87:narrow?65:81);
+    const space=scroll?0:Math.min(exporting?46:narrow?22:75,(r-l)*.08),step=(r-l-space)/n;
     const intel=(typeof window!=='undefined'&&window.BCIntel)||null;
     const hasOsc=!!(intel&&cfg.osc&&cfg.osc!=='off');
     const oscH=hasOsc?clamp(h*.185,54,106):0;
-    const top=narrow?66:64,baseY=h-25,vH=cfg.volume?clamp(h*(hasOsc?.125:.174),38,104):0,rsH=cfg.rs?clamp(h*.12,36,84):0;
+    // The exporter places the legend above the canvas. Reclaim its in-chart inset.
+    const top=exporting?12:narrow?66:64,baseY=h-(exporting?30:25);
+    const volRatio=exporting?(hasOsc?.145:.215):(hasOsc?.125:.174);
+    const vH=cfg.volume?clamp(h*volRatio,38,104):0,rsH=cfg.rs?clamp(h*.12,36,84):0;
     const bottom=baseY-vH-rsH-oscH-7;
     if(bottom<=top+20)return;
     // Lazy indicator cache on current timeframe bars
@@ -298,17 +314,33 @@ const ChartDesk=(()=>{
     if(cfg.kc&&ind?.sqz?.kc){
       for(let i=start;i<end;i++){if(finite(ind.sqz.kc.upper[i]))high=Math.max(high,ind.sqz.kc.upper[i]);if(finite(ind.sqz.kc.lower[i]))low=Math.min(low,ind.sqz.kc.lower[i])}
     }
-    const pad=(high-low||high*.04)*.095,hi=high+pad,lo=low-pad;
+    const pad=(high-low||high*.04)*(exporting?.083:.095),hi=high+pad,lo=low-pad;
     const totalW=r-l-space;let edges=null;if(cfg.equivol&&n>0){const rawW=visible.map(row=>Math.max(0.25,Math.sqrt(Math.max(0,row[5]||0))));const medW=rawW.slice().sort((p,q)=>p-q)[Math.floor(rawW.length/2)]||1;const clamped=rawW.map(v=>clamp(v/medW,0.4,3.2));const sumW=clamped.reduce((s,v)=>s+v,0)||n;edges=[l];for(let k=0;k<n;k++)edges.push(edges[k]+(clamped[k]/sumW)*totalW);}const x=i=>{const k=i-start;return edges&&k>=0&&k<n?(edges[k]+edges[k+1])/2:l+(k+.5)*step};const barStep=i=>{const k=i-start;return edges&&k>=0&&k<n?(edges[k+1]-edges[k]):step};const y=p=>bottom-(p-lo)/(hi-lo)*(bottom-top);
-    geom={l,r,hi,lo,top,bottom,n,step,start,edges};
-    const ticks=Math.max(3,Math.floor((bottom-top)/58));
+    if(!exporting)geom={l,r,hi,lo,top,bottom,n,step,start,edges};
+    const ticks=Math.max(3,Math.floor((bottom-top)/(exporting?45:58)));
     const raw=(hi-lo)/ticks,mag=Math.pow(10,Math.floor(Math.log10(raw))),inc=([1,2,2.5,5,10].find(k=>k*mag>=raw)||10)*mag;
     for(let p=Math.ceil(lo/inc)*inc;p<hi;p+=inc){
-      const yy=Math.round(y(p))+.5;line(l,yy,r,yy,grid);label(fmt(p,inc<1?2:inc%1?1:0),r+8,yy);
+      const yy=Math.round(y(p))+.5;line(l,yy,r,yy,grid);
+      if(!exporting||Math.abs(yy-y(lastBar[4]))>18)label(fmt(p,inc<1?2:inc%1?1:0),r+8,yy);
     }
-    const each=Math.max(1,Math.ceil(83/step));
-    for(let i=start;i<end;i++)if(i%each===0&&x(i)>38&&x(i)<r-26){
-      line(x(i),top,x(i),baseY,grid,.65);label(axisDate(bars[i][0]),x(i),h-12,muted,'center',10.5);
+    if(exporting){
+      const withYear=visible[0][0].slice(0,4)!==lastBar[0].slice(0,4);
+      const margin=withYear?43:29;
+      const dateX=i=>clamp(x(i),margin,r-margin);
+      let previous=-Infinity;
+      for(let i=start;i<end;i++){
+        const pos=dateX(i);
+        if(i!==end-1&&(pos-previous<105||dateX(end-1)-pos<2*margin+10))continue;
+        const stamp=axisDate(bars[i][0]);
+        line(x(i),top,x(i),baseY,grid,.65);
+        label(withYear?stamp:stamp.slice(0,6),pos,h-13,muted,'center',13);
+        previous=pos;
+      }
+    }else{
+      const each=Math.max(1,Math.ceil(83/step));
+      for(let i=start;i<end;i++)if(i%each===0&&x(i)>38&&x(i)<r-26){
+        line(x(i),top,x(i),baseY,grid,.65);label(axisDate(bars[i][0]),x(i),h-12,muted,'center',10.5);
+      }
     }
     function plot(values,transform,colour,weight,dash=[]){
       ctx.beginPath();ctx.lineWidth=weight;ctx.strokeStyle=colour;ctx.setLineDash(dash);ctx.lineJoin='round';let pen=false;
@@ -323,7 +355,9 @@ const ChartDesk=(()=>{
     }
     function badge(text,yy,col,textColor='#fff'){
       const pos=clamp(yy,top,baseY-9);
-      rect(r+1,pos-10,w-r-2,20,col);label(text,(r+w)/2,pos,textColor,'center',text.length>9?9:10.5,650);
+      const half=exporting?13:10;
+      rect(r+1,pos-half,w-r-2,half*2,col);
+      label(text,(r+w)/2,pos,textColor,'center',exporting?Math.min(14,120/text.length):text.length>9?9:10.5,exporting?700:650);
     }
     const idx=a.findLastIndex(t=>t[0]<=lastBar[0]),past=a.slice(Math.max(0,idx-20),idx);
     const pivot=past.length===20?Math.max(...past.map(t=>t[2])):null;
@@ -333,7 +367,7 @@ const ChartDesk=(()=>{
     if(showPivot&&pivot){
       const first=Math.max(l,x(lookup(past[0][0]))-step/2);
       rect(first,y(pivot),r-first,y(floor)-y(pivot),note,.048);
-      line(first,y(floor),r,y(floor),muted,1,[3,4]);line(l,y(pivot),r,y(pivot),palette[1],1.15,[5,4]);
+      line(first,y(floor),r,y(floor),muted,1,[3,4]);line(l,y(pivot),r,y(pivot),palette[1],exporting?1.35:1.15,[5,4]);
     }
     if(cfg.shade&&cfg.tf==='D'){
       for(let i=Math.max(4,start);i<end;i++){
@@ -372,8 +406,8 @@ const ChartDesk=(()=>{
       }
     }
     if(cfg.vwap&&ind?.vwap)plot(ind.vwap,y,vwapCol,1.55,[6,3]);
-    item.lines.forEach((v,j)=>plot(v,y,palette[j],j===0?1.55:1.25));
-    const cw=clamp(step*.7,1,24);
+    item.lines.forEach((v,j)=>plot(v,y,palette[j],exporting?(j===0?2:1.75):(j===0?1.55:1.25)));
+    const cw=clamp(step*(exporting?.69:.7),1,24);
     for(let i=start;i<end;i++){
       const b=bars[i],px=Math.round(x(i)*dpr)/dpr,green=b[4]>=b[1];
       const vavg=item.volume[i-1]||item.volume[i]||0,rvol=vavg>0?b[5]/vavg:1;
@@ -381,17 +415,19 @@ const ChartDesk=(()=>{
       if(cfg.volColor&&!monochrome){if(rvol>=1.5)col=green?(dark?'#5eead4':'#047857'):(dark?'#fb7185':'#be123c');else if(rvol<0.75)alpha=0.45;}
       const bw=cfg.equivol?clamp(barStep(i)*.86,1.2,40):cw;
       ctx.globalAlpha=alpha;
-      line(px,y(b[2]),px,y(b[3]),col,step>5?1.25:1);
+      line(px,y(b[2]),px,y(b[3]),col,step>5?(exporting?1.6:1.25):1);
       const yt=Math.min(y(b[1]),y(b[4])),bh=Math.max(1,Math.abs(y(b[1])-y(b[4])));
       rect(px-bw/2,yt,bw,bh,col,alpha);
       if(monochrome&&green&&bh>2&&bw>2)rect(px-bw/2+1,yt+1,bw-2,bh-2,bg);
       ctx.globalAlpha=1;
     }
     if(showPivot&&pivot&&y(pivot)>top+13&&y(pivot)<bottom){
-      const t='Pivot  '+prices(pivot);rect(l,y(pivot)-17,Math.max(96,t.length*7),16,bg,.94);label(t,l+3,y(pivot)-9,palette[1],'left',11,620);
+      const t='Pivot  '+prices(pivot);
+      rect(l,y(pivot)-(exporting?23:17),Math.max(96,t.length*(exporting?8.5:7)),exporting?21:16,bg,.94);
+      label(t,l+3,y(pivot)-(exporting?12:9),palette[1],'left',exporting?13:11,exporting?700:620);
     }
     const lastCol=lastBar[4]>=lastBar[1]?up:down;
-    line(l,y(lastBar[4]),r,y(lastBar[4]),lastCol,.9,[2,4]);
+    line(l,y(lastBar[4]),r,y(lastBar[4]),lastCol,exporting?1.1:.9,[2,4]);
     function shape(o){
       const xa=x(lookup(o.a.date)),xb=x(lookup(o.b.date)),ya=y(o.a.price),yb=y(o.b.price);
       if(o.tool==='level'){line(l,ya,r,ya,note,1.4,[7,3]);label(prices(o.a.price),r-6,ya-9,note,'right');return}
@@ -400,8 +436,8 @@ const ChartDesk=(()=>{
       }else line(xa,ya,xb,yb,note,1.7);
     }
     for(const o of saved[id()]||[])shape(o);
-    if(scratch&&hover)shape({tool,a:scratch,b:snap(hover)});
-    if(planning&&planning.id===id()&&offset===0){
+    if(!exporting&&scratch&&hover)shape({tool,a:scratch,b:snap(hover)});
+    if(planning&&planning.id===id()&&scroll===0){
       for(const [name,v,col] of [['Entry',planning.entry,up],['Stop',planning.stop,down]]){
         if(!v||!finite(v))continue;
         line(l,y(v),r,y(v),col,1.25,[6,3]);label(name+' '+prices(v),r-10,y(v)-10,col,'right',11,650);
@@ -421,7 +457,7 @@ const ChartDesk=(()=>{
     }
     const barEvents=new Map();
     if(cfg.events&&mode==='actual'){
-      if(!eventStore)ensureEvents();
+      if(!eventStore){if(!exporting)ensureEvents()}
       else{
         const symEvs=eventStore.get(String(selected||'').toUpperCase())||[];
         for(const ev of symEvs){
@@ -436,20 +472,29 @@ const ChartDesk=(()=>{
           const sorted=[...list].sort((p,q)=>(prio[p.kind]??9)-(prio[q.kind]??9));
           const topEv=sorted[0];
           const isLow=topEv.kind==='B'||topEv.kind==='O';
-          const py=clamp(y(bars[i][isLow?3:2])+(isLow?24:-24),top+10,bottom-10);
+          const counted=exporting&&list.length>1;
+          const py=clamp(y(bars[i][isLow?3:2])+(isLow?24:-24),
+            top+(counted&&!isLow?22:10),bottom-(counted&&isLow?22:10));
+          const radius=exporting?10:7;
           const col=pinCol[topEv.kind]||note;
           ctx.beginPath();
           if(topEv.kind==='R'){
-            ctx.moveTo(x(i),py-7);ctx.lineTo(x(i)+7,py+6);ctx.lineTo(x(i)-7,py+6);ctx.closePath();
+            ctx.moveTo(x(i),py-radius);ctx.lineTo(x(i)+radius,py+radius-1);ctx.lineTo(x(i)-radius,py+radius-1);ctx.closePath();
           }else if(topEv.kind==='B'||topEv.kind==='S'){
-            ctx.moveTo(x(i),py-7);ctx.lineTo(x(i)+7,py);ctx.lineTo(x(i),py+7);ctx.lineTo(x(i)-7,py);ctx.closePath();
+            ctx.moveTo(x(i),py-radius);ctx.lineTo(x(i)+radius,py);ctx.lineTo(x(i),py+radius);ctx.lineTo(x(i)-radius,py);ctx.closePath();
           }else{
-            ctx.arc(x(i),py,6.5,0,Math.PI*2);
+            ctx.arc(x(i),py,exporting?8.5:6.5,0,Math.PI*2);
           }
           ctx.fillStyle=col;ctx.fill();
           ctx.lineWidth=1;ctx.strokeStyle=bg;ctx.stroke();
-          label(topEv.kind,x(i),py+(topEv.kind==='R'?2:0),'#fff','center',8.2,700);
-          if(list.length>1)label('+'+(list.length-1),x(i)+10,py-5,col,'left',7.5,700);
+          label(topEv.kind,x(i),py+(topEv.kind==='R'?2:0),printDark?bg:'#fff','center',exporting?10:8.2,700);
+          if(counted){
+            const countY=py+(isLow?16:-16);
+            const countText='+'+(list.length-1),width=countText.length*7+2;
+            rect(x(i)-width/2,countY-6,width,12,bg,.92);
+            label(countText,x(i),countY,col,'center',10,700);
+          }
+          else if(list.length>1)label('+'+(list.length-1),x(i)+10,py-5,col,'left',7.5,700);
         }
       }
     }
@@ -505,24 +550,29 @@ const ChartDesk=(()=>{
     }
     ctx.restore();
     badge(prices(lastBar[4]),y(lastBar[4]),lastCol,dark?'#0f131a':'#fff');
-    const pointed=hover&&hover.x>=l&&hover.x<=r&&hover.y>=top&&hover.y<baseY?snap(hover):null;
+    const pointed=!exporting&&hover&&hover.x>=l&&hover.x<=r&&hover.y>=top&&hover.y<baseY?snap(hover):null;
     const at=pointed?clamp(pointed.i,start,end-1):end-1,b=bars[at];
     const volumeBase=baseY-oscH-rsH;
     if(cfg.volume){
       const volTop=volumeBase-vH;
       const scale=Math.max(1,...visible.map(row=>row[5]),...item.volume.slice(start,end).map(x=>x||0));
-      const vy=v=>volumeBase-(v/scale)*(vH-18);
+      const vy=v=>volumeBase-(v/scale)*(vH-(exporting?23:18));
       line(l,volTop,r,volTop,grid);
       for(let i=start;i<end;i++){
         const bar=bars[i],green=bar[4]>=bar[1],bw=cfg.equivol?clamp(barStep(i)*.86,1.2,40):cw;
         const vavg=item.volume[i-1]||item.volume[i]||0,rvol=vavg>0?bar[5]/vavg:1;
         const vcol=cfg.volColor&&!monochrome&&rvol>=1.5?(green?(dark?'#5eead4':'#047857'):(dark?'#fb7185':'#be123c')):(green?up:down);
-        rect(x(i)-bw/2,vy(bar[5]),bw,volumeBase-vy(bar[5]),vcol,cfg.volColor&&rvol<0.75?.30:.58);
+        rect(x(i)-bw/2,vy(bar[5]),bw,volumeBase-vy(bar[5]),vcol,cfg.volColor&&rvol<0.75?(exporting?.38:.30):(exporting?.74:.58));
       }
-      plot(item.volume,vy,palette[0],1.2);
+      plot(item.volume,vy,palette[0],exporting?1.35:1.2);
       const mult=item.volume[at-1]>0?fmt(b[5]/item.volume[at-1],2)+'×':'—';
-      label('Vol  '+short(b[5])+'    MA 50  '+short(item.volume[at])+'    vs prior avg  '+mult,l+2,volTop+10,muted,'left',10);
-      label(short(scale),r+7,volTop+20,muted,'left',10);
+      if(exporting){
+        label('Volume   '+short(b[5])+'       MA 50   '+short(item.volume[at])+'       '+mult+' prior average',l+2,volTop+13,note,'left',12.5);
+        label(short(scale),r+7,volTop+24,muted,'left',12);
+      }else{
+        label('Vol  '+short(b[5])+'    MA 50  '+short(item.volume[at])+'    vs prior avg  '+mult,l+2,volTop+10,muted,'left',10);
+        label(short(scale),r+7,volTop+20,muted,'left',10);
+      }
     }
     if(cfg.rs){
       const rsBase=baseY-oscH,t=rsBase-rsH;
@@ -591,12 +641,16 @@ const ChartDesk=(()=>{
       const pos=clamp(x(at),43,r-40);rect(pos-41,h-24,82,23,dark?'#47586b':'#314456');
       label(axisDate(b[0]),pos,h-12,'#fff','center',11);
     }
+    const studies=item.lines.map((arr,j)=>({color:palette[j],label:cfg.ma+' '+cfg.lens[j],value:prices(arr[at])}));
+    if(cfg.vwap&&ind?.vwap)studies.push({color:vwapCol,label:'VWAP20',value:prices(ind.vwap[at])});
+    if(cfg.bb&&ind?.bb)studies.push({color:palette[0],label:'BB(20)',value:prices(ind.bb.upper[at])+'/'+prices(ind.bb.lower[at])});
+    if(cfg.kc&&ind?.sqz)studies.push({color:palette[1],label:'SQZ',value:ind.sqz.on[at]?'ON':'OFF'});
+    const range=axisDate(visible[0][0])+' — '+axisDate(lastBar[0])+'  ·  '+n+' bars';
+    if(exporting){
+      return {canvas:target,background:bg,range,studies,day:axisDate(b[0]),ohlc:b.slice(1,5).map(prices),up:b[4]>=b[1]};
+    }
     $('legend').innerHTML=`<strong>${axisDate(b[0])}</strong>　${[1,2,3,4].map((k,i)=>`<span>${'OHLC'[i]} <b>${prices(b[k])}</b></span>`).join(' ')}`;
-    const extraLegend=[];
-    if(cfg.vwap&&ind?.vwap)extraLegend.push(`<span style="color:${vwapCol}">VWAP20 <b>${prices(ind.vwap[at])}</b></span>`);
-    if(cfg.bb&&ind?.bb)extraLegend.push(`<span style="color:${palette[0]}">BB(20) <b>${prices(ind.bb.upper[at])}/${prices(ind.bb.lower[at])}</b></span>`);
-    if(cfg.kc&&ind?.sqz)extraLegend.push(`<span style="color:${palette[1]}">SQZ <b>${ind.sqz.on[at]?'ON':'OFF'}</b></span>`);
-    $('xAverages').innerHTML=item.lines.map((arr,j)=>`<span style="color:${palette[j]}">${cfg.ma} ${cfg.lens[j]} <b>${prices(arr[at])}</b></span>`).concat(extraLegend).join('');
+    $('xAverages').innerHTML=studies.map(s=>`<span style="color:${s.color}">${s.label} <b>${s.value}</b></span>`).join('');
     const mark=fills.get(at);
     const evList=barEvents.get(at);
     const evNote=evList?.length?`${evList[0].label}: ${evList[0].text}${evList.length>1?' (+'+(evList.length-1)+' more)':''}`:(barEvents.size?barEvents.size+' bars with events':'');
@@ -604,7 +658,7 @@ const ChartDesk=(()=>{
     $('xBadge').textContent=[fillNote,cfg.events&&mode==='actual'?evNote:''].filter(Boolean).join(' · ');
     if(evList?.length)$('xBadge').title=evList.map(e=>`${e.date} · ${e.label}: ${e.text}`).join('\n');
     else $('xBadge').title='';
-    $('xRange').textContent=axisDate(visible[0][0])+' — '+axisDate(lastBar[0])+'  ·  '+n+' bars';
+    $('xRange').textContent=range;
     canvas.setAttribute('aria-label',selected+' '+cfg.tf+' · '+b[0]+' · close '+prices(b[4]));
   }
   function draw(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render()})}
@@ -614,5 +668,5 @@ const ChartDesk=(()=>{
     count=Math.max(65,j-i+31);offset=clamp(a.length-j-16,0,Math.max(0,a.length-count));paintControls();draw();
   }
   monochrome=!!cfg.mono;reset();new ResizeObserver(draw).observe(wrap);
-  return {draw,position,setTrades(v){trades=v;draw()},plan(entry,stop){planning={id:id(),entry,stop};draw()}};
+  return {draw,snapshot,position,setTrades(v){trades=v;draw()},plan(entry,stop){planning={id:id(),entry,stop};draw()}};
 })();

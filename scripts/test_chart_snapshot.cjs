@@ -50,4 +50,45 @@ assert.ok(
   'chart_snapshot.js must load after research_deck.js',
 );
 
+// 7. Size is independent of device pixel ratio and the live chart aspect ratio.
+const approved = snap.computeCardLayout({ holdingRows: 5, chipRows: 1 });
+assert.deepEqual([approved.width * 2, approved.height * 2], [2400, 2478]);
+assert.deepEqual([chartL.width * 2, chartL.height * 2], [2400, 1588]);
+assert.equal(approved.chartH, 446);
+assert.equal(chartL.chartH, 567);
+assert.equal(approved.innerW - 12, 1140);
+assert.equal(approved.holdingY + approved.holdingH, approved.researchTopY + approved.topRowH);
+assert.equal(approved.topRowH, 364);
+assert.equal(midL.holdingH, 0);
+assert.equal(snap.computeCardLayout({hasResearch:false}).height, chartL.height);
+for (const hasStats of [true, false]) {
+  for (const hasDesc of [true, false]) {
+    for (const chipRows of [0, 1, 2]) {
+      const card = snap.computeCardLayout({hasStats, hasDesc, chipRows, holdingRows:5});
+      assert.ok(card.researchTopY >= card.statsY + card.statsH);
+      assert.ok(card.holdingH >= 73 + chipRows * 24 + 5 * 22.5);
+      assert.equal(card.researchBottomY, card.holdingY + card.holdingH + card.gap);
+      assert.equal(card.footerY + card.footerH, card.height);
+    }
+  }
+}
+
+// 8. No false zeroes for missing data, including a missing latest quarter.
+const scale = snap.barScale([{value:-20},{value:10},{value:null}], 10, 100);
+assert.equal(scale.zero, 40);
+assert.equal(scale.at(-20), 100);
+assert.equal(scale.at(10), 10);
+assert.equal(scale.last, 1);
+assert.equal(snap.barScale([{value:null}], 0, 67), null);
+assert.equal(snap.barScale([{value:0}], 0, 67).zero, 67);
+assert.equal(snap.barScale([{value:-2}], 0, 67).zero, 0);
+assert.equal(snap.barScale([{value:2}], 0, 67).zero, 67);
+
+// 9. Measured labels, including an unbroken long word, stay inside the card.
+const measure = { measureText: s => ({width:Array.from(s).length}) };
+assert.equal(snap.fitText(measure, 'Quarterly results', 10), 'Quarterly…');
+assert.deepEqual(snap.wrapLines(measure, 'one two three', 7, 2), ['one two', 'three']);
+assert.deepEqual(snap.wrapLines(measure, 'verylongname other details', 6, 2), ['veryl…', 'other…']);
+assert.deepEqual(snap.wrapLines(measure, null, 40, 3), []);
+
 console.log('Chart snapshot tests passed.');
