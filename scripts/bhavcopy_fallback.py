@@ -1,0 +1,120 @@
+"""Stage one missing NSE full bhavcopy in the ephemeral GitHub Actions checkout.
+
+Only published CSVs are read, never code from the mirrors. Both pinned copies
+must agree and the previous closes must join the primary unadjusted history.
+"""
+import csv
+import datetime as dt
+import hashlib
+import io
+import json
+import re
+import subprocess
+import urllib.request
+from pathlib import Path
+
+from prepare_eod import read_csv
+
+MIRRORS = (
+    ("gangavijay/nse-bhavcopy", "data"),
+    ("Manraj2023/nse-stock-analyzer-data", "bhavcopy-raw/manual"),
+)
+LIMIT = 2_000_000
+COLUMNS = ("SYMBOL SERIES DATE1 PREV_CLOSE OPEN_PRICE HIGH_PRICE LOW_PRICE LAST_PRICE "
+           "CLOSE_PRICE AVG_PRICE TTL_TRD_QNTY TURNOVER_LACS NO_OF_TRADES DELIV_QTY DELIV_PER").split()
+
+
+def sessions(now):
+    """Use the terminal's own IST cutoff, holiday list and special sessions."""
+    script = """
+      const swing = require('./swing_engine.js');
+      const expected = swing.expected(new Date(process.argv[1]));
+      const previous = swing.expected(new Date(expected + 'T00:00:00Z'));
+      console.log(JSON.stringify([expected, previous]));
+    """
+    return json.loads(subprocess.check_output(
+        ["node", "-e", script, now.isoformat()], cwd=Path(__file__).resolve().parent,
+        text=True, timeout=10))
+
+
+def published(repo, path):
+    ref = subprocess.check_output(
+        ["git", "ls-remote", "--exit-code", "https://github.com/" + repo + ".git", "refs/heads/main"],
+        text=True, timeout=12).split()
+    if len(ref) != 2 or not re.fullmatch(r"[a-f0-9]{40}", ref[0]):
+        raise ValueError("Unpinned bhavcopy revision")
+    url = f"https://raw.githubusercontent.com/{repo}/{ref[0]}/{path}"
+    with urllib.request.urlopen(url, timeout=12) as response:
+        if response.status != 200 or response.url != url:
+            raise ValueError("Expected the pinned raw GitHub CSV")
+        raw = response.read(LIMIT + 1)
+    if not raw or len(raw) > LIMIT:
+        raise ValueError("Unexpected bhavcopy size")
+    return ref[0], raw
+
+
+def filename(day):
+    return f"sec_bhavdata_full_{dt.date.fromisoformat(day):%d%m%Y}.csv"
+
+
+def verify(raw, day, previous, previous_day):
+    rows = csv.reader(io.StringIO(raw.decode("utf-8-sig")), strict=True)
+    if [v.strip() for v in next(rows, [])] != COLUMNS:
+        raise ValueError("Not a full NSE bhavcopy")
+    eq = 0
+    for row in rows:
+        if len(row) != len(COLUMNS) or dt.datetime.strptime(row[2].strip(), "%d-%b-%Y").date().isoformat() != day:
+            raise ValueError("Wrong date or incomplete bhavcopy row")
+        eq += row[1].strip().upper() == "EQ"
+    prices = read_csv(raw, day, include_previous_close=True)
+    prior = read_csv(previous, previous_day)
+    shared = prices.keys() & prior.keys()
+    if len(prices) != eq or len(shared) < 0.9 * len(prior):
+        raise ValueError("Invalid EQ rows or insufficient overlap with last close")
+    if any(prices[s][6] != prior[s][4] for s in shared):
+        raise ValueError("Previous close differs from raw history")
+    return len(prices), len(shared)
+
+
+def supplement(root, now, fetch=published):
+    """Never overwrite a published session or bridge a gap of several sessions."""
+    bhav = root / "bhav"
+    index_path = bhav / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    target, previous = sessions(now)
+    if max(index["dates"]) != previous or target in index.get("holidays", []):
+        return None
+    name = filename(target)
+    path = bhav / name
+    if path.exists():
+        return None
+    copies, sources = [], []
+    for repo, directory in MIRRORS:
+        relative = directory + "/" + name
+        revision, raw = fetch(repo, relative)
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("Missing GitHub revision")
+        sources.append({"repository": repo, "commit": revision, "path": relative})
+        copies.append(raw)
+    if copies[0] != copies[1]:
+        raise ValueError("Published bhavcopies disagree")
+    raw = copies[0]
+    count, matching = verify(raw, target, (bhav / filename(previous)).read_bytes(), previous)
+    proof = {"session": target, "previous": previous, "sha256": hashlib.sha256(raw).hexdigest(),
+             "eq_symbols": count, "matched_previous_closes": matching, "sources": sources}
+    index["dates"] = sorted(set(index["dates"]) | {target})
+    index["t1_verified_close"] = proof
+    # The index is the commit point. The picker also enumerates the directory,
+    # so remove the new file if publishing the index fails.
+    tmp = index_path.with_suffix(".next")
+    tmp.write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
+    with path.open("xb") as output:
+        try:
+            output.write(raw)
+            output.flush()
+            tmp.replace(index_path)
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+    print(f"Cross-checked GitHub bhavcopy {target}: {count} EQ, {matching} previous closes, SHA256 {proof['sha256']}")
+    return proof

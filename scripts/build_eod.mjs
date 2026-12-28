@@ -85,6 +85,7 @@ const snapshot={schema:1,version,source:input.source,provenance:{
  latest_source:provenance.official_refresh?'NSE official archive':'GitHub-published EOD mirror',
  official_refresh:provenance.official_refresh,
  official_url:provenance.official_refresh?provenance.official_url:null,
+ archive_parity:provenance.archive_parity||null,
  history_source:provenance.history_source,
  history_source_commit:provenance.history_source_commit||null,
  history_source_terms_status:provenance.history_source_terms_status||'unknown',

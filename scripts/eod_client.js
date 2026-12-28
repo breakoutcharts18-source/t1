@@ -18,7 +18,12 @@ function validate(j){
 }
 const stored=()=>{try{return validate(JSON.parse(localStorage.getItem(cacheKey)||'null'))}catch{return null}};
 window.__t1HasCachedServerEod=()=>!!stored();
-function sourceLabel(j){return j.provenance.official_refresh?'LATEST SESSION: NSE OFFICIAL ARCHIVE':'LATEST SESSION: GITHUB-PUBLISHED EOD MIRROR · direct NSE refresh unavailable';}
+function sourceLabel(j){
+ if(j.provenance.official_refresh)return 'LATEST SESSION: NSE OFFICIAL ARCHIVE';
+ const proof=j.provenance.archive_parity;
+ if(proof?.session===j.latest&&proof.sources?.length===2)return 'LATEST SESSION: NSE BHAVCOPY · TWO MATCHING GITHUB MIRRORS';
+ return 'LATEST SESSION: GITHUB-PUBLISHED EOD MIRROR';
+}
 function sourceDetail(j){const published=new Date(j.generatedAt).toLocaleString();const rawHist=String(j.provenance.history_source||'');const cleanHist=/sandeep|ekdost|tejhq/i.test(rawHist)?'NSE EOD archive':rawHist;return sourceLabel(j)+' · Published: '+published+' · Session: '+j.latest+' · '+j.count+' symbols · History: '+cleanHist+' ('+j.provenance.history_sessions+' sessions)'+(j.adjusted?' · provider-declared adjusted':' · unadjusted prices');}
 // At 16:00 IST the expected session rolls over, often before the archive is published.
 // 05:30 IST on that expected date is before the cutoff, so the same exchange

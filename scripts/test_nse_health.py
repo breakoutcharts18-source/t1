@@ -43,5 +43,60 @@ class LocalGitHubEodHealthTests(unittest.TestCase):
                 mod.build_report(root, "b" * 40, now=dt.datetime(2026, 12, 24, tzinfo=mod.IST))
 
 
+class PublishedCloseTests(unittest.TestCase):
+    def setUp(self):
+        from bhavcopy_fallback import supplement, COLUMNS
+        self.supplement = supplement
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.bhav = self.root / "bhav"
+        self.bhav.mkdir()
+        self.index = self.bhav / "index.json"
+        self.index.write_text(json.dumps({"dates": ["2026-12-24"], "holidays": ["2026-12-25"]}))
+        self.after = dt.datetime(2026, 12, 28, 16, 0, tzinfo=mod.IST)
+        self.prior = self.bhav / "sec_bhavdata_full_24122026.csv"
+        self.new = self.bhav / "sec_bhavdata_full_28122026.csv"
+        self.data = (",".join(COLUMNS) + "\n" + "".join(
+            f"T{i:04}, EQ, 28-Dec-2026, 10, 10, 11, 9, 10, 10, 10, 100, 0.01, 10, 80, 80\n"
+            for i in range(1200))).encode()
+        self.prior.write_bytes(self.data.replace(b"28-Dec", b"24-Dec"))
+
+    def test_cross_checked_prior_session_over_holiday(self):
+        calls = []
+        def fetch(repo, path):
+            self.assertTrue(path.endswith("/" + self.new.name))
+            calls.append(repo)
+            return str(len(calls)) * 40, self.data
+        proof = self.supplement(self.root, self.after, fetch)
+        self.assertEqual(len(set(calls)), 2)
+        self.assertEqual(proof["matched_previous_closes"], 1200)
+        self.assertEqual(mod.validate_bhavcopy(self.new, "2026-12-28"), (1200, proof["sha256"]))
+        self.assertEqual(self.new.read_bytes(), self.data)
+        self.assertEqual(json.loads(self.index.read_text())["dates"], ["2026-12-24", "2026-12-28"])
+        self.assertIsNone(self.supplement(self.root, self.after, fetch))
+        self.assertEqual(len(calls), 2)
+
+    def test_no_early_close_or_skipped_session(self):
+        for now in (self.after - dt.timedelta(seconds=1), self.after + dt.timedelta(days=1)):
+            self.assertIsNone(self.supplement(self.root, now, lambda *_: self.fail("unexpected download")))
+
+    def test_invalid_pair_never_changes_the_archive(self):
+        old_index, old_prices = self.index.read_bytes(), self.prior.read_bytes()
+        for damaged in (self.data.replace(b"28-Dec", b"25-Dec"),
+                        self.data.replace(b"28-Dec-2026, 10,", b"28-Dec-2026, 12,"),
+                        self.data.replace(b"11, 9,", b"8, 9,"),
+                        self.data.replace(b"T0001", b"T0000"),
+                        b"\n".join(self.data.splitlines()[:1030])):
+            with self.assertRaises(ValueError):
+                self.supplement(self.root, self.after, lambda *_: ("a" * 40, damaged))
+        copies = iter([self.data, self.data + b"\n"])
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            self.supplement(self.root, self.after, lambda *_: ("b" * 40, next(copies)))
+        self.assertEqual(self.index.read_bytes(), old_index)
+        self.assertEqual(self.prior.read_bytes(), old_prices)
+        self.assertFalse(self.new.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

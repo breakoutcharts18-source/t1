@@ -4,6 +4,7 @@ This module performs no exchange HTTP/API requests. It emits raw, unadjusted EQ 
 corporate-action adjustment is handled separately from a pinned published GitHub catalogue.
 """
 import csv
+import hashlib
 import datetime as dt
 import io
 import json
@@ -123,6 +124,13 @@ def build(repo, destination, picker_market_dir=None):
     if not re.fullmatch(r"[0-9a-f]{40}", source_commit):
         raise ValueError("Invalid GitHub market-data source commit")
 
+    proof = index.get("t1_verified_close")
+    if proof:
+        if (proof.get("session") != latest or proof.get("sha256") != hashlib.sha256(files[latest]).hexdigest()
+                or proof.get("eq_symbols") != len(latest_rows)):
+            raise ValueError("Supplement and latest published session disagree")
+        reconciliation = proof
+        source = "NSE full bhavcopy from two matching GitHub mirrors"
     histories = {}
     selected = dates[-HISTORY:]
     for day in selected:
@@ -165,7 +173,18 @@ def build(repo, destination, picker_market_dir=None):
             "archive_parity": reconciliation
         }
     }
-    if picker_market_dir:
+    if picker_market_dir and pathlib.Path(picker_market_dir).resolve() == repo.resolve():
+        # The picker reads NSE CSVs directly. Keep the original delivery, trade
+        # count, turnover, previous-close and non-EQ columns intact for all readers.
+        meta = repo / "meta"
+        meta.mkdir(parents=True, exist_ok=True)
+        marker = {"latest_session": latest, "official_refresh": False, "source": source,
+                  "source_type": "github_published_snapshot", "official_url": None,
+                  "history_source_commit": source_commit, "archive_parity": reconciliation,
+                  "source_commit": proof["sources"][0]["commit"] if proof else source_commit,
+                  "previous_close_basis": "NSE full bhavcopy PREV_CLOSE"}
+        (meta / "t1-latest-eod-provenance.json").write_text(json.dumps(marker), encoding="utf-8")
+    elif picker_market_dir:
         previous_days = [day for day in files if day < latest]
         previous_closes = {}
         if previous_days:

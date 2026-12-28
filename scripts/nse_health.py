@@ -4,6 +4,7 @@ import csv
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -106,7 +107,25 @@ def main(argv: list[str]) -> int:
         raise SystemExit("Usage: nse_health.py <output-json> <checked-out-github-market-repo>")
     output, repo = Path(argv[1]), Path(argv[2])
     commit = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, timeout=10).strip()
+    # CI stages only a fully matched pair of public GitHub snapshots. The
+    # normal health checks and every downstream builder read the same files.
+    proof = None
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        from bhavcopy_fallback import supplement
+        try:
+            proof = supplement(repo, dt.datetime.now(IST))
+        except (ValueError, OSError, csv.Error, subprocess.SubprocessError) as exc:
+            print(f"::warning::Extra close unavailable ({type(exc).__name__}). Retaining the primary archive.")
     report = build_report(repo, commit)
+    if proof:
+        if report["eq_digests"].get(proof["session"]) != proof["sha256"]:
+            raise ValueError("Staged bhavcopy digest changed")
+        report["latest_bhavcopy"] = proof
+        report["source_provenance"]["note"] = (
+            "History uses the primary GitHub checkout. The latest close uses the matching "
+            "published files identified in latest_bhavcopy. No direct exchange requests.")
+        report["daily_feed"]["provider"] = "Two matching GitHub bhavcopies"
+        report["external_requests"] = True
     if report["status"] != "available":
         raise ValueError("Published GitHub EOD archive is stale or has incomplete recent-session coverage")
     output.parent.mkdir(parents=True, exist_ok=True)
