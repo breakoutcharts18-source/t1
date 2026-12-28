@@ -8,6 +8,9 @@ Market Health can attach verified benchmark trend & distribution-day metrics whe
 from __future__ import annotations
 
 import argparse
+import csv
+import os
+import subprocess
 import datetime as dt
 import json
 import math
@@ -106,8 +109,17 @@ def load_parquet_bars(parquet_path: Path, max_bars: int = DEFAULT_MAX_BARS) -> l
     return ordered[-max_bars:]
 
 
-def export_benchmark(parquet_path: Path, out_path: Path, max_bars: int = DEFAULT_MAX_BARS) -> dict[str, Any]:
+def export_benchmark(parquet_path: Path, out_path: Path, max_bars: int = DEFAULT_MAX_BARS,
+                     *, radar_session: str | None = None) -> dict[str, Any]:
     bars = load_parquet_bars(parquet_path, max_bars=max_bars)
+    proof = None
+    if radar_session and bars[-1][0] < radar_session:
+        from benchmark_fallback import supplement
+        try:
+            bars, proof = supplement(bars, radar_session, dt.datetime.now(dt.timezone.utc))
+            bars = bars[-max_bars:]
+        except (ValueError, OSError, csv.Error, subprocess.SubprocessError, RecursionError) as exc:
+            print(f"::warning::Nifty 500 bridge unavailable ({type(exc).__name__}). Keeping the dated Parquet history.")
     summary = summarize_bars(bars)
     tail_vols = [r[2] for r in bars[-26:] if len(r) >= 3 and r[2] is not None and r[2] > 0]
     distinct_vols = len(set(tail_vols))
@@ -121,6 +133,9 @@ def export_benchmark(parquet_path: Path, out_path: Path, max_bars: int = DEFAULT
         "summary": summary,
         "bars": [[r[0], r[1]] for r in bars],
     }
+    if proof:
+        payload["archive_parity"] = proof
+        print(f"Verified Nifty 500 for {proof['session']} across two index archives and three prior sessions")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix(out_path.suffix + ".tmp")
     raw = json.dumps(payload, separators=(",", ":"))
@@ -140,7 +155,12 @@ def main(argv: list[str] | None = None) -> int:
     if not inp.is_file():
         print(f"Benchmark parquet missing: {inp}", file=sys.stderr)
         return 1
-    export_benchmark(inp, Path(args.output), max_bars=max(60, args.max_bars))
+    out = Path(args.output)
+    radar = out.with_name("radar.json")
+    target = None
+    if os.environ.get("GITHUB_ACTIONS") == "true" and radar.is_file():
+        target = json.loads(radar.read_bytes())["latest"]
+    export_benchmark(inp, out, max_bars=max(60, args.max_bars), radar_session=target)
     return 0
 
 

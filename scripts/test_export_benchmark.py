@@ -78,5 +78,71 @@ class ExportBenchmarkTests(unittest.TestCase):
             self.assertEqual(len(loaded["bars"][0]), 2)
 
 
+class BenchmarkBridgeTests(unittest.TestCase):
+    def setUp(self):
+        import datetime as dt
+        import benchmark_fallback as bridge
+        self.bridge = bridge
+        self.target = "2026-12-28"
+        self.after = dt.datetime.fromisoformat("2026-12-28T12:00:00+00:00")
+        self.bars = [["2026-12-22", 100, 1000], ["2026-12-23", 101, 1100], ["2026-12-24", 102, 1200]]
+        self.session = {"date": self.target, "indices": {k: 103 for k in bridge.CHECKS}}
+
+    def pack(self, close, volume):
+        import gzip
+        rows = "".join(f"{k},99,105,98,{close},{volume}\n" for k in self.bridge.CHECKS)
+        return gzip.compress(("name,open,high,low,close,volume\n" + rows).encode())
+
+    def fetch(self, repo, path):
+        if repo == self.bridge.INDEX_ARCHIVE:
+            self.assertEqual(path, "data/indices/2026/20261228.csv.gz")
+            return "1" * 40, self.pack(103, 130010)
+        self.assertEqual(path, "data/sessions/2026-12-28.json")
+        return "2" * 40, json.dumps(self.session).encode()
+
+    def read(self, repo, rev, path):
+        self.assertEqual(rev, "1" * 40)
+        i = ["22", "23", "24"].index(path[-9:-7])
+        return self.pack(100 + i, 100000 + i * 10000)
+
+    def apply_bridge(self):
+        return self.bridge.supplement(self.bars, self.target, self.after, self.fetch, self.read)
+
+    def test_joins_without_overwriting_and_skips_before_close(self):
+        bars, proof = self.apply_bridge()
+        self.assertEqual(bars[:-1], self.bars)
+        self.assertEqual(bars[-1], [self.target, 103, 1300])
+        self.assertEqual(proof["matched_indices"], 5)
+        self.assertEqual(proof["overlap_sessions"], 3)
+        for data, now in [(bars, self.after), (self.bars, self.after.replace(hour=8)),
+                          (self.bars, self.after.replace(day=29))]:
+            self.assertEqual(self.bridge.supplement(data, self.target, now, lambda *_: self.fail("unexpected download")), (data, None))
+
+    def test_wrong_index_close_or_session(self):
+        self.session["date"] = "2026-12-24"
+        with self.assertRaises(ValueError):
+            self.apply_bridge()
+        self.session["date"] = self.target
+        self.session["indices"]["Nifty 500"] += 1
+        with self.assertRaises(ValueError):
+            self.apply_bridge()
+
+    def test_bad_volume_or_close_in_overlap(self):
+        self.bars[1][2] *= 100
+        with self.assertRaises(ValueError):
+            self.apply_bridge()
+        self.bars[1][2] = 1100
+        self.bars[0][1] -= 0.05
+        with self.assertRaises(ValueError):
+            self.apply_bridge()
+        self.assertEqual(len(self.bars), 3)
+
+    def test_reject_missing_or_corrupt_archive(self):
+        with self.assertRaises((ValueError, OSError)):
+            self.bridge.parse_indices(self.pack(100, 100000)[:-4])
+        with self.assertRaises(ValueError):
+            self.bridge.parse_indices(self.pack(100, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

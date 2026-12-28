@@ -43,14 +43,21 @@ def published(repo, path):
         text=True, timeout=12).split()
     if len(ref) != 2 or not re.fullmatch(r"[a-f0-9]{40}", ref[0]):
         raise ValueError("Unpinned bhavcopy revision")
-    url = f"https://raw.githubusercontent.com/{repo}/{ref[0]}/{path}"
+    return ref[0], raw_at(repo, ref[0], path)
+
+
+def raw_at(repo, revision, path):
+    """Read a data file at a pinned revision, including related index sessions."""
+    if not re.fullmatch(r"[a-f0-9]{40}", revision):
+        raise ValueError("Unpinned GitHub revision")
+    url = f"https://raw.githubusercontent.com/{repo}/{revision}/{path}"
     with urllib.request.urlopen(url, timeout=12) as response:
         if response.status != 200 or response.url != url:
             raise ValueError("Expected the pinned raw GitHub CSV")
         raw = response.read(LIMIT + 1)
     if not raw or len(raw) > LIMIT:
-        raise ValueError("Unexpected bhavcopy size")
-    return ref[0], raw
+        raise ValueError("Unexpected market data file size")
+    return raw
 
 
 def filename(day):
