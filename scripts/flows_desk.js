@@ -9,7 +9,21 @@
   let fpiPeriod = '3m'; // 'fortnight' | '3m' | '1y'
   let qtrInst = 'fii'; // 'fii' | 'dii'
   let ownState = { filter: 'up', horizon: 1, sector: '', search: '', sort: 'fiiDelta', dir: -1, limit: 80, expanded: '' };
-  let dealState = { side: 'all', exchange: 'all', search: '', view: 'agg', window: 'all', hideSameDay: true };
+  let dealState = {
+    side: 'all',
+    exchange: 'all',
+    dealType: 'all',
+    who: 'all',
+    starred: false,
+    search: '',
+    view: 'agg',
+    window: 'all',
+    hideSameDay: true,
+    sort: 'valueCr',
+    dir: -1,
+    aggSort: 'netAbs',
+    aggDir: -1,
+  };
   let dailyLimit = 20;
 
   let fetchedSeed = null;
@@ -187,6 +201,53 @@
       if (s.buy && s.sell) out.add(k);
     }
     return out;
+  }
+
+  const WHO_OPTIONS = [
+    ['all', 'Who: all'],
+    ['inst', 'Who: Institutional (FII/MF/DII)'],
+    ['fii', 'Who: FII / FPI'],
+    ['mf_dii', 'Who: Mutual Fund / DII'],
+    ['promoter', 'Who: Promoter / Trust'],
+    ['prop', 'Who: Prop / HFT / Broker'],
+    ['other', 'Who: Other / Unclassified'],
+  ];
+
+  const WHO_BADGES = {
+    fii: { label: 'FII/FPI', cls: 'info' },
+    mf_dii: { label: 'MF/DII', cls: 'pos' },
+    promoter: { label: 'Promoter', cls: 'warn' },
+    prop: { label: 'Prop/HFT', cls: '' },
+    other: { label: '', cls: '' },
+  };
+
+  function classifyDealClient(investor, classification) {
+    const raw = `${String(investor || '')} ${String(classification || '')}`.toUpperCase();
+    // Heuristic only — check prop/broker/HFT first so "AXIS SECURITIES" isn't tagged as MF/DII.
+    if (/\b(HRTI|GRAVITON|JUMP TRADING|TOWER RESEARCH|QE SECURITIES|NK SECURITIES|JUNOMONETA|MANSI SHARE|MICROCURVES|ACHINTYA|ARBITRAGE|ALGO|HFT|OPTIVER|CITADEL|JANE STREET|TWO SIGMA|IMC TRADING|IRAGE|XTX|ALPHAGREP|MARWADI|MATHISYS|ELIXIR|JAINAM|SHAREKHAN|ZERODHA|ANGEL ONE|(?:KOTAK|HDFC|ICICI|AXIS|IIFL)\s+SEC(?:URITIES)?|MOTILAL OSWAL FINANCIAL|NUVAMA WEALTH|SECURITIES\s+(?:PVT|PRIVATE)|STOCK\s*BROK|BROKING|TRADING\s+(?:PVT|PRIVATE|LLP))\b/.test(raw)) {
+      return 'prop';
+    }
+    if (/\b(FII|FPI|FOREIGN|MAURITIUS|SINGAPORE|CAYMAN|LUXEMBOURG|IRELAND|NETHERLANDS|NORGES|BLACKROCK|VANGUARD|FIDELITY|GOLDMAN SACHS|MORGAN STANLEY|J\.?P\.? ?MORGAN|CITIGROUP|CITIBANK|SOCIETE GENERALE|BNP PARIBAS|BOFA|BANK OF AMERICA|MERRILL LYNCH|UBS |CREDIT SUISSE|NOMURA|CLSA|MACQUARIE|DEUTSCHE|BARCLAYS|HSBC GLOBAL|ABU DHABI|QATAR|CPPIB|ONTARIO|CDPQ|TEMASEK|GIC|ADIA|NBIM|CALPERS|T\.? ?ROWE|CAPITAL GROUP|FRANKLIN TEMPLETON|WELLINGTON|BAILLIE|SCHRODER|ROBECO|VANECK|ISHARES|WISDOMTREE|GLOBAL FUND|MASTER FUND|EMERGING MARKETS|INDIA FUND|OFFSHORE|L\.?\s?P\.?|LLC|INC\.?|B\.?V\.?|S\.?A\.?|GMBH|PTE\.?\s*LTD|PLC|VCC|FDI)\b/.test(raw)) {
+      return 'fii';
+    }
+    if (/\b(MUTUAL FUND|ASSET MANAGEMENT|AMC|INSURANCE|LIC|PROVIDENT|PENSION|NPS|AIF|ALTERNATIVE INVESTMENT|VENTURE FUND|INDIA OPPORTUNITY|RETIREMENT|ENDOWMENT|SOVEREIGN|STATE BANK OF INDIA|HDFC BANK|ICICI BANK|KOTAK MAHINDRA BANK|AXIS BANK|IDBI|IFCI|SIDBI|NABARD|EXIM BANK|BANK OF INDIA)\b/.test(raw)) {
+      return 'mf_dii';
+    }
+    if (/\b(PROMOTER|FAMILY TRUST|WELFARE TRUST|HOLDINGS\s+(?:PVT|PRIVATE|LLP)|HOLDING CO|ESTATE OF|FOUNDATION)\b/.test(raw)) {
+      return 'promoter';
+    }
+    return 'other';
+  }
+
+  function matchesWhoFilter(whoKey, whoFilter) {
+    if (!whoFilter || whoFilter === 'all') return true;
+    if (whoFilter === 'inst') return whoKey === 'fii' || whoKey === 'mf_dii';
+    return whoKey === whoFilter;
+  }
+
+  function pctOfCompany(valueCr, mcapCr) {
+    if (!BC.finite(valueCr) || !BC.finite(mcapCr) || mcapCr <= 0) return null;
+    return (valueCr / mcapCr) * 100;
   }
 
   function getAllDeals() {
@@ -552,7 +613,7 @@
     </svg>`;
   }
 
-  function aggregateDeals(deals) {
+  function aggregateDeals(deals, mMap = {}) {
     const map = new Map();
     for (const r of deals) {
       const cur = map.get(r.symbol) || { symbol: r.symbol, name: r.name, buy: 0, sell: 0, count: 0, investors: new Set(), lastDate: r.date };
@@ -562,7 +623,18 @@
       if (r.date > cur.lastDate) cur.lastDate = r.date;
       map.set(r.symbol, cur);
     }
-    return [...map.values()].map(x => ({ ...x, net: Math.round((x.buy - x.sell) * 100) / 100, invCount: x.investors.size })).sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
+    return [...map.values()].map(x => {
+      const net = Math.round((x.buy - x.sell) * 100) / 100;
+      const mcapCr = Number(mMap?.[x.symbol]?.[1]);
+      const validMcap = BC.finite(mcapCr) && mcapCr > 0 ? mcapCr : null;
+      return {
+        ...x,
+        net,
+        mcapCr: validMcap,
+        netPctCo: validMcap ? pctOfCompany(net, validMcap) : null,
+        invCount: x.investors.size,
+      };
+    }).sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
   }
 
   function matchesSectorFilter(rowSector, filterVal) {
@@ -730,9 +802,27 @@
     } else if (tab === 'deals') {
       const q = dealState.search.trim().toLowerCase();
       const cutoff30 = dealSum30.cutoff || '';
-      const baseScopeDeals = allDeals.filter(d => {
+      const mcSnapDeals = BC.getMcSnapshot ? BC.getMcSnapshot() : {};
+      const mMapDeals = mcSnapDeals?.m || {};
+      const watchSet = BC.getWatchlist ? BC.getWatchlist() : new Set();
+
+      const enrichedAll = allDeals.map(d => {
+        const whoKey = classifyDealClient(d.investor, d.classification);
+        const mcapCr = Number(mMapDeals[d.symbol]?.[1]);
+        const validMcap = BC.finite(mcapCr) && mcapCr > 0 ? mcapCr : null;
+        return {
+          ...d,
+          whoKey,
+          mcapCr: validMcap,
+          pctCo: validMcap ? pctOfCompany(d.valueCr, validMcap) : null,
+          isStarred: watchSet.has(d.symbol),
+        };
+      });
+
+      const baseScopeDeals = enrichedAll.filter(d => {
         if (dealState.window === '30d' && cutoff30 && d.date < cutoff30) return false;
         if (dealState.exchange !== 'all' && d.exchange !== dealState.exchange) return false;
+        if (dealState.dealType !== 'all' && String(d.dealType || '').toUpperCase() !== dealState.dealType) return false;
         return true;
       });
       const sameDayKeys = getSameDayInOutKeys(baseScopeDeals);
@@ -740,11 +830,44 @@
       const filteredDeals = baseScopeDeals.filter(d => {
         if (dealState.hideSameDay && sameDayKeys.has(sameDayKey(d))) return false;
         if (dealState.side !== 'all' && d.side !== dealState.side) return false;
+        if (!matchesWhoFilter(d.whoKey, dealState.who)) return false;
+        if (dealState.starred && !d.isStarred) return false;
         if (q && !(d.symbol + ' ' + d.name + ' ' + d.investor).toLowerCase().includes(q)) return false;
         return true;
       });
-      const hasDealFilters = dealState.window !== 'all' || dealState.side !== 'all' || dealState.exchange !== 'all' || !dealState.hideSameDay || Boolean(q);
-      const agg = aggregateDeals(filteredDeals);
+
+      const sortCmpNum = (a, b, dir) => {
+        const av = BC.finite(a) ? a : null;
+        const bv = BC.finite(b) ? b : null;
+        if (av === null && bv === null) return 0;
+        if (av === null) return 1;
+        if (bv === null) return -1;
+        return (av - bv) * dir;
+      };
+      const sortedDeals = [...filteredDeals].sort((a, b) => {
+        const k = dealState.sort || 'valueCr';
+        const dir = dealState.dir || -1;
+        if (k === 'date') return (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * dir || (b.valueCr - a.valueCr);
+        if (k === 'side' || k === 'exchange' || k === 'dealType' || k === 'symbol') {
+          return String(a[k] || '').localeCompare(String(b[k] || '')) * dir || (b.valueCr - a.valueCr);
+        }
+        return sortCmpNum(a[k], b[k], dir) || b.date.localeCompare(a.date);
+      });
+
+      const aggRaw = aggregateDeals(filteredDeals, mMapDeals);
+      const agg = [...aggRaw].sort((a, b) => {
+        const k = dealState.aggSort || 'netAbs';
+        const dir = dealState.aggDir || -1;
+        if (k === 'symbol') return a.symbol.localeCompare(b.symbol) * dir;
+        if (k === 'lastDate') return a.lastDate.localeCompare(b.lastDate) * dir;
+        if (k === 'netAbs') return (Math.abs(a.net) - Math.abs(b.net)) * dir;
+        return sortCmpNum(a[k], b[k], dir);
+      });
+
+      const dArrow = k => dealState.sort === k ? ` <span style="color:#60a5fa">${dealState.dir === 1 ? '▲' : '▼'}</span>` : '';
+      const aArrow = k => dealState.aggSort === k ? ` <span style="color:#60a5fa">${dealState.aggDir === 1 ? '▲' : '▼'}</span>` : '';
+      const hasDealFilters = dealState.window !== 'all' || dealState.side !== 'all' || dealState.exchange !== 'all' || dealState.dealType !== 'all' || dealState.who !== 'all' || dealState.starred || !dealState.hideSameDay || Boolean(q);
+      const starredCount = watchSet.size;
       const liveStatusHtml = liveDealsMeta
         ? `<span class="bc-pill pos" title="Merged official NSE live large-deals snapshot">Live NSE · ${BC.esc(liveDealsMeta.asOnDate || 'latest')} (${liveDealsMeta.count || 0})</span>`
         : liveDealsErr
@@ -754,7 +877,7 @@
         <div class="bc-grid-2">
           <section class="bc-panel">
             <div class="bc-panel-head"><h2>Net Bulk / Block Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">${dealState.window === '30d' ? 'Last 30 days' : 'Rolling window'} · ${dealState.hideSameDay ? 'Excl. same-day in-and-out' : 'All rows'}</span></div>
-            <div class="bc-svg-box">${divergingBarsSVG(agg)}</div>
+            <div class="bc-svg-box">${divergingBarsSVG(aggRaw)}</div>
           </section>
           <section class="bc-panel">
             <div class="bc-panel-head"><h2>Live Feed &amp; Import</h2><span class="bc-panel-meta">${liveStatusHtml || 'JSON or CSV · saved locally'}</span></div>
@@ -765,18 +888,21 @@
               <button type="button" class="bc-btn" id="bcDealsExport">Export Saved</button>
               <button type="button" class="bc-btn danger sm" id="bcDealsClear">Clear Local</button>
             </div>
-            <p class="bc-note" style="margin-top:12px">Exchange archive: ${officialFeedReady ? (officialDeals.length.toLocaleString('en-IN') + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'loading or unavailable'}. NSE rolling 366-day history; BSE ${BC.esc(dealMeta?.sources?.BSE?.status || 'not verified')}.${liveDealsMeta ? ` Live NSE overlay: ${liveDealsMeta.bulkCount || 0} bulk / ${liveDealsMeta.blockCount || 0} block (${BC.esc(liveDealsMeta.asOnDate || '')}).` : ''} Disclosed clients are not presumed to be FII/DII.</p>
+            <p class="bc-note" style="margin-top:12px">Exchange archive: ${officialFeedReady ? (officialDeals.length.toLocaleString('en-IN') + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'loading or unavailable'}. NSE rolling 366-day history; BSE ${BC.esc(dealMeta?.sources?.BSE?.status || 'not verified')}.${liveDealsMeta ? ` Live NSE overlay: ${liveDealsMeta.bulkCount || 0} bulk / ${liveDealsMeta.blockCount || 0} block (${BC.esc(liveDealsMeta.asOnDate || '')}).` : ''} <strong>Who:</strong> tags are heuristic name labels — verify official filings. <strong>% of company</strong> uses latest validated market cap.</p>
           </section>
         </div>
         <section class="bc-panel">
           <div class="bc-controls" style="justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap">
             <div class="bc-controls" style="flex-wrap:wrap">
               <button type="button" class="bc-btn sm ${dealState.view === 'agg' ? 'active' : ''}" data-dview="agg">By Stock (${agg.length})</button>
-              <button type="button" class="bc-btn sm ${dealState.view === 'raw' ? 'active' : ''}" data-dview="raw">Deal Ledger (${filteredDeals.length})</button>
+              <button type="button" class="bc-btn sm ${dealState.view === 'raw' ? 'active' : ''}" data-dview="raw">Deal Ledger (${sortedDeals.length})</button>
               <select class="bc-select" id="bcDealWin" style="height:30px"><option value="all" ${dealState.window === 'all' ? 'selected' : ''}>Full window</option><option value="30d" ${dealState.window === '30d' ? 'selected' : ''}>Last 30D</option></select>
               <select class="bc-select" id="bcDealSide" style="height:30px"><option value="all">Buy &amp; Sell</option><option value="buy" ${dealState.side === 'buy' ? 'selected' : ''}>Buy only</option><option value="sell" ${dealState.side === 'sell' ? 'selected' : ''}>Sell only</option></select>
               <select class="bc-select" id="bcDealEx" style="height:30px"><option value="all">NSE &amp; BSE</option><option value="NSE" ${dealState.exchange === 'NSE' ? 'selected' : ''}>NSE</option><option value="BSE" ${dealState.exchange === 'BSE' ? 'selected' : ''}>BSE</option></select>
+              <select class="bc-select" id="bcDealType" style="height:30px"><option value="all">Bulk &amp; Block</option><option value="BULK" ${dealState.dealType === 'BULK' ? 'selected' : ''}>Bulk</option><option value="BLOCK" ${dealState.dealType === 'BLOCK' ? 'selected' : ''}>Block</option></select>
+              <select class="bc-select" id="bcDealWho" style="height:30px" title="Heuristic filter based on disclosed client name — not an exchange classification">${WHO_OPTIONS.map(([v, l]) => `<option value="${v}" ${dealState.who === v ? 'selected' : ''}>${BC.esc(l)}</option>`).join('')}</select>
               <button type="button" class="bc-btn sm ${dealState.hideSameDay ? 'active' : ''}" id="bcDealHideSameDay" aria-pressed="${dealState.hideSameDay}" title="Exclude rows where the same client both bought and sold the same stock on the same date" style="${dealState.hideSameDay ? 'background:rgba(59,130,246,.16);color:#60a5fa;border-color:rgba(59,130,246,.45)' : ''}">Hide same-day in-and-out (${sameDayCount.toLocaleString('en-IN')})</button>
+              <button type="button" class="bc-btn sm ${dealState.starred ? 'active' : ''}" id="bcDealStarred" aria-pressed="${dealState.starred}" title="Show only symbols starred in your watchlist (${starredCount})" style="${dealState.starred ? 'background:rgba(250,204,21,.16);color:#facc15;border-color:rgba(250,204,21,.45)' : ''}">★ Starred only${starredCount ? ` (${starredCount})` : ''}</button>
             </div>
             <div class="bc-controls">
               <input class="bc-input" id="bcDealSearch" value="${BC.esc(dealState.search)}" placeholder="search ticker / company / client…" style="height:30px;width:220px">
@@ -785,11 +911,42 @@
           </div>
           <div class="bc-table-wrap">
             ${dealState.view === 'agg' ? `<table class="bc-table">
-              <thead><tr><th>Stock</th><th class="num">Deals</th><th class="num">Buy ₹ cr</th><th class="num">Sell ₹ cr</th><th class="num">Net ₹ cr</th><th>Last Date</th></tr></thead>
-              <tbody>${agg.length ? agg.slice(0, 200).map(x => `<tr><td>${dealSymbolControl(x.symbol)}<div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td>${x.lastDate}</td></tr>`).join('') : '<tr><td colspan="6" class="bc-empty">No deals match the current filters.</td></tr>'}</tbody>
+              <thead><tr>
+                <th data-asort="symbol" style="cursor:pointer">Stock${aArrow('symbol')}</th>
+                <th class="num" data-asort="count" style="cursor:pointer">Deals${aArrow('count')}</th>
+                <th class="num" data-asort="buy" style="cursor:pointer">Buy ₹ cr${aArrow('buy')}</th>
+                <th class="num" data-asort="sell" style="cursor:pointer">Sell ₹ cr${aArrow('sell')}</th>
+                <th class="num" data-asort="net" style="cursor:pointer">Net ₹ cr${dealState.aggSort === 'netAbs' ? ' <span style="color:#60a5fa">▼| |</span>' : aArrow('net')}</th>
+                <th class="num" data-asort="netPctCo" style="cursor:pointer" title="Net deal value as % of latest validated market cap">% of company${aArrow('netPctCo')}</th>
+                <th data-asort="lastDate" style="cursor:pointer">Last Date${aArrow('lastDate')}</th>
+              </tr></thead>
+              <tbody>${agg.length ? agg.slice(0, 200).map(x => `<tr><td>${watchSet.has(x.symbol) ? '<span style="color:#facc15;margin-right:3px" title="Starred">★</span>' : ''}${dealSymbolControl(x.symbol)}<div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td class="num ${x.netPctCo !== null ? BC.clsSign(x.netPctCo) : 'muted'}" title="${x.mcapCr ? `Market cap ₹${Math.round(x.mcapCr).toLocaleString('en-IN')} Cr` : 'Market cap unavailable'}">${x.netPctCo !== null ? `${x.netPctCo > 0 ? '+' : x.netPctCo < 0 ? '−' : ''}${Math.abs(x.netPctCo).toFixed(2)}%` : '—'}</td><td>${x.lastDate}</td></tr>`).join('') : '<tr><td colspan="7" class="bc-empty">No deals match the current filters.</td></tr>'}</tbody>
             </table>` : `<table class="bc-table">
-              <thead><tr><th>Date</th><th>Stock</th><th>Disclosed client</th><th>Side</th><th>Exchange</th><th>Type</th><th class="num">Shares</th><th class="num">Value</th></tr></thead>
-              <tbody>${filteredDeals.length ? filteredDeals.slice(0, 250).map(d => `<tr><td>${d.date}</td><td>${dealSymbolControl(d.symbol)}<div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side === 'buy' ? 'Buy' : 'Sell'}</span></td><td>${d.exchange}</td><td>${BC.esc(d.dealType === 'BULK' ? 'Bulk' : d.dealType === 'BLOCK' ? 'Block' : d.dealType)}</td><td class="num">${d.quantity ? d.quantity.toLocaleString('en-IN') : '—'}</td><td class="num">₹${d.valueCr >= 100 ? Math.round(d.valueCr).toLocaleString('en-IN') : BC.fmt(d.valueCr, 2)} Cr</td></tr>`).join('') : '<tr><td colspan="8" class="bc-empty">No deals match the current filters.</td></tr>'}</tbody>
+              <thead><tr>
+                <th data-dsort="date" style="cursor:pointer">Date${dArrow('date')}</th>
+                <th data-dsort="symbol" style="cursor:pointer">Stock${dArrow('symbol')}</th>
+                <th>Disclosed client</th>
+                <th data-dsort="side" style="cursor:pointer">Side${dArrow('side')}</th>
+                <th data-dsort="exchange" style="cursor:pointer">Exchange${dArrow('exchange')}</th>
+                <th data-dsort="dealType" style="cursor:pointer">Type${dArrow('dealType')}</th>
+                <th class="num" data-dsort="pctCo" style="cursor:pointer" title="Deal value as % of latest validated market cap">% of company${dArrow('pctCo')}</th>
+                <th class="num" data-dsort="quantity" style="cursor:pointer">Shares${dArrow('quantity')}</th>
+                <th class="num" data-dsort="valueCr" style="cursor:pointer">Value${dArrow('valueCr')}</th>
+              </tr></thead>
+              <tbody>${sortedDeals.length ? sortedDeals.slice(0, 250).map(d => {
+                const wb = WHO_BADGES[d.whoKey];
+                return `<tr>
+                  <td>${d.date}</td>
+                  <td>${d.isStarred ? '<span style="color:#facc15;margin-right:3px" title="Starred">★</span>' : ''}${dealSymbolControl(d.symbol)}<div class="muted">${BC.esc(d.name)}</div></td>
+                  <td>${BC.esc(d.investor)}${wb?.label ? ` <span class="bc-pill ${wb.cls}" style="font-size:9.5px;padding:1px 5px" title="Heuristic label from client name — verify official filing">${wb.label}</span>` : ''}</td>
+                  <td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side === 'buy' ? 'Buy' : 'Sell'}</span></td>
+                  <td>${d.exchange}</td>
+                  <td>${BC.esc(d.dealType === 'BULK' ? 'Bulk' : d.dealType === 'BLOCK' ? 'Block' : d.dealType)}</td>
+                  <td class="num ${d.pctCo !== null ? '' : 'muted'}" title="${d.mcapCr ? `Market cap ₹${Math.round(d.mcapCr).toLocaleString('en-IN')} Cr` : 'Market cap unavailable'}">${d.pctCo !== null ? d.pctCo.toFixed(2) + '%' : '—'}</td>
+                  <td class="num">${d.quantity ? d.quantity.toLocaleString('en-IN') : '—'}</td>
+                  <td class="num">₹${d.valueCr >= 100 ? Math.round(d.valueCr).toLocaleString('en-IN') : BC.fmt(d.valueCr, 2)} Cr</td>
+                </tr>`;
+              }).join('') : '<tr><td colspan="9" class="bc-empty">No deals match the current filters.</td></tr>'}</tbody>
             </table>`}
           </div>
         </section>`;
@@ -971,8 +1128,33 @@
     const dWin = host.querySelector('#bcDealWin'); if (dWin) dWin.onchange = () => { dealState.window = dWin.value; render(host); };
     const dSide = host.querySelector('#bcDealSide'); if (dSide) dSide.onchange = () => { dealState.side = dSide.value; render(host); };
     const dEx = host.querySelector('#bcDealEx'); if (dEx) dEx.onchange = () => { dealState.exchange = dEx.value; render(host); };
+    const dType = host.querySelector('#bcDealType'); if (dType) dType.onchange = () => { dealState.dealType = dType.value; render(host); };
+    const dWho = host.querySelector('#bcDealWho'); if (dWho) dWho.onchange = () => { dealState.who = dWho.value; render(host); };
     const dSame = host.querySelector('#bcDealHideSameDay'); if (dSame) dSame.onclick = () => { dealState.hideSameDay = !dealState.hideSameDay; render(host); };
-    const dRst = host.querySelector('#bcDealResetFilters'); if (dRst) dRst.onclick = () => { dealState.window = 'all'; dealState.side = 'all'; dealState.exchange = 'all'; dealState.search = ''; dealState.hideSameDay = true; render(host); };
+    const dStar = host.querySelector('#bcDealStarred'); if (dStar) dStar.onclick = () => { dealState.starred = !dealState.starred; render(host); };
+    const dRst = host.querySelector('#bcDealResetFilters'); if (dRst) dRst.onclick = () => {
+      dealState.window = 'all';
+      dealState.side = 'all';
+      dealState.exchange = 'all';
+      dealState.dealType = 'all';
+      dealState.who = 'all';
+      dealState.starred = false;
+      dealState.search = '';
+      dealState.hideSameDay = true;
+      render(host);
+    };
+    host.querySelectorAll('[data-dsort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.dsort;
+      if (dealState.sort === k) dealState.dir *= -1;
+      else { dealState.sort = k; dealState.dir = (k === 'symbol' || k === 'side' || k === 'exchange' || k === 'dealType') ? 1 : -1; }
+      render(host);
+    });
+    host.querySelectorAll('[data-asort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.asort;
+      if (dealState.aggSort === k) dealState.aggDir *= -1;
+      else { dealState.aggSort = k; dealState.aggDir = k === 'symbol' ? 1 : -1; }
+      render(host);
+    });
     const dLive = host.querySelector('#bcDealsLiveBtn'); if (dLive) dLive.onclick = () => fetchLiveDeals(host, true);
     const dSr = host.querySelector('#bcDealSearch'); if (dSr) dSr.oninput = () => { dealState.search = dSr.value; clearTimeout(dSr._t); dSr._t = setTimeout(() => { render(host); const n = host.querySelector('#bcDealSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
     const dImp = host.querySelector('#bcDealsImport');
