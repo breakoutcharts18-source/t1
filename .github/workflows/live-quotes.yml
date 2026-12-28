@@ -9,8 +9,8 @@ on:
         type: boolean
         default: true
   schedule:
-    # Best-effort GitHub cron covering 08:30–16:29 IST Mon–Fri; script guards 09:00–15:45 IST.
-    - cron: '*/5 3-10 * * 1-5'
+    # Off-minute schedule covering 08:37–16:22 IST Mon–Fri; script guards 09:00–15:45 IST.
+    - cron: '7,22,37,52 3-10 * * 1-5'
 
 permissions:
   contents: write

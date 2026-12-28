@@ -573,16 +573,16 @@
     const sections = [];
     for (const b of blocks) {
       const lbl = b.label.replace(/^\d+[.)]\s*/, '').trim();
-      const shortLbl = lbl.length > 26 ? lbl.slice(0, 24).trimEnd() + '…' : lbl;
+      const shortLbl = lbl.length > 40 ? lbl.slice(0, 38).trimEnd() + '…' : lbl;
       if (!summary && (!lbl || summaryRe.test(lbl))) {
         const cand = b.prose[0] || b.bullets[0] || '';
         if (cand) {
-          summary = cand.length > 300 ? cand.slice(0, 297).trimEnd() + '…' : cand;
+          summary = cand.length > 460 ? cand.slice(0, 457).trimEnd() + '…' : cand;
           const restBullets = (!b.prose[0] ? b.bullets.slice(1) : b.bullets).slice(0, 2);
           if (restBullets.length) {
             sections.push({
               label: shortLbl || 'Key points',
-              items: restBullets.map(t => ({ text: t.length > 200 ? t.slice(0, 197).trimEnd() + '…' : t, page: null, unverified: false })),
+              items: restBullets.map(t => ({ text: t.length > 320 ? t.slice(0, 317).trimEnd() + '…' : t, page: null, unverified: false })),
             });
           }
           continue;
@@ -592,7 +592,7 @@
       if (picks.length) {
         sections.push({
           label: shortLbl || 'Key points',
-          items: picks.map(t => ({ text: t.length > 200 ? t.slice(0, 197).trimEnd() + '…' : t, page: null, unverified: false })),
+          items: picks.map(t => ({ text: t.length > 320 ? t.slice(0, 317).trimEnd() + '…' : t, page: null, unverified: false })),
         });
       }
     }
