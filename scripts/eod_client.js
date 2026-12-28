@@ -20,10 +20,44 @@ const stored=()=>{try{return validate(JSON.parse(localStorage.getItem(cacheKey)|
 window.__t1HasCachedServerEod=()=>!!stored();
 function sourceLabel(j){return j.provenance.official_refresh?'LATEST SESSION: NSE OFFICIAL ARCHIVE':'LATEST SESSION: GITHUB-PUBLISHED EOD MIRROR · direct NSE refresh unavailable';}
 function sourceDetail(j){const published=new Date(j.generatedAt).toLocaleString();const rawHist=String(j.provenance.history_source||'');const cleanHist=/sandeep|ekdost|tejhq/i.test(rawHist)?'NSE EOD archive':rawHist;return sourceLabel(j)+' · Published: '+published+' · Session: '+j.latest+' · '+j.count+' symbols · History: '+cleanHist+' ('+j.provenance.history_sessions+' sessions)'+(j.adjusted?' · provider-declared adjusted':' · unadjusted prices');}
-function activate(j){if(remoteSnapshot?.version!==j.version){remoteCharts=Object.create(null);remoteSnapshot=j;}else remoteSnapshot=j;if(mode==='actual'){data=remoteCharts;scan()}else setMode('actual');const detail=sourceDetail(j);status(detail,eodFreshness(j.latest)?'error':j.provenance.official_refresh?'ok':'warning');info.title=detail;button.title='Refresh NSE EOD snapshot ('+j.latest+' · '+j.count+' symbols)';}
+// At 16:00 IST the expected session rolls over, often before the archive is published.
+// 05:30 IST on that expected date is before the cutoff, so the same exchange
+// calendar gives the preceding session even across holidays and special weekends.
+function pendingClose(latest,expected){
+ return latest<expected && latest===Swing.expected(new Date(expected+'T00:00:00Z'));
+}
+function nextCheck(minutes){
+ nextAutoAt=Date.now()+minutes*60*1000;
+ try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}
+}
+let activeExpected='';
+function activate(j){
+ const expected=Swing.expected(),pending=pendingClose(j.latest,expected);
+ const changed=remoteSnapshot?.version!==j.version||activeExpected!==expected;
+ if(remoteSnapshot?.version!==j.version)remoteCharts=Object.create(null);
+ remoteSnapshot=j;
+ activeExpected=expected;
+ if(mode==='actual'){
+  data=remoteCharts;
+  scan(); // eodFreshness still marks every historical row stale and disables current setups.
+  if(changed)window.dispatchEvent(new Event('prices-active'));
+ }else setMode('actual');
+ const detail=sourceDetail(j);
+ if(pending){
+  const message='Waiting for the '+expected+' close. Showing '+j.latest+' for history only. Current signals are paused. T1 will retry automatically.';
+  status(message,'warning');
+  info.title=message+' '+detail;
+  setSyncLevel(3,'Awaiting '+expected,message,'warning');
+  notice(message);
+ }else{
+  status(detail,eodFreshness(j.latest)?'error':j.provenance.official_refresh?'ok':'warning');
+  button.title='Refresh NSE EOD snapshot ('+j.latest+' · '+j.count+' symbols)';
+ }
+ return pending;
+}
 function localLatest(){return Object.values(actual).reduce((d,a)=>a.length&&last(a)[0]>d?last(a)[0]:d,'');}
 async function sync(manual=false){
- if(busy)return;busy=true;manualSync=manual;nextAutoAt=Date.now()+30*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}button.disabled=true;button.textContent='↻ Syncing…';setSyncLevel(1,'1 / 3 · Fetching','Requesting the latest published EOD radar and market universe.','busy');status('Checking server EOD…','busy');
+ if(busy)return;busy=true;manualSync=manual;nextCheck(30);button.disabled=true;button.textContent='↻ Syncing…';setSyncLevel(1,'1 / 3 · Fetching','Requesting the latest published EOD radar and market universe.','busy');status('Checking server EOD…','busy');
  try{
   const response=await fetch('./eod/radar.json',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error('Server radar HTTP '+response.status);
@@ -31,21 +65,47 @@ async function sync(manual=false){
   setSyncLevel(2,'2 / 3 · Validating','Checking source date, provenance, unique symbols, prices and universe coverage.','busy');
   const j=validate(JSON.parse(raw)),old=remoteSnapshot||stored(),previous=old?.latest||localLatest();
   if(previous&&j.latest<previous)throw Error('Older dataset refused');
-  if(eodFreshness(j.latest))throw Error(eodFreshness(j.latest));
+  const now=new Date(),freshness=eodFreshness(j.latest,now);
+  if(freshness&&!pendingClose(j.latest,Swing.expected(now)))throw Error(freshness);
   if(old&&j.count<old.count*.8)throw Error('Unexpected universe coverage drop');
   if(!old&&Object.keys(actual).length&&manual&&!confirm('Switch to server EOD? Local prices and research are retained separately.')){status('Server EOD switch cancelled; local prices and research retained.','warning');setSyncLevel(0,'Cancelled','Server EOD was not activated. Existing local prices and research are retained.','warning');return;}
   if(!old&&Object.keys(actual).length&&!manual){status('Local import retained; automatic server switch skipped.','warning');setSyncLevel(0,'Not switched','Local imported history remains active. Use Sync to explicitly switch to the server EOD dataset.','warning');return;}
   setSyncLevel(3,'3 / 3 · Activating','Publishing validated market metrics to this session and refreshing the local radar cache.','busy');
   if(old?.version!==j.version||JSON.stringify(old?.equitySymbols)!==JSON.stringify(j.equitySymbols)){try{localStorage.setItem(cacheKey,raw)}catch{notice('Radar loaded; offline radar cache unavailable. Local history retained.');}}
-  activate(j);nextAutoAt=Date.now()+30*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}setSyncLevel(3,'Complete · '+j.count.toLocaleString()+' stocks','EOD snapshot '+j.latest+' is active. Chart histories load individually when opened.','ok');
- }catch(e){nextAutoAt=Date.now()+5*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}const cached=remoteSnapshot||stored();status(cached?sourceDetail(cached)+' · refresh failed':localLatest()?'Saved '+localLatest()+' · server unavailable':'Server EOD unavailable','error');info.title=e.message;setSyncLevel(0,'Stopped · '+e.message,'No new snapshot was activated. Previously validated data is retained.','error');if(manual)notice('Server EOD refresh failed: '+e.message+'. Existing prices and watchlist retained.');}
+  if(activate(j)){nextCheck(5);return;}
+  nextCheck(30);setSyncLevel(3,'Complete · '+j.count.toLocaleString()+' stocks','EOD snapshot '+j.latest+' is active. Chart histories load individually when opened.','ok');
+ }catch(e){nextCheck(5);const cached=remoteSnapshot||stored();status(cached?sourceDetail(cached)+' · refresh failed':localLatest()?'Saved '+localLatest()+' · server unavailable':'Server EOD unavailable','error');info.title=e.message;setSyncLevel(0,'Stopped · '+e.message,'No new snapshot was activated. Previously validated data is retained.','error');if(manual)notice('Server EOD refresh failed: '+e.message+'. Existing prices and watchlist retained.');}
  finally{busy=false;manualSync=false;level.open=false;button.disabled=false;button.textContent='↻ Sync';}
 }
 button.onclick=()=>sync(true);$('scanBtn').hidden=true;
 const dataDialogHandler=$('dataBtn').onclick;$('dataBtn').onclick=()=>{dataDialogHandler();if(mode==='actual'&&remoteSnapshot)$('dataDetails').textContent=sourceDetail(remoteSnapshot)+' · Provenance: '+(remoteSnapshot.provenance.official_refresh?'Official NSE archive URL: '+(remoteSnapshot.provenance.official_url||'not recorded'):'No successful official NSE archive download for this refresh.')+' · '+remoteSnapshot.provenance.symbols_with_274_sessions+' symbols have at least 274 sessions · Server radar; charts downloaded individually. Existing local price history remains separate.';};
 const backupHandler=$('backupData').onclick;$('backupData').onclick=async()=>{if(remoteSnapshot&&!confirm('Export the separate locally imported history, not the server dataset?'))return;if(!Object.keys(actual).length&&db)await loadDB();backupHandler();};
 const clearHandler=$('clearActual').onclick;$('clearActual').onclick=()=>{if(remoteSnapshot){notice('Local history is protected while using server prices.');return;}clearHandler();};
-const auto=()=>{if(!storageReady||document.hidden||busy||document.querySelector('dialog[open]'))return;if(Date.now()>=nextAutoAt)sync(false)};
-let attempts=0;const start=()=>{if(!storageReady&&attempts++<30){setTimeout(start,500);return;}const j=stored();if(j&&(!localLatest()||j.latest>=localLatest())){activate(j);if(!eodFreshness(j.latest)&&!nextAutoAt){nextAutoAt=Date.now()+30*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}}}else if(localLatest()){status((metadata.source||'Local import')+' · '+localLatest());if(!nextAutoAt){nextAutoAt=Date.now()+30*60*1000;try{localStorage.setItem(attemptKey,String(nextAutoAt))}catch{}}}auto();};setTimeout(start,0);
-window.addEventListener('focus',auto);document.addEventListener('visibilitychange',auto);setInterval(auto,30*60*1000);
+const auto=()=>{
+ if(!storageReady||document.hidden||busy||document.querySelector('dialog[open]'))return;
+ // Re-evaluate an open tab at the session boundary, even before the next download.
+ if(mode==='actual'&&remoteSnapshot&&activeExpected!==Swing.expected()){
+  activate(remoteSnapshot);
+  nextAutoAt=0;
+ }
+ if(Date.now()>=nextAutoAt)sync(false);
+};
+let attempts=0;
+const start=()=>{
+ if(!storageReady&&attempts++<30){setTimeout(start,500);return;}
+ const j=stored();
+ if(j&&(!localLatest()||j.latest>=localLatest())){
+  const pending=activate(j);
+  if(pending&&nextAutoAt>Date.now()+5*60*1000)nextCheck(5);
+  if(!eodFreshness(j.latest)&&!nextAutoAt)nextCheck(30);
+ }else if(localLatest()){
+  status((metadata.source||'Local import')+' · '+localLatest());
+  if(!nextAutoAt)nextCheck(30);
+ }
+ auto();
+};
+setTimeout(start,0);
+window.addEventListener('focus',auto);document.addEventListener('visibilitychange',auto);
+// Poll only the deadline. Downloads remain throttled across reloads.
+setInterval(auto,60*1000);
 })();

@@ -61,11 +61,15 @@
   let scanLoaded = false;
   let scanFailed = false;
   let scanPromise = null;
+  let scanRequestedFor = '';
 
   function loadScanJson(host, force = false) {
-    if (scanLoaded && !force) return Promise.resolve(scanMap);
+    // Retry a mismatched scan once when Sync moves the terminal to a new version.
+    const target = typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version;
+    if (scanLoaded && !force && (!target || scanVersion === target || scanRequestedFor === target)) return Promise.resolve(scanMap);
     if (scanPromise) return scanPromise;
     if (typeof fetch !== 'function') return Promise.resolve(null);
+    scanRequestedFor = target;
     scanFailed = false;
     scanPromise = fetch('./eod/scan.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
@@ -740,6 +744,7 @@
         </section>
       </div>` : ''}
 
+      ${serverVersion && typeof eodFreshness === 'function' && eodFreshness(snap.latest) && !isNewView ? `<div class="bc-note warn">Historical prices through ${BC.esc(snap.latest)}. Current scans are paused until the next close is available.</div>` : ''}
       ${serverVersion && !scan && !isNewView ? `<div class="bc-note info">${scanLoaded ? 'The stock list is unavailable or belongs to another session. Refresh to retry.' : 'Loading eligible equities…'}</div>` : ''}
       ${!d.checksReady && !isNewView ? `<div class="bc-note info">Waiting for filings, ownership and deals. Quality checks and exports will resume when all three load. <button type="button" class="bc-btn sm" id="smrRetry">Retry</button></div>` : ''}
       <div class="smr-preset-bar">
@@ -1058,6 +1063,8 @@
     if (sr) sr.oninput = () => { state.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#smrSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
   }
 
+  // A session rollover can invalidate signals without changing the published version.
+  window.addEventListener('prices-active', () => { cache.key = ''; });
   window.addEventListener('bc-regime-ready', () => {
     const hv = document.getElementById('hubView');
     if (hv && window.BCHub?.current?.() === 'radar') render(hv);

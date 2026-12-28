@@ -425,7 +425,14 @@
     const sec = d.sectors || { improving: [], weakening: [] };
     const hist = d.selection_history || { horizons: {}, recent: [] };
     const dh = d.data_health || {};
-    const isStale = d.data_status !== 'FRESH';
+    // A report built before the cutoff can still say FRESH after the session rolls.
+    const expected = typeof Swing !== 'undefined' ? Swing.expected() : '';
+    const behind = d.session_date && d.session_date < expected;
+    const dataStatus = behind && d.data_status === 'FRESH' ? 'HISTORICAL' : d.data_status;
+    const isStale = dataStatus !== 'FRESH';
+    const dataNote = behind
+      ? 'Showing the ' + d.session_date + ' report. The ' + expected + ' report is pending.'
+      : d.stale_warning || 'Latest session is stale or unavailable.';
 
     const snap = BC.snapshot();
     const watchSyms = [...(snap.watchlist || [])];
@@ -601,7 +608,7 @@
         ${actions}
       </div>
 
-      ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(d.data_status)}:</strong> ${BC.esc(d.stale_warning || 'Latest session is stale or unavailable.')}</div>` : ''}
+      ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(dataStatus)}:</strong> ${BC.esc(dataNote)}</div>` : ''}
 
       <!-- Hero Regime Card (Single Primary Regime + Breadth Zone Gauge + Expandable History) -->
       ${(() => {
@@ -872,7 +879,7 @@
 
       <!-- Compact System Health & Provenance Strip -->
       <footer class="td-health-strip">
-        <span><span class="bc-pill ${dh.ok && !isStale ? 'pos' : 'warn'}" style="margin-right:6px">${dh.ok && !isStale ? 'VERIFIED' : BC.esc(d.data_status)}</span>
+        <span><span class="bc-pill ${dh.ok && !isStale ? 'pos' : 'warn'}" style="margin-right:6px">${dh.ok && !isStale ? 'VERIFIED' : BC.esc(dataStatus)}</span>
           EOD <strong>${BC.esc(dh.latest_session || '—')}</strong> · ${dh.eq_symbols || 0} EQ symbols · ${dh.delivery_available ? 'Delivery-% ON' : 'Delivery-% OFF'}</span>
         <span>Fundamentals: <strong>${BC.esc(dh.fundamentals_as_of || dh.mc_date || '—')}</strong> (${/fundamentals.?desk|ekdost|mcapital|phd/i.test(dh.fundamentals_source || '') ? 'NSE XBRL' : BC.esc(dh.fundamentals_source || 'NSE XBRL')})</span>
         <span>Analogues: <strong>${dh.analogues_loaded ? (dh.analogues_obs || 0).toLocaleString('en-IN') : 'OFF'}</strong> (2024+ sealed)</span>
@@ -913,6 +920,13 @@
     host.querySelectorAll('[data-bc-live-open]').forEach(b => b.addEventListener('click', () => window.BCLive?.openDialog?.()));
   }
 
+  window.addEventListener('prices-active', () => {
+    if (typeof remoteSnapshot === 'undefined' || !remoteSnapshot || !picksData ||
+        picksData.session_date >= remoteSnapshot.latest) return;
+    // The shell re-renders the active view on this same event.
+    picksData = null;
+    loadErr = '';
+  });
   window.addEventListener('bc-live-deals', () => {
     const hv = document.getElementById('hubView');
     if (hv && window.BCHub?.current?.() === 'today') render(hv);
