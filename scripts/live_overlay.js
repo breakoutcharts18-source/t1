@@ -410,8 +410,48 @@
     } catch {}
   }
 
+  // Keep delayed quotes available in their own dialog. Once the local EOD
+  // session covers the quote, show only confirmed closes on the main screens.
+  let closingDay = '', closingRows = [];
+  function settledDay(q = getIndex('^NSEI')) {
+    if (isNseCashOpen()) return '';
+    const snap = root.BC?.snapshot?.();
+    if (!snap || snap.isDemo || !/^\d{4}-\d{2}-\d{2}$/.test(snap.latest)) return '';
+    const ms = q?.timestamp?.getTime?.();
+    const quoteDay = Number.isFinite(ms) ? new Date(ms + 19800000).toISOString().slice(0, 10) : '';
+    return quoteDay > snap.latest ? '' : snap.latest;
+  }
+
+  function setClosingIndices(day, rows) {
+    closingDay = day;
+    closingRows = (Array.isArray(rows) ? rows : [])
+      .filter(row => ['Nifty 50', 'Nifty Bank', 'Nifty 500'].includes(row?.name)
+        && Number.isFinite(row.close) && row.close > 0 && Number.isFinite(row.previous) && row.previous > 0)
+      .map(row => ({ label:row.name, price:row.close, changePct:100 * (row.close / row.previous - 1) }));
+    updateHeaderPill();
+    updateOverviewStrip();
+  }
+
+  function renderCloses(day) {
+    const rows = day === closingDay ? closingRows : [];
+    const items = rows.map(q => {
+      const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
+      return `<span class="bc-live-idx-item"><span class="bc-live-idx-name">${esc(q.label.toUpperCase())}</span>
+        <span class="bc-live-idx-px">${fmtNum(q.price)}</span>
+        <span class="bc-live-idx-chg ${cls}">${fmtSignedPct(q.changePct)}</span></span>`;
+    }).join('');
+    return `<div class="bc-live-idx-strip" aria-label="NSE closing indices">
+      <span class="bc-live-idx-tag">EOD · ${esc(day)}</span>
+      <div class="bc-live-idx-scroll">${items}</div>
+      <button type="button" class="bc-live-idx-tag" data-bc-live-open="1">Delayed quotes ↗</button>
+    </div>`;
+  }
+
   function renderIndicesHtml() {
-    if (!config.enabled || !snapshot) return '';
+    if (!config.enabled) return '';
+    const day = settledDay();
+    if (day) return renderCloses(day);
+    if (!snapshot) return '';
     const idx = getAllIndices();
     if (!idx.length) return '';
     const openNow = isNseCashOpen();
@@ -502,6 +542,13 @@
       return;
     }
     const nifty = getIndex('^NSEI');
+    const day = settledDay(nifty);
+    if (day) {
+      const n = day === closingDay && closingRows.find(row => row.label === 'Nifty 50');
+      txt.textContent = n ? `Nifty 50 · ${fmtSignedPct(n.changePct)}` : 'Delayed quotes';
+      pill.title = n ? `Nifty 50 close · ${day} · ${fmtNum(n.price)}. Open delayed quotes.` : 'Open the separate delayed quotes';
+      return;
+    }
     if (nifty && nifty.changePct !== null) {
       const prefix = quoteAge(nifty);
       txt.textContent = `${prefix} · ${fmtSignedPct(nifty.changePct)}`;
@@ -521,7 +568,7 @@
       return;
     }
     const q = getQuote(sym);
-    if (!q) {
+    if (!q || settledDay(q)) {
       strip.hidden = true;
       return;
     }
@@ -737,6 +784,7 @@
       });
     }
     root.document.addEventListener('terminal:data-ready', () => updateChartStrip());
+    root.addEventListener?.('prices-active', updateUi);
     root.document.addEventListener('visibilitychange', () => {
       if (!root.document.hidden && config.enabled) refresh(false);
     });
@@ -760,6 +808,8 @@
     getMovers,
     getCorporateActionOutliers,
     renderIndicesHtml,
+    setClosingIndices,
+    settledDay,
     isNseCashOpen,
     getSnapshot: () => snapshot,
     getRegimeContext: () => snapshot?.regimeContext || null,

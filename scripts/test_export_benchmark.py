@@ -101,6 +101,10 @@ class BenchmarkBridgeTests(unittest.TestCase):
         return "2" * 40, json.dumps(self.session).encode()
 
     def read(self, repo, rev, path):
+        if repo == self.bridge.SESSION_ARCHIVE:
+            self.assertEqual(rev, "2" * 40)
+            self.assertEqual(path, "data/sessions/2026-12-24.json")
+            return json.dumps({"date": "2026-12-24", "indices": {"Nifty 50": 102, "Nifty 500": 102}}).encode()
         self.assertEqual(rev, "1" * 40)
         i = ["22", "23", "24"].index(path[-9:-7])
         return self.pack(100 + i, 100000 + i * 10000)
@@ -112,11 +116,22 @@ class BenchmarkBridgeTests(unittest.TestCase):
         bars, proof = self.apply_bridge()
         self.assertEqual(bars[:-1], self.bars)
         self.assertEqual(bars[-1], [self.target, 103, 1300])
+        self.assertEqual(proof["indices"], [
+            {"name": "Nifty 50", "close": 103, "previous": 102},
+            {"name": "Nifty 500", "close": 103, "previous": 102}])
         self.assertEqual(proof["matched_indices"], 5)
         self.assertEqual(proof["overlap_sessions"], 3)
         for data, now in [(bars, self.after), (self.bars, self.after.replace(hour=8)),
                           (self.bars, self.after.replace(day=29))]:
             self.assertEqual(self.bridge.supplement(data, self.target, now, lambda *_: self.fail("unexpected download")), (data, None))
+
+    def test_wrong_prior_index_date_only_omits_the_ticker(self):
+        read = self.read
+        self.read = lambda r, rev, path: (b'{"date":"2026-12-23","indices":{}}' if r == self.bridge.SESSION_ARCHIVE
+                                          else read(r, rev, path))
+        bars, proof = self.apply_bridge()
+        self.assertEqual(bars[-1][0], self.target)
+        self.assertNotIn("indices", proof)
 
     def test_wrong_index_close_or_session(self):
         self.session["date"] = "2026-12-24"

@@ -4,6 +4,7 @@ import datetime as dt
 import gzip
 import io
 import json
+import subprocess
 import math
 import zlib
 
@@ -31,7 +32,7 @@ def parse_indices(data):
     result = {}
     for row in csv.DictReader(io.StringIO(raw.decode("utf-8-sig")), strict=True):
         name = row.get("name")
-        if name not in CHECKS:
+        if name not in CHECKS and name != "Nifty Bank":
             continue
         values = [float(row.get(key) or "nan") for key in ("open", "high", "low", "close")]
         o, h, low, c = values
@@ -40,7 +41,7 @@ def parse_indices(data):
                 or low > min(o, c) or h < max(o, c) or volume <= 0):
             raise ValueError("Invalid index row")
         result[name] = (c, volume)
-    if len(result) != len(CHECKS):
+    if not set(CHECKS) <= result.keys():
         raise ValueError("Missing index coverage")
     return result
 
@@ -68,7 +69,8 @@ def supplement(bars, target, now, fetch=published, read=raw_at):
     # Confirm the series and units before comparing volumes for distribution days.
     for bar in bars[-3:]:
         prior = read(INDEX_ARCHIVE, revision, archive_path(bar[0]))
-        close, volume = parse_indices(prior)[BENCHMARK]
+        previous = parse_indices(prior)
+        close, volume = previous[BENCHMARK]
         if len(bar) != 3 or bar[1:] != [close, parquet_units(volume)]:
             raise ValueError("Benchmark price or volume units do not join the history")
     close, volume = today[BENCHMARK]
@@ -76,4 +78,17 @@ def supplement(bars, target, now, fetch=published, read=raw_at):
              "overlap_sessions": 3, "sources": [
                  {"repository": INDEX_ARCHIVE, "commit": revision, "path": path},
                  {"repository": SESSION_ARCHIVE, "commit": ref, "path": confirmation}]}
+    # A delayed quote is never a closing price. Only publish index changes for
+    # which both the current and prior index closes agree across the two feeds.
+    try:
+        old = json.loads(read(SESSION_ARCHIVE, ref, f"data/sessions/{bars[-1][0]}.json"))
+        if isinstance(old, dict) and old.get("date") == bars[-1][0] and isinstance(old.get("indices"), dict):
+            proof["indices"] = [
+                {"name": key, "close": today[key][0], "previous": previous[key][0]}
+                for key in ("Nifty 50", "Nifty Bank", BENCHMARK)
+                if key in today and key in previous and today[key][0] == session["indices"].get(key)
+                and previous[key][0] == old["indices"].get(key)
+            ]
+    except (ValueError, OSError, subprocess.SubprocessError, RecursionError):
+        print("::warning::Cannot confirm prior index levels. Keeping only the dated benchmark.")
     return bars + [[target, close, parquet_units(volume)]], proof

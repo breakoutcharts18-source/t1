@@ -493,6 +493,10 @@ console.log(`Built breadth.json: ${breadthPayload.history.length} sessions, ${br
 const benchPath = path.join(outDir, 'nifty500.json');
 const benchmarkSnap = fs.existsSync(benchPath) ? JSON.parse(fs.readFileSync(benchPath, 'utf8')) : null;
 const marketHealthPayload = MH.build({ breadth: breadthPayload, groups: groupsPayload, latest, benchmark: benchmarkSnap });
+const confirmed = benchmarkSnap?.archive_parity;
+if (benchmarkSnap?.latest === latest && confirmed?.session === latest && Array.isArray(confirmed.indices)) {
+  marketHealthPayload.closingIndices = confirmed.indices;
+}
 const marketHealthJson = JSON.stringify(marketHealthPayload);
 assert(marketHealthPayload.latest === latest, 'Market Health latest session must match radar');
 assert(marketHealthPayload.schema === 't1-market-health-v1', 'Unexpected Market Health schema');

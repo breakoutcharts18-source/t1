@@ -113,11 +113,19 @@ def export_benchmark(parquet_path: Path, out_path: Path, max_bars: int = DEFAULT
                      *, radar_session: str | None = None) -> dict[str, Any]:
     bars = load_parquet_bars(parquet_path, max_bars=max_bars)
     proof = None
-    if radar_session and bars[-1][0] < radar_session:
+    if radar_session and bars[-1][0] <= radar_session:
         from benchmark_fallback import supplement
         try:
-            bars, proof = supplement(bars, radar_session, dt.datetime.now(dt.timezone.utc))
-            bars = bars[-max_bars:]
+            current = bars[-1][0] == radar_session
+            # If the primary is current, use matching data for the closing
+            # ticker only. The existing benchmark takes precedence.
+            candidate, proof = supplement(bars[:-1] if current else bars, radar_session,
+                                          dt.datetime.now(dt.timezone.utc))
+            if current:
+                if proof and candidate[-1] != bars[-1]:
+                    proof = None
+            else:
+                bars = candidate[-max_bars:]
         except (ValueError, OSError, csv.Error, subprocess.SubprocessError, RecursionError) as exc:
             print(f"::warning::Nifty 500 bridge unavailable ({type(exc).__name__}). Keeping the dated Parquet history.")
     summary = summarize_bars(bars)
