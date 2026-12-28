@@ -9,11 +9,15 @@
   let fpiPeriod = '3m'; // 'fortnight' | '3m' | '1y'
   let qtrInst = 'fii'; // 'fii' | 'dii'
   let ownState = { filter: 'up', horizon: 1, sector: '', search: '', sort: 'fiiDelta', dir: -1, limit: 80, expanded: '' };
-  let dealState = { side: 'all', exchange: 'all', search: '', view: 'agg', window: 'all' };
+  let dealState = { side: 'all', exchange: 'all', search: '', view: 'agg', window: 'all', hideSameDay: true };
   let dailyLimit = 20;
 
   let fetchedSeed = null;
   let dealMeta = null;
+  let liveDealsSeed = null;
+  let liveDealsMeta = null;
+  let liveDealsBusy = false;
+  let liveDealsErr = '';
   let fpiData = null;
   let fpiLoaded = false;
   let dailyData = null;
@@ -48,6 +52,30 @@
     if (window.BCHub?.current() === 'flows' && host && host.isConnected) render(host);
   }
 
+  function fetchLiveDeals(host, manual = false) {
+    if (liveDealsBusy) return;
+    if (!manual && !window.__bcHasLiveDealsApi) return;
+    liveDealsBusy = true;
+    liveDealsErr = '';
+    if (manual) rerenderIfActive(host);
+    fetch('/api/live/deals', { cache: 'no-store' })
+      .then(async r => {
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j?.ok) throw new Error(j?.message || `HTTP ${r.status}`);
+        liveDealsSeed = Array.isArray(j.rows) ? j.rows : [];
+        liveDealsMeta = j;
+        if (manual && BC.toast) BC.toast(`Loaded ${liveDealsSeed.length} live NSE deal rows (${j.asOnDate || 'latest'})`);
+      })
+      .catch(err => {
+        liveDealsErr = err?.message || 'Live NSE deals unavailable';
+        if (manual && BC.toast) BC.toast('Live NSE deals unavailable: ' + liveDealsErr, 'warn');
+      })
+      .finally(() => {
+        liveDealsBusy = false;
+        rerenderIfActive(host);
+      });
+  }
+
   function ensureAssets(host) {
     if (assetsStarted) return;
     assetsStarted = true;
@@ -62,6 +90,8 @@
       }
       rerenderIfActive(host);
     });
+
+    if (window.__bcHasLiveDealsApi) fetchLiveDeals(host, false);
 
     fetch('./data/fpi-sectors.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
@@ -112,10 +142,24 @@
     const side = String(row.side || '').trim().toLowerCase();
     const valueCr = Number(row.valueCr);
     const exchange = String(row.exchange || 'NSE').trim().toUpperCase();
+    const qtyNum = Number(row.quantity);
+    const priceNum = Number(row.price);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !symbol || !investor || !['buy', 'sell'].includes(side) || !BC.finite(valueCr) || valueCr <= 0 || !['NSE', 'BSE'].includes(exchange)) {
       return null;
     }
-    return { date, symbol, name: String(row.name || symbol), investor, classification: String(row.classification || 'Unclassified disclosed client'), dealType: String(row.dealType || 'Imported'), side, valueCr, exchange };
+    return {
+      date,
+      symbol,
+      name: String(row.name || symbol),
+      investor,
+      classification: String(row.classification || 'Unclassified disclosed client'),
+      dealType: String(row.dealType || 'Imported'),
+      side,
+      valueCr,
+      exchange,
+      quantity: BC.finite(qtyNum) && qtyNum > 0 ? Math.round(qtyNum) : null,
+      price: BC.finite(priceNum) && priceNum > 0 ? priceNum : null,
+    };
   }
 
   function dealSymbolControl(symbol) {
@@ -125,11 +169,32 @@
       : '<button class="bc-link-sym" data-open="' + BC.esc(symbol) + '">' + BC.esc(symbol) + '</button>';
   }
 
+  function sameDayKey(d) {
+    return `${d.date}|${d.symbol}|${d.investor.trim().toUpperCase()}`;
+  }
+
+  function getSameDayInOutKeys(rows) {
+    const sides = new Map();
+    for (const d of rows) {
+      const k = sameDayKey(d);
+      let s = sides.get(k);
+      if (!s) { s = { buy: false, sell: false }; sides.set(k, s); }
+      if (d.side === 'buy') s.buy = true;
+      else if (d.side === 'sell') s.sell = true;
+    }
+    const out = new Set();
+    for (const [k, s] of sides.entries()) {
+      if (s.buy && s.sell) out.add(k);
+    }
+    return out;
+  }
+
   function getAllDeals() {
     const saved = BC.readStore(DEALS_KEY, []);
     const seed = fetchedSeed || [];
+    const live = liveDealsSeed || [];
     const map = new Map();
-    for (const r of [...seed, ...(Array.isArray(saved) ? saved : [])]) {
+    for (const r of [...seed, ...live, ...(Array.isArray(saved) ? saved : [])]) {
       const x = cleanDeal(r);
       if (!x) continue;
       map.set([x.date, x.symbol, x.investor.toLowerCase(), x.side, x.exchange, x.dealType].join('|'), x);
@@ -665,49 +730,66 @@
     } else if (tab === 'deals') {
       const q = dealState.search.trim().toLowerCase();
       const cutoff30 = dealSum30.cutoff || '';
-      const filteredDeals = allDeals.filter(d => {
+      const baseScopeDeals = allDeals.filter(d => {
         if (dealState.window === '30d' && cutoff30 && d.date < cutoff30) return false;
-        if (dealState.side !== 'all' && d.side !== dealState.side) return false;
         if (dealState.exchange !== 'all' && d.exchange !== dealState.exchange) return false;
+        return true;
+      });
+      const sameDayKeys = getSameDayInOutKeys(baseScopeDeals);
+      const sameDayCount = baseScopeDeals.reduce((acc, d) => acc + (sameDayKeys.has(sameDayKey(d)) ? 1 : 0), 0);
+      const filteredDeals = baseScopeDeals.filter(d => {
+        if (dealState.hideSameDay && sameDayKeys.has(sameDayKey(d))) return false;
+        if (dealState.side !== 'all' && d.side !== dealState.side) return false;
         if (q && !(d.symbol + ' ' + d.name + ' ' + d.investor).toLowerCase().includes(q)) return false;
         return true;
       });
+      const hasDealFilters = dealState.window !== 'all' || dealState.side !== 'all' || dealState.exchange !== 'all' || !dealState.hideSameDay || Boolean(q);
       const agg = aggregateDeals(filteredDeals);
+      const liveStatusHtml = liveDealsMeta
+        ? `<span class="bc-pill pos" title="Merged official NSE live large-deals snapshot">Live NSE · ${BC.esc(liveDealsMeta.asOnDate || 'latest')} (${liveDealsMeta.count || 0})</span>`
+        : liveDealsErr
+          ? `<span class="bc-pill warn" title="${BC.esc(liveDealsErr)}">Live NSE unavailable</span>`
+          : '';
       body = `
         <div class="bc-grid-2">
           <section class="bc-panel">
-            <div class="bc-panel-head"><h2>Net Bulk / Block Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">${dealState.window === '30d' ? 'Last 30 days' : 'Rolling window'} · Disclosed clients</span></div>
+            <div class="bc-panel-head"><h2>Net Bulk / Block Flow by Stock (₹ cr)</h2><span class="bc-panel-meta">${dealState.window === '30d' ? 'Last 30 days' : 'Rolling window'} · ${dealState.hideSameDay ? 'Excl. same-day in-and-out' : 'All rows'}</span></div>
             <div class="bc-svg-box">${divergingBarsSVG(agg)}</div>
           </section>
           <section class="bc-panel">
-            <div class="bc-panel-head"><h2>Import Bulk / Block Deals</h2><span class="bc-panel-meta">JSON or CSV · saved locally</span></div>
+            <div class="bc-panel-head"><h2>Live Feed &amp; Import</h2><span class="bc-panel-meta">${liveStatusHtml || 'JSON or CSV · saved locally'}</span></div>
             <p class="bc-sub" style="margin-bottom:10px">Append your own NSE/BSE bulk or block deal rows. Format: <code>date,symbol,name,investor,side,valueCr,exchange</code></p>
             <div class="bc-controls">
+              ${window.__bcHasLiveDealsApi ? `<button type="button" class="bc-btn" id="bcDealsLiveBtn" ${liveDealsBusy ? 'disabled' : ''}>${liveDealsBusy ? 'Refreshing…' : '↻ Live NSE'}</button>` : ''}
               <label class="bc-btn primary" style="cursor:pointer">Import CSV / JSON<input type="file" id="bcDealsImport" accept=".csv,.json,text/csv,application/json" hidden></label>
               <button type="button" class="bc-btn" id="bcDealsExport">Export Saved</button>
               <button type="button" class="bc-btn danger sm" id="bcDealsClear">Clear Local</button>
             </div>
-            <p class="bc-note" style="margin-top:12px">Exchange archive: ${officialFeedReady ? (officialDeals.length.toLocaleString('en-IN') + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'loading or unavailable'}. NSE rolling 366-day history; BSE ${BC.esc(dealMeta?.sources?.BSE?.status || 'not verified')}. Disclosed clients are not presumed to be FII/DII.</p>
+            <p class="bc-note" style="margin-top:12px">Exchange archive: ${officialFeedReady ? (officialDeals.length.toLocaleString('en-IN') + ' validated rows · checked ' + BC.esc(dealMeta.checked_at_utc || 'timestamp unavailable')) : 'loading or unavailable'}. NSE rolling 366-day history; BSE ${BC.esc(dealMeta?.sources?.BSE?.status || 'not verified')}.${liveDealsMeta ? ` Live NSE overlay: ${liveDealsMeta.bulkCount || 0} bulk / ${liveDealsMeta.blockCount || 0} block (${BC.esc(liveDealsMeta.asOnDate || '')}).` : ''} Disclosed clients are not presumed to be FII/DII.</p>
           </section>
         </div>
         <section class="bc-panel">
-          <div class="bc-controls" style="justify-content:space-between;margin-bottom:12px">
-            <div class="bc-controls">
+          <div class="bc-controls" style="justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap">
+            <div class="bc-controls" style="flex-wrap:wrap">
               <button type="button" class="bc-btn sm ${dealState.view === 'agg' ? 'active' : ''}" data-dview="agg">By Stock (${agg.length})</button>
               <button type="button" class="bc-btn sm ${dealState.view === 'raw' ? 'active' : ''}" data-dview="raw">Deal Ledger (${filteredDeals.length})</button>
               <select class="bc-select" id="bcDealWin" style="height:30px"><option value="all" ${dealState.window === 'all' ? 'selected' : ''}>Full window</option><option value="30d" ${dealState.window === '30d' ? 'selected' : ''}>Last 30D</option></select>
               <select class="bc-select" id="bcDealSide" style="height:30px"><option value="all">Buy &amp; Sell</option><option value="buy" ${dealState.side === 'buy' ? 'selected' : ''}>Buy only</option><option value="sell" ${dealState.side === 'sell' ? 'selected' : ''}>Sell only</option></select>
               <select class="bc-select" id="bcDealEx" style="height:30px"><option value="all">NSE &amp; BSE</option><option value="NSE" ${dealState.exchange === 'NSE' ? 'selected' : ''}>NSE</option><option value="BSE" ${dealState.exchange === 'BSE' ? 'selected' : ''}>BSE</option></select>
+              <button type="button" class="bc-btn sm ${dealState.hideSameDay ? 'active' : ''}" id="bcDealHideSameDay" aria-pressed="${dealState.hideSameDay}" title="Exclude rows where the same client both bought and sold the same stock on the same date" style="${dealState.hideSameDay ? 'background:rgba(59,130,246,.16);color:#60a5fa;border-color:rgba(59,130,246,.45)' : ''}">Hide same-day in-and-out (${sameDayCount.toLocaleString('en-IN')})</button>
             </div>
-            <input class="bc-input" id="bcDealSearch" value="${BC.esc(dealState.search)}" placeholder="Search stock or investor…" style="height:30px;width:210px">
+            <div class="bc-controls">
+              <input class="bc-input" id="bcDealSearch" value="${BC.esc(dealState.search)}" placeholder="search ticker / company / client…" style="height:30px;width:220px">
+              <button type="button" class="bc-btn sm" id="bcDealResetFilters" ${hasDealFilters ? '' : 'disabled'}>Clear filters</button>
+            </div>
           </div>
           <div class="bc-table-wrap">
             ${dealState.view === 'agg' ? `<table class="bc-table">
               <thead><tr><th>Stock</th><th class="num">Deals</th><th class="num">Buy ₹ cr</th><th class="num">Sell ₹ cr</th><th class="num">Net ₹ cr</th><th>Last Date</th></tr></thead>
-              <tbody>${agg.slice(0, 200).map(x => `<tr><td>${dealSymbolControl(x.symbol)}<div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td>${x.lastDate}</td></tr>`).join('')}</tbody>
+              <tbody>${agg.length ? agg.slice(0, 200).map(x => `<tr><td>${dealSymbolControl(x.symbol)}<div class="muted">${BC.esc(x.name)} · ${x.invCount} investor(s)</div></td><td class="num">${x.count}</td><td class="num bc-pos">${BC.fmt(x.buy, 2)}</td><td class="num bc-neg">${BC.fmt(x.sell, 2)}</td><td class="num ${BC.clsSign(x.net)}">${BC.fmtSigned(x.net, 2)}</td><td>${x.lastDate}</td></tr>`).join('') : '<tr><td colspan="6" class="bc-empty">No deals match the current filters.</td></tr>'}</tbody>
             </table>` : `<table class="bc-table">
-              <thead><tr><th>Date</th><th>Type</th><th>Stock</th><th>Disclosed client</th><th>Exch</th><th>Side</th><th class="num">Value ₹ cr</th></tr></thead>
-              <tbody>${filteredDeals.slice(0, 250).map(d => `<tr><td>${d.date}</td><td>${BC.esc(d.dealType)}</td><td>${dealSymbolControl(d.symbol)}<div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td>${d.exchange}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side.toUpperCase()}</span></td><td class="num">${BC.fmt(d.valueCr, 2)}</td></tr>`).join('')}</tbody>
+              <thead><tr><th>Date</th><th>Stock</th><th>Disclosed client</th><th>Side</th><th>Exchange</th><th>Type</th><th class="num">Shares</th><th class="num">Value</th></tr></thead>
+              <tbody>${filteredDeals.length ? filteredDeals.slice(0, 250).map(d => `<tr><td>${d.date}</td><td>${dealSymbolControl(d.symbol)}<div class="muted">${BC.esc(d.name)}</div></td><td>${BC.esc(d.investor)}</td><td><span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${d.side === 'buy' ? 'Buy' : 'Sell'}</span></td><td>${d.exchange}</td><td>${BC.esc(d.dealType === 'BULK' ? 'Bulk' : d.dealType === 'BLOCK' ? 'Block' : d.dealType)}</td><td class="num">${d.quantity ? d.quantity.toLocaleString('en-IN') : '—'}</td><td class="num">₹${d.valueCr >= 100 ? Math.round(d.valueCr).toLocaleString('en-IN') : BC.fmt(d.valueCr, 2)} Cr</td></tr>`).join('') : '<tr><td colspan="8" class="bc-empty">No deals match the current filters.</td></tr>'}</tbody>
             </table>`}
           </div>
         </section>`;
@@ -889,6 +971,9 @@
     const dWin = host.querySelector('#bcDealWin'); if (dWin) dWin.onchange = () => { dealState.window = dWin.value; render(host); };
     const dSide = host.querySelector('#bcDealSide'); if (dSide) dSide.onchange = () => { dealState.side = dSide.value; render(host); };
     const dEx = host.querySelector('#bcDealEx'); if (dEx) dEx.onchange = () => { dealState.exchange = dEx.value; render(host); };
+    const dSame = host.querySelector('#bcDealHideSameDay'); if (dSame) dSame.onclick = () => { dealState.hideSameDay = !dealState.hideSameDay; render(host); };
+    const dRst = host.querySelector('#bcDealResetFilters'); if (dRst) dRst.onclick = () => { dealState.window = 'all'; dealState.side = 'all'; dealState.exchange = 'all'; dealState.search = ''; dealState.hideSameDay = true; render(host); };
+    const dLive = host.querySelector('#bcDealsLiveBtn'); if (dLive) dLive.onclick = () => fetchLiveDeals(host, true);
     const dSr = host.querySelector('#bcDealSearch'); if (dSr) dSr.oninput = () => { dealState.search = dSr.value; clearTimeout(dSr._t); dSr._t = setTimeout(() => { render(host); const n = host.querySelector('#bcDealSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
     const dImp = host.querySelector('#bcDealsImport');
     if (dImp) dImp.onchange = async e => {
