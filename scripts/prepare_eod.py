@@ -136,13 +136,22 @@ def build(repo, destination, picker_market_dir=None):
     if not re.fullmatch(r"[0-9a-f]{40}", source_commit):
         raise ValueError("Invalid GitHub market-data source commit")
 
+    official_refresh = False
     proof = index.get("t1_verified_close")
     if proof:
         if (proof.get("session") != latest or proof.get("sha256") != hashlib.sha256(files[latest]).hexdigest()
                 or proof.get("eq_symbols") != len(latest_rows)):
             raise ValueError("Supplement and latest published session disagree")
         reconciliation = proof
-        source = "NSE full bhavcopy from two matching GitHub mirrors"
+        cand_url = str(proof.get("official_url") or "")
+        if proof.get("official_refresh") is True and re.fullmatch(
+            r"https://nsearchives\.nseindia\.com/products/content/sec_bhavdata_full_\d{8}\.csv", cand_url
+        ):
+            official_refresh = True
+            official_url = cand_url
+            source = "NSE official archive (full bhavcopy)"
+        else:
+            source = "NSE full bhavcopy from two matching GitHub mirrors"
     histories = {}
     selected = sorted(files)[-HISTORY:]
     for day in selected:
@@ -173,13 +182,13 @@ def build(repo, destination, picker_market_dir=None):
         "data": histories,
         "provenance": {
             "latest_session": latest,
-            "official_refresh": False,
+            "official_refresh": official_refresh,
             "official_url": official_url,
             "history_source": "SandeepMandhan/ekdost-nse-data published GitHub mirror of NSE full bhavcopy reports",
             "history_source_commit": source_commit,
             "history_source_terms_status": "unverified",
             "history_source_terms_note": "No data licence was found for the mirror repository during the source audit.",
-            "official_archive_terms_status": "not_used",
+            "official_archive_terms_status": "direct_official_csv" if official_refresh else "not_used",
             "history_sessions": len(selected),
             "symbols_with_274_sessions": len(histories),
             "archive_parity": reconciliation
@@ -190,10 +199,11 @@ def build(repo, destination, picker_market_dir=None):
         # count, turnover, previous-close and non-EQ columns intact for all readers.
         meta = repo / "meta"
         meta.mkdir(parents=True, exist_ok=True)
-        marker = {"latest_session": latest, "official_refresh": False, "source": source,
-                  "source_type": "github_published_snapshot", "official_url": None,
+        marker = {"latest_session": latest, "official_refresh": official_refresh, "source": source,
+                  "source_type": "official_archive_csv" if official_refresh else "github_published_snapshot",
+                  "official_url": official_url,
                   "history_source_commit": source_commit, "archive_parity": reconciliation,
-                  "source_commit": proof["sources"][0]["commit"] if proof else source_commit,
+                  "source_commit": (proof["sources"][0].get("commit") if proof and proof.get("sources") else None) or source_commit,
                   "previous_close_basis": "NSE full bhavcopy PREV_CLOSE"}
         (meta / "t1-latest-eod-provenance.json").write_text(json.dumps(marker), encoding="utf-8")
     elif picker_market_dir:

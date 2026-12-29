@@ -88,7 +88,33 @@ def verify(raw, day, previous, previous_day):
     return len(prices), len(shared)
 
 
-def supplement(root, now, fetch=published):
+OFFICIAL_NSE_TEMPLATE = "https://nsearchives.nseindia.com/products/content/{filename}"
+OFFICIAL_NSE_URL_RE = re.compile(
+    r"https://nsearchives\.nseindia\.com/products/content/sec_bhavdata_full_\d{8}\.csv"
+)
+
+
+def fetch_official_nse(name):
+    """Fetch the static public NSE full-bhavcopy CSV without following redirects."""
+    if not re.fullmatch(r"sec_bhavdata_full_\d{8}\.csv", name):
+        raise ValueError("Invalid bhavcopy filename")
+    url = OFFICIAL_NSE_TEMPLATE.format(filename=name)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (compatible; BreakoutCharts-EOD/1.0)",
+        "Accept": "text/csv,*/*",
+    })
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl): return None
+    with urllib.request.build_opener(_NoRedirect()).open(req, timeout=15) as response:
+        if response.status != 200 or response.url != url:
+            raise ValueError(f"Expected official NSE CSV HTTP 200, got {response.status}")
+        raw = response.read(LIMIT + 1)
+    if not raw or len(raw) > LIMIT:
+        raise ValueError("Unexpected official NSE CSV size")
+    return url, raw
+
+
+def supplement(root, now, fetch=published, official_fetch=None):
     """Never overwrite a published session or bridge a gap of several sessions."""
     bhav = root / "bhav"
     index_path = bhav / "index.json"
@@ -104,6 +130,7 @@ def supplement(root, now, fetch=published):
     notes: list[str] = []
     matched_raw = None
     matched_sources = None
+    official_url = None
     fetched_count = 0
     for repo, template in MIRRORS:
         relative = template.format(filename=name, iso=target)
@@ -124,6 +151,22 @@ def supplement(root, now, fetch=published):
             break
         seen_by_digest[digest] = (raw, source)
     if matched_raw is None:
+        use_official = official_fetch if official_fetch is not None else (fetch_official_nse if fetch is published else None)
+        if use_official is not None:
+            try:
+                cand_url, cand_raw = use_official(name)
+                if not OFFICIAL_NSE_URL_RE.fullmatch(str(cand_url or "")):
+                    raise ValueError("Unexpected official NSE URL")
+                matched_raw = cand_raw
+                official_url = cand_url
+                matched_sources = [{
+                    "repository": "nsearchives.nseindia.com",
+                    "url": cand_url,
+                    "sha256": hashlib.sha256(cand_raw).hexdigest(),
+                }]
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                notes.append(f"official_nse={type(exc).__name__}")
+    if matched_raw is None:
         detail = ", ".join(notes)
         if fetched_count >= 2:
             raise ValueError(f"Published bhavcopies disagree ({detail})")
@@ -132,7 +175,8 @@ def supplement(root, now, fetch=published):
     sources = matched_sources
     count, matching = verify(raw, target, (bhav / filename(previous)).read_bytes(), previous)
     proof = {"session": target, "previous": previous, "sha256": hashlib.sha256(raw).hexdigest(),
-             "eq_symbols": count, "matched_previous_closes": matching, "sources": sources}
+             "eq_symbols": count, "matched_previous_closes": matching, "sources": sources,
+             "official_refresh": bool(official_url), "official_url": official_url}
     index["dates"] = sorted(set(index["dates"]) | {target})
     index["t1_verified_close"] = proof
     # The index is the commit point. The picker also enumerates the directory,
@@ -147,5 +191,6 @@ def supplement(root, now, fetch=published):
         except OSError:
             path.unlink(missing_ok=True)
             raise
-    print(f"Cross-checked GitHub bhavcopy {target}: {count} EQ, {matching} previous closes, SHA256 {proof['sha256']}")
+    origin = "official NSE CSV" if official_url else "GitHub bhavcopy"
+    print(f"Cross-checked {origin} {target}: {count} EQ, {matching} previous closes, SHA256 {proof['sha256']}")
     return proof

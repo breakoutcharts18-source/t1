@@ -117,6 +117,20 @@ class PublishedCloseTests(unittest.TestCase):
             "pratikm24/nse-delivery-mirror",
         })
 
+    def test_falls_back_to_verified_official_nse_csv_when_mirrors_lag(self):
+        def missing(*_):
+            raise OSError("HTTP 404")
+        url = "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_28122026.csv"
+        with self.assertRaises(ValueError):
+            self.supplement(self.root, self.after, missing, official_fetch=lambda _n: ("https://evil.example/x.csv", self.data))
+        self.assertFalse(self.new.exists())
+        proof = self.supplement(self.root, self.after, missing, official_fetch=lambda _n: (url, self.data))
+        self.assertTrue(proof["official_refresh"])
+        self.assertEqual(proof["official_url"], url)
+        self.assertEqual(proof["eq_symbols"], 1200)
+        self.assertEqual(proof["matched_previous_closes"], 1200)
+        self.assertTrue(self.new.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

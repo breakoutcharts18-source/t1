@@ -122,10 +122,16 @@ def main(argv: list[str]) -> int:
         if report["eq_digests"].get(proof["session"]) != proof["sha256"]:
             raise ValueError("Staged bhavcopy digest changed")
         report["latest_bhavcopy"] = proof
-        report["source_provenance"]["note"] = (
-            "History uses the primary GitHub checkout. The latest close uses the matching "
-            "published files identified in latest_bhavcopy. No direct exchange requests.")
-        report["daily_feed"]["provider"] = "Two matching GitHub bhavcopies"
+        if proof.get("official_refresh"):
+            report["source_provenance"]["note"] = (
+                "History uses the primary GitHub checkout. The latest close uses the verified "
+                "official archive CSV identified in latest_bhavcopy.")
+            report["daily_feed"]["provider"] = "NSE official archive CSV"
+        else:
+            report["source_provenance"]["note"] = (
+                "History uses the primary GitHub checkout. The latest close uses the matching "
+                "published files identified in latest_bhavcopy. No direct exchange requests.")
+            report["daily_feed"]["provider"] = "Two matching GitHub bhavcopies"
         report["external_requests"] = True
     if report["status"] != "available":
         raise ValueError("Published GitHub EOD archive is stale or has incomplete recent-session coverage")

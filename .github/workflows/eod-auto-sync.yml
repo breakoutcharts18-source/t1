@@ -121,9 +121,26 @@ jobs:
                   except Exception as exc:
                       print(f"Fallback mirror {name}: unavailable ({type(exc).__name__})")
 
+          if not ready_reason:
+              d = dt.date.fromisoformat(expected)
+              fname = f"sec_bhavdata_full_{d:%d%m%Y}.csv"
+              official_url = f"https://nsearchives.nseindia.com/products/content/{fname}"
+              try:
+                  req = urllib.request.Request(official_url, headers={
+                      "User-Agent": "Mozilla/5.0 (compatible; BreakoutCharts-AutoSync/1.0)",
+                      "Accept": "text/csv,*/*",
+                  })
+                  with opener.open(req, timeout=15) as r:
+                      raw = r.read(2_000_001)
+                  if r.status == 200 and 100_000 <= len(raw) <= 2_000_000:
+                      print(f"Official NSE archive CSV ready: {len(raw)} bytes")
+                      ready_reason = f"official NSE archive CSV published for {expected}"
+              except Exception as exc:
+                  print(f"Official NSE archive CSV unavailable: {type(exc).__name__}")
+
           if ready_reason:
               print(f"Triggering nse-pages.yml: {ready_reason}")
               subprocess.check_call(["gh", "workflow", "run", "nse-pages.yml", "-R", repo, "--ref", "main"])
           else:
-              print(f"Session {expected} is not yet available on primary or 2 matching GitHub mirrors; will re-check automatically.")
+              print(f"Session {expected} is not yet available on primary, 2 matching GitHub mirrors, or official NSE CSV; will re-check automatically.")
           PY
