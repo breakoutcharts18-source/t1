@@ -26,7 +26,6 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from adapters import (
-    IST,
     canonical_url_key,
     fiscal_quarter,
     shard_for_symbol,
@@ -141,12 +140,17 @@ def _filing_sort_key(f: dict[str, Any]) -> tuple[str, str]:
 
 
 def _earliest_time(filings: list[dict[str, Any]]) -> tuple[str, str | None, str | None]:
-    """Return (date_ist, time_ist_or_none, disseminated_at_ist_or_none) preferring earliest real time."""
-    with_ts = [f for f in filings if f.get("disseminated_at_ist") and f.get("time_ist")]
-    if with_ts:
-        pick = min(with_ts, key=lambda x: x["disseminated_at_ist"])
-        return pick["date_ist"], pick["time_ist"], pick["disseminated_at_ist"]
+    """Return (date_ist, time_ist_or_none, disseminated_at_ist_or_none) strictly preferring earliest date, then earliest real time."""
+    if not filings:
+        return "", None, None
     earliest_date = min(f["date_ist"] for f in filings if f.get("date_ist"))
+    same_day_ts = [
+        f for f in filings
+        if f.get("date_ist") == earliest_date and f.get("disseminated_at_ist") and f.get("time_ist")
+    ]
+    if same_day_ts:
+        pick = min(same_day_ts, key=lambda x: x["disseminated_at_ist"])
+        return pick["date_ist"], pick["time_ist"], pick["disseminated_at_ist"]
     return earliest_date, None, None
 
 
@@ -186,17 +190,32 @@ def _dedupe_filings(raw_filings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(by_key.values())
 
 
+def _is_results_notice(ev: dict[str, Any]) -> bool:
+    blob = f"{ev.get('headline', '')} {ev.get('summary', '')}"
+    return bool(re.search(r"\b(?:financial|quarterly|annual|half[\s-]?year|unaudited|audited)\s+results?\b|\bresults?\b", blob, re.I))
+
+
 def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Build normalized (filings, events) with mirror dedup, NSE+BSE merge, revision chain & reschedule superseding."""
     deduped = _dedupe_filings(filings)
-    deduped.sort(key=_filing_sort_key)
+    deduped.sort(key=lambda f: (f.get("date_ist") or "", f.get("disseminated_at_ist") or "", f.get("id") or ""))
 
-    last_by_cat_q: dict[tuple[str, str], str] = {}
+    # Chain revisions strictly to a prior filing on the same (exchange, category, fiscal_quarter)
+    # with high token similarity (or singleton quarter types like results/transcript/SHP)
+    history_by_ex_cat_q: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for f in deduped:
-        ck = (f["category"], f.get("fiscal_quarter") or "")
-        if f.get("status_hint") == "revised" and ck in last_by_cat_q and not f.get("replaces_id"):
-            f["replaces_id"] = last_by_cat_q[ck]
-        last_by_cat_q[ck] = f["id"]
+        ck = (f.get("exchange") or "NSE", f["category"], f.get("fiscal_quarter") or "")
+        if f.get("status_hint") == "revised" and ck in history_by_ex_cat_q and not f.get("replaces_id"):
+            f_toks = _tokens(f"{f.get('headline', '')} {f.get('summary', '')}")
+            for cand in reversed(history_by_ex_cat_q[ck]):
+                if f["category"] in SINGLETON_PER_QUARTER:
+                    f["replaces_id"] = cand["id"]
+                    break
+                c_toks = _tokens(f"{cand.get('headline', '')} {cand.get('summary', '')}")
+                if _jaccard(f_toks, c_toks) >= 0.45:
+                    f["replaces_id"] = cand["id"]
+                    break
+        history_by_ex_cat_q.setdefault(ck, []).append(f)
 
     groups: list[list[dict[str, Any]]] = []
     for f in deduped:
@@ -215,12 +234,12 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
             if f.get("file_hash") and any(x.get("file_hash") == f["file_hash"] for x in g):
                 matched_group = g
                 break
-            if diff_exchange and f["category"] in SINGLETON_PER_QUARTER and same_q and ddiff <= 3:
+            if diff_exchange and f["category"] in SINGLETON_PER_QUARTER and same_q and ddiff <= 7:
                 matched_group = g
                 break
-            if diff_exchange and ddiff <= 1:
+            if diff_exchange and ddiff <= 2:
                 ref_toks = _tokens(f"{ref.get('headline', '')} {ref.get('summary', '')}")
-                if _jaccard(f_toks, ref_toks) >= 0.55:
+                if _jaccard(f_toks, ref_toks) >= 0.5:
                     matched_group = g
                     break
         if matched_group is not None:
@@ -249,13 +268,16 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
         else:
             status = "confirmed"
 
+        # Distinct revision waves (avoid double-counting NSE+BSE copies of the same revision)
+        rev_dates = {x["date_ist"] for x in g_sorted if x.get("replaces_id")}
+        ev_id_seed = g_sorted[0]["id"] if primary["category"] not in SINGLETON_PER_QUARTER else (primary.get("fiscal_quarter") or date_ist)
         ev_id = short_id(
             "EVT",
             company_id,
             primary["category"],
             primary.get("fiscal_quarter") or "",
-            date_ist,
-            g_sorted[0]["id"],
+            date_ist if primary["category"] not in SINGLETON_PER_QUARTER else "",
+            ev_id_seed,
         )
         events.append({
             "event_id": ev_id,
@@ -277,7 +299,7 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
             "primary_url": primary["url"],
             "exchanges": exchanges,
             "filing_ids": [x["id"] for x in g_sorted],
-            "revision_count": sum(1 for x in g_sorted if x.get("replaces_id")),
+            "revision_count": len(rev_dates),
             "is_catalyst": primary["category"] in CATALYST_WORTHY_TYPES,
             "superseded_by": None,
             "external_summary_url": next(
@@ -288,6 +310,7 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
             "sources": sorted({x["adapter"] for x in g_sorted}),
         })
 
+    # Supersede meetings ONLY when a reschedule hint is present OR both are results-purpose BMs in the same quarter
     by_meeting_q: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for ev in events:
         if ev["type"] in MEETING_TYPES and ev["status"] != "cancelled":
@@ -296,16 +319,23 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
         if len(m_list) < 2:
             continue
         has_resched_hint = any(ev["status"] == "rescheduled" for ev in m_list)
+        all_results_bm = all(ev["type"] == "board_meeting_notice" and _is_results_notice(ev) for ev in m_list)
+        if not (has_resched_hint or all_results_bm):
+            continue
+        # When mixing announcement-source vs events-source notices, match within same purpose only
+        if not all_results_bm:
+            m_list = [ev for ev in m_list if ev["status"] == "rescheduled" or _is_results_notice(ev)] or m_list
+        if len(m_list) < 2:
+            continue
         m_list.sort(key=lambda e: (e["date_ist"], e.get("event_time_ist") or "", e["event_id"]))
-        if has_resched_hint or m_list[0]["type"] == "board_meeting_notice":
-            latest = m_list[-1]
-            if latest["status"] == "rescheduled":
-                latest["status"] = "confirmed"
-                latest["was_rescheduled"] = True
-            for earlier in m_list[:-1]:
-                if earlier["date_ist"] != latest["date_ist"] or earlier["status"] == "rescheduled":
-                    earlier["status"] = "rescheduled"
-                    earlier["superseded_by"] = latest["event_id"]
+        latest = m_list[-1]
+        if latest["status"] == "rescheduled":
+            latest["status"] = "confirmed"
+            latest["was_rescheduled"] = True
+        for earlier in m_list[:-1]:
+            if earlier["date_ist"] != latest["date_ist"] or earlier["status"] == "rescheduled":
+                earlier["status"] = "rescheduled"
+                earlier["superseded_by"] = latest["event_id"]
 
     events.sort(key=lambda e: (e["date_ist"], e.get("time_ist") or "", e["event_id"]), reverse=True)
     deduped.sort(key=lambda f: (f["date_ist"], f.get("time_ist") or "", f["id"]), reverse=True)
@@ -423,7 +453,11 @@ def fetch_live_adapter_outputs(
 
         def fetch_day(d: str) -> list[dict[str, Any]]:
             doc = json.loads(_fetch_bytes(DESK_BASE + f"days/{d}.json", timeout=12).decode("utf-8"))
-            return fundamentals_desk_adapter.parse_day_doc(doc, expected_date=d, today=today, ingested_at_utc=now_utc)
+            local_errs: list[str] = []
+            rows = fundamentals_desk_adapter.parse_day_doc(doc, expected_date=d, today=today, ingested_at_utc=now_utc, errors=local_errs)
+            if local_errs:
+                desk_errors.extend(local_errs)
+            return rows
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
             futs = {ex.submit(fetch_day, d): d for d in dates}
@@ -444,6 +478,17 @@ def fetch_live_adapter_outputs(
         cc_res = concalls_adapter.parse_concall_index(cc_doc, floor_date=floor_date, today=today, ingested_at_utc=now_utc)
         filings.extend(cc_res["filings"])
         statuses.append({k: v for k, v in cc_res.items() if k != "filings"})
+    else:
+        statuses.append({
+            "adapter": concalls_adapter.ADAPTER_NAME,
+            "source_name": concalls_adapter.SOURCE_NAME,
+            "status": "unavailable",
+            "licence_status": concalls_adapter.LICENCE_STATUS,
+            "checked_at_utc": now_utc,
+            "count": 0,
+            "errors": ["concall-index.json missing"],
+            "notes": "No concall index file provided to catalyst build.",
+        })
 
     for stub in unavailable_adapters.build_unavailable_statuses():
         statuses.append({k: v for k, v in stub.items() if k != "filings"})
@@ -461,8 +506,7 @@ def _pick_next_event(events: list[dict[str, Any]], today: str) -> dict[str, Any]
     ]
     if not upcoming:
         return None
-    # Prefer confirmed upcoming over estimated; earliest date first
-    upcoming.sort(key=lambda e: (e.get("status") == "estimated", e["date_ist"]))
+    upcoming.sort(key=lambda e: (e.get("status") == "overdue", e.get("status") == "estimated", e["date_ist"]))
     pick = upcoming[0]
     days_rem = (dt.date.fromisoformat(pick["date_ist"]) - today_d).days
     return {
@@ -503,7 +547,9 @@ def _seed_xbrl_filings(
         fq = quarter_label_from_end(qe)
         if not fq:
             continue
-        d_ist, t_ist, diss_ist = parse_ist_datetime(st.get("filed_at") or st.get("filed_date"))
+        d_ist, t_ist, diss_ist = parse_ist_datetime(st.get("filed_at"))
+        if not d_ist:
+            d_ist, t_ist, diss_ist = parse_ist_datetime(st.get("filed_date"))
         if not d_ist:
             continue
         basis = str(st.get("reporting_basis") or "Consolidated")
@@ -602,6 +648,91 @@ def _seed_xbrl_filings(
     return out
 
 
+def _cap_filings_preserving_core(deduped: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Never drop results, SHP, BM, transcript, or presentation filings when capping high-volume large-caps."""
+    if len(deduped) <= limit:
+        return deduped
+    core_cats = SINGLETON_PER_QUARTER | MEETING_TYPES
+    core = [f for f in deduped if f.get("category") in core_cats]
+    other = [f for f in deduped if f.get("category") not in core_cats]
+    if len(core) >= limit:
+        return core[:limit]
+    return sorted(core + other[: limit - len(core)], key=lambda f: (f["date_ist"], f.get("time_ist") or "", f["id"]), reverse=True)
+
+
+def _compact_index_row(ev: dict[str, Any], sym: str, now_utc: str) -> dict[str, Any]:
+    asmt = ev.get("assessment") or {}
+    row: dict[str, Any] = {
+        "event_id": ev["event_id"],
+        "symbol": sym,
+        "type": ev["type"],
+        "type_label": ev["type_label"],
+        "group": ev["group"],
+        "status": ev["status"],
+        "date_ist": ev["date_ist"],
+        "fiscal_quarter": ev["fiscal_quarter"],
+        "headline": str(ev["headline"] or "")[:160],
+        "exchanges": ev.get("exchanges") or [],
+    }
+    if ev.get("time_ist"):
+        row["time_ist"] = ev["time_ist"]
+    if ev.get("ingested_at_utc") or now_utc:
+        row["ingested_at_utc"] = ev.get("ingested_at_utc") or now_utc
+    if ev.get("primary_url"):
+        row["primary_url"] = ev["primary_url"]
+    if ev.get("is_catalyst"):
+        row["is_catalyst"] = True
+    if asmt.get("label"):
+        row["catalyst_label"] = asmt["label"]
+    if asmt.get("ar_1d") is not None:
+        row["ar_1d"] = asmt["ar_1d"]
+    if asmt.get("vol_ratio_20d") is not None:
+        row["vol_ratio_20d"] = asmt["vol_ratio_20d"]
+    if asmt.get("z_score_1d") is not None:
+        row["z_score_1d"] = asmt["z_score_1d"]
+    if asmt.get("multi_cause_possible"):
+        row["multi_cause_possible"] = True
+    return row
+
+
+def _select_prioritized_index(candidates: list[dict[str, Any]], today: str, max_items: int = 4200) -> tuple[list[dict[str, Any]], bool]:
+    """Keep overdue, upcoming, Reacted, and recent catalyst filings ahead of routine updates."""
+    if len(candidates) <= max_items:
+        candidates.sort(key=lambda e: (e["date_ist"], e.get("time_ist") or "", e["symbol"]), reverse=True)
+        return candidates, False
+
+    def _by_date_desc(lst: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(lst, key=lambda e: (e["date_ist"], e.get("time_ist") or "", e["symbol"]), reverse=True)
+
+    overdue = sorted([e for e in candidates if e.get("status") == "overdue"], key=lambda e: (e["date_ist"], e["symbol"]))
+    upcoming_conf = sorted([e for e in candidates if e.get("status") == "confirmed" and e["date_ist"] >= today], key=lambda e: (e["date_ist"], e["symbol"]))
+    upcoming_est = sorted([e for e in candidates if e.get("status") == "estimated" and e["date_ist"] >= today], key=lambda e: (e["date_ist"], e["symbol"]))
+    reacted = _by_date_desc([e for e in candidates if e.get("catalyst_label") == "Reacted" and e["date_ist"] < today])
+    cat_recent = _by_date_desc([e for e in candidates if e.get("is_catalyst") and e.get("status") not in ("overdue", "estimated") and e.get("catalyst_label") != "Reacted" and e["date_ist"] < today])
+    rest = _by_date_desc([e for e in candidates if e.get("status") not in ("overdue", "estimated") and e["date_ist"] < today and not e.get("is_catalyst")])
+
+    chosen: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for bucket, cap in [
+        (overdue, 600),
+        (upcoming_conf, 1000),
+        (upcoming_est, 900),
+        (reacted, 700),
+        (cat_recent, 1200),
+        (rest, max_items),
+    ]:
+        for e in bucket[:cap]:
+            if len(chosen) >= max_items:
+                break
+            eid = e["event_id"]
+            if eid in seen_ids:
+                continue
+            seen_ids.add(eid)
+            chosen.append(e)
+    chosen.sort(key=lambda e: (e["date_ist"], e.get("time_ist") or "", e["symbol"]), reverse=True)
+    return chosen, len(candidates) > len(chosen)
+
+
 def build_store(
     *,
     companies_doc: dict[str, Any],
@@ -628,6 +759,7 @@ def build_store(
     co_by_sym: dict[str, dict[str, Any]] = {}
     alias_to_canon: dict[str, str] = {}
     peer_group_by_sym: dict[str, str] = {}
+    sector_group_by_sym: dict[str, str] = {}
     for c in (companies_doc.get("companies") or []):
         sym = str(c.get("nse_symbol") or "").upper()
         if not sym:
@@ -636,6 +768,8 @@ def build_store(
         alias_to_canon[sym] = sym
         if c.get("peer_group_id"):
             peer_group_by_sym[sym] = c["peer_group_id"]
+        if c.get("sector_peer_group_id"):
+            sector_group_by_sym[sym] = c["sector_peer_group_id"]
         for sh in (c.get("symbol_history") or []):
             old_s = str((sh or {}).get("symbol") or "").upper()
             if old_s and old_s not in alias_to_canon:
@@ -648,6 +782,7 @@ def build_store(
         nifty500_doc=nifty500_doc,
         delivery_map=delivery_map,
         peer_group_by_sym=peer_group_by_sym,
+        sector_peer_group_by_sym=sector_group_by_sym,
         fundamentals=fundamentals,
     )
 
@@ -666,7 +801,7 @@ def build_store(
         merged_by_sym = {s: rows for s, rows in merged_by_sym.items() if s in only_symbols}
 
     shards: dict[str, dict[str, Any]] = {}
-    index_events: list[dict[str, Any]] = []
+    index_candidates: list[dict[str, Any]] = []
     unexplained_all: list[dict[str, Any]] = []
     idx_floor = (dt.date.fromisoformat(today) - dt.timedelta(days=45)).isoformat()
     idx_ceil = (dt.date.fromisoformat(today) + dt.timedelta(days=90)).isoformat()
@@ -682,6 +817,7 @@ def build_store(
         co = co_by_sym.get(sym)
         cid = co["company_id"] if co else short_id("CMP", f"UNMAPPED:{sym}", length=8)
         board_type = (co.get("board_type") if co else "unknown") or "unknown"
+        listing_date = co.get("listing_date") if co else None
         has_cc = bool(co.get("has_concall_history")) if co else False
 
         rows = [
@@ -692,11 +828,10 @@ def build_store(
         if not rows:
             continue
         deduped_filings, events = build_company_events(cid, rows)
-        deduped_filings = deduped_filings[:max_filings_per_company]
+        deduped_filings = _cap_filings_preserving_core(deduped_filings, max_filings_per_company)
         kept_ids = {f["id"] for f in deduped_filings}
         events = [e for e in events if any(fid in kept_ids for fid in e["filing_ids"])]
 
-        # Phase 3: Add SEBI LODR estimated/overdue upcoming dates (never marked confirmed)
         est_events = build_estimated_upcoming_events(
             company_id=cid,
             symbol=sym,
@@ -705,14 +840,13 @@ def build_store(
             today=today,
             rules=rules,
             calendar=calendar,
+            listing_date=listing_date,
         )
         events.extend(est_events)
 
-        # Phase 4: Catalyst math, abnormal returns, result surprise, one-off flag, unexplained moves
         latest_result, sym_unexplained = engine.assess_company_events(sym, events, today)
         unexplained_all.extend(sym_unexplained)
 
-        # Phase 3: Quarter completeness checklist (uses assessment on results step!)
         checklists = build_quarter_checklists(
             events=events,
             has_concall_history=has_cc,
@@ -720,6 +854,7 @@ def build_store(
             today=today,
             rules=rules,
             calendar=calendar,
+            listing_date=listing_date,
         )
 
         events.sort(key=lambda e: (e["date_ist"], e.get("time_ist") or "", e["event_id"]), reverse=True)
@@ -749,29 +884,7 @@ def build_store(
 
         for ev in events:
             if idx_floor <= ev["date_ist"] <= idx_ceil or ev["status"] == "overdue":
-                asmt = ev.get("assessment") or {}
-                index_events.append({
-                    "event_id": ev["event_id"],
-                    "company_id": ev["company_id"],
-                    "symbol": sym,
-                    "type": ev["type"],
-                    "type_label": ev["type_label"],
-                    "group": ev["group"],
-                    "status": ev["status"],
-                    "date_ist": ev["date_ist"],
-                    "time_ist": ev.get("time_ist"),
-                    "ingested_at_utc": ev.get("ingested_at_utc") or now_utc,
-                    "fiscal_quarter": ev["fiscal_quarter"],
-                    "headline": ev["headline"],
-                    "primary_url": ev.get("primary_url"),
-                    "exchanges": ev.get("exchanges") or [],
-                    "is_catalyst": ev.get("is_catalyst", False),
-                    "catalyst_label": asmt.get("label"),
-                    "ar_1d": asmt.get("ar_1d"),
-                    "vol_ratio_20d": asmt.get("vol_ratio_20d"),
-                    "z_score_1d": asmt.get("z_score_1d"),
-                    "multi_cause_possible": bool(asmt.get("multi_cause_possible")),
-                })
+                index_candidates.append(_compact_index_row(ev, sym, now_utc))
 
     _atomic_write_json(out_dir / "sebi-rules.json", rules)
 
@@ -790,7 +903,7 @@ def build_store(
             },
         )
 
-    index_events.sort(key=lambda e: (e["date_ist"], e.get("time_ist") or "", e["symbol"]), reverse=True)
+    index_selected, truncated = _select_prioritized_index(index_candidates, today, max_items=4200)
     _atomic_write_json(
         out_dir / "events-index.json",
         {
@@ -798,8 +911,12 @@ def build_store(
             "generated_at_utc": now_utc,
             "window_start": idx_floor,
             "window_end": idx_ceil,
-            "count": len(index_events[:8000]),
-            "events": index_events[:8000],
+            "total_candidates": len(index_candidates),
+            "truncated": truncated,
+            "count": len(index_selected),
+            "overdue_in_index": sum(1 for e in index_selected if e.get("status") == "overdue"),
+            "reacted_in_index": sum(1 for e in index_selected if e.get("catalyst_label") == "Reacted"),
+            "events": index_selected,
         },
     )
 

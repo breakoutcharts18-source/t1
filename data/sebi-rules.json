@@ -30,10 +30,28 @@
     "2026-11-24",
     "2026-12-25"
   ],
+  "holiday_source_ref": "NSE/CMTR/78111 & BSE 20261222-8 (22 Dec 2026): 10 weekday equity/F&O closures. Currency/settlement holidays (2027-02-19, 2027-04-01, 2027-04-07, 2027-05-20) remain open for regular equity trading.",
   "trading_holidays_2027": [
-    "2027-01-26"
+    "2027-01-26",
+    "2027-03-10",
+    "2027-03-22",
+    "2027-03-26",
+    "2027-04-14",
+    "2027-04-15",
+    "2027-04-19",
+    "2027-05-17",
+    "2027-06-16",
+    "2027-10-29"
   ],
-  "special_trading_sessions": [],
+  "special_trading_sessions": [
+    {
+      "date": "2027-10-29",
+      "name": "Diwali Laxmi Pujan (Muhurat Trading)",
+      "is_regular_session": false,
+      "close_ist": null,
+      "timings_status": "tba_by_exchange_circular"
+    }
+  ],
   "filing_rules": {
     "board_meeting_notice": {
       "label": "Board meeting notice for results",

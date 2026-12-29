@@ -9,7 +9,7 @@
   const I = window.BCIntel;
 
   /* ================= 1. Corporate Events & Catalysts Calendar (#events) ================= */
-  const evState = { view: 'upcoming', month: '', selectedDay: '', userPickedMonth: false, cat: 'All', watchOnly: false, search: '', limit: 80 };
+  const evState = { view: 'upcoming', month: '', selectedDay: '', userPickedMonth: false, cat: 'All', statusFilter: 'all', labelFilter: 'all', watchOnly: false, search: '', limit: 80 };
   const CATS = ['All', 'Results', 'Investor comm', 'Business', 'Capital', 'Ownership', 'Risk', 'External', 'Dividend', 'Bonus / Split', 'Rights / Buyback', 'Board Meeting', 'Shareholding', 'Order Win', 'Capex', 'Announcement'];
 
   function _istTodayIso() {
@@ -49,6 +49,7 @@
       catalyst_label: null,
       ar_1d: null,
       ingested_at_utc: '',
+      manual: false,
     }));
 
     const groupLbl = g => g === 'results' ? 'Results' : g === 'investor_comm' ? 'Investor comm' : g === 'business' ? 'Business' : g === 'capital' ? 'Capital' : g === 'ownership' ? 'Ownership' : g === 'risk' ? 'Risk' : g === 'external' ? 'External' : 'Announcement';
@@ -70,6 +71,7 @@
           ingested_at_utc: e.ingested_at_utc || '',
           multi_cause_possible: !!e.multi_cause_possible,
           is_catalyst: !!e.is_catalyst,
+          manual: false,
         }))
       : raw.map(e => ({
           ...e,
@@ -80,6 +82,7 @@
           catalyst_label: null,
           ar_1d: null,
           ingested_at_utc: '',
+          manual: false,
         }));
     const manualRows = (Cat?.getManualEvents?.() || []).map(e => ({
       event_id: e.event_id,
@@ -94,11 +97,21 @@
       catalyst_label: null,
       ar_1d: null,
       ingested_at_utc: '',
+      manual: true,
     }));
 
-    const enriched = [...primaryRows, ...manualRows, ...deals]
-      .filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date))
-      .sort((a, b) => b.date.localeCompare(a.date) || String(b.time_ist || '').localeCompare(String(a.time_ist || '')));
+    const seenEv = new Set();
+    const enriched = [];
+    for (const row of [...primaryRows, ...manualRows, ...deals]) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
+      const k = row.url
+        ? `U|${String(row.url).replace('nsearchives.nseindia.in/', 'nsearchives.nseindia.com/')}`
+        : `T|${row.symbol}|${row.date}|${row.category}|${String(row.summary || '').slice(0, 64).toLowerCase()}`;
+      if (seenEv.has(k)) continue;
+      seenEv.add(k);
+      enriched.push(row);
+    }
+    enriched.sort((a, b) => b.date.localeCompare(a.date) || String(b.time_ist || '').localeCompare(String(a.time_ist || '')));
 
     const catCounts = new Map();
     for (const e of enriched) catCounts.set(e.category, (catCounts.get(e.category) || 0) + 1);
@@ -113,32 +126,43 @@
     const q = evState.search.trim().toLowerCase();
     const baseFiltered = enriched.filter(e => {
       if (evState.cat !== 'All' && e.category !== evState.cat) return false;
+      if (evState.statusFilter !== 'all' && e.status !== evState.statusFilter) return false;
+      if (evState.labelFilter !== 'all' && (e.catalyst_label || '') !== evState.labelFilter) return false;
       if (evState.watchOnly && !snap.watchlist.has(e.symbol)) return false;
       if (q && !(e.symbol + ' ' + (e.summary || '') + ' ' + e.category + ' ' + (e.catalyst_label || '')).toLowerCase().includes(q)) return false;
       return true;
     });
 
-    const todayRows = baseFiltered.filter(e => e.date === todayIso);
-    const weekRows = baseFiltered.filter(e => e.date >= todayIso && e.date <= weekEndIso);
-    const next30Rows = baseFiltered.filter(e => e.date >= todayIso && e.date <= next30Iso);
+    const ascByDate = (a, b) => a.date.localeCompare(b.date) || String(a.time_ist || '').localeCompare(String(b.time_ist || '')) || a.symbol.localeCompare(b.symbol);
+    const overdueRows = baseFiltered.filter(e => e.status === 'overdue').sort(ascByDate);
+    const todayRows = baseFiltered.filter(e => e.date === todayIso && e.status !== 'overdue').sort(ascByDate);
+    const weekRows = baseFiltered.filter(e => e.date >= todayIso && e.date <= weekEndIso && e.status !== 'overdue').sort(ascByDate);
+    const next30Rows = baseFiltered.filter(e => e.date >= todayIso && e.date <= next30Iso && e.status !== 'overdue').sort(ascByDate);
     const newSinceRows = lastVisitIso
       ? baseFiltered.filter(e => e.ingested_at_utc && e.ingested_at_utc > lastVisitIso)
-      : baseFiltered.filter(e => e.date >= _addDaysIso(todayIso, -2));
-    const unexplainedRows = (Cat?.getUnexplainedData?.()?.moves || []).filter(m => !evState.watchOnly || snap.watchlist.has(m.symbol));
+      : baseFiltered.filter(e => e.date >= _addDaysIso(todayIso, -2) && e.date <= todayIso);
+    const unexplainedRows = (Cat?.getUnexplainedData?.()?.moves || []).filter(m => {
+      if (evState.watchOnly && !snap.watchlist.has(m.symbol)) return false;
+      if (q && !(String(m.symbol || '') + ' ' + String(m.explanation || '') + ' ' + String(m.date_ist || '')).toLowerCase().includes(q)) return false;
+      return true;
+    });
 
     const stMeta = s => (Cat?.STATUS_META?.[s]) || { label: s || 'Confirmed', cls: 'cat-st-confirmed' };
-    const renderTimelineRows = list => list.length
-      ? `<div class="bc-timeline">${list.slice(0, evState.limit).map(e => {
-          const url = /^https:\/\//i.test(e.url || '') ? e.url : '';
+    const lblCls = l => (Cat?.LABEL_CLS?.[l]) || (l === 'Reacted' ? 'pos' : l === 'Important but no reaction' ? 'warn' : l === 'Unexplained move' || l === 'Overdue' ? 'neg' : l === 'Upcoming' ? 'info' : '');
+    const renderTimelineRows = (list, cap = evState.limit) => list.length
+      ? `<div class="bc-timeline">${list.slice(0, cap).map(e => {
+          const url = e.manual
+            ? (Cat?.safeManualUrl ? Cat.safeManualUrl(e.url) : '')
+            : (Cat?.safeUrl ? Cat.safeUrl(e.url) : '');
           const sm = stMeta(e.status);
           return `<article class="bc-event cat-ev-row ${sm.cls}">
             <div class="bc-event-date">${BC.esc(e.date)}${e.time_ist ? `<div class="muted" style="font-size:10px">${BC.esc(e.time_ist.slice(0, 5))} IST</div>` : ''}</div>
             <div>
               <div class="bc-event-tags">
-                <button type="button" class="bc-link-sym" data-ev-hub="${BC.esc(e.symbol)}">${BC.esc(e.symbol)}</button>
+                <button type="button" class="bc-link-sym" data-ev-hub="${BC.esc(e.symbol)}" data-ev-id="${BC.esc(e.event_id || '')}">${BC.esc(e.symbol)}</button>
                 <span class="cat-status ${sm.cls}">${BC.esc(sm.label)}</span>
                 <span class="bc-pill info">${BC.esc(e.category)}</span>
-                ${e.catalyst_label ? `<span class="bc-pill ${e.catalyst_label === 'Reacted' ? 'pos' : e.catalyst_label === 'Important but no reaction' ? 'warn' : ''}">${BC.esc(e.catalyst_label)}${Number.isFinite(e.ar_1d) ? ` ${e.ar_1d > 0 ? '+' : ''}${e.ar_1d.toFixed(1)}%` : ''}</span>` : ''}
+                ${e.catalyst_label ? `<span class="bc-pill ${lblCls(e.catalyst_label)}">${BC.esc(e.catalyst_label)}${Number.isFinite(e.ar_1d) ? ` ${e.ar_1d > 0 ? '+' : ''}${e.ar_1d.toFixed(1)}%` : ''}</span>` : ''}
                 ${e.multi_cause_possible ? '<span class="bc-pill warn">Multi-cause</span>' : ''}
                 <span class="bc-panel-meta">${BC.esc(e.source)}</span>
               </div>
@@ -146,19 +170,20 @@
             </div>
             <div class="bc-event-actions">
               <button type="button" class="bc-btn sm" data-open="${BC.esc(e.symbol)}">Chart ↗</button>
-              ${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}
+              ${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">${/\.html?(?:$|\?)/i.test(url) ? 'XBRL ↗' : 'PDF ↗'}</a>` : ''}
             </div>
           </article>`;
-        }).join('')}</div>${list.length > evState.limit ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="evMore">Show more</button></div>` : ''}`
+        }).join('')}</div>${list.length > cap ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="evMore">Show more (${list.length - cap} remaining)</button></div>` : ''}`
       : '<div class="bc-empty">No events match the active filters for this window.</div>';
 
     let body = '';
     if (evState.view === 'upcoming') {
       body = `<div class="bc-grid-even" style="gap:12px">
-        <section class="bc-panel"><div class="bc-panel-head"><h2>Today (${todayIso})</h2><span class="bc-panel-meta">${todayRows.length}</span></div>${renderTimelineRows(todayRows.slice(0, 20))}</section>
-        <section class="bc-panel"><div class="bc-panel-head"><h2>This Week (7D)</h2><span class="bc-panel-meta">${weekRows.length}</span></div>${renderTimelineRows(weekRows.slice(0, 25))}</section>
+        <section class="bc-panel"><div class="bc-panel-head"><h2>Today (${todayIso})</h2><span class="bc-panel-meta">${todayRows.length}</span></div>${renderTimelineRows(todayRows, Math.max(20, evState.limit))}</section>
+        <section class="bc-panel"><div class="bc-panel-head"><h2>This Week (7D, soonest first)</h2><span class="bc-panel-meta">${weekRows.length}</span></div>${renderTimelineRows(weekRows, Math.max(25, evState.limit))}</section>
       </div>
-      <section class="bc-panel" style="margin-top:12px"><div class="bc-panel-head"><h2>Next 30 Days (${todayIso} → ${next30Iso})</h2><span class="bc-panel-meta">${next30Rows.length} confirmed &amp; ~estimated</span></div>${renderTimelineRows(next30Rows)}</section>`;
+      ${overdueRows.length ? `<section class="bc-panel" style="margin-top:12px"><div class="bc-panel-head"><h2>Not Found in Feed / Est. Overdue (${overdueRows.length})</h2><span class="bc-panel-meta">Verify on NSE/BSE — free mirrors may omit filings</span></div>${renderTimelineRows(overdueRows, Math.min(evState.limit, 40))}</section>` : ''}
+      <section class="bc-panel" style="margin-top:12px"><div class="bc-panel-head"><h2>Next 30 Days (${todayIso} → ${next30Iso}, soonest first)</h2><span class="bc-panel-meta">${next30Rows.length} confirmed &amp; ~estimated</span></div>${renderTimelineRows(next30Rows)}</section>`;
     } else if (evState.view === 'new') {
       body = `<section class="bc-panel">
         <div class="bc-panel-head">
@@ -176,15 +201,15 @@
         ${unexplainedRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
           <thead><tr><th>Date</th><th>Symbol</th><th class="num">1D AR</th><th class="num">Z-score</th><th class="num">Vol / 20D</th><th class="num">Deliv %</th><th>Reason</th></tr></thead>
           <tbody>${unexplainedRows.slice(0, 100).map(m => `<tr>
-            <td>${BC.esc(m.date_ist)}</td>
+            <td style="white-space:nowrap">${BC.esc(m.date_ist)}</td>
             <td><button type="button" class="bc-link-sym" data-ev-hub="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button></td>
-            <td class="num ${BC.clsSign(m.ar_1d)}"><strong>${BC.fmtSigned(m.ar_1d, 2, '%')}</strong></td>
-            <td class="num">${BC.fmtSigned(m.z_score_1d, 2)}</td>
-            <td class="num">${BC.fmt(m.vol_ratio_20d, 2)}×</td>
-            <td class="num">${Number.isFinite(m.delivery_pct) ? BC.fmt(m.delivery_pct, 1) + '%' : '—'}</td>
+            <td class="num ${BC.clsSign(m.ar_1d)}" style="white-space:nowrap"><strong>${BC.fmtSigned(m.ar_1d, 2, '%')}</strong></td>
+            <td class="num" style="white-space:nowrap">${BC.fmtSigned(m.z_score_1d, 2)}</td>
+            <td class="num" style="white-space:nowrap">${BC.fmt(m.vol_ratio_20d, 2)}×</td>
+            <td class="num" style="white-space:nowrap">${Number.isFinite(m.delivery_pct) ? BC.fmt(m.delivery_pct, 1) + '%' : '—'}</td>
             <td style="font-size:11px">${BC.esc(m.explanation || '')}</td>
           </tr>`).join('')}</tbody>
-        </table></div>` : '<div class="bc-empty">No unexplained moves detected in the current EOD archive (or catalyst store not yet built).</div>'}
+        </table></div>` : '<div class="bc-empty">No unexplained moves match the active filters (or catalyst store not yet built).</div>'}
       </section>`;
     } else if (evState.view === 'calendar') {
       const [yr, mo] = evState.month.split('-').map(Number);
@@ -204,10 +229,11 @@
       for (let d = 1; d <= daysInMonth; d++) {
         const list = byDay.get(d) || [];
         const iso = `${evState.month}-${String(d).padStart(2, '0')}`;
-        cells.push(`<div class="ev-cell ${list.length ? 'has-ev' : ''} ${selDayNum === d ? 'ev-day-selected' : ''}" data-ev-day="${BC.esc(iso)}">
+        const tabAttr = list.length ? ' role="button" tabindex="0"' : '';
+        cells.push(`<div class="ev-cell ${list.length ? 'has-ev' : ''} ${selDayNum === d ? 'ev-day-selected' : ''}" data-ev-day="${BC.esc(iso)}"${tabAttr}>
           <div class="ev-day">${d}${list.length ? `<span>${list.length}</span>` : ''}</div>
           ${list.length ? `<div class="ev-mobile-dots">${list.slice(0, 4).map(x => `<span class="ev-dot ${x.status === 'estimated' ? 'est' : x.status === 'overdue' ? 'ovd' : ''}"></span>`).join('')}</div>` : ''}
-          ${list.slice(0, 3).map(x => `<button type="button" class="ev-chip ${x.status === 'estimated' ? 'cat-st-estimated' : ''}" data-ev-hub="${BC.esc(x.symbol)}" title="${BC.esc(x.summary)}"><b>${BC.esc(x.symbol)}</b> ${BC.esc(x.category)}</button>`).join('')}
+          ${list.slice(0, 3).map(x => `<button type="button" class="ev-chip ${x.status === 'estimated' ? 'cat-st-estimated' : ''}" data-ev-hub="${BC.esc(x.symbol)}" data-ev-id="${BC.esc(x.event_id || '')}" title="${BC.esc(x.summary)}"><b>${BC.esc(x.symbol)}</b> ${BC.esc(x.category)}</button>`).join('')}
           ${list.length > 3 ? `<div class="ev-more">+${list.length - 3} more</div>` : ''}
         </div>`);
       }
@@ -223,14 +249,15 @@
       </section>`;
     } else {
       body = `<section class="bc-panel">
-        <div class="bc-panel-head"><h2>Chronological Feed (${baseFiltered.length})</h2><span class="bc-panel-meta">Showing latest ${Math.min(evState.limit, baseFiltered.length)}</span></div>
+        <div class="bc-panel-head"><h2>Chronological Feed (${baseFiltered.length})</h2><span class="bc-panel-meta">Showing latest ${Math.min(evState.limit, baseFiltered.length)}${catIdx?.truncated ? ` · Prioritized top ${catIdx.count.toLocaleString('en-IN')} of ${catIdx.total_candidates.toLocaleString('en-IN')}` : ''}</span></div>
         ${renderTimelineRows(baseFiltered)}
       </section>`;
     }
 
     const latestFiling = enriched[0]?.date || '—';
+    const idxCount = Number.isFinite(Number(catIdx?.count)) ? Number(catIdx.count) : 0;
     const liveNote = catIdx?.events?.length
-      ? `Catalyst index active (${catIdx.count.toLocaleString('en-IN')} events) · Latest ${BC.esc(latestFiling)}`
+      ? `Catalyst index (${idxCount.toLocaleString('en-IN')} events) · Latest ${BC.esc(latestFiling)}`
       : lmEv
         ? `Live through ${BC.esc(lmEv.latest_date || latestFiling)} · Exchange filings + Archive`
         : `Archive baseline through ${BC.esc(latestFiling)}`;
@@ -238,7 +265,7 @@
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Events &amp; Catalysts Calendar · ${liveNote}</div>
+          <div class="bc-eyebrow">Events &amp; Catalysts · ${liveNote}</div>
           <h1>Events &amp; Earnings Calendar</h1>
           <p class="bc-sub">Combined calendar for all NSE stocks &amp; your watchlist: confirmed filings, SEBI-rule ~estimated deadlines, cross-exchange dedup, reaction scores, and unexplained moves. Zero fabricated forecasts.</p>
         </div>
@@ -256,15 +283,27 @@
       <div class="bc-kpis" style="margin-top:10px">
         <div class="bc-kpi"><small>Today / This Week</small><strong>${todayRows.length} / ${weekRows.length}</strong><span>${todayIso}</span></div>
         <div class="bc-kpi"><small>Next 30 Days</small><strong>${next30Rows.length}</strong><span>Confirmed &amp; ~estimated</span></div>
-        <div class="bc-kpi"><small>New Since Visit</small><strong style="color:var(--bc-info)">${newSinceRows.length}</strong><span>${lastVisitIso ? 'Since last check' : 'Last 48h'}</span></div>
+        <div class="bc-kpi"><small>Not in Feed (Est.)</small><strong class="${overdueRows.length ? 'bc-neg' : ''}">${overdueRows.length}</strong><span>Verify on exchange</span></div>
         <div class="bc-kpi"><small>Unexplained Moves</small><strong class="bc-neg">${unexplainedRows.length}</strong><span>|z| ≥ 2 &amp; Vol ≥ 2×</span></div>
       </div>
 
       <section class="bc-panel">
-        <div class="bc-controls" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap">
-          <div class="bc-controls">
-            <input class="bc-input" id="evSearch" value="${BC.esc(evState.search)}" placeholder="Search symbol, event, label…" style="width:220px">
-            <button type="button" class="bc-btn sm ${evState.watchOnly ? 'active' : ''}" id="evWatch">★ Watchlist Only (${snap.watchlist.size})</button>
+        <div class="bc-controls" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:6px">
+          <div class="bc-controls" style="flex-wrap:wrap">
+            <input class="bc-input ev-search-inp" id="evSearch" value="${BC.esc(evState.search)}" placeholder="Search symbol, event, label…">
+            <select class="bc-select" id="evStatus" style="height:30px">
+              <option value="all">All statuses</option>
+              <option value="confirmed"${evState.statusFilter === 'confirmed' ? ' selected' : ''}>Confirmed</option>
+              <option value="estimated"${evState.statusFilter === 'estimated' ? ' selected' : ''}>~Estimated</option>
+              <option value="overdue"${evState.statusFilter === 'overdue' ? ' selected' : ''}>Overdue</option>
+              <option value="rescheduled"${evState.statusFilter === 'rescheduled' ? ' selected' : ''}>Rescheduled</option>
+              <option value="cancelled"${evState.statusFilter === 'cancelled' ? ' selected' : ''}>Cancelled</option>
+            </select>
+            <select class="bc-select" id="evLabel" style="height:30px">
+              <option value="all">All reactions</option>
+              ${['Reacted', 'Important but no reaction', 'Overdue', 'Upcoming', 'Routine'].map(l => `<option value="${BC.esc(l)}"${evState.labelFilter === l ? ' selected' : ''}>${BC.esc(l)}</option>`).join('')}
+            </select>
+            <button type="button" class="bc-btn sm ${evState.watchOnly ? 'active' : ''}" id="evWatch">★ Watchlist (${snap.watchlist.size})</button>
           </div>
           <span class="bc-panel-meta">${baseFiltered.length} matching</span>
         </div>
@@ -279,14 +318,36 @@
     host.querySelectorAll('[data-evv]').forEach(b => b.onclick = () => { evState.view = b.dataset.evv; evState.limit = 80; renderEvents(host); });
     host.querySelectorAll('[data-evc]').forEach(b => b.onclick = () => { evState.cat = b.dataset.evc; evState.limit = 80; renderEvents(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
-    host.querySelectorAll('[data-ev-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.evHub, { targetRoute: 'hub' }));
-    host.querySelectorAll('[data-ev-day]').forEach(c => c.onclick = e => { if (!e.target.closest('button')) { evState.selectedDay = c.dataset.evDay; renderEvents(host); } });
+    host.querySelectorAll('[data-ev-hub]').forEach(b => b.onclick = () => {
+      if (b.dataset.evId) Cat?.requestOpen?.(b.dataset.evHub, b.dataset.evId, 'timeline');
+      BC.openStock(b.dataset.evHub, { targetRoute: 'hub' });
+    });
+    host.querySelectorAll('[data-ev-day]').forEach(c => {
+      const pick = e => { if (!e.target?.closest?.('button')) { evState.selectedDay = c.dataset.evDay; renderEvents(host); } };
+      c.onclick = pick;
+      if (c.getAttribute('role') === 'button') c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); } });
+    });
     host.querySelector('#evMonth')?.addEventListener('change', e => { evState.month = e.target.value; evState.selectedDay = ''; evState.userPickedMonth = true; renderEvents(host); });
+    host.querySelector('#evStatus')?.addEventListener('change', e => { evState.statusFilter = e.target.value; evState.limit = 80; renderEvents(host); });
+    host.querySelector('#evLabel')?.addEventListener('change', e => { evState.labelFilter = e.target.value; evState.limit = 80; renderEvents(host); });
     host.querySelector('#evWatch')?.addEventListener('click', () => { evState.watchOnly = !evState.watchOnly; renderEvents(host); });
-    host.querySelector('#evMarkSeen')?.addEventListener('click', () => { Cat?.markVisitedNow?.(); BC.toast('Marked all events seen'); renderEvents(host); });
+    host.querySelector('#evMarkSeen')?.addEventListener('click', () => {
+      const ok = Cat?.markVisitedNow?.();
+      BC.toast(ok === false ? 'Storage full — visit timestamp not saved' : 'Marked all events seen', ok === false ? 'warn' : '');
+      renderEvents(host);
+    });
     host.querySelector('#evMore')?.addEventListener('click', () => { evState.limit += 80; renderEvents(host); });
     const sr = host.querySelector('#evSearch');
-    if (sr) sr.oninput = () => { evState.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { renderEvents(host); const n = host.querySelector('#evSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
+    if (sr) sr.oninput = () => {
+      evState.search = sr.value;
+      clearTimeout(sr._t);
+      sr._t = setTimeout(() => {
+        if (window.BCHub?.current() !== 'events') return;
+        renderEvents(host);
+        const n = host.querySelector('#evSearch');
+        if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+      }, 160);
+    };
   }
 
   /* ================= 2. Data Integrity & System Monitoring Centre (#datahealth) ================= */
@@ -394,6 +455,7 @@
             <tbody>
               <tr><td>NSE EOD Daily Picker</td><td>${ph ? `<span class="bc-pill ${ph.ok ? 'pos' : 'warn'}">${BC.esc(phLabel)}</span>` : '<span class="bc-pill">Pending</span>'}</td><td class="muted">${ph ? `${ph.eq_symbols} EQ · Deliv ${ph.delivery_available ? 'ON' : 'OFF'}${phProviderShort ? ` · ${BC.esc(phProviderShort)}` : ''}` : '—'}</td></tr>
               <tr><td>Live Events &amp; Filings</td><td>${lmEv ? '<span class="bc-pill pos">Exchange Filings</span>' : '<span class="bc-pill warn">Archive only</span>'}</td><td class="muted">${lmEv ? `${lmEv.count.toLocaleString('en-IN')} live · latest ${BC.esc(lmEv.latest_date || '—')}${lmEv.ekdost_updated ? ` · Updated ${BC.esc(fmtTs(lmEv.ekdost_updated))}` : ''}` : 'Awaiting live-events.json overlay'}</td></tr>
+              <tr><td>Events &amp; Catalysts Store</td><td>${qaBadge(qd.events_catalysts)}</td><td class="muted">${qd.events_catalysts ? `${(qd.events_catalysts.companies || 0).toLocaleString('en-IN')} cos · ${(qd.events_catalysts.events || 0).toLocaleString('en-IN')} events · ${qd.events_catalysts.reacted || 0} reacted · ${qd.events_catalysts.overdue || 0} est. overdue · ${qd.events_catalysts.unexplained_moves || 0} unexplained · ${qd.events_catalysts.delivery_symbols || 0} deliv syms (${BC.esc(qd.events_catalysts.rule_version || 'cat-v1')})` : '—'} ${qaNote(qd.events_catalysts)}</td></tr>
               <tr><td>Fundamentals (XBRL)</td><td>${lmFn ? '<span class="bc-pill pos">NSE XBRL</span>' : '<span class="bc-pill warn">Baseline only</span>'}</td><td class="muted">${lmFn ? `${lmFn.fund_count.toLocaleString('en-IN')} Q (${BC.esc(lmFn.results_qe || '—')}) · ${lmFn.holdings_count.toLocaleString('en-IN')} SHP (${BC.esc(shpDate)}) · ${lmFn.pledge_count.toLocaleString('en-IN')} pledge · Filed ${BC.esc(lmFn.latest_filed || '—')}` : 'Company baseline snapshot fallback'}</td></tr>
               <tr><td>Ratios Baseline</td><td><span class="bc-pill ${mcObjCount ? 'info' : ''}">${mcObjCount ? `Baseline ${BC.esc(mc.date || '—')}` : 'Loading…'}</span></td><td class="muted">${mcObjCount ? `${mcBaseCount} cos · ROE/ROCE/D/E/P/B/MCap (not in quarterly XBRL)` : 'Hydrating baseline ratios snapshot (or NSE XBRL fallback)'}</td></tr>
               <tr><td>Historical Research Archive</td><td>${ah ? `<span class="bc-pill ${ah.all_gates_passed ? 'pos' : 'neg'}">Verified Archive</span>` : '<span class="bc-pill">Loading</span>'}</td><td class="muted">${ah ? `${ah.coverage?.total_sessions} sessions · ${ah.coverage?.isin_coverage_post2012_pct}% ISIN · Last ${BC.esc(ah.coverage?.last_verified_session || '—')}` : '—'}</td></tr>

@@ -39,7 +39,11 @@ class TradingCalendar:
     def is_trading_day(self, day: dt.date | str) -> bool:
         d = dt.date.fromisoformat(day[:10]) if isinstance(day, str) else day
         iso = d.isoformat()
-        if iso in self.special_sessions:
+        sp = self.special_sessions.get(iso)
+        if sp is not None:
+            # Muhurat / TBA sessions are not full regular trading days unless explicitly marked
+            if sp.get("is_regular_session") is False or not sp.get("close_ist"):
+                return False
             return True
         if iso in self.holidays:
             return False
@@ -103,7 +107,6 @@ class TradingCalendar:
             basis = "after_market_next_session"
 
         if available_sessions:
-            # Align to the first actual trading session >= target in the loaded EOD tape
             for s in available_sessions:
                 if s >= target:
                     return s, basis
@@ -179,6 +182,11 @@ def due_dates_for_quarter(
     }
 
 
+def _is_results_bm(ev: dict[str, Any]) -> bool:
+    blob = f"{ev.get('headline', '')} {ev.get('summary', '')}"
+    return bool(re.search(r"\b(?:financial|quarterly|annual|half[\s-]?year|unaudited|audited)\s+results?\b|\bresults?\b", blob, re.I))
+
+
 def build_estimated_upcoming_events(
     *,
     company_id: str,
@@ -187,15 +195,19 @@ def build_estimated_upcoming_events(
     existing_events: list[dict[str, Any]],
     today: str,
     rules: dict[str, Any],
-    calendar: TradingCalendar,
+    calendar: TradingCalendar | None = None,
+    listing_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """Emit `estimated` (or `overdue` if past statutory deadline) placeholder events.
 
-    Never emits an estimate as `confirmed`. Skips any quarter that already has
-    a confirmed results or shareholding filing.
+    Never emits an estimate as `confirmed`. Skips:
+    - `board_type == "unknown"` (G-Secs, bonds, ETFs, unmapped symbols)
+    - Quarters ending before `listing_date` (newly listed IPOs)
+    - Quarters that already have a confirmed results filing or an upcoming results BM notice.
     """
+    if board_type not in ("mainboard", "sme"):
+        return []
     today_d = dt.date.fromisoformat(today)
-    # Inspect the most recently ended quarter + the current quarter
     yr, mo = today_d.year, today_d.month
     if mo in (1, 2, 3):
         candidate_qes = [f"{yr - 1}-12-31", f"{yr}-03-31"]
@@ -211,10 +223,14 @@ def build_estimated_upcoming_events(
         for e in existing_events
         if e.get("type") == "results" and e.get("status") != "cancelled"
     }
-    has_bm = {
+    # Only an active (today or future) results-purpose BM notice suppresses the estimated results placeholder
+    has_results_bm = {
         e.get("fiscal_quarter")
         for e in existing_events
-        if e.get("type") == "board_meeting_notice" and e.get("status") in ("confirmed", "rescheduled")
+        if e.get("type") == "board_meeting_notice"
+        and e.get("status") == "confirmed"
+        and _is_results_bm(e)
+        and (e.get("date_ist") or "") >= today
     }
     has_shp = {
         e.get("fiscal_quarter")
@@ -224,16 +240,17 @@ def build_estimated_upcoming_events(
 
     out: list[dict[str, Any]] = []
     for qe_iso in candidate_qes:
+        if listing_date and re.fullmatch(r"(?:19|20)\d\d-\d\d-\d\d", listing_date) and qe_iso < listing_date:
+            continue
         fq = quarter_label_from_end(qe_iso)
         if not fq:
             continue
         due = due_dates_for_quarter(fq, board_type, rules)
-        # Only estimate upcoming/overdue for quarters that have already ended or end within 15 days
         days_to_qe = (dt.date.fromisoformat(qe_iso) - today_d).days
         if days_to_qe > 15:
             continue
 
-        if due.get("results_required") and fq not in has_results and fq not in has_bm:
+        if due.get("results_required") and fq not in has_results and fq not in has_results_bm:
             r_due = due["results_due_date"]
             is_overdue = r_due < today
             status = "overdue" if is_overdue else "estimated"
@@ -251,11 +268,14 @@ def build_estimated_upcoming_events(
                 "event_time_ist": None,
                 "fiscal_quarter": fq,
                 "headline": (
-                    f"{fq} financial results overdue (statutory deadline was {r_due})"
+                    f"{fq} financial results not found in feed (est. deadline {r_due}; verify on exchange)"
                     if is_overdue
                     else f"Estimated deadline: {fq} financial results due by {r_due}"
                 ),
-                "summary": f"Statutory due date computed from {due['results_rule_ref']}. Not a confirmed board meeting date.",
+                "summary": (
+                    f"Statutory due date computed from {due['results_rule_ref']}. "
+                    + ("Free upstream mirrors may omit a filing — verify directly on NSE/BSE before assuming a delay." if is_overdue else "Not a confirmed board meeting date.")
+                ),
                 "primary_url": None,
                 "exchanges": [],
                 "filing_ids": [],
@@ -284,7 +304,7 @@ def build_estimated_upcoming_events(
                 "event_time_ist": None,
                 "fiscal_quarter": fq,
                 "headline": (
-                    f"{fq} shareholding pattern overdue (deadline {s_due})"
+                    f"{fq} shareholding pattern not found in feed (est. deadline {s_due}; verify on exchange)"
                     if is_overdue
                     else f"Estimated deadline: {fq} shareholding pattern due by {s_due}"
                 ),
@@ -310,6 +330,7 @@ def build_quarter_checklists(
     today: str,
     rules: dict[str, Any],
     calendar: TradingCalendar,
+    listing_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build per-quarter pipeline: notice -> results -> deck -> audio -> transcript -> reaction."""
     quarters = sorted(
@@ -323,20 +344,26 @@ def build_quarter_checklists(
     )
     fr = rules.get("filing_rules") or {}
     audio_hours = int((fr.get("concall_audio") or {}).get("hours", 24))
-    tr_wd = int((fr.get("transcript") or {}).get("offset", 5))
+    is_equity_known = board_type in ("mainboard", "sme")
 
     checklists: list[dict[str, Any]] = []
     for fq in quarters[:8]:
         q_evs = [e for e in events if e.get("fiscal_quarter") == fq and e.get("status") != "cancelled"]
         real_evs = [e for e in q_evs if e.get("status") not in ("estimated", "overdue")]
+        est_evs = [e for e in q_evs if e.get("status") in ("estimated", "overdue")]
         due = due_dates_for_quarter(fq, board_type, rules)
         qe_iso = due.get("quarter_end") or ""
+        pre_listing = bool(listing_date and qe_iso and qe_iso < listing_date)
 
         def first_of(types: tuple[str, ...]) -> dict[str, Any] | None:
             hits = [e for e in real_evs if e.get("type") in types and e.get("status") == "confirmed"]
             if not hits:
                 hits = [e for e in real_evs if e.get("type") in types]
             return sorted(hits, key=lambda x: x["date_ist"])[0] if hits else None
+
+        def est_id_for(ev_type: str) -> str | None:
+            hit = next((e for e in est_evs if e.get("type") == ev_type), None)
+            return hit.get("event_id") if hit else None
 
         bm = first_of(("board_meeting_notice",))
         res = first_of(("results",))
@@ -345,7 +372,7 @@ def build_quarter_checklists(
         aud = first_of(("concall_audio",))
         tr = first_of(("transcript",))
 
-        def step_entry(ev: dict[str, Any] | None, *, due_date: str | None = None, not_app: str = "") -> dict[str, Any]:
+        def step_entry(ev: dict[str, Any] | None, *, due_date: str | None = None, not_app: str = "", fallback_id: str | None = None) -> dict[str, Any]:
             if ev:
                 return {
                     "state": "present",
@@ -356,24 +383,27 @@ def build_quarter_checklists(
                 }
             if not_app:
                 return {"state": "not_applicable", "reason": not_app, "event_id": None, "date_ist": None, "url": None}
-            if due_date and due_date < today:
-                return {"state": "overdue", "due_date": due_date, "event_id": None, "date_ist": None, "url": None}
+            if is_equity_known and not pre_listing and due_date and due_date < today:
+                return {"state": "overdue", "due_date": due_date, "event_id": fallback_id, "date_ist": None, "url": None}
+            if pre_listing:
+                return {"state": "not_applicable", "reason": "Before NSE listing date", "event_id": None, "date_ist": None, "url": None}
             if qe_iso and qe_iso > today:
-                return {"state": "pending", "due_date": due_date, "event_id": None, "date_ist": None, "url": None}
-            return {"state": "missing", "due_date": due_date, "event_id": None, "date_ist": None, "url": None}
+                return {"state": "pending", "due_date": due_date, "event_id": fallback_id, "date_ist": None, "url": None}
+            return {"state": "missing", "due_date": due_date, "event_id": fallback_id, "date_ist": None, "url": None}
 
         no_concall_reason = "Company has no indexed concall history" if (not has_concall_history and not call_sched and not aud and not tr) else ""
-        post_res_call = call_sched if (res and call_sched and call_sched["date_ist"] >= res["date_ist"]) else None
-        quarter_ended = bool(qe_iso and qe_iso <= today)
-        audio_due = (dt.date.fromisoformat(post_res_call["date_ist"]) + dt.timedelta(days=1)).isoformat() if (quarter_ended and post_res_call) else None
-        tr_due = calendar.add_working_days(post_res_call["date_ist"], tr_wd) if (quarter_ended and post_res_call) else None
-
+        # Without the actual scheduled call date (only the intimation filing date is in feeds),
+        # never compute fake overdue deadlines for concall audio/transcript.
+        audio_due = None
+        tr_due = None
         bm_due = calendar.add_working_days(res["date_ist"], -2) if res else None
-        res_not_app = "SME half-yearly cycle" if not due.get("results_required", True) else ""
+        res_not_app = "SME half-yearly cycle" if not due.get("results_required", True) else ("Before NSE listing date" if pre_listing else ("Non-equity / unmapped board" if not is_equity_known else ""))
+        r_due_iso = due.get("results_due_date") or ""
         assessment = res.get("assessment") if res else None
         if assessment and assessment.get("ar_1d") is not None:
             rx_step = {
                 "state": "present",
+                "event_id": res["event_id"],
                 "label": assessment.get("label"),
                 "ar_1d": assessment.get("ar_1d"),
                 "vol_ratio_20d": assessment.get("vol_ratio_20d"),
@@ -381,17 +411,19 @@ def build_quarter_checklists(
                 "reaction_session": assessment.get("reaction_session"),
             }
         elif res:
-            rx_step = {"state": "pending", "reason": "Awaiting reaction EOD session or baseline history"}
+            rx_step = {"state": "pending", "event_id": res["event_id"], "reason": "Awaiting reaction EOD session or baseline history"}
+        elif is_equity_known and not pre_listing and due.get("results_required", True) and r_due_iso and r_due_iso < today:
+            rx_step = {"state": "missing", "event_id": est_id_for("results")}
         else:
-            rx_step = {"state": "missing" if (qe_iso and qe_iso < today and due.get("results_required", True)) else "pending"}
+            rx_step = {"state": "pending", "event_id": est_id_for("results")}
 
         checklists.append({
             "fiscal_quarter": fq,
             "quarter_end": qe_iso,
             "results_due_date": due.get("results_due_date"),
             "board_notice": step_entry(bm, due_date=bm_due, not_app=res_not_app),
-            "results": step_entry(res, due_date=due.get("results_due_date"), not_app=res_not_app),
-            "presentation": step_entry(pres, not_app="" if (res or call_sched) else ""),
+            "results": step_entry(res, due_date=due.get("results_due_date"), not_app=res_not_app, fallback_id=est_id_for("results")),
+            "presentation": step_entry(pres),
             "concall_audio": step_entry(aud, due_date=audio_due, not_app=no_concall_reason),
             "transcript": step_entry(tr, due_date=tr_due, not_app=no_concall_reason),
             "price_reaction": rx_step,

@@ -45,7 +45,7 @@ def parse_concall_index(
             fn = str(c.get("file") or "").strip()
             pdf = str(c.get("pdf") or "").strip()
             note_url = str(c.get("note_url") or "").strip()
-            if note_url and not note_url.startswith("https://github.com/prasoonvj-del/concalls/blob/"):
+            if note_url and not re.match(r"^https://github\.com/prasoonvj-del/concalls/blob/[0-9a-f]{40}/summaries/", note_url):
                 note_url = ""
             company_name = str(c.get("company") or sym).strip()
             headline = f"Earnings call transcript — {period}" if period else "Earnings call transcript"

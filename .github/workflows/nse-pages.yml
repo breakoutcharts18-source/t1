@@ -118,6 +118,14 @@ jobs:
       - run: python3 -m py_compile scripts/build_extra_charts.py && python3 -m unittest scripts/test_build_extra_charts.py -v
       - run: python3 -m py_compile scripts/export_benchmark.py && python3 -m unittest scripts/test_export_benchmark.py -v
       - run: python3 -m py_compile scripts/import_annual_eps_history.py && python3 scripts/test_import_annual_eps_history.py
+      - name: Test Events & Catalysts adapters, SEBI rules, engine & UI store
+        run: |
+          python3 -m py_compile scripts/adapters/__init__.py scripts/adapters/ekdost_adapter.py scripts/adapters/fundamentals_desk_adapter.py scripts/adapters/concalls_adapter.py scripts/adapters/unavailable_adapters.py scripts/catalyst_classifier.py scripts/sebi_rules.py scripts/catalyst_engine.py scripts/build_company_master_v2.py scripts/build_catalysts_store.py scripts/ai_research.py
+          python3 -m unittest scripts/test_catalysts_phase2.py scripts/test_catalysts_full.py -v
+          node --check scripts/catalysts_store.js
+          node --check scripts/intel_desks.js
+          node --check scripts/alerts_briefing.js
+          node scripts/test_catalysts_store_js.cjs
       - name: Checkout pinned CC BY annual-report EPS dataset for validation
         uses: actions/checkout@v7
         with:
@@ -568,6 +576,7 @@ jobs:
             --company-master _site/data/company-master.json \
             --taxonomy data/india-taxonomy.json \
             --listing-dates _site/data/listing-dates.json \
+            --security-master /tmp/t1-security-master.csv \
             --concalls _site/data/concall-index.json \
             --symbol-history _site/data/nse-symbol-history.json \
             --previous /tmp/t1-prev-catalysts/companies.json \
@@ -592,11 +601,13 @@ jobs:
           base = Path("_site/data/catalysts")
           co = json.loads((base / "companies.json").read_text())
           st = json.loads((base / "source-status.json").read_text())
+          ix = json.loads((base / "events-index.json").read_text())
           assert co.get("schema") == "t1-catalyst-companies-v1" and co.get("count", 0) >= 2000
           assert st.get("schema") == "t1-catalyst-sources-v1"
+          assert ix.get("schema") == "t1-catalyst-index-v1" and "overdue_in_index" in ix
           assert (base / "sebi-rules.json").is_file()
           assert (base / "unexplained-moves.json").is_file()
-          print("Validated Events & Catalysts store:", st["companies_with_events"], "cos;", st["total_events"], "events;", st["reacted_events"], "reacted;", st["overdue_events"], "overdue;", st["unexplained_moves"], "unexplained;", st["delivery_symbols"], "deliv syms")
+          print("Validated Events & Catalysts store:", st["companies_with_events"], "cos; SME=", co.get("sme_count", 0), "BSE=", co.get("bse_mapped_count", 0), ";", st["total_events"], "events;", st["reacted_events"], "reacted;", st["overdue_events"], "overdue (idx=", ix["overdue_in_index"], ");", st["unexplained_moves"], "unexplained;", st["delivery_symbols"], "deliv syms; idx_size=", (base / "events-index.json").stat().st_size, "bytes")
           PY
           fi
           rm -f _site/eod-raw-input.json _site/eod-input.json

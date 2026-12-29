@@ -336,6 +336,7 @@ class TestDedupRescheduleAndPilot10(unittest.TestCase):
 
         co_doc = master_v2.build_company_master(
             taxonomy=json.loads((ROOT.parent / "data" / "india-taxonomy.json").read_text(encoding="utf-8")),
+            listing_dates={"records": {sym: {"series": "EQ", "listingDate": "2010-01-01"} for sym in store.PILOT_10}},
             as_of_date="2026-12-29",
         )
         with tempfile.TemporaryDirectory() as td:
@@ -352,12 +353,136 @@ class TestDedupRescheduleAndPilot10(unittest.TestCase):
             self.assertEqual(summary["total_filings"], 80)  # 10 cos * 2 quarters * 4 disclosures
             self.assertEqual(summary["overdue_events"], 10)  # Q2 FY27 SHP overdue on 2026-12-29
             self.assertEqual(summary["total_events"], 100)  # 80 confirmed + 10 overdue SHP + 10 estimated Q3 FY27 results
+            idx_doc = json.loads((out / "events-index.json").read_text(encoding="utf-8"))
+            self.assertEqual(idx_doc["overdue_in_index"], 10)
             report = json.loads((out / "pilot-10-report.json").read_text(encoding="utf-8"))
             for row in report["companies"]:
                 self.assertEqual(row["filings"], 8)
                 self.assertIn("Q2 FY27", row["quarters"])
                 self.assertIn("Q1 FY27", row["quarters"])
                 self.assertEqual(row["with_time_ist"], 6)  # 3 NSE docs/q * 2q carry IST time; BSE transcript has None
+
+    def test_audit_regressions_dates_periods_classifier_master_and_index(self):
+        from adapters import canonical_url_key, infer_period_from_text, valid_date
+
+        # 1990s listing dates & URL normalization
+        self.assertEqual(valid_date("1995-02-08"), "1995-02-08")
+        self.assertEqual(
+            canonical_url_key("https://www.bseindia.com/xml-data/File.PDF#page=2"),
+            canonical_url_key("https://bseindia.com/xml-data/File.pdf"),
+        )
+
+        # Full month names, Sept, AM/PM, bad time / bad offset never drop valid date or invent IST
+        self.assertEqual(parse_ist_datetime("08-October-2026 22:08:10"), ("2026-10-08", "22:08:10", "2026-10-08T22:08:10+05:30"))
+        self.assertEqual(parse_ist_datetime("15-Sept-2026 04:05 PM"), ("2026-09-15", "16:05:00", "2026-09-15T16:05:00+05:30"))
+        self.assertEqual(parse_ist_datetime("2026-10-08 99:99:99"), ("2026-10-08", None, None))
+        self.assertEqual(parse_ist_datetime("2026-10-08T10:00:00+25:00"), ("2026-10-08", None, None))
+
+        # Period inference (FY2026-27 ending year, Month DD YYYY, H1, numeric, unlabelled reporting window)
+        self.assertEqual(infer_period_from_text("Results for Q2 FY2026-27", "2026-10-20", category="results"), "Q2 FY27")
+        self.assertEqual(infer_period_from_text("Financial results for period ended December 31, 2026", "2027-01-12", category="results"), "Q3 FY27")
+        self.assertEqual(infer_period_from_text("Half-year ended September 30, 2026", "2026-11-01", category="results"), "Q2 FY27")
+        self.assertEqual(infer_period_from_text("Quarter ended 31.12.2026", "2027-01-15", category="results"), "Q3 FY27")
+        self.assertEqual(infer_period_from_text("Outcome of Board Meeting", "2026-10-15", category="results"), "Q2 FY27")
+
+        # Classifier & status hint false-positive guards
+        self.assertEqual(classify_event("Closure of Trading Window", "Trading window closed ahead of Q3 results"), ("trading_window", "other"))
+        self.assertEqual(classify_event("Change in Directors", "MD & CEO appointed"), ("announcement", "other"))
+        self.assertEqual(classify_event("Resignation", "Resignation of MD & CEO"), ("kmp_exit", "risk"))
+        self.assertEqual(detect_status_hint("Credit Rating", "ICRA credit rating withdrawn for NCDs"), "confirmed")
+        self.assertEqual(detect_status_hint("Financial Results", "Deferred tax asset recognized in Q2"), "confirmed")
+        self.assertEqual(detect_status_hint("Corporate Update", "Amended AoA approved by shareholders"), "confirmed")
+
+        # Official nse-symbol-history securities[] schema + .BO BSE code mapping + SME CSV
+        with tempfile.TemporaryDirectory() as td:
+            sm_csv = Path(td) / "sm.csv"
+            sm_csv.write_text(
+                "current_symbol,company_name,series,listing_date,isin\n"
+                "INFY,Infosys Ltd,EQ,1995-02-08,INE009A01021\n"
+                "SMETEST,SME Test Ltd,SM,2026-08-01,INE999Z01011\n",
+                encoding="utf-8",
+            )
+            sm_rows = master_v2._load_security_master_csv(sm_csv)
+            doc = master_v2.build_company_master(
+                company_master={
+                    "companies": [
+                        {"symbol": "ITC.NS", "source_symbol": "ITC", "exchange": "XNSE", "isin": "INE154A01025", "company_name": "ITC Ltd"},
+                        {"symbol": "500875.BO", "source_symbol": "500875", "exchange": "XBOM", "isin": "INE154A01025", "company_name": "ITC Ltd"},
+                        {"symbol": "NEWNAME.NS", "source_symbol": "NEWNAME", "exchange": "XNSE", "isin": "INE111A01011", "company_name": "New Name Ltd"},
+                    ]
+                },
+                security_master_rows=sm_rows,
+                symbol_history_doc={
+                    "securities": [
+                        {"currentSymbol": "NEWNAME", "events": [{"oldSymbol": "OLDNAME", "effectiveDate": "2026-05-01"}]}
+                    ]
+                },
+                as_of_date="2026-12-29",
+            )
+            by_sym = {c["nse_symbol"]: c for c in doc["companies"]}
+            self.assertEqual(by_sym["ITC"]["bse_code"], "500875")
+            self.assertEqual(by_sym["INFY"]["listing_date"], "1995-02-08")
+            self.assertEqual(by_sym["SMETEST"]["board_type"], "sme")
+            self.assertEqual(doc["sme_count"], 1)
+            self.assertTrue(any(h["symbol"] == "OLDNAME" for h in by_sym["NEWNAME"]["symbol_history"]))
+
+        # Two distinct BMs in same quarter NOT superseded; unrelated order wins NOT revision-chained
+        bm_res = fundamentals_desk_adapter.parse_day_doc(
+            {
+                "date": "2026-10-10",
+                "announcements": [
+                    {"sym": "TCS", "subj": "Board Meeting Intimation", "text": "Consider Q2 FY27 financial results", "time": "2026-10-10 10:00:00", "pdf": "https://nsearchives.nseindia.com/corporate/BM1.pdf"},
+                ],
+            },
+            expected_date="2026-10-10", today="2026-12-29", ingested_at_utc="2026-12-29T00:00:00+00:00",
+        ) + fundamentals_desk_adapter.parse_day_doc(
+            {
+                "date": "2026-12-05",
+                "announcements": [
+                    {"sym": "TCS", "subj": "Board Meeting Intimation", "text": "Consider interim dividend declaration", "time": "2026-12-05 11:00:00", "pdf": "https://nsearchives.nseindia.com/corporate/BM2.pdf"},
+                ],
+            },
+            expected_date="2026-12-05", today="2026-12-29", ingested_at_utc="2026-12-29T00:00:00+00:00",
+        )
+        _, bm_evs = store.build_company_events("CMP-TCS", bm_res)
+        self.assertEqual(len([e for e in bm_evs if e["status"] == "confirmed"]), 2)
+
+        ord_filings = fundamentals_desk_adapter.parse_day_doc(
+            {
+                "date": "2026-10-10",
+                "announcements": [
+                    {"sym": "LT", "subj": "Order Win", "text": "Bagged metro rail signaling contract in Mumbai", "time": "2026-10-10 10:00:00", "pdf": "https://nsearchives.nseindia.com/corporate/O1.pdf"},
+                ],
+            },
+            expected_date="2026-10-10", today="2026-12-29", ingested_at_utc="2026-12-29T00:00:00+00:00",
+        ) + fundamentals_desk_adapter.parse_day_doc(
+            {
+                "date": "2026-10-11",
+                "announcements": [
+                    {"sym": "LT", "subj": "Revised Press Release", "text": "Corrigendum for offshore wind turbine EPC contract in Gujarat", "time": "2026-10-11 10:00:00", "pdf": "https://nsearchives.nseindia.com/corporate/O2.pdf"},
+                ],
+            },
+            expected_date="2026-10-11", today="2026-12-29", ingested_at_utc="2026-12-29T00:00:00+00:00",
+        )
+        _, ord_evs = store.build_company_events("CMP-LT", ord_filings)
+        self.assertEqual(len(ord_evs), 2)
+
+        # events-index prioritization keeps overdue + reacted within tight cap and compacts keys
+        base_r = {"company_id": "CMP-X", "type": "results", "type_label": "Financial Results", "group": "results", "group_label": "Results", "status": "confirmed", "date_ist": "2026-07-15", "fiscal_quarter": "Q1 FY27", "is_catalyst": True, "headline": "H" * 220, "assessment": {"label": "Reacted"}}
+        base_o = {"company_id": "CMP-X", "type": "results", "type_label": "Financial Results", "group": "results", "group_label": "Results", "status": "overdue", "date_ist": "2026-11-14", "fiscal_quarter": "Q2 FY27", "is_catalyst": True, "headline": "Overdue"}
+        base_n = {"company_id": "CMP-X", "type": "other", "type_label": "General", "group": "other", "group_label": "Other", "status": "confirmed", "date_ist": "2026-12-28", "fiscal_quarter": "Q3 FY27", "is_catalyst": False, "headline": "Noise"}
+        cands = (
+            [store._compact_index_row({**base_r, "event_id": f"R-{i}"}, "TCS", "2026-12-29T00:00:00+00:00") for i in range(5)]
+            + [store._compact_index_row({**base_o, "event_id": f"O-{i}"}, "INFY", "2026-12-29T00:00:00+00:00") for i in range(5)]
+            + [store._compact_index_row({**base_n, "event_id": f"N-{i}"}, "ITC", "2026-12-29T00:00:00+00:00") for i in range(20)]
+        )
+        picked, trunc = store._select_prioritized_index(cands, "2026-12-29", max_items=12)
+        self.assertTrue(trunc)
+        self.assertEqual(len(picked), 12)
+        self.assertNotIn("company_id", picked[0])
+        self.assertLessEqual(len(next(p for p in picked if p["event_id"] == "R-0")["headline"]), 160)
+        self.assertEqual(sum(1 for p in picked if p["status"] == "overdue"), 5)
+        self.assertEqual(sum(1 for p in picked if p.get("catalyst_label") == "Reacted"), 5)
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ def parse_day_doc(
     expected_date: str,
     today: str,
     ingested_at_utc: str,
+    errors: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     if not isinstance(doc, dict):
         return []
@@ -39,6 +40,8 @@ def parse_day_doc(
     rows = doc.get("announcements")
     if not isinstance(rows, list):
         return []
+    if len(rows) > 10000 and errors is not None:
+        errors.append(f"days/{doc_date}: truncated {len(rows)}->10000")
 
     out: list[dict[str, Any]] = []
     for item in rows[:10000]:

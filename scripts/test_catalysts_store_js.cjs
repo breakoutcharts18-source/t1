@@ -72,5 +72,30 @@ assert.ok(alerts.includes('catalyst_reacted') && alerts.includes('unexplained_mo
 const sebi = JSON.parse(fs.readFileSync(path.join(root, 'data/sebi-rules.json'), 'utf8'));
 assert.equal(sebi.schema, 't1-sebi-rules-v1');
 assert.ok(sebi.filing_rules.results_q1_q3.offset === 45 && sebi.filing_rules.results_q4_fy.offset === 60);
+assert.equal(sebi.trading_holidays_2027.includes('2027-03-10'), true);
+assert.equal(sebi.trading_holidays_2027.includes('2027-10-29'), true);
+assert.equal(sebi.trading_holidays_2027.includes('2027-02-19'), false);
+
+// 7. Audit regression checks: port block, deterministic CSV IDs, dedup, deep links & UI layout
+assert.equal(cat.safeManualUrl('https://company.example:8443/press.pdf'), '');
+const parsed2 = cat.parseManualCsv(csv);
+assert.equal(parsed.events[0].event_id, parsed2.events[0].event_id);
+const dupManual = [{ ...ci[0], event_id: 'MAN-DUP-1', manual: true, primary_url: null }];
+const deduped = cat.mergeCompanyEvents(ci, dupManual, 'TCS');
+assert.equal(deduped.length, 1);
+assert.equal(typeof cat.retryLoad, 'function');
+assert.equal(typeof cat.requestOpen, 'function');
+assert.equal(typeof cat.peekPendingOpen, 'function');
+cat.requestOpen('tcs', 'EV-123', 'timeline');
+assert.equal(cat.peekPendingOpen('TCS'), true);
+assert.equal(cat.peekPendingOpen('INFY'), false);
+
+const storeSrc = fs.readFileSync(path.join(root, 'scripts/catalysts_store.js'), 'utf8');
+assert.ok(storeSrc.includes('cat-sources-details'));
+assert.ok(storeSrc.includes('cat-svg-legend'));
+assert.ok(storeSrc.includes('Original XBRL / Filing ↗'));
+assert.ok(hub.includes('peekPendingOpen') && hub.includes('syncCtxToCompany'));
+const css = fs.readFileSync(path.join(root, 'scripts/upgrade.css'), 'utf8');
+assert.ok(css.includes('#hubView:not([hidden])') && css.includes('#bcMobileSyncDock'));
 
 console.log('test_catalysts_store_js.cjs passed');

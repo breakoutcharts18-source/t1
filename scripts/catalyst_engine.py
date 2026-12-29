@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from catalyst_classifier import CATALYST_WORTHY_TYPES
-from sebi_rules import TradingCalendar
+from sebi_rules import TradingCalendar, quarter_end_date, quarter_label_from_end
 
 
 def extract_delivery_from_bhav_dir(bhav_dir: Path | None, max_sessions: int = 200) -> dict[str, dict[str, float]]:
@@ -38,14 +38,20 @@ def extract_delivery_from_bhav_dir(bhav_dir: Path | None, max_sessions: int = 20
     files = sorted(bhav_dir.glob("sec_bhavdata_full_*.csv"))
     parsed_files: list[tuple[str, Path]] = []
     for p in files:
-        m = re.search(r"_(\d{2})(\d{2})(20\d{2})\.csv$", p.name)
+        m = re.search(r"_(\d{2})(\d{2})(20\d\d)\.csv$", p.name)
         if not m:
             continue
         day_iso = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+        try:
+            dt.date.fromisoformat(day_iso)
+        except ValueError:
+            continue
         parsed_files.append((day_iso, p))
     parsed_files.sort(key=lambda x: x[0])
     out: dict[str, dict[str, float]] = {}
+    series_rank = {"EQ": 3, "BE": 2, "BZ": 2, "SM": 1, "ST": 1, "SZ": 1}
     for day_iso, path in parsed_files[-max_sessions:]:
+        seen_rank: dict[str, int] = {}
         try:
             text = path.read_text(encoding="utf-8-sig", errors="ignore")
             reader = csv.DictReader(io.StringIO(text))
@@ -56,11 +62,14 @@ def extract_delivery_from_bhav_dir(bhav_dir: Path | None, max_sessions: int = 20
                 continue
             for row in reader:
                 series = str(row.get("SERIES") or "").strip().upper()
-                if series not in {"EQ", "BE", "BZ", "SM", "ST", "SZ"}:
+                rk = series_rank.get(series, 0)
+                if rk == 0:
                     continue
                 sym = str(row.get("SYMBOL") or "").strip().upper()
+                if not sym or rk < seen_rank.get(sym, 0):
+                    continue
                 raw_dp = str(row.get("DELIV_PER") or "").strip().replace(",", "")
-                if not sym or not raw_dp or raw_dp == "-":
+                if not raw_dp or raw_dp == "-":
                     continue
                 try:
                     val = float(raw_dp)
@@ -68,42 +77,61 @@ def extract_delivery_from_bhav_dir(bhav_dir: Path | None, max_sessions: int = 20
                     continue
                 if math.isfinite(val) and 0.0 <= val <= 100.0:
                     out.setdefault(sym, {})[day_iso] = round(val, 2)
+                    seen_rank[sym] = rk
         except OSError:
             continue
     return out
 
 
 def _build_return_series(rows: list[list[Any]]) -> tuple[list[str], dict[str, dict[str, float]]]:
-    """Return (sorted_dates, {date: {close, high, low, open, volume, ret, range_pct}})."""
-    ordered = sorted(rows, key=lambda r: r[0])
+    """Return (sorted_dates, {date: {close, high, low, open, volume, ret, range_pct, gap_days}})."""
+    ordered = sorted(rows, key=lambda r: str(r[0]) if isinstance(r, (list, tuple)) and r else "")
     dates: list[str] = []
     bars: dict[str, dict[str, float]] = {}
     prev_close: float | None = None
+    prev_date: dt.date | None = None
     for r in ordered:
-        if len(r) < 6:
+        if not isinstance(r, (list, tuple)) or len(r) < 6:
             continue
-        day, o, h, l, c, v = str(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])
+        day = str(r[0])[:10]
+        try:
+            d_obj = dt.date.fromisoformat(day)
+            o, h, l, c, v = float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])
+        except (TypeError, ValueError):
+            continue
         if not (c > 0 and math.isfinite(c) and math.isfinite(v) and v >= 0):
             continue
-        ret = (c / prev_close - 1.0) if (prev_close and prev_close > 0) else float("nan")
+        gap_days = (d_obj - prev_date).days if prev_date else 1
+        # Avoid computing a misleading single-session return across a >10-day trading halt/gap
+        ret = (c / prev_close - 1.0) if (prev_close and prev_close > 0 and gap_days <= 10) else float("nan")
         range_pct = ((h - l) / c * 100.0) if c > 0 else 0.0
-        bars[day] = {"open": o, "high": h, "low": l, "close": c, "volume": v, "ret": ret, "range_pct": range_pct}
+        bars[day] = {
+            "open": o, "high": h, "low": l, "close": c, "volume": v,
+            "ret": ret, "range_pct": range_pct, "gap_days": float(gap_days),
+        }
         dates.append(day)
         prev_close = c
+        prev_date = d_obj
     return dates, bars
 
 
 def _load_nifty500_returns(nifty_doc: dict[str, Any] | None) -> dict[str, float]:
-    """Extract {date: daily_return} from _site/eod/nifty500.json if present."""
+    """Extract {date: daily_return} from nifty500.json (`[date, close]` or OHLCV arrays/dicts)."""
     if not isinstance(nifty_doc, dict):
         return {}
     raw_rows = nifty_doc.get("bars") or nifty_doc.get("data") or nifty_doc.get("rows") or []
     pts: list[tuple[str, float]] = []
     for item in raw_rows:
-        if isinstance(item, (list, tuple)) and len(item) >= 5:
-            pts.append((str(item[0])[:10], float(item[4])))
-        elif isinstance(item, dict) and item.get("date") and item.get("close") is not None:
-            pts.append((str(item["date"])[:10], float(item["close"])))
+        try:
+            if isinstance(item, (list, tuple)):
+                if len(item) >= 5:
+                    pts.append((str(item[0])[:10], float(item[4])))
+                elif len(item) >= 2:
+                    pts.append((str(item[0])[:10], float(item[1])))
+            elif isinstance(item, dict) and item.get("date") and item.get("close") is not None:
+                pts.append((str(item["date"])[:10], float(item["close"])))
+        except (TypeError, ValueError):
+            continue
     pts.sort(key=lambda x: x[0])
     rets: dict[str, float] = {}
     prev: float | None = None
@@ -116,7 +144,7 @@ def _load_nifty500_returns(nifty_doc: dict[str, Any] | None) -> dict[str, float]
 
 
 def _build_corporate_action_guards(eod_payload: dict[str, Any] | None) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """Return (unresolved_dates_by_sym, adjusted_action_dates_by_sym) to block false crash labels."""
+    """Return (unresolved_dates_by_sym, adjusted_split_dates_by_sym) to block false crash labels."""
     unresolved: dict[str, set[str]] = {}
     adjusted: dict[str, set[str]] = {}
     if not isinstance(eod_payload, dict):
@@ -129,7 +157,7 @@ def _build_corporate_action_guards(eod_payload: dict[str, Any] | None) -> tuple[
         ex_d = str(ev.get("ex_date") or "")[:10]
         if sym and re.fullmatch(r"20\d\d-\d\d-\d\d", ex_d):
             unresolved.setdefault(sym, set()).add(ex_d)
-    # Detect large single-day ratio jumps between raw_data and adjusted data to mark applied split/bonus dates
+    # Only flag large split/bonus/demerger ratio jumps (>15%) rather than routine cash dividends
     raw_map = eod_payload.get("raw_data") or {}
     adj_map = eod_payload.get("data") or {}
     for sym, adj_rows in adj_map.items():
@@ -140,39 +168,38 @@ def _build_corporate_action_guards(eod_payload: dict[str, Any] | None) -> tuple[
         for r_row, a_row in zip(sorted(raw_rows, key=lambda x: x[0]), sorted(adj_rows, key=lambda x: x[0])):
             if r_row[0] != a_row[0] or not a_row[4]:
                 continue
-            ratio = float(r_row[4]) / float(a_row[4])
-            if prev_ratio is not None and abs(ratio - prev_ratio) / max(abs(prev_ratio), 1e-9) > 0.05:
-                adjusted.setdefault(sym, set()).add(str(a_row[0]))
+            try:
+                ratio = float(r_row[4]) / float(a_row[4])
+            except (TypeError, ValueError, ZeroDivisionError):
+                continue
+            if prev_ratio is not None and abs(ratio - prev_ratio) / max(abs(prev_ratio), 1e-9) > 0.15:
+                adjusted.setdefault(sym.upper(), set()).add(str(a_row[0]))
             prev_ratio = ratio
     return unresolved, adjusted
 
 
-def _compute_peer_baskets(
+def _build_group_daily_returns(
     bars_by_sym: dict[str, dict[str, dict[str, float]]],
-    peer_group_by_sym: dict[str, str],
+    group_by_sym: dict[str, str],
     min_peers: int = 5,
-) -> tuple[dict[str, dict[str, float]], dict[str, str]]:
-    """Compute equal-weight daily return basket per peer group using leave-one-out on demand."""
+) -> dict[str, dict[str, list[tuple[str, float]]]]:
+    """Index [(symbol, ret)] per group/day so leave-one-out median resists single-peer circuits."""
     members: dict[str, list[str]] = {}
-    for sym, grp in peer_group_by_sym.items():
+    for sym, grp in group_by_sym.items():
         if grp and sym in bars_by_sym:
             members.setdefault(grp, []).append(sym)
-    # Precompute daily sums & counts per group so leave-one-out is O(1)
-    grp_sums: dict[str, dict[str, tuple[float, int]]] = {}
+    out: dict[str, dict[str, list[tuple[str, float]]]] = {}
     for grp, syms in members.items():
         if len(syms) < min_peers + 1:
             continue
-        day_sum: dict[str, float] = {}
-        day_cnt: dict[str, int] = {}
+        by_day: dict[str, list[tuple[str, float]]] = {}
         for s in syms:
             for d, b in bars_by_sym[s].items():
                 r = b["ret"]
                 if math.isfinite(r) and abs(r) <= 0.25:
-                    day_sum[d] = day_sum.get(d, 0.0) + r
-                    day_cnt[d] = day_cnt.get(d, 0) + 1
-        grp_sums[grp] = {d: (day_sum[d], day_cnt[d]) for d in day_sum}
-    # Pack as helper maps (returned inside engine class below)
-    return grp_sums, members
+                    by_day.setdefault(d, []).append((s, r))
+        out[grp] = by_day
+    return out
 
 
 def _pct_change(cur: float | None, base: float | None) -> float | None:
@@ -187,8 +214,8 @@ def _extract_result_metrics(
     fundamentals: dict[str, Any] | None,
     thresholds: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """Attach XBRL result metrics (YoY, QoQ, one-off flag, consensus=None) without fake beat/miss."""
-    if not isinstance(fundamentals, dict):
+    """Attach XBRL result metrics ONLY for the matching fiscal quarter (zero future leakage)."""
+    if not isinstance(fundamentals, dict) or not fiscal_q:
         return [], None
     stmt = (fundamentals.get("statements") or {}).get(sym)
     q_rows = (fundamentals.get("q") or {}).get(sym) or []
@@ -198,7 +225,12 @@ def _extract_result_metrics(
     def _num(v: Any) -> float | None:
         return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)) else None
 
-    basis = str(stmt.get("reporting_basis") or (fundamentals.get("meta") or {}).get(sym, {}).get("basis") or "Unknown")
+    target_qe = quarter_end_date(fiscal_q)
+    basis = str(
+        (stmt.get("reporting_basis") if isinstance(stmt, dict) else None)
+        or (fundamentals.get("meta") or {}).get(sym, {}).get("basis")
+        or "Unknown"
+    )
     src_url = (stmt.get("xbrl_url") if isinstance(stmt, dict) else None) or (fundamentals.get("meta") or {}).get(sym, {}).get("url")
 
     cur_block: dict[str, Any] = {}
@@ -206,37 +238,55 @@ def _extract_result_metrics(
     py_block: dict[str, Any] = {}
     period_end = ""
 
-    if isinstance(stmt, dict) and isinstance(stmt.get("quarter"), dict):
-        period_end = str(stmt.get("period_end") or "")
+    stmt_qe = str(stmt.get("period_end") or "") if isinstance(stmt, dict) else ""
+    if isinstance(stmt, dict) and isinstance(stmt.get("quarter"), dict) and stmt_qe and quarter_label_from_end(stmt_qe) == fiscal_q:
+        period_end = stmt_qe
         cur_block = stmt.get("quarter") or {}
         pq_block = stmt.get("previous_quarter") or {}
         py_block = stmt.get("previous_year_quarter") or {}
-    elif q_rows:
-        top = q_rows[0]
-        period_end = str(top[0])
-        cur_block = {"rev": _num(top[1]), "pat": _num(top[2]), "eps": _num(top[3]), "op": _num(top[4])}
-        if len(q_rows) > 1:
-            pq_block = {"rev": _num(q_rows[1][1]), "pat": _num(q_rows[1][2]), "eps": _num(q_rows[1][3]), "op": _num(q_rows[1][4])}
-        yr_ago = f"{int(period_end[:4]) - 1}{period_end[4:]}" if len(period_end) == 10 else ""
-        for r in q_rows[1:]:
-            if str(r[0]) == yr_ago:
-                py_block = {"rev": _num(r[1]), "pat": _num(r[2]), "eps": _num(r[3]), "op": _num(r[4])}
-                break
+    elif q_rows and target_qe:
+        ordered_q = sorted(
+            [r for r in q_rows if isinstance(r, list) and len(r) >= 5 and isinstance(r[0], str)],
+            key=lambda r: r[0],
+            reverse=True,
+        )
+        hit_idx = next((i for i, r in enumerate(ordered_q) if r[0][:10] == target_qe), None)
+        if hit_idx is not None:
+            top = ordered_q[hit_idx]
+            period_end = str(top[0])[:10]
+            cur_block = {"rev": _num(top[1]), "pat": _num(top[2]), "eps": _num(top[3]), "op": _num(top[4])}
+            if hit_idx + 1 < len(ordered_q):
+                prv = ordered_q[hit_idx + 1]
+                pq_block = {"rev": _num(prv[1]), "pat": _num(prv[2]), "eps": _num(prv[3]), "op": _num(prv[4])}
+            yr_ago = f"{int(period_end[:4]) - 1}{period_end[4:]}" if len(period_end) == 10 else ""
+            for r in ordered_q[hit_idx + 1:]:
+                if str(r[0])[:10] == yr_ago:
+                    py_block = {"rev": _num(r[1]), "pat": _num(r[2]), "eps": _num(r[3]), "op": _num(r[4])}
+                    break
 
     if not period_end:
         return [], None
 
-    # Only attach snapshot metrics if statement period roughly aligns with event fiscal quarter
     exc_ratio = float(thresholds.get("one_off_exc_pbt_ratio", 0.1))
     oi_ratio = float(thresholds.get("one_off_oi_pbt_ratio", 0.25))
     exc = _num(cur_block.get("exc"))
     oi = _num(cur_block.get("oi"))
     pbt = _num(cur_block.get("pbt"))
     one_off_reasons: list[str] = []
-    if exc is not None and pbt is not None and abs(pbt) > 0 and abs(exc) >= exc_ratio * abs(pbt):
-        one_off_reasons.append(f"Exceptional item ₹{exc:.1f} cr ({abs(exc / pbt) * 100:.0f}% of PBT)")
-    if oi is not None and pbt is not None and abs(pbt) > 0 and abs(oi) >= oi_ratio * abs(pbt):
-        one_off_reasons.append(f"Other income ₹{oi:.1f} cr ({abs(oi / pbt) * 100:.0f}% of PBT)")
+    if exc is not None and abs(exc) >= 1.0:
+        if pbt is None or pbt == 0:
+            one_off_reasons.append(f"Exceptional item ₹{exc:.1f} cr (PBT zero/unavailable)")
+        elif abs(pbt) < 1.0:
+            one_off_reasons.append(f"Exceptional item ₹{exc:.1f} cr vs near-zero PBT ₹{pbt:.1f} cr")
+        elif abs(exc) >= exc_ratio * abs(pbt):
+            pct_txt = f"{min(999.0, abs(exc / pbt) * 100):.0f}%"
+            note_dir = " (cushioning loss)" if pbt < 0 < exc else ""
+            one_off_reasons.append(f"Exceptional item ₹{exc:.1f} cr ({pct_txt} of |PBT|){note_dir}")
+    if oi is not None and abs(oi) >= 1.0:
+        if pbt is not None and abs(pbt) >= 1.0 and abs(oi) >= oi_ratio * abs(pbt):
+            pct_txt = f"{min(999.0, abs(oi / pbt) * 100):.0f}%"
+            note_dir = " (cushioning loss)" if pbt < 0 < oi else ""
+            one_off_reasons.append(f"Other income ₹{oi:.1f} cr ({pct_txt} of |PBT|){note_dir}")
 
     rev_cur, rev_pq, rev_py = _num(cur_block.get("rev")), _num(pq_block.get("rev")), _num(py_block.get("rev"))
     op_cur, op_pq, op_py = _num(cur_block.get("op")), _num(pq_block.get("op")), _num(py_block.get("op"))
@@ -304,6 +354,7 @@ class CatalystEngine:
         nifty500_doc: dict[str, Any] | None = None,
         delivery_map: dict[str, dict[str, float]] | None = None,
         peer_group_by_sym: dict[str, str] | None = None,
+        sector_peer_group_by_sym: dict[str, str] | None = None,
         fundamentals: dict[str, Any] | None = None,
     ):
         self.rules = rules
@@ -335,45 +386,61 @@ class CatalystEngine:
                         self.bars_by_sym[sym.upper()] = bs
 
         self.peer_group_by_sym = {k.upper(): v for k, v in (peer_group_by_sym or {}).items() if v}
-        self._grp_sums, self._grp_members = _compute_peer_baskets(
-            self.bars_by_sym, self.peer_group_by_sym, min_peers=self.min_peers
-        )
+        self.sector_group_by_sym = {k.upper(): v for k, v in (sector_peer_group_by_sym or {}).items() if v}
+        self._peer_daily = _build_group_daily_returns(self.bars_by_sym, self.peer_group_by_sym, min_peers=self.min_peers)
+        self._sector_daily = _build_group_daily_returns(self.bars_by_sym, self.sector_group_by_sym, min_peers=self.min_peers)
 
-    def _bench_return(self, sym: str, day: str) -> tuple[float | None, str]:
-        grp = self.peer_group_by_sym.get(sym)
-        if grp and grp in self._grp_sums and day in self._grp_sums[grp]:
-            s_sum, cnt = self._grp_sums[grp][day]
-            own = self.bars_by_sym.get(sym, {}).get(day, {}).get("ret")
-            if own is not None and math.isfinite(own) and abs(own) <= 0.25:
-                adj_sum, adj_cnt = s_sum - own, cnt - 1
-            else:
-                adj_sum, adj_cnt = s_sum, cnt
-            if adj_cnt >= self.min_peers:
-                return adj_sum / adj_cnt, "peer_basket"
+    def _group_median_return(self, daily_map: dict[str, dict[str, list[tuple[str, float]]]], grp: str | None, sym: str, day: str) -> float | None:
+        if not grp or grp not in daily_map:
+            return None
+        items = daily_map[grp].get(day)
+        if not items:
+            return None
+        vals = [r for s, r in items if s != sym]
+        if len(vals) < self.min_peers:
+            return None
+        return statistics.median(vals)
+
+    def _pick_benchmark_kind(self, sym: str, day: str) -> str:
+        """Choose ONE consistent benchmark tier for a symbol/date (peer -> sector -> nifty500)."""
+        if self._group_median_return(self._peer_daily, self.peer_group_by_sym.get(sym), sym, day) is not None:
+            return "peer_basket"
+        if self._group_median_return(self._sector_daily, self.sector_group_by_sym.get(sym), sym, day) is not None:
+            return "sector_basket"
         if day in self.nifty_rets:
-            return self.nifty_rets[day], "nifty500"
-        return None, "unavailable"
+            return "nifty500"
+        return "unavailable"
 
-    def _is_ca_adjacent(self, sym: str, dates: list[str], idx: int) -> tuple[bool, str]:
+    def _bench_return_for_kind(self, sym: str, day: str, kind: str) -> float | None:
+        if kind == "peer_basket":
+            return self._group_median_return(self._peer_daily, self.peer_group_by_sym.get(sym), sym, day)
+        if kind == "sector_basket":
+            return self._group_median_return(self._sector_daily, self.sector_group_by_sym.get(sym), sym, day)
+        if kind == "nifty500":
+            return self.nifty_rets.get(day)
+        return None
+
+    def _is_ca_adjacent(self, sym: str, dates: list[str], lo: int, hi: int) -> tuple[bool, str]:
         unres = self.unresolved_ca.get(sym, set())
         adj = self.adjusted_ca.get(sym, set())
         if not unres and not adj:
             return False, ""
-        lo = max(0, idx - 1)
-        hi = min(len(dates) - 1, idx + 1)
-        for i in range(lo, hi + 1):
+        for i in range(max(0, lo), min(len(dates) - 1, hi) + 1):
             d = dates[i]
             if d in unres:
                 return True, f"Unresolved corporate action on {d}"
             if d in adj:
-                return True, f"Split/bonus adjustment boundary on {d}"
+                return True, f"Split/bonus/demerger adjustment boundary on {d}"
         return False, ""
 
     def _is_circuit_stretched(self, bars: dict[str, dict[str, float]], dates: list[str], idx: int) -> bool:
+        """Strictly backward check (no future lookahead!) detecting >=2 consecutive circuit-lock sessions."""
         streak = 0
-        for i in range(idx, min(len(dates), idx + 5)):
+        for i in range(idx, max(-1, idx - 5), -1):
             b = bars[dates[i]]
-            if math.isfinite(b["ret"]) and abs(b["ret"] * 100.0) >= self.circuit_ret and b["range_pct"] <= self.circuit_range:
+            is_std_lock = math.isfinite(b["ret"]) and abs(b["ret"] * 100.0) >= self.circuit_ret and b["range_pct"] <= self.circuit_range
+            is_tight_lock = math.isfinite(b["ret"]) and abs(b["ret"] * 100.0) >= 1.9 and b["range_pct"] <= 0.1
+            if is_std_lock or is_tight_lock:
                 streak += 1
                 if streak >= self.circuit_days:
                     return True
@@ -395,16 +462,16 @@ class CatalystEngine:
             if med_vol > 0:
                 vol_ratio = round(b0["volume"] / med_vol, 2)
 
-        # Strictly preceding 120 trading sessions for daily abnormal-return SD (no lookahead!)
-        hist_ar: list[float] = []
-        bench_kind = "unavailable"
+        # Lock one benchmark tier for t0, hist_ar, cumulative windows, and chart series
+        bench_kind = self._pick_benchmark_kind(sym, t0)
         r0 = b0["ret"]
-        br0, bench_kind = self._bench_return(sym, t0)
+        br0 = self._bench_return_for_kind(sym, t0, bench_kind)
         ar_1d_dec = (r0 - br0) if (math.isfinite(r0) and br0 is not None) else None
 
+        hist_ar: list[float] = []
         for d in dates[max(0, idx - self.z_win):idx]:
             rd = bars[d]["ret"]
-            brd, _ = self._bench_return(sym, d)
+            brd = self._bench_return_for_kind(sym, d, bench_kind)
             if math.isfinite(rd) and brd is not None:
                 hist_ar.append(rd - brd)
 
@@ -414,52 +481,64 @@ class CatalystEngine:
             if sd > 1e-9:
                 z_score = round(ar_1d_dec / sd, 2)
 
-        # Cumulative abnormal returns over 1, 3, 5, 20 trading sessions starting from t0-1 close
+        # Cumulative abnormal returns over 1, 3, 5, 20 trading sessions (null if CA inside span)
         ar_windows: dict[str, float | None] = {}
         for w in (1, 3, 5, 20):
             end_i = idx + w - 1
             if end_i >= len(dates) or idx == 0:
                 ar_windows[f"ar_{w}d"] = None
                 continue
+            if w > 1:
+                ca_span, _ = self._is_ca_adjacent(sym, dates, idx, end_i)
+                if ca_span:
+                    ar_windows[f"ar_{w}d"] = None
+                    continue
             c_prev = bars[dates[idx - 1]]["close"]
             c_end = bars[dates[end_i]]["close"]
             stock_cum = (c_end / c_prev - 1.0) if c_prev > 0 else float("nan")
             bench_prod = 1.0
-            ok_bench = True
-            for k in range(idx, end_i + 1):
-                brk, _ = self._bench_return(sym, dates[k])
-                if brk is None:
-                    ok_bench = False
-                    break
-                bench_prod *= (1.0 + brk)
+            ok_bench = bench_kind != "unavailable"
+            if ok_bench:
+                for k in range(idx, end_i + 1):
+                    brk = self._bench_return_for_kind(sym, dates[k], bench_kind)
+                    if brk is None:
+                        ok_bench = False
+                        break
+                    bench_prod *= (1.0 + brk)
             if math.isfinite(stock_cum) and ok_bench:
                 ar_windows[f"ar_{w}d"] = round((stock_cum - (bench_prod - 1.0)) * 100.0, 2)
             else:
                 ar_windows[f"ar_{w}d"] = None
 
         deliv_pct = self.delivery_map.get(sym, {}).get(t0)
-        ca_hit, ca_reason = self._is_ca_adjacent(sym, dates, idx)
+        ca_hit, ca_reason = self._is_ca_adjacent(sym, dates, idx - 1, idx + 1)
         circuit = self._is_circuit_stretched(bars, dates, idx)
 
         window_pts: list[list[Any]] = []
         if include_window and idx >= 1:
             base_c = bars[dates[idx - 1]]["close"]
-            bench_lvl = 100.0
             start_w = max(0, idx - 10)
             end_w = min(len(dates) - 1, idx + 20)
-            # Rebase benchmark index to 100 at idx - 1
-            b_levels: dict[int, float] = {idx - 1: 100.0}
-            lvl = 100.0
-            for k in range(idx, end_w + 1):
-                brk, _ = self._bench_return(sym, dates[k])
-                lvl = lvl * (1.0 + (brk if brk is not None else 0.0))
-                b_levels[k] = round(lvl, 2)
-            lvl = 100.0
-            for k in range(idx - 1, start_w, -1):
-                brk, _ = self._bench_return(sym, dates[k])
-                denom = 1.0 + (brk if brk is not None else 0.0)
-                lvl = lvl / denom if denom > 0 else lvl
-                b_levels[k - 1] = round(lvl, 2)
+            b_levels: dict[int, float | None] = {}
+            if bench_kind != "unavailable":
+                b_levels[idx - 1] = 100.0
+                lvl = 100.0
+                for k in range(idx, end_w + 1):
+                    brk = self._bench_return_for_kind(sym, dates[k], bench_kind)
+                    if brk is None:
+                        b_levels[k] = None
+                        break
+                    lvl = lvl * (1.0 + brk)
+                    b_levels[k] = round(lvl, 2)
+                lvl = 100.0
+                for k in range(idx - 1, start_w, -1):
+                    brk = self._bench_return_for_kind(sym, dates[k], bench_kind)
+                    if brk is None:
+                        b_levels[k - 1] = None
+                        break
+                    denom = 1.0 + brk
+                    lvl = lvl / denom if denom > 0 else lvl
+                    b_levels[k - 1] = round(lvl, 2)
             for k in range(start_w, end_w + 1):
                 dk = dates[k]
                 bk = bars[dk]
@@ -487,37 +566,38 @@ class CatalystEngine:
         events: list[dict[str, Any]],
         today: str,
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-        """Attach `assessment` (and `result_metrics` for results) to each event.
-
-        Returns (latest_result_snapshot, unexplained_moves_for_sym).
-        """
+        """Attach `assessment` (and exact-quarter `result_metrics`) to each event."""
         sym_u = sym.upper()
         dates = self.dates_by_sym.get(sym_u) or []
         date_to_idx = {d: i for i, d in enumerate(dates)}
         win_days = int(self.th.get("multi_cause_window_days", 1))
 
-        # Index catalyst event dates for multi-cause detection and unexplained-move scanning
+        # Only map actual reaction sessions of meaningful disclosures (not routine SHP/schedules)
         catalyst_dates: list[tuple[str, str]] = []
-        event_reaction_dates: set[str] = set()
+        explaining_dates: set[str] = set()
         for ev in events:
             if ev.get("status") in ("cancelled", "estimated", "overdue", "rescheduled"):
                 continue
+            is_explainer = ev.get("is_catalyst") or ev.get("type") in {
+                "results", "board_outcome", "presentation", "transcript", "concall_audio", "announcement"
+            }
             rs, _ = self.calendar.map_reaction_session(ev["date_ist"], ev.get("time_ist"), dates or None)
-            if rs:
-                event_reaction_dates.add(rs)
+            if rs and is_explainer:
+                explaining_dates.add(rs)
                 if ev.get("is_catalyst"):
                     catalyst_dates.append((rs, ev["event_id"]))
-            event_reaction_dates.add(ev["date_ist"])
 
         latest_snapshot: dict[str, Any] | None = None
         ordered_events = sorted(events, key=lambda e: (e.get("date_ist") or "", e.get("time_ist") or ""), reverse=True)
+        # Pre-allocate window chart slots: prioritize results + Reacted events (up to 20), then newest catalysts
         win_emitted = 0
+        win_cap = 20
         for ev in ordered_events:
             status = ev.get("status")
             ev_date = ev.get("date_ist") or ""
             is_future = status in ("estimated", "overdue") or ev_date > today
 
-            if status == "results" or ev.get("type") == "results":
+            if ev.get("type") == "results":
                 metrics, snap = _extract_result_metrics(sym_u, ev.get("fiscal_quarter") or "", self.fundamentals, self.th)
                 if snap and (latest_snapshot is None or snap["period_end"] > latest_snapshot["period_end"]):
                     latest_snapshot = snap
@@ -528,16 +608,24 @@ class CatalystEngine:
                         ev["one_off_note"] = snap["one_off_note"]
 
             if is_future or status in ("cancelled", "rescheduled"):
+                if status == "overdue":
+                    lbl = "Overdue"
+                    expl = f"Estimated statutory deadline {ev_date} passed with no matching filing found in free feeds; verify on NSE/BSE."
+                elif status == "cancelled":
+                    lbl = "Routine"
+                    expl = "Event cancelled; reaction not evaluated."
+                elif status == "rescheduled":
+                    lbl = "Rescheduled"
+                    expl = "Earlier meeting notice superseded by rescheduled date."
+                else:
+                    lbl = "Upcoming"
+                    expl = f"Scheduled or estimated for {ev_date}; market reaction not yet observed."
                 ev["assessment"] = {
-                    "label": "Upcoming" if ev_date >= today and status != "cancelled" else ("Routine" if status == "cancelled" else "Upcoming"),
+                    "label": lbl,
                     "surprise_basis": "unavailable_pending_results" if ev.get("type") == "results" else "none",
                     "consensus": None,
                     "rule_version": self.rule_version,
-                    "explanation": (
-                        f"Scheduled or estimated for {ev_date}; market reaction not yet observed."
-                        if status != "cancelled"
-                        else "Event cancelled; reaction not evaluated."
-                    ),
+                    "explanation": expl,
                 }
                 continue
 
@@ -555,12 +643,21 @@ class CatalystEngine:
                 continue
 
             idx = date_to_idx[rs]
-            want_win = (ev.get("is_catalyst") or ev.get("type") == "results") and win_emitted < 10
-            m = self._compute_metrics_at(sym_u, idx, include_window=want_win)
-            if want_win and m.get("window"):
-                win_emitted += 1
+            is_cat_ev = bool(ev.get("is_catalyst") or ev.get("type") == "results")
+            m = self._compute_metrics_at(sym_u, idx, include_window=False)
+            z_tmp, vr_tmp = m["z_score_1d"], m["vol_ratio_20d"]
+            is_reacted_tmp = (
+                not m["corporate_action_excluded"]
+                and z_tmp is not None and vr_tmp is not None
+                and abs(z_tmp) >= self.z_min and vr_tmp >= self.vol_min
+            )
+            want_win = is_cat_ev and (is_reacted_tmp or ev.get("type") == "results" or win_emitted < 12) and win_emitted < win_cap
+            if want_win:
+                m = self._compute_metrics_at(sym_u, idx, include_window=True)
+                if m.get("window"):
+                    win_emitted += 1
+            win_omitted_cap = is_cat_ev and not m.get("window")
 
-            # Multi-cause window check
             rs_d = dt.date.fromisoformat(rs)
             nearby = {
                 eid
@@ -569,7 +666,11 @@ class CatalystEngine:
             }
             multi_cause = len(nearby) > 0
 
-            bench_lbl = "peer-group basket" if m["benchmark_kind"] == "peer_basket" else ("Nifty 500" if m["benchmark_kind"] == "nifty500" else "benchmark unavailable")
+            bench_lbl = {
+                "peer_basket": "peer-group basket",
+                "sector_basket": "sector peer basket",
+                "nifty500": "Nifty 500",
+            }.get(m["benchmark_kind"], "benchmark unavailable")
             z = m["z_score_1d"]
             vr = m["vol_ratio_20d"]
             reacted = (
@@ -615,22 +716,29 @@ class CatalystEngine:
                 "surprise_basis": "yoy_qoq_no_consensus" if ev.get("type") == "results" else "none",
                 "consensus": None,
                 "multi_cause_possible": multi_cause,
+                "window_omitted_cap": win_omitted_cap,
                 "rule_version": self.rule_version,
                 "explanation": reason,
                 **m,
             }
 
-        # Scan recent sessions for unexplained moves (|z|>=threshold & vol>=threshold with NO filing within 2 days)
+        # Populate latest_snapshot from fundamentals even if the company has no recent results event row
+        if latest_snapshot is None:
+            stmt_top = (self.fundamentals.get("statements") or {}).get(sym_u)
+            if isinstance(stmt_top, dict) and stmt_top.get("period_end"):
+                fq_top = quarter_label_from_end(str(stmt_top["period_end"])[:10])
+                if fq_top:
+                    _, latest_snapshot = _extract_result_metrics(sym_u, fq_top, self.fundamentals, self.th)
+
         unexplained: list[dict[str, Any]] = []
         if len(dates) > self.z_min_obs + 5:
             scan_start = max(self.z_min_obs, len(dates) - 45)
             for idx in range(scan_start, len(dates)):
                 day = dates[idx]
-                # Skip if any filing occurred within [day-2, day]
                 d_obj = dt.date.fromisoformat(day)
                 near_filing = any(
                     0 <= (d_obj - dt.date.fromisoformat(ed)).days <= 2
-                    for ed in event_reaction_dates
+                    for ed in explaining_dates
                     if re.fullmatch(r"20\d\d-\d\d-\d\d", ed)
                 )
                 if near_filing:
@@ -640,7 +748,11 @@ class CatalystEngine:
                     continue
                 if m["z_score_1d"] is not None and m["vol_ratio_20d"] is not None:
                     if abs(m["z_score_1d"]) >= self.z_min and m["vol_ratio_20d"] >= self.vol_min:
-                        bench_lbl = "peer-group basket" if m["benchmark_kind"] == "peer_basket" else "Nifty 500"
+                        bench_lbl = {
+                            "peer_basket": "peer-group basket",
+                            "sector_basket": "sector peer basket",
+                            "nifty500": "Nifty 500",
+                        }.get(m["benchmark_kind"], "benchmark")
                         unexplained.append({
                             "symbol": sym_u,
                             "date_ist": day,

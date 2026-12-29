@@ -249,6 +249,109 @@ class TestCatalystEngine(unittest.TestCase):
         self.assertEqual(rec["mismatches"][0]["metric"], "revenue")
         self.assertEqual(rec["mismatches"][0]["preferred"], "xbrl")
 
+    def test_2027_holidays_unknown_and_pre_listing_guards(self):
+        rules = load_rules()
+        cal = TradingCalendar(rules)
+        # Official NSE/CMTR/78111 2027 equity holidays (incl. Muhurat closed for regular session)
+        self.assertFalse(cal.is_trading_day("2027-03-10"))
+        self.assertFalse(cal.is_trading_day("2027-10-29"))
+        # Currency/settlement-only holiday remains open for equity
+        self.assertTrue(cal.is_trading_day("2027-02-19"))
+
+        # Unknown board_type (G-Secs/bonds/unmapped) emits 0 overdues
+        unk = build_estimated_upcoming_events(
+            company_id="CMP-GSEC", symbol="679GS2029", board_type="unknown",
+            existing_events=[], today="2026-12-29", rules=rules, calendar=cal,
+        )
+        self.assertEqual(unk, [])
+
+        # Newly listed IPO skips quarters ending prior to listing_date
+        ipo = build_estimated_upcoming_events(
+            company_id="CMP-IPO", symbol="ATOMBERG", board_type="mainboard",
+            existing_events=[], today="2026-12-29", rules=rules, calendar=cal,
+            listing_date="2026-12-18",
+        )
+        self.assertFalse(any(e["fiscal_quarter"] == "Q2 FY27" for e in ipo))
+        self.assertEqual([e for e in ipo if e["status"] == "overdue"], [])
+
+    def test_engine_audit_regressions(self):
+        rules = load_rules()
+        cal = TradingCalendar(rules)
+
+        # 1. 2-element [date, close] nifty500.json bars + Tier-2 sector_basket fallback
+        bars = _gen_bars("2026-01-01", 190, shocks={150: (0.08, 4.0)}, cal=cal)
+        t0 = bars[150][0]
+        peer_data = {"TESTCO": bars}
+        peer_grp = {"TESTCO": "GRP-TINY"}
+        sec_grp = {"TESTCO": "GRP-SEC-TECH"}
+        for i in range(6):
+            ps = f"SECPEER{i}"
+            peer_data[ps] = _gen_bars("2026-01-01", 190, daily_drift=0.0007, cal=cal)
+            peer_grp[ps] = f"GRP-OTHER-{i}"
+            sec_grp[ps] = "GRP-SEC-TECH"
+        nifty_2col = [[r[0], round(20000 + i * 10, 2)] for i, r in enumerate(bars)]
+
+        eng = CatalystEngine(
+            rules=rules, calendar=cal,
+            eod_payload={"data": peer_data, "raw_data": peer_data, "adjustment_provenance": {"unresolved_events": []}},
+            nifty500_doc={"bars": nifty_2col},
+            peer_group_by_sym=peer_grp,
+            sector_peer_group_by_sym=sec_grp,
+            fundamentals={
+                "statements": {
+                    "TESTCO": {
+                        "period_end": "2026-09-30",
+                        "reporting_basis": "Consolidated",
+                        "quarter": {"rev": 100.0, "pat": 10.0, "oi": 5.0, "exc": 8.0, "pbt": 0.0},
+                    }
+                },
+                "q": {
+                    "TESTCO": [
+                        ["2026-09-30", 100.0, 10.0, 1.0, 15.0],
+                        ["2026-06-30", 90.0, 9.0, 0.9, 12.0],
+                    ]
+                },
+            },
+        )
+        self.assertGreater(len(eng.nifty_rets), 150)
+
+        evs = [
+            {"event_id": "EV-Q2", "company_id": "C1", "symbol": "TESTCO", "type": "results", "status": "confirmed", "date_ist": t0, "time_ist": "10:00:00", "fiscal_quarter": "Q2 FY27", "headline": "Q2", "is_catalyst": True},
+            {"event_id": "EV-OLD", "company_id": "C1", "symbol": "TESTCO", "type": "results", "status": "confirmed", "date_ist": bars[100][0], "time_ist": "10:00:00", "fiscal_quarter": "Q4 FY26", "headline": "Q4", "is_catalyst": True},
+            {"event_id": "EV-OVD", "company_id": "C1", "symbol": "TESTCO", "type": "results", "status": "overdue", "date_ist": "2026-11-14", "time_ist": None, "fiscal_quarter": "Q2 FY27", "headline": "Overdue", "is_catalyst": True},
+        ]
+        snap, _ = eng.assess_company_events("TESTCO", evs, "2026-12-29")
+        self.assertEqual(evs[0]["assessment"]["benchmark_kind"], "sector_basket")
+        self.assertTrue(snap["one_off_flag"])  # pbt == 0 with non-zero exc
+        self.assertEqual(evs[1]["assessment"].get("metrics", []), [])  # zero future leakage into Q4 FY26!
+        self.assertEqual(evs[2]["assessment"]["label"], "Overdue")
+
+        # 2. Dividend-size raw/adj ratio jump (~6%) is NOT flagged as split (>15% threshold)
+        div_adj = _gen_bars("2026-01-01", 190, shocks={150: (0.06, 3.5)}, cal=cal)
+        div_raw = [list(r) for r in div_adj]
+        for i in range(150):
+            for col in (1, 2, 3, 4):
+                div_raw[i][col] = div_raw[i][col] * 1.06
+        div_eng = CatalystEngine(
+            rules=rules, calendar=cal,
+            eod_payload={"data": {"DIVCO": div_adj}, "raw_data": {"DIVCO": div_raw}, "adjustment_provenance": {"unresolved_events": []}},
+            nifty500_doc={"bars": nifty_2col},
+        )
+        div_ev = [{"event_id": "EV-D", "company_id": "C2", "symbol": "DIVCO", "type": "results", "status": "confirmed", "date_ist": div_adj[150][0], "time_ist": "10:00:00", "fiscal_quarter": "Q2 FY27", "headline": "Results", "is_catalyst": True}]
+        div_eng.assess_company_events("DIVCO", div_ev, "2026-12-29")
+        self.assertFalse(div_ev[0]["assessment"]["corporate_action_excluded"])
+
+        # 3. _is_circuit_stretched is strictly backward (future circuit days cannot mark today)
+        c_bars = {
+            "2026-10-01": {"ret": 0.01, "range_pct": 1.0},
+            "2026-10-02": {"ret": 0.05, "range_pct": 0.0},
+            "2026-10-05": {"ret": 0.05, "range_pct": 0.0},
+        }
+        c_dates = list(c_bars.keys())
+        self.assertFalse(eng._is_circuit_stretched(c_bars, c_dates, 0))
+        self.assertFalse(eng._is_circuit_stretched(c_bars, c_dates, 1))
+        self.assertTrue(eng._is_circuit_stretched(c_bars, c_dates, 2))
+
 
 if __name__ == "__main__":
     unittest.main()

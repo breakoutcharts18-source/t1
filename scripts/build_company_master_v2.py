@@ -9,6 +9,7 @@ preserved from `--previous` and the old ISIN/symbol is retained in history array
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import hashlib
 import json
@@ -117,6 +118,23 @@ def _extract_bse_codes_from_concalls(concalls: dict[str, Any]) -> dict[str, str]
 def _extract_symbol_history(sym_hist_doc: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """Extract {current_symbol: [{symbol, from, to}, ...]} from nse-symbol-history.json."""
     out: dict[str, list[dict[str, Any]]] = {}
+    # Official schema from import_nse_symbol_history.py: {"securities": [{"currentSymbol", "events": [{"oldSymbol", "newSymbol", "effectiveDate"}]}]}
+    securities = sym_hist_doc.get("securities")
+    if isinstance(securities, list):
+        for sec in securities:
+            if not isinstance(sec, dict):
+                continue
+            cur = valid_symbol(sec.get("currentSymbol") or sec.get("symbol"))
+            events = sec.get("events")
+            if not cur or not isinstance(events, list):
+                continue
+            for ev in events:
+                if not isinstance(ev, dict):
+                    continue
+                old_s = valid_symbol(ev.get("oldSymbol") or ev.get("old_symbol"))
+                eff = valid_date(ev.get("effectiveDate") or ev.get("date"))
+                if old_s and old_s != cur:
+                    out.setdefault(cur, []).append({"symbol": old_s, "from": None, "to": eff or None})
     changes = sym_hist_doc.get("changes") or sym_hist_doc.get("records") or sym_hist_doc.get("history")
     if isinstance(changes, dict):
         for raw_sym, items in changes.items():
@@ -141,11 +159,44 @@ def _extract_symbol_history(sym_hist_doc: dict[str, Any]) -> dict[str, list[dict
     return out
 
 
+def _load_security_master_csv(path: Path | None) -> dict[str, dict[str, str]]:
+    """Read raw MIT nse-security-master CSV preserving both mainboard (EQ/BE/BZ) and SME (SM/ST/SZ) series."""
+    if not path or not path.is_file():
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    allowed_series = {"EQ", "BE", "BZ", "SM", "ST", "SZ"}
+    try:
+        with path.open("r", encoding="utf-8-sig", errors="ignore", newline="") as fh:
+            reader = csv.DictReader(fh)
+            for row in reader:
+                sym = valid_symbol(row.get("current_symbol") or row.get("symbol"))
+                series = clean_text(row.get("series"), 4).upper()
+                if not sym or series not in allowed_series:
+                    continue
+                isin = str(row.get("isin") or "").strip().upper()
+                listed = valid_date(row.get("listing_date"))
+                item = {
+                    "series": series,
+                    "isin": isin if ISIN_RE.fullmatch(isin) else "",
+                    "listingDate": listed,
+                    "companyName": clean_text(row.get("company_name"), 140),
+                }
+                prev = out.get(sym)
+                if prev is None or (series == "EQ" and prev["series"] != "EQ") or (
+                    series in {"SM", "ST", "SZ"} and prev["series"] not in {"EQ", "BE", "BZ"}
+                ):
+                    out[sym] = item
+    except OSError:
+        return {}
+    return out
+
+
 def build_company_master(
     *,
     company_master: dict[str, Any] | None = None,
     taxonomy: dict[str, Any] | None = None,
     listing_dates: dict[str, Any] | None = None,
+    security_master_rows: dict[str, dict[str, str]] | None = None,
     concalls: dict[str, Any] | None = None,
     symbol_history_doc: dict[str, Any] | None = None,
     previous: dict[str, Any] | None = None,
@@ -155,6 +206,7 @@ def build_company_master(
     company_master = company_master or {}
     taxonomy = taxonomy or {}
     listing_dates = listing_dates or {}
+    security_master_rows = security_master_rows or {}
     concalls = concalls or {}
     symbol_history_doc = symbol_history_doc or {}
     previous = previous or {}
@@ -182,16 +234,20 @@ def build_company_master(
     bse_from_calls = _extract_bse_codes_from_concalls(concalls)
     ext_sym_hist = _extract_symbol_history(symbol_history_doc)
     concall_companies = concalls.get("companies") if isinstance(concalls.get("companies"), dict) else {}
-    listing_recs = listing_dates.get("records") if isinstance(listing_dates.get("records"), dict) else {}
+    listing_recs = dict(listing_dates.get("records") if isinstance(listing_dates.get("records"), dict) else {})
+    # Merge full MIT security master (including Emerge SME SM/ST/SZ and BZ series)
+    for sym, rec in security_master_rows.items():
+        if sym not in listing_recs or (not listing_recs[sym].get("series") and rec.get("series")):
+            listing_recs[sym] = rec
 
     tax_sectors = taxonomy.get("sectors") if isinstance(taxonomy.get("sectors"), list) else []
     tax_groups = taxonomy.get("groups") if isinstance(taxonomy.get("groups"), list) else []
     tax_subs = taxonomy.get("subIndustries") if isinstance(taxonomy.get("subIndustries"), list) else []
     tax_map = taxonomy.get("map") if isinstance(taxonomy.get("map"), dict) else {}
 
-    # Index canonical NSE rows from company-master.json
+    # Index canonical NSE rows from company-master.json and unambiguous BSE codes by ISIN
     rows_by_sym: dict[str, dict[str, Any]] = {}
-    bse_only_by_isin: dict[str, dict[str, Any]] = {}
+    bse_codes_by_isin: dict[str, set[str]] = {}
     for raw in (company_master.get("companies") if isinstance(company_master.get("companies"), list) else []):
         if not isinstance(raw, dict):
             continue
@@ -215,9 +271,12 @@ def build_company_master(
                 "series": clean_text(raw.get("series"), 4).upper() or None,
             }
         elif ex == "XBOM" and isin:
-            bse_only_by_isin[isin] = raw
+            bse_cand = raw_sym.removesuffix(".BO")
+            if BSE_RE.fullmatch(bse_cand):
+                bse_codes_by_isin.setdefault(isin, set()).add(bse_cand)
+    bse_from_master = {isin: next(iter(codes)) for isin, codes in bse_codes_by_isin.items() if len(codes) == 1}
 
-    # Include any NSE symbols present in india-taxonomy.json, listing-dates, or concall-index
+    # Include any NSE symbols present in india-taxonomy.json or listing-dates/security-master
     for raw_sym, entry in tax_map.items():
         if not isinstance(entry, list) or len(entry) < 6 or str(entry[5]).upper() != "XNSE":
             continue
@@ -254,7 +313,13 @@ def build_company_master(
 
     for raw_sym, rec in listing_recs.items():
         sym = valid_symbol(raw_sym)
-        if not sym or sym in rows_by_sym or not isinstance(rec, dict):
+        if not sym or not isinstance(rec, dict):
+            continue
+        existing = rows_by_sym.get(sym)
+        rec_series = clean_text(rec.get("series"), 4).upper() or None
+        if existing:
+            if not existing["series"] and rec_series:
+                existing["series"] = rec_series
             continue
         isin = str(rec.get("isin") or "").strip().upper()
         rows_by_sym[sym] = {
@@ -264,7 +329,7 @@ def build_company_master(
             "sector": None,
             "industry": None,
             "sub_industry": None,
-            "series": clean_text(rec.get("series"), 4).upper() or None,
+            "series": rec_series,
         }
 
     # Build normalized company entries, preserving immutable company_id
@@ -280,7 +345,6 @@ def build_company_master(
         prev = prev_by_sym.get(sym)
         if prev is None and isin_cur:
             prev = prev_by_isin.get(isin_cur)
-        # Also check external symbol history aliases to inherit company_id across ticker renames
         if prev is None:
             for sh in ext_sym_hist.get(sym, []):
                 cand = prev_by_sym.get(sh["symbol"])
@@ -298,7 +362,6 @@ def build_company_master(
             sym_hist = [{"symbol": sym, "from": valid_date(list_rec.get("listingDate")) or None, "to": None}]
             isin_hist = [{"isin": isin_cur, "from": valid_date(list_rec.get("listingDate")) or None, "to": None}] if isin_cur else []
 
-        # Merge external symbol-history entries without duplicates
         seen_old = {(h.get("symbol"), h.get("to")) for h in sym_hist if isinstance(h, dict)}
         for sh in ext_sym_hist.get(sym, []):
             key = (sh["symbol"], sh.get("to"))
@@ -306,7 +369,12 @@ def build_company_master(
                 sym_hist.insert(0, sh)
                 seen_old.add(key)
 
-        bse_code = bse_from_calls.get(sym) or (bse_from_tax.get(isin_cur) if isin_cur else None) or (prev.get("bse_code") if prev else None)
+        bse_code = (
+            bse_from_calls.get(sym)
+            or (bse_from_master.get(isin_cur) if isin_cur else None)
+            or (bse_from_tax.get(isin_cur) if isin_cur else None)
+            or (prev.get("bse_code") if prev else None)
+        )
         if not bse_code or not BSE_RE.fullmatch(str(bse_code)):
             bse_code = None
 
@@ -314,6 +382,7 @@ def build_company_master(
         board_type = "sme" if series in {"SM", "ST", "SZ"} else ("mainboard" if series in {"EQ", "BE", "BZ"} else "unknown")
         peer_label = row["industry"] or row["sector"] or ""
         peer_group_id = f"GRP-{_slug(peer_label)}" if peer_label else None
+        sector_peer_group_id = f"GRP-SEC-{_slug(row['sector'])}" if row["sector"] else None
         calls = concall_companies.get(sym)
         has_concall = bool(isinstance(calls, list) and len(calls) > 0)
 
@@ -330,6 +399,7 @@ def build_company_master(
             "sub_industry": row["sub_industry"],
             "sector_index": None,
             "peer_group_id": peer_group_id,
+            "sector_peer_group_id": sector_peer_group_id,
             "board_type": board_type,
             "listing_date": valid_date(list_rec.get("listingDate")) or None,
             "has_concall_history": has_concall,
@@ -344,6 +414,8 @@ def build_company_master(
         "count": len(companies),
         "bse_mapped_count": sum(1 for c in companies if c["bse_code"]),
         "isin_mapped_count": sum(1 for c in companies if c["isin_current"]),
+        "sme_count": sum(1 for c in companies if c["board_type"] == "sme"),
+        "mainboard_count": sum(1 for c in companies if c["board_type"] == "mainboard"),
         "with_concall_count": sum(1 for c in companies if c["has_concall_history"]),
         "companies": companies,
     }
@@ -361,6 +433,7 @@ def main() -> int:
     ap.add_argument("--company-master", type=Path, help="company-master.json")
     ap.add_argument("--taxonomy", type=Path, default=Path("data/india-taxonomy.json"))
     ap.add_argument("--listing-dates", type=Path)
+    ap.add_argument("--security-master", type=Path, help="Raw security_master.csv (preserves SME SM/ST/SZ + BZ series)")
     ap.add_argument("--concalls", type=Path)
     ap.add_argument("--symbol-history", type=Path)
     ap.add_argument("--previous", type=Path, help="Prior companies.json to preserve immutable company_id & ISIN history")
@@ -372,6 +445,7 @@ def main() -> int:
         company_master=_read_json(args.company_master),
         taxonomy=_read_json(args.taxonomy),
         listing_dates=_read_json(args.listing_dates),
+        security_master_rows=_load_security_master_csv(args.security_master),
         concalls=_read_json(args.concalls),
         symbol_history_doc=_read_json(args.symbol_history),
         previous=_read_json(args.previous),
@@ -380,6 +454,7 @@ def main() -> int:
     _atomic_write(args.output, payload)
     print(
         f"Catalyst company master built: {payload['count']} companies | "
+        f"mainboard={payload['mainboard_count']} | sme={payload['sme_count']} | "
         f"ISIN={payload['isin_mapped_count']} | BSE={payload['bse_mapped_count']} | "
         f"concalls={payload['with_concall_count']}"
     )

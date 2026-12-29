@@ -96,6 +96,7 @@
     if (baseTypes.has(a.type)) return BC.evaluateAlert(a, snap.metricsMap, sMap);
     const mc = BC.getMcSnapshot();
     const th = hasNumeric(a.value) ? Number(a.value) : null;
+    if (a.watchOnly && a.symbol && !snap.watchlist.has(a.symbol)) return { triggered: false, note: 'Not in watchlist' };
     if (a.type === 'risk_filing') {
       const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === a.symbol);
       const hit = evs.find(e => window.BCRedFlags?.isRiskFiling?.(e));
@@ -104,15 +105,16 @@
     if (a.type === 'catalyst_reacted') {
       const evs = (window.BCCatalysts?.getIndexData?.()?.events || []).filter(e => e.symbol === a.symbol && e.catalyst_label === 'Reacted');
       const hit = evs[0];
-      return { triggered: !!hit, note: hit ? `${hit.date_ist} ${hit.type_label}: AR ${Number.isFinite(hit.ar_1d) ? (hit.ar_1d > 0 ? '+' : '') + hit.ar_1d.toFixed(1) + '%' : '—'} (${hit.headline.slice(0, 48)})` : 'No recent Reacted catalyst' };
+      return { triggered: !!hit, note: hit ? `${hit.date_ist || ''} ${hit.type_label || ''}: AR ${Number.isFinite(hit.ar_1d) ? (hit.ar_1d > 0 ? '+' : '') + hit.ar_1d.toFixed(1) + '%' : '—'} (${String(hit.headline || '').slice(0, 48)})` : 'No recent Reacted catalyst' };
     }
     if (a.type === 'unexplained_move') {
       const hit = (window.BCCatalysts?.getUnexplainedData?.()?.moves || []).find(m => m.symbol === a.symbol);
-      return { triggered: !!hit, note: hit ? `${hit.date_ist}: ${hit.ar_1d > 0 ? '+' : ''}${hit.ar_1d.toFixed(1)}% (z=${hit.z_score_1d}, vol=${hit.vol_ratio_20d}×) — no filing` : 'No unexplained moves' };
+      const arTxt = Number.isFinite(hit?.ar_1d) ? `${hit.ar_1d > 0 ? '+' : ''}${hit.ar_1d.toFixed(1)}%` : '—';
+      return { triggered: !!hit, note: hit ? `${hit.date_ist || ''}: ${arTxt} (z=${hit.z_score_1d ?? '—'}, vol=${hit.vol_ratio_20d ?? '—'}×) — no filing` : 'No unexplained moves' };
     }
     if (a.type === 'filing_overdue') {
       const hit = (window.BCCatalysts?.getIndexData?.()?.events || []).find(e => e.symbol === a.symbol && e.status === 'overdue');
-      return { triggered: !!hit, note: hit ? `${hit.headline}` : 'No overdue SEBI filings' };
+      return { triggered: !!hit, note: hit ? String(hit.headline || 'Overdue filing') : 'No overdue SEBI filings in feed' };
     }
     if (a.type === 'net_bulk_buy') {
       const dSum = BC.getDealSummary?.(a.symbol, 30);
@@ -229,6 +231,9 @@
 
   function renderBriefing(host) {
     BC.ensureLiveOverlays?.();
+    const rerenderBrief = () => { if (window.BCHub?.current?.() === 'briefing') renderBriefing(host); };
+    window.BCCatalysts?.ensureIndex?.(rerenderBrief);
+    window.BCCatalysts?.ensureUnexplained?.(rerenderBrief);
     const snap = BC.snapshot();
     const mc = BC.getMcSnapshot();
     const { evaluated } = evaluateAllAlerts();
@@ -426,6 +431,9 @@
   function renderAlertsDesk(host) {
     BC.ensureLiveOverlays?.();
     BC.loadLiveDeals?.();
+    const rerenderAlerts = () => { if (window.BCHub?.current?.() === 'alerts') renderAlertsDesk(host); };
+    window.BCCatalysts?.ensureIndex?.(rerenderAlerts);
+    window.BCCatalysts?.ensureUnexplained?.(rerenderAlerts);
     const snap = BC.snapshot();
     const mc = BC.getMcSnapshot();
     const eventsData = BC.getModule('hub')?.loadEvents?.()?.events || [];

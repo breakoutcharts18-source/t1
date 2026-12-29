@@ -63,6 +63,7 @@ EVENT_TYPE_LABELS = {
     "regulator_action": "Regulator action",
     "surveillance": "ASM / GSM surveillance",
     # External & fallback
+    "trading_window": "Trading window notice",
     "external_shock": "External / macro shock",
     "announcement": "Corporate announcement",
 }
@@ -99,13 +100,16 @@ CATALYST_WORTHY_TYPES = frozenset(
     }
 )
 
-_CANCEL_RE = re.compile(r"\b(?:cancell?ed|cancellation|withdrawn|called off|not held)\b", re.I)
+_CANCEL_RE = re.compile(r"\b(?:cancell?ed|cancellation|called off|not held)\b|\b(?:meeting|offer|issue|order|deal|tender|bid)\s+(?:has\s+been\s+)?withdrawn\b", re.I)
 _RESCHED_RE = re.compile(
-    r"\b(?:reschedul(?:ed|ing)|postpon(?:ed|ement)|adjourn(?:ed|ment)|deferred|prepon(?:ed|ement)|change in date)\b",
+    r"\b(?:reschedul(?:ed|ing)|postpon(?:ed|ement)|adjourn(?:ed|ment)|prepon(?:ed|ement)|change in date)\b"
+    r"|\b(?:meeting|call|agm|egm|results?|hearing)\s+(?:is\s+|has\s+been\s+)?deferred\b",
     re.I,
 )
 _REVISED_RE = re.compile(
-    r"\b(?:revised|corrigendum|addendum|rectification|modified|amended|updated filing|superseding|re-submitted)\b",
+    r"\b(?:corrigendum|addendum|rectification|superseding|re-submitted|updated filing)\b"
+    r"|\brevised\s+(?:financial\s+|quarterly\s+|annual\s+|unaudited\s+|audited\s+)?(?:results?|statement|filing|intimation|presentation|outcome|schedule|notice|disclosure|shareholding|press\s+release|transcript)\b"
+    r"|\bamended\s+(?:financial\s+)?(?:results?|statement|filing|intimation|presentation|outcome|schedule|notice|disclosure)\b",
     re.I,
 )
 _PLANNED_RE = re.compile(
@@ -129,9 +133,11 @@ def detect_status_hint(subject: str, text: str, kind: str = "") -> str:
     blob = f"{subject} {text}"
     if kind == "ex":
         return "confirmed"
-    if _CANCEL_RE.search(blob):
+    # Credit rating withdrawn is a rating action, not a cancelled corporate event
+    is_rating_withdrawn = bool(re.search(r"\brating\w*\s+withdrawn\b|\bwithdrawn\b.{0,24}\brating\b", blob, re.I))
+    if not is_rating_withdrawn and _CANCEL_RE.search(blob):
         return "cancelled"
-    if _RESCHED_RE.search(blob):
+    if _RESCHED_RE.search(blob) and not re.search(r"\bdeferred\s+(?:tax|revenue|consideration|payment|liability|asset|compensation)\b", blob, re.I):
         return "rescheduled"
     if _REVISED_RE.search(blob):
         return "revised"
@@ -141,8 +147,16 @@ def detect_status_hint(subject: str, text: str, kind: str = "") -> str:
 def classify_event(subject: str, text: str, url: str = "", kind: str = "") -> tuple[str, str]:
     """Return (event_type, event_group) with high precision for Indian exchange filings."""
     file_hint = _filename_hint(url)
+    subj_clean = re.sub(r"[_.-]+", " ", str(subject or "")).lower()
     blob = re.sub(r"[_.-]+", " ", f"{subject} {text} {file_hint}").lower()
     subj_text = f"{subject} {text}".lower()
+
+    # 0. Routine trading-window closures must NEVER be misclassified as results or risk filings
+    if re.search(r"\b(?:closure\s+of\s+)?trading\s+window\b", subj_clean) or (
+        re.search(r"\btrading\s+window\s+(?:shall\s+remain\s+)?closed\b|\bclosure\s+of\s+trading\s+window\b", blob)
+        and not re.search(r"\b(?:outcome\s+of\s+board\s+meeting|board\s+meeting\s+intimation|order\s+win)\b", subj_clean)
+    ):
+        return "trading_window", "other"
 
     # 1. Explicit Risk & Governance signals (prioritized so negative catalysts aren't buried)
     if re.search(r"\b(?:auditor\s+resign\w*|resignation\s+of\s+(?:the\s+)?(?:statutory\s+)?auditor|change\s+in\s+auditor|cessation\s+of\s+(?:statutory\s+)?auditor)\b", blob):
@@ -151,18 +165,29 @@ def classify_event(subject: str, text: str, url: str = "", kind: str = "") -> tu
         return "fraud", "risk"
     if re.search(r"\b(?:default(?:ed)?\s+on|nclt\b|cirp\b|insolvenc\w*|bankrupt\w*|one[\s-]time\s+settlement|\bnpa\b)\b", blob):
         return "default", "risk"
-    if re.search(r"\b(?:asm|gsm|additional\s+surveillance|graded\s+surveillance|trading\s+suspens\w*|suspen\w*\s+from\s+trading)\b", blob):
+    if re.search(r"\b(?:additional\s+surveillance|graded\s+surveillance|trading\s+suspens\w*|suspen\w*\s+from\s+trading|(?:asm|gsm)\s+(?:stage|list|framework|surveillance|measure))\b", blob):
         return "surveillance", "risk"
     if re.search(r"\b(?:sebi\s+(?:order|debar\w*|show\s+cause|direction|action)|show\s+cause\s+notice|regulator(?:y)?\s+action|enforcement\s+directorate|income\s+tax\s+(?:search|raid))\b", blob):
         return "regulator_action", "risk"
     if re.search(r"\b(?:penalt(?:y|ies)|fine\s+(?:imposed|levied)|compounding\s+fee|adjudication\s+order|gst\s+demand|tax\s+demand)\b", blob):
         return "penalty", "risk"
-    if re.search(r"\b(?:litigation|lawsuit|arbitration|court\s+order|tribunal|dispute|writ\s+petition|legal\s+notice)\b", blob):
+    if (
+        re.search(r"\b(?:litigation|lawsuit|arbitration|court\s+order|tribunal|writ\s+petition|legal\s+notice|dispute)\b", subj_clean)
+        or (
+            re.search(r"\b(?:litigation|lawsuit|arbitration|court\s+order|writ\s+petition|legal\s+notice)\b", blob)
+            and not re.search(r"\bno\s+(?:pending|material)\s+litigation\b|\bresults?\s+note\b", blob)
+            and not re.search(r"\b(?:order\s+win|financial\s+results?|investor\s+presentation)\b", subj_clean)
+        )
+    ):
         return "litigation", "risk"
     if re.search(r"\b(?:credit\s+rating|rating\s+(?:revision|action|downgrad\w*|upgrad\w*|reaffirm\w*|assigned|withdrawn)|crisil|icra|care\s+ratings?|india\s+ratings?|acuite|brickwork)\b", blob):
         return "rating_change", "risk"
-    if re.search(r"\b(?:resignation|cessation|exit|stepping\s+down|relieved|termination)\b", blob) and re.search(
-        r"\b(?:cfo|ceo|md|managing\s+director|chief\s+financial|chief\s+executive|company\s+secretary|kmp|key\s+managerial|whole[\s-]time\s+director|coo|cto)\b",
+    kmp_role = re.search(
+        r"\b(?:cfo|ceo|managing\s+director|chief\s+financial|chief\s+executive|company\s+secretary|kmp|key\s+managerial|whole[\s-]time\s+director|coo|cto)\b|\bmd\b(?!\s*&)",
+        blob,
+    )
+    if kmp_role and re.search(
+        r"\b(?:resignation|cessation|stepping\s+down|relieved|termination)\b|\bexit\s+of\b",
         blob,
     ):
         return "kmp_exit", "risk"
@@ -226,7 +251,7 @@ def classify_event(subject: str, text: str, url: str = "", kind: str = "") -> tu
         return "approval", "business"
 
     # 6. Ownership disclosures
-    if re.search(r"insider\s+trad\w*|prohibition\s+of\s+insider|\bpit\b\s+reg|form\s+[cd]\b", blob):
+    if re.search(r"insider\s+trad\w*|prohibition\s+of\s+insider|\bpit\b.{0,12}reg|\bpit\b.{0,16}form\s+[cd]\b", blob):
         return "insider_trade", "ownership"
     if re.search(r"\bpledge\b|encumbrance|invocation\s+of\s+pledge|release\s+of\s+pledge", blob):
         return "pledge", "ownership"
