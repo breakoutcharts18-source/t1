@@ -118,34 +118,52 @@
       themeBtn.before(wBtn);
     }
 
-    // 2. Build Project Genesis grouped collapsible left sidebar (#hubBar on desktop, bottom bar on mobile)
+    // 2. Build grouped collapsible left sidebar (#hubBar: all 21 workspaces/tools on desktop, 5-slot bar + All drawer on mobile)
     const bar = document.createElement('nav');
     bar.id = 'hubBar';
     bar.setAttribute('aria-label', 'Primary navigation');
     bar.innerHTML = `
       <div class="hub-group">
-        <div class="hub-group-label hub-desktop-only">Workspace</div>
-        <button type="button" class="hub-btn" data-hub="today" title="Market overview" aria-label="Market overview">${ICONS.today}<span>Overview</span></button>
-      </div>
-      <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Market</div>
+        <button type="button" class="hub-btn" data-hub="today" title="Market overview &amp; directory" aria-label="Market overview">${ICONS.today}<span>Overview</span></button>
         <button type="button" class="hub-btn" data-hub="sectors" title="Markets and sector rotation" aria-label="Markets and sector rotation">${ICONS.sectors}<span>Markets</span></button>
         <button type="button" class="hub-btn hub-desktop-only" data-hub="groups" title="Groups, RRG and Matrix" aria-label="Groups, RRG and Matrix">${ICONS.groups}<span>Groups</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="smartmoney" title="Smart Money Tape — displacement &amp; EOD replay" aria-label="Smart Money Tape">${ICONS.smartmoney}<span>Smart Tape</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="flows" title="FII / DII flows &amp; bulk/block deals" aria-label="FII and DII flows">${ICONS.flows}<span>FII / DII</span></button>
       </div>
       <div class="hub-group">
-        <div class="hub-group-label hub-desktop-only">Discover</div>
-        <button type="button" class="hub-btn" data-hub="radar" title="Stock discovery and scanner" aria-label="Stock discovery scanner">${ICONS.radar}<span>Radar</span></button>
+        <div class="hub-group-label hub-desktop-only">Discovery</div>
+        <button type="button" class="hub-btn" data-hub="radar" title="Radar scanner, SMC, 3BO, New Listings &amp; Swing Shortlist" aria-label="Stock discovery scanner">${ICONS.radar}<span>Radar</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="genesis" title="2X Winner Discovery Engine (5-Pillar)" aria-label="2X Winner Discovery Engine">${ICONS.genesis}<span>2X Engine</span></button>
         <button type="button" class="hub-btn" data-hub="alerts" title="Alerts and custom screens" aria-label="Alerts and custom screens">${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="briefing" title="Daily Market Briefing &amp; Red-Flag Pulse" aria-label="Daily Market Briefing">${ICONS.briefing}<span>Briefing</span></button>
       </div>
       <div class="hub-group hub-desktop-only">
         <div class="hub-group-label">Research</div>
-        <button type="button" class="hub-btn" data-hub="hub" title="Company research and fundamentals" aria-label="Company research and fundamentals">${ICONS.hub}<span>Companies</span></button>
-        <button type="button" class="hub-btn" data-hub="scan" title="Chart terminal" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
+        <button type="button" class="hub-btn" data-hub="scan" title="Chart terminal &amp; watchlist" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
+        <button type="button" class="hub-btn" data-hub="hub" title="Company research, XBRL filings &amp; concalls" aria-label="Company research and fundamentals">${ICONS.hub}<span>Companies</span></button>
+        <button type="button" class="hub-btn" data-hub="compare" title="Multi-stock comparison (up to 5)" aria-label="Compare stocks">${ICONS.compare}<span>Compare</span></button>
+        <button type="button" class="hub-btn" data-hub="events" title="Corporate events &amp; earnings calendar" aria-label="Events calendar">${ICONS.events}<span>Events</span></button>
       </div>
-      <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="More workspaces">${ICONS.more}<span>More</span></button>
+      <div class="hub-group hub-desktop-only">
+        <div class="hub-group-label">Quant &amp; Risk</div>
+        <button type="button" class="hub-btn" data-hub="swinglab" title="Swing Lab — 23 strategies, VCP radar &amp; sim" aria-label="Swing Lab">${ICONS.swinglab}<span>Swing Lab</span></button>
+        <button type="button" class="hub-btn" data-hub="alpha" title="Project ALPHA multibagger research lab" aria-label="ALPHA Lab">${ICONS.alpha}<span>ALPHA Lab</span></button>
+        <button type="button" class="hub-btn" data-action="edgelab" title="Edge Lab — strategy backtester" aria-label="Edge Lab">${ICONS.edgelab}<span>Edge Lab</span></button>
+        <button type="button" class="hub-btn" data-hub="portfolio" title="Portfolio holdings &amp; Risk X-Ray" aria-label="Portfolio">${ICONS.portfolio}<span>Portfolio</span></button>
+        <button type="button" class="hub-btn" data-action="journal" title="Trade Journal &amp; execution study" aria-label="Trade Journal">${ICONS.journal}<span>Journal</span></button>
+      </div>
+      <div class="hub-group hub-desktop-only">
+        <div class="hub-group-label">System</div>
+        <button type="button" class="hub-btn" data-hub="brokers" title="12 broker live feed guides &amp; local runner" aria-label="Broker Guides">${ICONS.brokers}<span>Brokers</span></button>
+        <button type="button" class="hub-btn" data-hub="assistant" title="Local grounded research assistant" aria-label="Research Assistant">${ICONS.assistant}<span>Assistant</span></button>
+        <button type="button" class="hub-btn" data-hub="datahealth" title="Data integrity &amp; provenance centre" aria-label="Data Health">${ICONS.datahealth}<span>Data Health</span></button>
+      </div>
+      <button type="button" class="hub-btn" id="hubMoreBtn" aria-label="All workspaces and tools">${ICONS.more}<span>All Tools</span></button>
       <div class="hub-spacer hub-desktop-only"></div>
       <div class="hub-foot hub-desktop-only">
         <button type="button" class="hub-btn hub-install" id="bcInstallBtn" hidden aria-label="Install app"><span>Install App</span></button>
+        <button type="button" class="hub-btn hub-all-tools" id="bcAllToolsBtn" title="Open full directory of all T1 workspaces &amp; utilities" aria-label="All Tools directory">${ICONS.more}<span>All Tools</span></button>
         <button type="button" class="hub-btn hub-cmd" id="bcCmdOpen" title="Command palette (⌘K)" aria-label="Quick jump search">${ICONS.search}<span>Search</span><span class="hub-kbd">⌘K</span></button>
         <button type="button" class="hub-btn hub-rail-btn" id="bcRailToggle" title="Collapse sidebar" aria-label="Toggle sidebar width">${ICONS.collapse}<span>Collapse</span></button>
       </div>
@@ -309,50 +327,72 @@
     `;
     document.body.append(cmd);
 
-    // 7. Mobile More Drawer
+    // 7. All Workspaces & Tools Directory Dialog (bottom sheet on mobile, centered 3-col modal on desktop)
     const more = document.createElement('dialog');
     more.id = 'bcMoreDialog';
-    more.setAttribute('aria-label', 'More modules');
+    more.setAttribute('aria-label', 'All workspaces and tools');
     more.innerHTML = `
       <div class="bc-more-head">
-        <div><strong>Workspaces</strong><p>All T1 tools, grouped by task.</p></div>
+        <div><strong>All T1 Workspaces &amp; Tools</strong><p>Every feature arranged by workflow — click any tile to open.</p></div>
         <button type="button" class="bc-btn sm" id="bcMoreClose">Close</button>
       </div>
       <div class="bc-more-section">
         <div class="bc-more-heading">Market intelligence</div>
         <div class="bc-more-grid">
-          <button type="button" data-mhub="groups">${ICONS.groups}<span>Groups / RRG</span></button>
-          <button type="button" data-mhub="scan">${ICONS.scan}<span>Chart Terminal</span></button>
-          <button type="button" data-mhub="smartmoney">${ICONS.smartmoney}<span>Smart Tape</span></button>
-          <button type="button" data-mhub="flows">${ICONS.flows}<span>FII / DII</span></button>
-          <button type="button" data-mhub="events">${ICONS.events}<span>Events</span></button>
-          <button type="button" data-mhub="briefing">${ICONS.briefing}<span>Briefing</span></button>
+          <button type="button" data-mhub="today">${ICONS.today}<span><b>Overview</b><small>Regime, picks &amp; swing desk</small></span></button>
+          <button type="button" data-mhub="sectors">${ICONS.sectors}<span><b>Markets</b><small>Sector rotation &amp; heatmap</small></span></button>
+          <button type="button" data-mhub="groups">${ICONS.groups}<span><b>Groups &amp; RRG</b><small>IBD rankings, matrix &amp; map</small></span></button>
+          <button type="button" data-mhub="smartmoney">${ICONS.smartmoney}<span><b>Smart Tape</b><small>Displacement &amp; EOD replay</small></span></button>
+          <button type="button" data-mhub="flows">${ICONS.flows}<span><b>FII / DII Flows</b><small>Institutional &amp; bulk deals</small></span></button>
+          <button type="button" id="bcMoreTape">${ICONS.sectors}<span><b>Markets Tape</b><small>Quick breadth &amp; pulse dialog</small></span></button>
         </div>
       </div>
       <div class="bc-more-section">
-        <div class="bc-more-heading">Discovery &amp; research</div>
+        <div class="bc-more-heading">Discovery &amp; scanners</div>
         <div class="bc-more-grid">
-          <button type="button" data-mhub="genesis">${ICONS.genesis}<span>5-Pillar</span></button>
-          <button type="button" data-mhub="alpha">${ICONS.alpha}<span>ALPHA Lab</span></button>
-          <button type="button" data-mhub="compare">${ICONS.compare}<span>Compare</span></button>
-          <button type="button" data-mhub="hub">${ICONS.hub}<span>Company Dossier</span></button>
-          <button type="button" data-mhub="assistant">${ICONS.assistant}<span>Assistant</span></button>
+          <button type="button" data-mhub="radar">${ICONS.radar}<span><b>Smart Radar</b><small>SMC, 12-factor &amp; new listings</small></span></button>
+          <button type="button" id="bcMoreSwingShortlist">${ICONS.swinglab}<span><b>Swing Shortlist</b><small>Dated earnings &amp; breakouts</small></span></button>
+          <button type="button" id="bcMore3BO">${ICONS.radar}<span><b>3BO Scan</b><small>3-breakout daily report</small></span></button>
+          <button type="button" data-mhub="genesis">${ICONS.genesis}<span><b>2X Engine</b><small>5-pillar winner discovery</small></span></button>
+          <button type="button" data-mhub="alerts">${ICONS.alerts}<span><b>Alerts &amp; Screens</b><small>Custom rules &amp; triggers</small></span></button>
+          <button type="button" data-mhub="briefing">${ICONS.briefing}<span><b>Daily Briefing</b><small>Morning digest &amp; risk pulse</small></span></button>
         </div>
       </div>
       <div class="bc-more-section">
-        <div class="bc-more-heading">Portfolio &amp; tools</div>
+        <div class="bc-more-heading">Company research</div>
         <div class="bc-more-grid">
-          <button type="button" data-mhub="swinglab">${ICONS.swinglab}<span>Swing Lab</span></button>
-          <button type="button" data-mhub="portfolio">${ICONS.portfolio}<span>Portfolio</span></button>
-          <button type="button" data-mhub="brokers">${ICONS.brokers}<span>Broker Guides</span></button>
-          <button type="button" data-mhub="datahealth">${ICONS.datahealth}<span>Data Health</span></button>
-          <button type="button" id="bcMoreEdgeLab">${ICONS.edgelab}<span>Edge Lab</span></button>
-          <button type="button" id="bcMoreJournal">${ICONS.journal}<span>Journal</span></button>
+          <button type="button" data-mhub="scan">${ICONS.scan}<span><b>Chart Terminal</b><small>Watchlist, pivots &amp; drawings</small></span></button>
+          <button type="button" data-mhub="hub">${ICONS.hub}<span><b>Company Dossier</b><small>XBRL financials &amp; concalls</small></span></button>
+          <button type="button" data-mhub="compare">${ICONS.compare}<span><b>Compare</b><small>Up to 5 stocks side-by-side</small></span></button>
+          <button type="button" data-mhub="events">${ICONS.events}<span><b>Events Calendar</b><small>Results, board &amp; corp actions</small></span></button>
+        </div>
+      </div>
+      <div class="bc-more-section">
+        <div class="bc-more-heading">Quant, portfolio &amp; execution</div>
+        <div class="bc-more-grid">
+          <button type="button" data-mhub="swinglab">${ICONS.swinglab}<span><b>Swing Lab</b><small>23 strategies &amp; VCP sim</small></span></button>
+          <button type="button" data-mhub="alpha">${ICONS.alpha}<span><b>ALPHA Lab</b><small>Multibagger evidence &amp; checks</small></span></button>
+          <button type="button" id="bcMoreEdgeLab">${ICONS.edgelab}<span><b>Edge Lab</b><small>Strategy backtester</small></span></button>
+          <button type="button" data-mhub="portfolio">${ICONS.portfolio}<span><b>Portfolio</b><small>Holdings &amp; Risk X-Ray</small></span></button>
+          <button type="button" id="bcMoreJournal">${ICONS.journal}<span><b>Trade Journal</b><small>Plans &amp; execution study</small></span></button>
+        </div>
+      </div>
+      <div class="bc-more-section">
+        <div class="bc-more-heading">System, diagnostics &amp; data</div>
+        <div class="bc-more-grid">
+          <button type="button" data-mhub="brokers">${ICONS.brokers}<span><b>Broker Guides</b><small>12 live-feed runners</small></span></button>
+          <button type="button" data-mhub="assistant">${ICONS.assistant}<span><b>Assistant</b><small>Local grounded research Q&amp;A</small></span></button>
+          <button type="button" data-mhub="datahealth">${ICONS.datahealth}<span><b>Data Health</b><small>Freshness &amp; integrity gates</small></span></button>
+          <button type="button" id="bcMoreData">${ICONS.portfolio}<span><b>Data &amp; Backups</b><small>Local EOD cache &amp; reset</small></span></button>
+          <button type="button" id="bcMoreDiag">${ICONS.datahealth}<span><b>NSE Diagnostics</b><small>Published feed report</small></span></button>
+          <button type="button" id="bcMoreTour">${ICONS.today}<span><b>Guided Tour</b><small>3-step terminal walkthrough</small></span></button>
         </div>
       </div>
       <div class="bc-more-actions">
-        <button type="button" id="bcMoreCmd">${ICONS.search}<span>Quick Jump</span></button>
+        <button type="button" id="bcMoreCmd">${ICONS.search}<span>Quick Jump (⌘K)</span></button>
         <button type="button" id="bcMoreTheme">◐ <span>Switch Theme</span></button>
+        <button type="button" id="bcMoreExport">↓ <span>Export Backup</span></button>
+        <button type="button" id="bcMoreImport">↑ <span>Import Backup</span></button>
         <button type="button" id="bcMoreInstall" hidden>↓ <span>Install App</span></button>
       </div>
     `;
@@ -544,6 +584,20 @@
       } catch {
         BC.toast('Unable to load Radar. Check your connection and retry.', 'warn');
       }
+    }
+
+    async function open3BO() {
+      const epoch = _openEpoch;
+      try {
+        await ensureRoute('radar');
+        if (epoch === _openEpoch) BC.getModule('radar').open3BO();
+      } catch {
+        BC.toast('Unable to load 3BO scan. Check your connection and retry.', 'warn');
+      }
+    }
+
+    function openAllTools() {
+      if (!more.open) more.showModal();
     }
 
     function ensureRoute(route) {
@@ -893,7 +947,8 @@
     }, true);
     bar.querySelector('[data-action="edgelab"]')?.addEventListener('click', () => { close(true); (BC.ensureChunk?.('quant') || Promise.resolve()).then(() => document.getElementById('labBtn')?.click()); });
     bar.querySelector('[data-action="journal"]')?.addEventListener('click', () => { close(true); document.getElementById('journalBtn')?.click(); });
-    bar.querySelector('#hubMoreBtn').onclick = () => { if (!more.open) more.showModal(); };
+    bar.querySelector('#hubMoreBtn').onclick = openAllTools;
+    bar.querySelector('#bcAllToolsBtn')?.addEventListener('click', openAllTools);
     bar.querySelector('#bcCmdOpen')?.addEventListener('click', openCmd);
     bar.querySelector('#bcRailToggle')?.addEventListener('click', () => {
       const next = document.body.dataset.sidebar === 'collapsed' ? '0' : '1';
@@ -904,8 +959,16 @@
 
     more.querySelector('#bcMoreClose').onclick = () => more.close();
     more.querySelectorAll('[data-mhub]').forEach(b => b.onclick = () => { more.close(); open(b.dataset.mhub); });
+    more.querySelector('#bcMoreTape')?.addEventListener('click', () => { more.close(); close(true); (BC.ensureChunk?.('chart') || Promise.resolve()).then(() => document.getElementById('insights')?.click()); });
+    more.querySelector('#bcMoreSwingShortlist')?.addEventListener('click', () => { more.close(); openSwingShortlist(); });
+    more.querySelector('#bcMore3BO')?.addEventListener('click', () => { more.close(); open3BO(); });
     more.querySelector('#bcMoreEdgeLab')?.addEventListener('click', () => { more.close(); close(true); (BC.ensureChunk?.('quant') || Promise.resolve()).then(() => document.getElementById('labBtn')?.click()); });
     more.querySelector('#bcMoreJournal')?.addEventListener('click', () => { more.close(); close(true); document.getElementById('journalBtn')?.click(); });
+    more.querySelector('#bcMoreData')?.addEventListener('click', () => { more.close(); document.getElementById('dataBtn')?.click(); });
+    more.querySelector('#bcMoreDiag')?.addEventListener('click', () => { more.close(); document.getElementById('nseDiag-open')?.click(); });
+    more.querySelector('#bcMoreTour')?.addEventListener('click', () => { more.close(); close(true); document.getElementById('tourOpen')?.click(); });
+    more.querySelector('#bcMoreExport')?.addEventListener('click', () => { more.close(); exportWorkspaceBackup(); });
+    more.querySelector('#bcMoreImport')?.addEventListener('click', () => { more.close(); importWorkspaceBackup(); });
     more.querySelector('#bcMoreCmd').onclick = () => { more.close(); openCmd(); };
     more.querySelector('#bcMoreTheme').onclick = () => { more.close(); document.getElementById('themeToggle')?.click(); };
     more.onclick = e => { if (e.target === more) more.close(); };
@@ -1165,7 +1228,7 @@
       }
       return rawOpen(route, pushHash);
     };
-    window.BCHub = { open: wrappedOpen, openSwingShortlist, close, openCmd, updateBadge, ensureChunk, ensureRoute, current: () => activeRoute };
+    window.BCHub = { open: wrappedOpen, openSwingShortlist, open3BO, openAllTools, close, openCmd, updateBadge, ensureChunk, ensureRoute, current: () => activeRoute };
     updateBadge();
     renderCtxBar();
     updateActiveButtons();

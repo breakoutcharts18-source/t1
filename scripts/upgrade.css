@@ -3931,3 +3931,174 @@ dialog.sd-dialog { width: min(460px, 94vw); padding: 20px; max-height: 90dvh; bo
   .se-tabs button { font-size: 10.8px; padding: 7px 4px; }
   .se-tabs span { margin-left: 3px; }
 }
+
+/* ---------- Full Unhidden Sidebar, All Tools Modal & Overview Directory ---------- */
+@media (min-width: 761px) {
+  #hubBar {
+    gap: 0 !important;
+    padding: 8px 8px 8px !important;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--bc-line-strong) 75%, transparent) transparent;
+  }
+  #hubBar::-webkit-scrollbar { width: 5px; }
+  #hubBar::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--bc-line-strong) 70%, transparent);
+    border-radius: 999px;
+  }
+  #hubBar .hub-group { gap: 1px !important; }
+  #hubBar .hub-group + .hub-group {
+    margin-top: 6px !important;
+    padding-top: 6px !important;
+    border-top: 1px solid color-mix(in srgb, var(--bc-line) 65%, transparent) !important;
+  }
+  #hubBar .hub-group-label {
+    font-size: 9px !important;
+    letter-spacing: 0.09em !important;
+    padding: 1px 9px 3px !important;
+  }
+  #hubBar .hub-btn {
+    height: 25px !important;
+    min-height: 25px !important;
+    padding: 0 8px !important;
+    gap: 8px !important;
+    font-size: 11.9px !important;
+    border-radius: 7px !important;
+  }
+  #hubBar .hub-btn svg { width: 14px; height: 14px; }
+  #hubBar .hub-btn.active::before { top: 5px !important; bottom: 5px !important; left: -8px !important; }
+  #hubBar .hub-foot { gap: 2px; padding-top: 6px; margin-top: 6px; }
+  #hubBar .hub-all-tools { color: var(--bc-ink) !important; font-weight: 560 !important; }
+  body.desk[data-sidebar="collapsed"] #hubBar { padding: 8px 6px !important; }
+  body.desk[data-sidebar="collapsed"] #hubBar .hub-btn { height: 28px !important; min-height: 28px !important; padding: 0 !important; }
+  body.desk[data-sidebar="collapsed"] #hubBar .hub-btn.active::before { left: -6px !important; }
+
+  #bcMoreDialog {
+    width: min(900px, calc(100vw - 40px));
+    max-width: 900px;
+    max-height: min(86vh, 760px);
+    margin: auto;
+    border-radius: 14px;
+    border: 1px solid var(--bc-line-strong);
+    padding: 20px 22px;
+  }
+  #bcMoreDialog .bc-more-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+#bcMoreDialog .bc-more-grid button {
+  align-items: flex-start;
+  text-align: left;
+  gap: 9px;
+  padding: 9px 10px;
+  min-height: 48px;
+  background: var(--bc-surface-2);
+  border: 1px solid var(--bc-line);
+  border-radius: 9px;
+  color: var(--bc-ink);
+  transition: background var(--bc-ease), border-color var(--bc-ease), transform var(--bc-ease);
+}
+#bcMoreDialog .bc-more-grid button:hover {
+  background: var(--bc-hover);
+  border-color: var(--bc-line-strong);
+  transform: translateY(-1px);
+}
+#bcMoreDialog .bc-more-grid button.active {
+  border-color: var(--bc-pos);
+  background: color-mix(in srgb, var(--bc-pos) 9%, var(--bc-surface-2));
+}
+#bcMoreDialog .bc-more-grid button svg {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: var(--bc-ink-2);
+}
+#bcMoreDialog .bc-more-grid button span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#bcMoreDialog .bc-more-grid button b {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--bc-ink);
+}
+#bcMoreDialog .bc-more-grid button small {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--bc-muted);
+}
+
+/* Overview Arranged Feature Directory */
+.td-directory {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.td-dir-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+.td-dir-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bc-workspace);
+  border: 1px solid var(--bc-line);
+  min-width: 0;
+}
+.td-dir-group h3 {
+  margin: 0 0 4px;
+  padding: 0 4px 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--bc-line) 70%, transparent);
+  font-size: 10px;
+  font-weight: 680;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bc-muted);
+}
+.td-dir-group button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bc-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--bc-ease), border-color var(--bc-ease);
+}
+.td-dir-group button:hover {
+  background: var(--bc-surface-2);
+  border-color: var(--bc-line);
+}
+.td-dir-group button strong {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.td-dir-group button small {
+  font-size: 10.6px;
+  color: var(--bc-muted);
+  line-height: 1.25;
+}
+@media (max-width: 760px) {
+  .td-dir-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #bcMoreDialog .bc-more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  #bcMoreDialog .bc-more-grid button { padding: 8px; min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .td-dir-grid { grid-template-columns: minmax(0, 1fr); }
+}
+

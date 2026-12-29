@@ -896,6 +896,61 @@
         </div>
       </div>
 
+      <!-- Complete Feature Directory: every T1 workspace, scanner & tool arranged cleanly -->
+      <section class="bc-panel td-directory" aria-label="All T1 Workspaces and Tools">
+        <div class="bc-panel-head">
+          <h2>All T1 Workspaces &amp; Tools</h2>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="bc-panel-meta">19 workspaces · scanners · backtesters · diagnostics</span>
+            <button type="button" class="bc-btn sm" id="tdOpenAllTools">Open Quick Grid ↗</button>
+            <button type="button" class="bc-btn sm" id="tdOpenCmd">Search ⌘K</button>
+          </div>
+        </div>
+        <div class="td-dir-grid">
+          <div class="td-dir-group">
+            <h3>Market Intelligence</h3>
+            <button type="button" data-td-go="sectors"><strong>Markets &amp; Rotation</strong><small>Sector heatmap, RRG &amp; breadth</small></button>
+            <button type="button" data-td-go="groups"><strong>Groups &amp; Matrix</strong><small>IBD rankings, themes &amp; map</small></button>
+            <button type="button" data-td-go="smartmoney"><strong>Smart Money Tape</strong><small>Displacement &amp; EOD replay</small></button>
+            <button type="button" data-td-go="flows"><strong>FII / DII Flows</strong><small>Institutional &amp; bulk/block deals</small></button>
+            <button type="button" data-td-act="tape"><strong>Markets Tape</strong><small>Quick pulse &amp; breadth dialog</small></button>
+          </div>
+          <div class="td-dir-group">
+            <h3>Discovery &amp; Scanners</h3>
+            <button type="button" data-td-go="radar"><strong>Smart Radar</strong><small>SMC, 12-factor &amp; new listings</small></button>
+            <button type="button" data-td-act="swing"><strong>Swing Shortlist</strong><small>Dated earnings &amp; breakouts</small></button>
+            <button type="button" data-td-act="3bo"><strong>3BO Scan</strong><small>3-breakout daily report</small></button>
+            <button type="button" data-td-go="genesis"><strong>2X Winner Engine</strong><small>5-pillar multibagger screener</small></button>
+            <button type="button" data-td-go="alerts"><strong>Alerts &amp; Screens</strong><small>Custom rules &amp; triggers</small></button>
+            <button type="button" data-td-go="briefing"><strong>Daily Briefing</strong><small>Morning digest &amp; risk pulse</small></button>
+          </div>
+          <div class="td-dir-group">
+            <h3>Company Research</h3>
+            <button type="button" data-td-go="scan"><strong>Chart Terminal</strong><small>Watchlist, pivots &amp; drawings</small></button>
+            <button type="button" data-td-go="hub"><strong>Company Dossier</strong><small>XBRL financials &amp; concalls</small></button>
+            <button type="button" data-td-go="compare"><strong>Compare Stocks</strong><small>Up to 5 side-by-side</small></button>
+            <button type="button" data-td-go="events"><strong>Events Calendar</strong><small>Results, board &amp; corp actions</small></button>
+          </div>
+          <div class="td-dir-group">
+            <h3>Quant, Portfolio &amp; Risk</h3>
+            <button type="button" data-td-go="swinglab"><strong>Swing Lab</strong><small>23 strategies &amp; VCP sim</small></button>
+            <button type="button" data-td-go="alpha"><strong>ALPHA Lab</strong><small>Multibagger evidence &amp; checks</small></button>
+            <button type="button" data-td-act="edgelab"><strong>Edge Lab</strong><small>Historical strategy backtester</small></button>
+            <button type="button" data-td-go="portfolio"><strong>Portfolio &amp; Risk X-Ray</strong><small>Positions, heat &amp; concentration</small></button>
+            <button type="button" data-td-act="journal"><strong>Trade Journal</strong><small>Saved plans &amp; execution study</small></button>
+          </div>
+          <div class="td-dir-group">
+            <h3>System &amp; Utilities</h3>
+            <button type="button" data-td-go="brokers"><strong>12 Broker Guides</strong><small>Live-feed setup &amp; local runner</small></button>
+            <button type="button" data-td-go="assistant"><strong>Research Assistant</strong><small>Local grounded Q&amp;A</small></button>
+            <button type="button" data-td-go="datahealth"><strong>Data Health Centre</strong><small>Freshness &amp; integrity gates</small></button>
+            <button type="button" data-td-act="data"><strong>Data &amp; Backups</strong><small>Local EOD cache &amp; export</small></button>
+            <button type="button" data-td-act="diag"><strong>NSE Diagnostics</strong><small>Published feed health report</small></button>
+            <button type="button" data-td-act="tour"><strong>Guided Tour</strong><small>3-step terminal walkthrough</small></button>
+          </div>
+        </div>
+      </section>
+
       <!-- Compact System Health & Provenance Strip -->
       <footer class="td-health-strip">
         <span><span class="bc-pill ${dh.ok && !isStale ? 'pos' : 'warn'}" style="margin-right:6px">${dh.ok && !isStale ? 'VERIFIED' : BC.esc(dataStatus)}</span>
@@ -931,6 +986,24 @@
     host.querySelector('#tdOpenBriefing')?.addEventListener('click', () => window.BCHub?.open('briefing'));
     host.querySelector('#tdOpenBriefing2')?.addEventListener('click', () => window.BCHub?.open('briefing'));
     host.querySelector('#tdOpenHealth')?.addEventListener('click', () => window.BCHub?.open('datahealth'));
+    host.querySelector('#tdOpenAllTools')?.addEventListener('click', () => window.BCHub?.openAllTools?.());
+    host.querySelector('#tdOpenCmd')?.addEventListener('click', () => window.BCHub?.openCmd?.());
+    host.querySelectorAll('[data-td-go]').forEach(b => b.onclick = () => {
+      const r = b.dataset.tdGo;
+      if (r === 'scan') window.BCHub?.close(true);
+      else window.BCHub?.open(r);
+    });
+    host.querySelectorAll('[data-td-act]').forEach(b => b.onclick = () => {
+      const act = b.dataset.tdAct;
+      if (act === 'swing') window.BCHub?.openSwingShortlist?.();
+      else if (act === '3bo') window.BCHub?.open3BO?.();
+      else if (act === 'edgelab') { window.BCHub?.close(true); (BC.ensureChunk?.('quant') || Promise.resolve()).then(() => document.getElementById('labBtn')?.click()); }
+      else if (act === 'journal') { window.BCHub?.close(true); document.getElementById('journalBtn')?.click(); }
+      else if (act === 'tape') { window.BCHub?.close(true); (BC.ensureChunk?.('chart') || Promise.resolve()).then(() => document.getElementById('insights')?.click()); }
+      else if (act === 'data') document.getElementById('dataBtn')?.click();
+      else if (act === 'diag') document.getElementById('nseDiag-open')?.click();
+      else if (act === 'tour') { window.BCHub?.close(true); document.getElementById('tourOpen')?.click(); }
+    });
     host.querySelectorAll('[data-td-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.tdHub, { targetRoute: 'hub' }));
     host.querySelector('#tdOpenAlpha')?.addEventListener('click', () => window.BCHub?.open('alpha'));
     host.querySelector('#tdOpenSectors')?.addEventListener('click', () => window.BCHub?.open('sectors'));
