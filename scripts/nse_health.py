@@ -113,7 +113,7 @@ def main(argv: list[str]) -> int:
     if os.environ.get("GITHUB_ACTIONS") == "true":
         from bhavcopy_fallback import supplement
         try:
-            proof = supplement(repo, dt.datetime.now(IST))
+            proof = supplement(repo, dt.datetime.now(IST), max_gap_sessions=4)
         except (ValueError, OSError, csv.Error, subprocess.SubprocessError) as exc:
             detail = " ".join(str(exc).split())[:220]
             print(f"::warning::Extra close unavailable ({type(exc).__name__}: {detail}). Retaining the primary archive.")

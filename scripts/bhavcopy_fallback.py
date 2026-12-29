@@ -114,18 +114,32 @@ def fetch_official_nse(name):
     return url, raw
 
 
-def supplement(root, now, fetch=published, official_fetch=None):
-    """Never overwrite a published session or bridge a gap of several sessions."""
-    bhav = root / "bhav"
-    index_path = bhav / "index.json"
-    index = json.loads(index_path.read_text(encoding="utf-8"))
-    target, previous = sessions(now)
-    if max(index["dates"]) != previous or target in index.get("holidays", []):
-        return None
-    name = filename(target)
-    path = bhav / name
-    if path.exists():
-        return None
+def missing_sessions(latest_day, target_day, holidays):
+    """Return ordered trading sessions strictly after latest_day through target_day."""
+    script = """
+      const swing = require('./swing_engine.js');
+      const latest = process.argv[1], target = process.argv[2];
+      const extra = new Set(JSON.parse(process.argv[3] || '[]'));
+      const out = [];
+      const cur = new Date(latest + 'T00:00:00Z');
+      cur.setUTCDate(cur.getUTCDate() + 1);
+      const end = new Date(target + 'T00:00:00Z');
+      while (cur <= end && out.length <= 10) {
+        const d = cur.toISOString().slice(0, 10);
+        if (swing.session(d) && !extra.has(d)) out.push(d);
+        cur.setUTCDate(cur.getUTCDate() + 1);
+      }
+      console.log(JSON.stringify(out));
+    """
+    return json.loads(subprocess.check_output(
+        ["node", "-e", script, latest_day, target_day, json.dumps(sorted(holidays))],
+        cwd=Path(__file__).resolve().parent, text=True, timeout=10,
+    ))
+
+
+def _fetch_verified_session(day, previous, prior_bytes, fetch, official_fetch):
+    """Fetch one trading session from 2 matching GitHub mirrors or verified official NSE CSV."""
+    name = filename(day)
     seen_by_digest: dict[str, tuple[bytes, dict[str, str]]] = {}
     notes: list[str] = []
     matched_raw = None
@@ -133,7 +147,7 @@ def supplement(root, now, fetch=published, official_fetch=None):
     official_url = None
     fetched_count = 0
     for repo, template in MIRRORS:
-        relative = template.format(filename=name, iso=target)
+        relative = template.format(filename=name, iso=day)
         try:
             revision, raw = fetch(repo, relative)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -170,27 +184,59 @@ def supplement(root, now, fetch=published, official_fetch=None):
         detail = ", ".join(notes)
         if fetched_count >= 2:
             raise ValueError(f"Published bhavcopies disagree ({detail})")
-        raise ValueError(f"Only {fetched_count}/{len(MIRRORS)} mirrors ready for {target} ({detail})")
-    raw = matched_raw
-    sources = matched_sources
-    count, matching = verify(raw, target, (bhav / filename(previous)).read_bytes(), previous)
-    proof = {"session": target, "previous": previous, "sha256": hashlib.sha256(raw).hexdigest(),
-             "eq_symbols": count, "matched_previous_closes": matching, "sources": sources,
-             "official_refresh": bool(official_url), "official_url": official_url}
-    index["dates"] = sorted(set(index["dates"]) | {target})
-    index["t1_verified_close"] = proof
-    # The index is the commit point. The picker also enumerates the directory,
-    # so remove the new file if publishing the index fails.
-    tmp = index_path.with_suffix(".next")
-    tmp.write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
-    with path.open("xb") as output:
-        try:
-            output.write(raw)
-            output.flush()
-            tmp.replace(index_path)
-        except OSError:
-            path.unlink(missing_ok=True)
-            raise
-    origin = "official NSE CSV" if official_url else "GitHub bhavcopy"
-    print(f"Cross-checked {origin} {target}: {count} EQ, {matching} previous closes, SHA256 {proof['sha256']}")
-    return proof
+        raise ValueError(f"Only {fetched_count}/{len(MIRRORS)} mirrors ready for {day} ({detail})")
+    count, matching = verify(matched_raw, day, prior_bytes, previous)
+    proof = {
+        "session": day, "previous": previous, "sha256": hashlib.sha256(matched_raw).hexdigest(),
+        "eq_symbols": count, "matched_previous_closes": matching, "sources": matched_sources,
+        "official_refresh": bool(official_url), "official_url": official_url,
+    }
+    return matched_raw, proof, bool(official_url)
+
+
+def supplement(root, now, fetch=published, official_fetch=None, max_gap_sessions=1):
+    """Never overwrite a published session; bridge up to max_gap_sessions sequentially."""
+    bhav = root / "bhav"
+    index_path = bhav / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    target, previous = sessions(now)
+    holidays = set(index.get("holidays", []))
+    latest_existing = max(index["dates"])
+    if latest_existing >= target or target in holidays:
+        return None
+    if max_gap_sessions <= 1:
+        if latest_existing != previous:
+            return None
+        todo = [target]
+    else:
+        todo = missing_sessions(latest_existing, target, holidays)
+        if not todo or len(todo) > max_gap_sessions:
+            return None
+    cur_prev = latest_existing
+    last_proof = None
+    for day in todo:
+        path = bhav / filename(day)
+        if path.exists():
+            cur_prev = day
+            continue
+        prior_bytes = (bhav / filename(cur_prev)).read_bytes()
+        raw, proof, is_official = _fetch_verified_session(day, cur_prev, prior_bytes, fetch, official_fetch)
+        index["dates"] = sorted(set(index["dates"]) | {day})
+        index["t1_verified_close"] = proof
+        # The index is the commit point. The picker also enumerates the directory,
+        # so remove the new file if publishing the index fails.
+        tmp = index_path.with_suffix(".next")
+        tmp.write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
+        with path.open("xb") as output:
+            try:
+                output.write(raw)
+                output.flush()
+                tmp.replace(index_path)
+            except OSError:
+                path.unlink(missing_ok=True)
+                raise
+        origin = "official NSE CSV" if is_official else "GitHub bhavcopy"
+        print(f"Cross-checked {origin} {day}: {proof['eq_symbols']} EQ, {proof['matched_previous_closes']} previous closes, SHA256 {proof['sha256']}")
+        last_proof = proof
+        cur_prev = day
+    return last_proof

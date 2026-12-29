@@ -2,10 +2,12 @@ name: EOD auto-sync watcher
 on:
   workflow_dispatch:
   schedule:
-    # Poll every 20 minutes during NSE evening publish window (17:30-22:29 IST, Mon-Fri).
-    - cron: '*/20 12-16 * * 1-5'
-    # Hourly overnight and morning catch-up (22:45-08:45 IST) for delayed mirrors or special sessions.
-    - cron: '15 17-23,0-3 * * *'
+    # Off-minute crons reduce GitHub Actions scheduler contention/delay.
+    # Every 20 minutes during NSE evening publish window (17:37-22:17 IST, Mon-Fri).
+    - cron: '7,27,47 12-16 * * 1-5'
+    # Catch late evening publications (22:47-01:17 IST) and hourly overnight/morning (01:49-09:19 IST).
+    - cron: '17,47 17-19 * * 1-5'
+    - cron: '19 20-23,0-3 * * *'
 
 permissions:
   contents: read
@@ -42,7 +44,8 @@ jobs:
           import urllib.request
 
           repo = os.environ["REPO"]
-          now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+          now_dt = dt.datetime.now(dt.timezone.utc)
+          now_iso = now_dt.isoformat()
           expected = subprocess.check_output(
               ["node", "-e", "const s=require('./scripts/swing_engine.js');console.log(s.expected(new Date(process.argv[1])))", now_iso],
               text=True, timeout=10,
@@ -69,7 +72,7 @@ jobs:
                   return r.read(2_000_001)
 
           try:
-              live = get_json(f"https://breakoutcharts18-source.github.io/t1/eod/radar.json?t={int(dt.datetime.now().timestamp())}")
+              live = get_json(f"https://breakoutcharts18-source.github.io/t1/eod/radar.json?t={int(now_dt.timestamp())}")
               published = str(live.get("latest") or "")
           except Exception as exc:
               print(f"Could not read live radar.json ({type(exc).__name__}: {exc}); skipping dispatch decision.")
@@ -80,15 +83,22 @@ jobs:
               print("Published EOD is already current; nothing to do.")
               raise SystemExit(0)
 
-          # Skip if NSE health and Pages is already queued or running.
+          # Skip if NSE health and Pages is active or started within the last 15 minutes.
           runs_raw = subprocess.check_output(
-              ["gh", "run", "list", "-R", repo, "--workflow", "nse-pages.yml", "--limit", "5", "--json", "status,databaseId"],
+              ["gh", "run", "list", "-R", repo, "--workflow", "nse-pages.yml", "--limit", "5", "--json", "status,databaseId,createdAt"],
               text=True, timeout=15,
           )
-          active = [r for r in json.loads(runs_raw) if r.get("status") in ("queued", "in_progress", "waiting")]
+          recent_runs = json.loads(runs_raw)
+          active = [r for r in recent_runs if r.get("status") in ("queued", "in_progress", "waiting")]
           if active:
               print(f"NSE health and Pages already active ({active[0]['databaseId']}, {active[0]['status']}); not duplicating.")
               raise SystemExit(0)
+          if recent_runs:
+              last_ts = dt.datetime.fromisoformat(recent_runs[0]["createdAt"].replace("Z", "+00:00"))
+              age_sec = (now_dt - last_ts).total_seconds()
+              if 0 <= age_sec < 900:
+                  print(f"Last nse-pages.yml run ({recent_runs[0]['databaseId']}) started {int(age_sec)}s ago (<900s cooldown); waiting.")
+                  raise SystemExit(0)
 
           ready_reason = ""
           try:
@@ -124,6 +134,7 @@ jobs:
           if not ready_reason:
               d = dt.date.fromisoformat(expected)
               fname = f"sec_bhavdata_full_{d:%d%m%Y}.csv"
+              date_token = f"{d:%d-%b-%Y}".upper().encode("ascii")
               official_url = f"https://nsearchives.nseindia.com/products/content/{fname}"
               try:
                   req = urllib.request.Request(official_url, headers={
@@ -132,9 +143,13 @@ jobs:
                   })
                   with opener.open(req, timeout=15) as r:
                       raw = r.read(2_000_001)
-                  if r.status == 200 and 100_000 <= len(raw) <= 2_000_000:
-                      print(f"Official NSE archive CSV ready: {len(raw)} bytes")
+                  head = raw[:512].upper()
+                  if (r.status == 200 and 100_000 <= len(raw) <= 2_000_000
+                          and b"SYMBOL" in head and b"DATE1" in head and date_token in head):
+                      print(f"Official NSE archive CSV ready: {len(raw)} bytes (header & date {date_token.decode()} verified)")
                       ready_reason = f"official NSE archive CSV published for {expected}"
+                  else:
+                      print(f"Official NSE archive CSV rejected (status={r.status}, bytes={len(raw)})")
               except Exception as exc:
                   print(f"Official NSE archive CSV unavailable: {type(exc).__name__}")
 

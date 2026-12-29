@@ -131,6 +131,32 @@ class PublishedCloseTests(unittest.TestCase):
         self.assertEqual(proof["matched_previous_closes"], 1200)
         self.assertTrue(self.new.exists())
 
+    def test_bridges_multi_session_gap_sequentially_when_enabled(self):
+        day29 = self.data.replace(b"28-Dec", b"29-Dec")
+        day30 = self.data.replace(b"28-Dec", b"30-Dec")
+        by_name = {
+            "sec_bhavdata_full_28122026.csv": self.data,
+            "sec_bhavdata_full_29122026.csv": day29,
+            "sec_bhavdata_full_30122026.csv": day30,
+        }
+        after30 = dt.datetime(2026, 12, 30, 16, 0, tzinfo=mod.IST)
+        # Default max_gap_sessions=1 still refuses multi-session gap.
+        self.assertIsNone(self.supplement(self.root, after30, lambda *_: self.fail("unexpected")))
+        # With max_gap_sessions=4, all 3 consecutive sessions chain-verify and land cleanly.
+        proof = self.supplement(
+            self.root, after30,
+            lambda _r, _p: (_ for _ in ()).throw(OSError("HTTP 404")),
+            official_fetch=lambda n: (f"https://nsearchives.nseindia.com/products/content/{n}", by_name[n]),
+            max_gap_sessions=4,
+        )
+        self.assertEqual(proof["session"], "2026-12-30")
+        self.assertEqual(proof["previous"], "2026-12-29")
+        self.assertTrue(proof["official_refresh"])
+        self.assertEqual(
+            json.loads(self.index.read_text())["dates"],
+            ["2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
