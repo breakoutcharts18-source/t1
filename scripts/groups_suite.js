@@ -205,6 +205,54 @@
       '<div class="bc-panel" style="margin:12px 0"><div class="bc-panel-head"><h3>Score decomposition</h3><span class="bc-panel-meta">Contribution points after available-weight normalization</span></div><div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Component</th><th class="num">Score</th><th class="num">Contribution</th><th>As of</th></tr></thead><tbody>' + components + '</tbody></table></div></div>' +
       '<div class="bc-panel" style="margin:12px 0"><div class="bc-panel-head"><h3>Unavailable inputs</h3><span class="bc-panel-meta">Not inferred or replaced with zero</span></div><ul>' + missing + '</ul><p class="bc-panel-meta">' + BC.esc(p.confidenceReason || '') + '</p></div>' +
       '<div class="bc-panel" style="margin:12px 0"><div class="bc-panel-head"><h3>Historical breadth regime</h3><span class="bc-panel-meta">Breadth-only history; sector rotation is current-snapshot only</span></div><div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Date</th><th class="num">Score</th><th>Stance</th><th>Method</th></tr></thead><tbody>' + (history || '<tr><td colspan="4">No history available</td></tr>') + '</tbody></table></div></div>' +
+      (() => {
+        const RP = window.BCRegimePerf;
+        if (!RP?.buildDashboard) return '';
+        const snapNow = BC.snapshot();
+        const dash = RP.buildDashboard({
+          snap: snapNow,
+          sectors: snapNow.sectors,
+          breadthHistory: (_breadthSrv.data || window.T1BreadthServer)?.history || [],
+          benchmark: p.benchmarkContext ? { nifty500: p.benchmarkContext, indiaVix: p.indiaVix || null } : null,
+        });
+        const r = dash.rolling || {};
+        const rollRows = [20, 60, 120, 252].map(w => {
+          const d = r[w] || {};
+          return `<tr>
+            <td><strong>${w} Sessions</strong><div class="bc-panel-meta">from ${BC.esc(d.fromDate || '—')}</div></td>
+            <td class="num">${d.completed20D ?? 0} <small class="bc-muted">(+${d.incomplete20DExcluded ?? 0} open excl.)</small></td>
+            <td class="num">${d.hold5DRate != null ? d.hold5DRate + '%' : '—'}</td>
+            <td class="num">${d.failed5DRate != null ? d.failed5DRate + '%' : '—'}</td>
+            <td class="num">${d.successRate20D != null ? d.successRate20D + '%' : '—'}</td>
+            <td class="num">${d.avgRet5D != null ? BC.fmtSigned(d.avgRet5D, 2, '%') : '—'} / ${d.avgRet20D != null ? BC.fmtSigned(d.avgRet20D, 2, '%') : '—'}</td>
+            <td class="num">${d.medianRet20D != null ? BC.fmtSigned(d.medianRet20D, 2, '%') : '—'}</td>
+            <td class="num">${d.pctHit1RBeforeMinus1R != null ? d.pctHit1RBeforeMinus1R + '%' : '—'} / ${d.pctHit2RBeforeMinus1R != null ? d.pctHit2RBeforeMinus1R + '%' : '—'}</td>
+            <td class="num">${d.avgMfe20D != null ? '+' + d.avgMfe20D + '%' : '—'} / ${d.avgMae20D != null ? d.avgMae20D + '%' : '—'}</td>
+          </tr>`;
+        }).join('');
+        const bkRows = list => (list || []).slice(0, 6).map(x => `<tr><td>${BC.esc(x.name)}</td><td class="num">${x.completed20D}</td><td class="num">${x.hold5DRate ?? '—'}%</td><td class="num">${x.pctHit1RBeforeMinus1R ?? '—'}%</td><td class="num">${x.medianRet20D != null ? BC.fmtSigned(x.medianRet20D, 1, '%') : '—'}</td></tr>`).join('');
+        return `<div class="bc-panel" style="margin:12px 0;border-left:3px solid ${dash.environment.classification === 'Strong' || dash.environment.classification === 'Selectively bullish' ? 'var(--bc-pos,var(--green,#059669))' : dash.environment.classification === 'High risk' || dash.environment.classification === 'Weak' ? 'var(--bc-neg,var(--red,#e11d48))' : 'var(--bc-warn,var(--amber,#b45309))'}">
+          <div class="bc-panel-head">
+            <div><h3>Are my trading setups working in the current market?</h3><div class="bc-panel-meta">${BC.esc(dash.answerToUser)}</div></div>
+            <span class="bc-pill ${dash.environment.uncertainty ? 'warn' : 'info'}">${BC.esc(dash.environment.classification)} · Max Exp ${dash.environment.maxExposurePct}% · Risk/trade ${dash.environment.riskPerTradePct}%</span>
+          </div>
+          <div class="bc-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px">
+            <div class="bc-kpi"><small>Profitable Sectors (21D)</small><strong>${dash.breadthMetrics.pctProfitableSectors ?? '—'}%</strong><span>Churn Δ: ${dash.breadthMetrics.avgSectorChurn ?? '—'}</span></div>
+            <div class="bc-kpi"><small>52W Highs / Lows</small><strong>${dash.breadthMetrics.newHighs52W} / ${dash.breadthMetrics.newLows52W}</strong><span>Accel 5D: ${dash.breadthMetrics.breadthAccel5d != null ? BC.fmtSigned(dash.breadthMetrics.breadthAccel5d, 1, ' pp') : 'Unavailable'}</span></div>
+            <div class="bc-kpi"><small>India VIX</small><strong>${typeof dash.breadthMetrics.indiaVix === 'number' ? dash.breadthMetrics.indiaVix : 'Unavailable'}</strong><span>${typeof dash.breadthMetrics.indiaVix === 'number' ? 'Verified' : 'Excluded until verified'}</span></div>
+            <div class="bc-kpi"><small>Loaded Eval Sample</small><strong>${dash.universeEvaluated} stocks</strong><span>${dash.environment.uncertainty ? 'Low sample warning' : 'Statistically active'}</span></div>
+          </div>
+          <div class="bc-note" style="margin-bottom:10px"><strong>Driving conditions:</strong> ${dash.environment.reasons.map(s => BC.esc(s)).join(' · ') || '—'}</div>
+          <div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Window</th><th class="num">Completed 20D</th><th class="num">5D Hold</th><th class="num">5D Fail</th><th class="num">20D Win%</th><th class="num">Avg 5D / 20D</th><th class="num">Med 20D</th><th class="num">+1R / +2R bef -1R</th><th class="num">MFE / MAE</th></tr></thead>
+            <tbody>${rollRows}</tbody>
+          </table></div>
+          <div class="bc-grid-2" style="margin-top:12px">
+            <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>By Setup Type</th><th class="num">n</th><th class="num">5D Hold</th><th class="num">+1R bef -1R</th><th class="num">Med 20D</th></tr></thead><tbody>${bkRows(dash.breakdowns.setupType) || '<tr><td colspan="5" class="bc-muted">Sync chart history for completed-window breakdown.</td></tr>'}</tbody></table></div>
+            <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>By Vol / RS / MCap / Base</th><th class="num">n</th><th class="num">5D Hold</th><th class="num">+1R bef -1R</th><th class="num">Med 20D</th></tr></thead><tbody>${bkRows([...(dash.breakdowns.volume || []), ...(dash.breakdowns.rsRange || []), ...(dash.breakdowns.baseQuality || [])]) || '<tr><td colspan="5" class="bc-muted">Sync chart history for completed-window breakdown.</td></tr>'}</tbody></table></div>
+          </div>
+        </div>`;
+      })() +
       '</section>';
   }
 

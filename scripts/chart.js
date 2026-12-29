@@ -371,6 +371,21 @@ var ChartDesk=(()=>{
       const first=Math.max(l,x(lookup(past[0][0]))-step/2);
       rect(first,y(pivot),r-first,y(floor)-y(pivot),note,.048);
       line(first,y(floor),r,y(floor),muted,1,[3,4]);line(l,y(pivot),r,y(pivot),palette[1],exporting?1.35:1.15,[5,4]);
+      if(cfg.tf==='D'&&typeof window!=='undefined'&&window.BCAplus?.analyzeBase&&bars.length>=30){
+        item.baseCache??=window.BCAplus.analyzeBase(bars);
+        const bcCol=item.baseCache?.isGenuineVcp?(dark?'#20c997':'#0d9488'):(dark?'#eab96b':'#b45309');
+        for(const c of (item.baseCache?.contractions||[])){
+          if(c.endIdx<start||c.startIdx>=end||!finite(c.high)||!finite(c.low))continue;
+          const bx1=clamp(x(Math.max(start,c.startIdx))-step*.45,l,r),bx2=clamp(x(Math.min(end-1,c.endIdx))+step*.45,l,r);
+          const by1=y(c.high),by2=y(c.low);
+          if(bx2-bx1<6)continue;
+          ctx.save();
+          ctx.strokeStyle=bcCol;ctx.globalAlpha=.45;ctx.lineWidth=1;ctx.setLineDash([4,3]);
+          ctx.strokeRect(bx1,by1,bx2-bx1,Math.max(2,by2-by1));
+          ctx.restore();
+          label(`C${c.index} -${c.depthPct}%`,bx1+3,Math.max(top+9,by1-5),bcCol,'left',exporting?10:9,620);
+        }
+      }
     }
     if(cfg.shade&&cfg.tf==='D'){
       for(let i=Math.max(4,start);i<end;i++){

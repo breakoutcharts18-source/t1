@@ -318,6 +318,89 @@
         </div>
       </section>` : ''}
 
+      ${(() => {
+        const RC = window.BCResearchCentre;
+        if (!RC?.benchmarkAllStrategies || !RC?.runFilterAblation) return '';
+        const univ = [];
+        for (const st of (snap.active || []).slice(0, 120)) {
+          if (st.excluded) continue;
+          const b = snap.series(st.symbol);
+          if (Array.isArray(b) && b.length >= 75) {
+            univ.push({ symbol: st.symbol, sector: st.sector || st.industry || '', bars: b });
+          }
+        }
+        if (univ.length < 15) return '<section class="bc-panel"><div class="bc-note">Sync ≥ 15 equities with 75+ sessions to unlock Phase 12 Strategy Research Centre &amp; Filter Ablation.</div></section>';
+        const mcRc = BC.getMcSnapshot?.();
+        const lfRc = BC.getLiveFundamentals?.();
+        const eaStatus = new Map();
+        if (window.BCEarnings?.analyzeCompany && (mcRc || lfRc)) {
+          for (const u of univ) {
+            const ea = window.BCEarnings.analyzeCompany(u.symbol, { mc: mcRc, liveFundamentals: lfRc });
+            eaStatus.set(u.symbol, !!(ea && (ea.growth?.revYoy >= 12 || ea.growth?.epsYoy >= 15 || ea.acceleration?.earningsTurnaround) && ea.highSeverityCount === 0));
+          }
+        }
+        const bench = RC.benchmarkAllStrategies(univ, { eaStatusBySym: eaStatus.size ? eaStatus : null });
+        const abl = RC.runFilterAblation(univ, { eaStatusBySym: eaStatus.size ? eaStatus : null });
+        return `<section class="bc-panel" style="margin-bottom:12px">
+          <div class="bc-panel-head">
+            <div>
+              <h2>Phase 12: Unified Strategy Research Centre (13 Strategies)</h2>
+              <span class="bc-panel-meta">Next-open execution, Indian statutory costs + 20bps slip, circuit/illiquid skips, chronological Val (${BC.esc(bench.splitInfo.valStart)}) &amp; Test (${BC.esc(bench.splitInfo.testStart)}) splits</span>
+            </div>
+            <span class="bc-pill warn">Survivorship Bias Disclosed (${bench.splitInfo.universeCount} active symbols)</span>
+          </div>
+          <div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Strategy</th><th class="num">Signals (Exec)</th><th class="num">Win%</th><th class="num">Avg / Med Net%</th><th class="num">Exp R</th><th class="num">PF</th><th class="num">MaxDD</th><th class="num">Sharpe / Sortino</th><th class="num">Test OOS Exp</th></tr></thead>
+            <tbody>${bench.results.map(r => {
+              const s = r.full;
+              return `<tr>
+                <td><strong>${BC.esc(r.name)}</strong><div class="muted" style="font-size:10px">${BC.esc(r.pointInTimeWarning)}</div></td>
+                <td class="num">${s.signalsCount} (${s.executableTrades})</td>
+                <td class="num">${s.winRatePct != null ? s.winRatePct + '%' : '—'}</td>
+                <td class="num ${BC.clsSign(s.avgRetPct)}">${s.avgRetPct != null ? BC.fmtSigned(s.avgRetPct, 2, '%') : '—'} / ${s.medianRetPct != null ? BC.fmtSigned(s.medianRetPct, 2, '%') : '—'}</td>
+                <td class="num ${BC.clsSign(s.expectancyR)}"><strong>${s.expectancyR != null ? BC.fmtSigned(s.expectancyR, 2, 'R') : '—'}</strong></td>
+                <td class="num">${s.profitFactor === Infinity ? '∞' : (s.profitFactor ?? '—')}</td>
+                <td class="num bc-neg">${s.maxDrawdownPct != null ? s.maxDrawdownPct + '%' : '—'}</td>
+                <td class="num">${s.sharpeRatio ?? 'n/a'} / ${s.sortinoRatio ?? 'n/a'}</td>
+                <td class="num ${BC.clsSign(r.test?.expectancyR)}">${r.test?.executableTrades >= 5 && r.test?.expectancyR != null ? `${BC.fmtSigned(r.test.expectancyR, 2, 'R')} (n=${r.test.executableTrades})` : `<span class="muted">Low n (${r.test?.executableTrades || 0})</span>`}</td>
+              </tr>`;
+            }).join('')}</tbody>
+          </table></div>
+        </section>
+
+        <section class="bc-panel" style="margin-bottom:12px">
+          <div class="bc-panel-head">
+            <div>
+              <h2>Phase 12A: Incremental Filter Value &amp; Leave-One-Out Ablation</h2>
+              <span class="bc-panel-meta">Tests whether each filter earns its place vs unchanged Strategy A baseline · OOS from ${BC.esc(abl.oosCutoffDate)}</span>
+            </div>
+          </div>
+          <div class="bc-grid-2">
+            <div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Incremental Ladder (A → F)</th><th class="num">Trades</th><th class="num">Win%</th><th class="num">Exp R</th><th class="num">Net%</th><th class="num">MaxDD</th><th class="num">Missed Win</th></tr></thead>
+              <tbody>${abl.ladder.map(l => `<tr>
+                <td><strong>${BC.esc(l.label)}</strong></td>
+                <td class="num">${l.full.executableTrades}</td>
+                <td class="num">${l.full.winRatePct ?? '—'}%</td>
+                <td class="num ${BC.clsSign(l.full.expectancyR)}">${l.full.expectancyR != null ? BC.fmtSigned(l.full.expectancyR, 2, 'R') : '—'}</td>
+                <td class="num ${BC.clsSign(l.full.netProfitabilityPct)}">${l.full.netProfitabilityPct != null ? BC.fmtSigned(l.full.netProfitabilityPct, 1, '%') : '—'}</td>
+                <td class="num bc-neg">${l.full.maxDrawdownPct ?? '—'}%</td>
+                <td class="num muted">${l.missedProfitableOpportunities}</td>
+              </tr>`).join('')}</tbody>
+            </table></div>
+            <div class="bc-table-wrap"><table class="bc-table">
+              <thead><tr><th>Leave-One-Out (F minus Filter)</th><th class="num">Exp Δ</th><th class="num">DD Cut</th><th>Verdict</th></tr></thead>
+              <tbody>${abl.ablation.map(a => `<tr>
+                <td><strong>− ${BC.esc(a.removedFilter)}</strong></td>
+                <td class="num ${BC.clsSign(a.expectancyContributionR)}">${a.expectancyContributionR != null ? BC.fmtSigned(a.expectancyContributionR, 2, 'R') : '—'}</td>
+                <td class="num ${BC.clsSign(a.drawdownReductionPct)}">${a.drawdownReductionPct != null ? BC.fmtSigned(a.drawdownReductionPct, 1, '%') : '—'}</td>
+                <td><span class="bc-pill ${a.verdict.startsWith('EARNED') ? 'pos' : 'warn'}">${BC.esc(a.verdict)}</span></td>
+              </tr>`).join('')}</tbody>
+            </table></div>
+          </div>
+        </section>`;
+      })()}
+
       <section class="bc-panel">
         <div class="bc-panel-head">
           <div><h2>23-Strategy Swing Leaderboard (${filteredBoard.length})</h2><span class="bc-panel-meta">Click any row to simulate its portfolio equity curve · IS/OOS cut: ${BC.esc(res.cutDate)}</span></div>

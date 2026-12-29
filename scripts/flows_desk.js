@@ -953,49 +953,109 @@
           </div>
         </section>`;
     } else if (tab === 'accum') {
+      const Inst = window.BCInstitutional;
+      const AP = window.BCAplus;
+      const EA = window.BCEarnings;
       const I = window.BCIntel;
-      const ownBySym = new Map(allOwn.map(r => [r.symbol, r]));
-      const evidenceRows = (snap.active || []).map(x => {
-        const bars = snap.series(x.symbol) || [];
-        const ind = I?.indicatorSnapshot ? I.indicatorSnapshot(bars) : { obv: 0, off52Hi: x.near };
-        const own = ownBySym.get(x.symbol);
-        const dealNet = dealBySym.get(x.symbol)?.netCr ?? 0;
-        const signals = [];
-        let biasScore = 0;
-        if (BC.finite(x.rvol) && x.rvol >= 1.5 && BC.finite(x.change) && x.change > 0) { biasScore += 2; signals.push(`Up-day vol ${BC.fmt(x.rvol, 2)}×`); }
-        if (BC.finite(x.rvol) && x.rvol >= 1.5 && BC.finite(x.change) && x.change < 0) { biasScore -= 2; signals.push(`Down-day vol ${BC.fmt(x.rvol, 2)}×`); }
-        if (ind.obv > 0) { biasScore += 1; signals.push('OBV rising'); }
-        else if (ind.obv < 0) { biasScore -= 1; signals.push('OBV falling'); }
-        if (own && own.fiiDelta > 0 && own.diiDelta > 0) { biasScore += 2; signals.push(`FII+DII ↑ (${BC.fmtSigned(own.fiiDelta, 1)}/${BC.fmtSigned(own.diiDelta, 1)} pp)`); }
-        else {
-          if (own && own.fiiDelta > 0) { biasScore += 1; signals.push(`FII ↑ ${BC.fmtSigned(own.fiiDelta, 1)} pp`); }
-          else if (own && own.fiiDelta < -0.5) { biasScore -= 1; signals.push(`FII ↓ ${BC.fmtSigned(own.fiiDelta, 1)} pp`); }
-          if (own && own.diiDelta > 0) { biasScore += 1; signals.push(`DII ↑ ${BC.fmtSigned(own.diiDelta, 1)} pp`); }
-          else if (own && own.diiDelta < -0.5) { biasScore -= 1; signals.push(`DII ↓ ${BC.fmtSigned(own.diiDelta, 1)} pp`); }
-        }
-        if (dealNet > 0.5) { biasScore += 1; signals.push(`30D bulk +₹${BC.fmt(dealNet, 1)}cr`); }
-        else if (dealNet < -0.5) { biasScore -= 1; signals.push(`30D bulk −₹${BC.fmt(Math.abs(dealNet), 1)}cr`); }
-        const label = biasScore >= 2 ? 'Possible accumulation' : biasScore <= -2 ? 'Possible distribution' : 'Neutral / mixed';
-        return { symbol: x.symbol, close: x.close, rvol: x.rvol, obv: ind.obv, near: x.near, fiiD: own?.fiiDelta, diiD: own?.diiDelta, dealNet, biasScore, label, signals };
-      }).sort((a, b) => Math.abs(b.biasScore) - Math.abs(a.biasScore) || b.biasScore - a.biasScore);
+      const mcSnapAcc = BC.getMcSnapshot ? BC.getMcSnapshot() : null;
+      const lfAcc = BC.getLiveFundamentals ? BC.getLiveFundamentals() : null;
+      const eventsAcc = BC.getLiveEvents ? (BC.getLiveEvents()?.events || []) : [];
 
-      body = `<div class="bc-note info" style="margin-bottom:10px"><strong>Evidence disclosure:</strong> Combines price-volume proxies (RVOL, OBV), reported quarterly FII &amp; DII ownership changes, and 30D net-of-flip bulk/block deals. OHLCV data alone <em>cannot</em> prove institutional intent.</div>
+      let instReport = null;
+      if (Inst?.buildScreenerList) {
+        const volBySym = new Map();
+        const eaBySym = new Map();
+        for (const x of (snap.active || [])) {
+          const bars = snap.series(x.symbol) || [];
+          if (AP?.analyzeVolume && bars.length >= 25) volBySym.set(x.symbol, AP.analyzeVolume(bars, bars));
+          if (EA?.analyzeCompany && (mcSnapAcc || lfAcc)) eaBySym.set(x.symbol, EA.analyzeCompany(x.symbol, { mc: mcSnapAcc, liveFundamentals: lfAcc, deals: allDeals, events: eventsAcc }, { sector: x.sector, industry: x.industry }));
+        }
+        instReport = Inst.buildScreenerList(snap.active || [], {
+          deals: allDeals,
+          latestDate: snap.latest,
+          mc: mcSnapAcc,
+          liveFundamentals: lfAcc,
+          events: eventsAcc,
+          volBySym,
+          eaBySym,
+        });
+      }
+
+      const accFilter = ownState.accFilter || 'all';
+      const accScreenerOnly = !!ownState.accScreenerOnly;
+      const rowsAll = instReport?.rows || [];
+      const clsCounts = {};
+      for (const r of rowsAll) clsCounts[r.classification] = (clsCounts[r.classification] || 0) + 1;
+      const shownRows = rowsAll
+        .filter(r => {
+          if (accScreenerOnly && !r.screener.qualifies) return false;
+          if (accFilter !== 'all' && r.classification !== accFilter) return false;
+          return true;
+        })
+        .sort((a, b) => ((b.screener.qualifies ? 1 : 0) - (a.screener.qualifies ? 1 : 0)) || ((b.combInstDelta1Q ?? -99) - (a.combInstDelta1Q ?? -99)) || ((b.deals.netDirectionalCr || 0) - (a.deals.netDirectionalCr || 0)));
+
+      const ds = instReport?.dealsSummary || { mirroredRemoved: 0, rowsScanned: 0 };
+      const totalFlipCr = rowsAll.reduce((s, r) => s + (r.deals?.sameDayFlipVolumeCr || 0), 0);
+      const pillForCls = c => c === 'Sustained accumulation' || c === 'Verified institutional accumulation' ? 'pos'
+        : c === 'Potential early accumulation' ? 'info'
+        : c === 'Distribution risk' ? 'neg' : '';
+
+      body = `<div class="bc-note info" style="margin-bottom:10px">
+          <strong>Institutional Intelligence Disclosure:</strong> Separates <strong>quarterly SHP disclosures &amp; exchange filings</strong> (delayed by quarter-end filing cadence, never real-time) from <strong>price/volume accumulation footprints</strong>. Deal feed deduplicated (${ds.mirroredRemoved} mirrored duplicate(s) removed) and netted against same-day round-trip flips (₹${BC.fmt(totalFlipCr, 1)} Cr same-day flip volume excluded).
+        </div>
+        <div class="bc-kpis" style="margin-bottom:12px">
+          <div class="bc-kpi"><small>Sustained / Verified</small><strong class="bc-pos">${(clsCounts['Sustained accumulation'] || 0)} / ${(clsCounts['Verified institutional accumulation'] || 0)}</strong><span>Multi-Q streak / Verified flow</span></div>
+          <div class="bc-kpi"><small>Potential Early Accum</small><strong style="color:#60a5fa">${clsCounts['Potential early accumulation'] || 0}</strong><span>Footprint / initial buying</span></div>
+          <div class="bc-kpi"><small>Mixed / Distribution Risk</small><strong class="bc-neg">${clsCounts['Mixed institutional activity'] || 0} / ${clsCounts['Distribution risk'] || 0}</strong><span>Split or exit pressure</span></div>
+          <div class="bc-kpi"><small>6-Factor Stealth Screen</small><strong class="bc-pos">${instReport?.qualified?.length || 0}</strong><span>Inst↑ + RS↑ + Support + Low-Vol PB + Earn + Non-Ext</span></div>
+        </div>
         <section class="bc-panel">
-          <div class="bc-panel-head"><h2>Accumulation &amp; Distribution Evidence (${evidenceRows.length})</h2><span class="bc-panel-meta">Active universe tape + quarterly filings + 30D net deals</span></div>
+          <div class="bc-controls" style="justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+            <div class="bc-controls" style="flex-wrap:wrap">
+              <button type="button" class="bc-btn sm ${!accScreenerOnly && accFilter === 'all' ? 'active' : ''}" data-accflt="all">All (${rowsAll.length})</button>
+              <button type="button" class="bc-btn sm ${accScreenerOnly ? 'active' : ''}" id="bcAccScreenToggle">6-Factor Inst + Tech Screener (${instReport?.qualified?.length || 0})</button>
+              ${['Verified institutional accumulation', 'Sustained accumulation', 'Potential early accumulation', 'Mixed institutional activity', 'Distribution risk', 'Insufficient information'].map(cl => `<button type="button" class="bc-btn sm ${!accScreenerOnly && accFilter === cl ? 'active' : ''}" data-accflt="${BC.esc(cl)}">${BC.esc(cl)} (${clsCounts[cl] || 0})</button>`).join('')}
+            </div>
+            <button type="button" class="bc-btn sm" id="bcAccCsv">Export CSV</button>
+          </div>
           <div class="bc-table-wrap"><table class="bc-table">
-            <thead><tr><th>Symbol</th><th>Assessment</th><th class="num">Close ₹</th><th class="num">RVOL</th><th>OBV</th><th class="num">FII Δ</th><th class="num">DII Δ</th><th>Supporting Evidence</th></tr></thead>
-            <tbody>${evidenceRows.slice(0, 80).map(r => `<tr>
-              <td><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button></td>
-              <td><span class="bc-pill ${r.biasScore >= 2 ? 'pos' : r.biasScore <= -2 ? 'neg' : ''}">${BC.esc(r.label)}</span></td>
-              <td class="num">${BC.fmt(r.close, 2)}</td>
-              <td class="num">${BC.finite(r.rvol) ? BC.fmt(r.rvol, 2) + '×' : '—'}</td>
-              <td class="${r.obv > 0 ? 'bc-pos' : r.obv < 0 ? 'bc-neg' : 'muted'}">${r.obv > 0 ? 'Rising' : r.obv < 0 ? 'Falling' : 'Flat'}</td>
-              <td class="num ${BC.clsSign(r.fiiD)}">${BC.finite(r.fiiD) ? BC.fmtSigned(r.fiiD, 2, ' pp') : '—'}</td>
-              <td class="num ${BC.clsSign(r.diiD)}">${BC.finite(r.diiD) ? BC.fmtSigned(r.diiD, 2, ' pp') : '—'}</td>
-              <td class="muted" style="white-space:normal;min-width:190px">${BC.esc(r.signals.join(' · ') || 'No strong signal')}</td>
-            </tr>`).join('')}</tbody>
+            <thead><tr>
+              <th>Symbol</th><th>Classification</th><th>SHP Period / Filed</th>
+              <th class="num">FII Δ (pp)</th><th class="num">DII Δ (pp)</th><th class="num">Prom Δ</th>
+              <th class="num">Streak / Accel</th><th class="num">Net Dir Deals (Bulk/Blk)</th>
+              <th>Ownership / Filing Evidence</th><th>Price / Vol Footprint (Not Proof)</th>
+            </tr></thead>
+            <tbody>${shownRows.slice(0, 100).map(r => `<tr>
+              <td><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}">${BC.esc(r.symbol)}</button><div class="muted" style="font-size:10px">${r.freshEntry ? '<span class="bc-pos">Fresh Entry</span>' : ''}${r.screener.qualifies ? ' <span class="bc-pill pos">Stealth Fit</span>' : ''}</div></td>
+              <td><span class="bc-pill ${pillForCls(r.classification)}">${BC.esc(r.classification)}</span></td>
+              <td style="font-size:11px">${BC.esc(r.reportingPeriod || 'Unavailable')}<div class="muted">${BC.esc(r.filedDate || 'Not real-time')}</div></td>
+              <td class="num ${BC.clsSign(r.fiiDelta1Q)}">${r.fiiDelta1Q !== null ? BC.fmtSigned(r.fiiDelta1Q, 2) : '—'}</td>
+              <td class="num ${BC.clsSign(r.diiDelta1Q)}">${r.diiDelta1Q !== null ? BC.fmtSigned(r.diiDelta1Q, 2) : '—'}</td>
+              <td class="num ${BC.clsSign(r.promDelta1Q)}">${r.promDelta1Q !== null ? BC.fmtSigned(r.promDelta1Q, 2) : '—'}</td>
+              <td class="num">${r.consecutiveAccQ ? r.consecutiveAccQ + 'Q' : '—'}${r.instAcceleration != null ? ` <small class="${BC.clsSign(r.instAcceleration)}">(${BC.fmtSigned(r.instAcceleration, 2)})</small>` : ''}</td>
+              <td class="num ${BC.clsSign(r.deals.netDirectionalCr)}">${Math.abs(r.deals.netDirectionalCr) > 0.1 ? `${BC.fmtSigned(r.deals.netDirectionalCr, 1)} Cr<div class="muted" style="font-size:10px">Bulk ${BC.fmtSigned(r.deals.bulkNetCr, 1)} · Blk ${BC.fmtSigned(r.deals.blockNetCr, 1)}</div>` : '—'}</td>
+              <td style="font-size:11px;white-space:normal;min-width:200px">${BC.esc(r.ownershipEvidence.slice(0, 2).join(' · ') || 'Unavailable')} · <span class="muted">MF: ${BC.esc(r.mfDelta1Q !== null ? r.mfDelta1Q + ' pp' : 'Unavailable')}</span></td>
+              <td style="font-size:11px;white-space:normal;min-width:170px">${BC.esc(r.techAccumEvidence.slice(0, 2).join(' · ') || 'Unavailable')}</td>
+            </tr>`).join('') || '<tr><td colspan="10" class="bc-empty">No stocks match this accumulation classification or screener filter.</td></tr>'}</tbody>
           </table></div>
         </section>`;
+
+      setTimeout(() => {
+        host.querySelectorAll('[data-accflt]').forEach(btn => {
+          btn.onclick = () => { ownState.accFilter = btn.dataset.accflt; ownState.accScreenerOnly = false; render(host); };
+        });
+        const scBtn = host.querySelector('#bcAccScreenToggle');
+        if (scBtn) scBtn.onclick = () => { ownState.accScreenerOnly = !ownState.accScreenerOnly; render(host); };
+        const aCsv = host.querySelector('#bcAccCsv');
+        if (aCsv) aCsv.onclick = () => {
+          const csv = BC.toCSV(
+            ['Symbol', 'Classification', 'Period', 'FiledDate', 'FII_Delta_pp', 'DII_Delta_pp', 'Prom_Delta_pp', 'Streak_Q', 'Inst_Accel_pp', 'Net_Bulk_Cr', 'Net_Block_Cr', 'Stealth_Screener'],
+            shownRows.map(r => [r.symbol, r.classification, r.reportingPeriod || '', r.filedDate || '', r.fiiDelta1Q ?? '', r.diiDelta1Q ?? '', r.promDelta1Q ?? '', r.consecutiveAccQ, r.instAcceleration ?? '', r.deals.bulkNetCr, r.deals.blockNetCr, r.screener.qualifies ? 'YES' : 'NO'])
+          );
+          BC.downloadFile('institutional-accumulation-' + (snap.latest || 'eod') + '.csv', csv, 'text/csv');
+          BC.toast('Institutional accumulation CSV exported');
+        };
+      }, 0);
     } else if (tab === 'daily') {
       const rows = Array.isArray(dailyData?.rows) ? dailyData.rows : [];
       if (!rows.length) {

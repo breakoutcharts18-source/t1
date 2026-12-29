@@ -262,7 +262,37 @@
       if(current==='false'){
         if(!u.model){u.model=Lab.trainFalseBreakout(u.events)}
         const today=u.events.filter(e=>e.d===u.latest).map(e=>Lab.riskFor(u.model,e)).filter(Boolean).sort((a,b)=>b.p-a.p).slice(0,12);
-        html=renderFalse(u.model,today);
+        let p9Html = '';
+        if (window.BCFalseBreakout?.extractEvents && window.BCFalseBreakout?.validateOutOfSample) {
+          if (!u.p9Events) u.p9Events = window.BCFalseBreakout.extractEvents(u.universe, {});
+          if (!u.p9Val) u.p9Val = window.BCFalseBreakout.validateOutOfSample(u.p9Events);
+          const v = u.p9Val;
+          if (v?.ok) {
+            const fRows = (v.factorRelationships || []).slice(0, 14).map(r => [
+              escape(r.label), r.nTriggered, r.failureRateWhenPresentPct != null ? r.failureRateWhenPresentPct + '%' : '—',
+              r.failureRateWhenAbsentPct != null ? r.failureRateWhenAbsentPct + '%' : '—',
+              r.liftPp != null ? `<span class="${r.liftPp > 0 ? 'sw-down' : 'sw-up'}">${r.liftPp > 0 ? '+' : ''}${r.liftPp} pp</span>` : '—'
+            ]);
+            const calRows = (v.calibration || []).map(c => [escape(c.bin), c.n, c.avgPredictedPct + '%', c.actualFailurePct + '%']);
+            const regRows = (v.byRegime || []).map(g => [escape(g.regime), g.n, g.actualFailRatePct + '%', g.modelAuc ?? '—', g.baselineAuc ?? '—']);
+            p9Html = `<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--bc-line,var(--edge))">
+              <h3>Phase 9: 14-Factor Out-of-Sample False Breakout Benchmark Gate</h3>
+              <p><strong>${v.productionEnabled ? 'PRODUCTION ACTIVE' : 'ML MODEL EXCLUDED'}</strong> — ${escape(v.verdict)}</p>
+              <div class="sw-metrics">
+                <div class="sw-metric"><small>Train / Test Split</small><strong>${v.trainN} / ${v.testN}</strong><span>${escape(v.trainPeriod)} | ${escape(v.testPeriod)}</span></div>
+                <div class="sw-metric"><small>Model vs Baseline AUC</small><strong>${v.aucModel ?? '—'} vs ${v.aucBaseline ?? '—'}</strong><span>Brier ${v.brierModel} vs ${v.brierBaseline}</span></div>
+                <div class="sw-metric"><small>Precision / Recall</small><strong>${v.precision ?? '—'}% / ${v.recall ?? '—'}%</strong><span>FPR ${v.falsePositiveRate ?? '—'}%</span></div>
+              </div>
+              <h4>14 Risk Factors Historical Lift (Failure Rate Present vs Absent)</h4>
+              ${table(['Risk Factor', 'n', 'Fail Rate (Flag)', 'Fail Rate (No Flag)', 'Lift'], fRows)}
+              ${calRows.length ? `<h4>Out-of-Sample 5-Bin Calibration</h4>${table(['Predicted Quantile', 'n', 'Avg Predicted', 'Actual Fail Rate'], calRows)}` : ''}
+              ${regRows.length ? `<h4>Performance by Market Regime (Test Split)</h4>${table(['Market Regime', 'n', 'Fail Rate', 'Model AUC', 'Baseline AUC'], regRows)}` : ''}
+            </div>`;
+          } else if (v?.verdict) {
+            p9Html = call('Phase 9 14-Factor Gate', escape(v.verdict));
+          }
+        }
+        html=renderFalse(u.model,today) + p9Html;
       }else if(current==='optimise'){
         if(!u.optimise)u.optimise=Lab.optimise(u.events);
         html=renderOptimise(u.optimise);

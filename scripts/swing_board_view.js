@@ -206,6 +206,28 @@
         ${a.groups.length ? `<div class="sd-lines">${a.groups.map(g => `<div><b>${esc(g.setup)}</b><span>${g.n} trades · ${pct(g.win)} wins · ${BC.fmt(g.avgR,2)}R average · ${money(g.net)} net · ${pct(g.entryDrift)} entry drift</span></div>`).join('')}</div>` :
           empty('No matching closed delivery trades. Import your complete equity tradebook in Journal.')}` : empty(journalError || 'Reading local journal…')}
       <p class="sd-meta">Matches the latest prior plan with the same symbol and quantity. Net of estimated fees. R uses initial planned risk. Check matches against your contract notes.</p>
+      ${(() => {
+        const JI = window.BCJournalIntel;
+        if (!JI?.analyzePerformance) return '';
+        const snapNow = BC.snapshot();
+        const storeCap = Number(book?.capital) || 500000;
+        const closedSrc = analytics?.trades || (BC.getModule('portfolio')?.getActivePortfolio?.()?.closed || []);
+        const perf = JI.analyzePerformance({
+          closedTrades: closedSrc,
+          plans,
+          capital: storeCap,
+          seriesFn: sym => snapNow.series(sym),
+          metricsMap: snapNow.metricsMap,
+        });
+        if (!perf.count) return '';
+        return `<div class="sd-attention" style="margin:10px 0">
+          <h3>Performance &amp; Mistakes (${perf.count} trades · ${perf.metrics.expectancyR ?? '—'}R exp · ${perf.metrics.profitFactor ?? '—'} PF)</h3>
+          <div class="sd-lines">
+            ${perf.mistakes.slice(0, 3).map(m => `<div><b>${esc(m.label)}</b><span>${m.count}× · ~${money(m.estCostRs)} (${m.trades.slice(0, 3).map(t => esc(t.symbol)).join(', ')})</span></div>`).join('') || '<div><b>Mistake Audit</b><span>Zero recurring discipline violations triggered</span></div>'}
+          </div>
+          <button class="bc-btn sm" style="margin-top:6px" data-sd-route="portfolio">Open Full Journal &amp; Decision Ledger →</button>
+        </div>`;
+      })()}
       <h3>Decision history</h3>
       <div class="sd-scroll sd-lines">${plans.slice(-60).reverse().map(p => `<div>${symbolLink(p.symbol)}<span>${esc(p.saved)} · ${p.pass ? 'Pass' : 'Planned ' + money(+p.entry)} · ${esc(p.setup || p.kind || '')}
         ${p.pass && p.reference > 0 && bySymbol(p.symbol)?.close && report.session > p.date ?
@@ -294,6 +316,15 @@
         regime: report.regime || 'Unknown', reference: row.close, bookId, date, pass, until: v.until, qty: pass ? 0 : +v.qty,
         entry: +v.entry, stop: +v.stop, limit: +v.limit, loss: pass ? 0 : check.loss,
         capital: report.risk.capital, note: v.note, held: '', avg: '' });
+      try {
+        window.BCJournalIntel?.recordCandidateSnapshot?.({
+          symbol: row.symbol, date, price: row.close, pivot: +v.entry || row.pivot, stop: +v.stop || row.stop,
+          limit: +v.limit || row.limit, rs: row.rs, marketRegime: report.regime || 'Unknown',
+          sectorRank: row.sector?.rank ?? null, setupStage: row.stage,
+          category: pass ? 'Deliberately skipped' : 'Planned but did not enter',
+          reason: v.note || row.reason || '',
+        });
+      } catch {}
       list = 'watch';
       refresh();
       BC.toast(pass ? 'Pass logged locally' : 'Plan saved locally · no order placed');

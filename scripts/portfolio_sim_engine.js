@@ -1,0 +1,342 @@
+/* Breakout Charts T1 — Portfolio-Aware Opportunity Ranking & Concurrent Execution Simulator (BCPortfolioSim)
+ * Unifies open portfolio positions + pending trade plans + new candidates to compute:
+ * available capital, portfolio heat, sector/industry/stock concentration, pairwise correlation Clusters,
+ * upcoming earnings exposure, "What happens if all planned trades trigger?" simulation,
+ * and 5 clearly labeled stress scenarios. Strictly separates Stock Quality from Portfolio Suitability.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BCPortfolioSim = api;
+})(typeof globalThis !== 'undefined' ? globalThis : window, function () {
+  'use strict';
+
+  const finite = Number.isFinite;
+  const round = (v, d = 2) => (finite(v) ? Math.round(v * 10 ** d) / 10 ** d : null);
+
+  function computePairwiseCorr(seriesA, seriesB, lookback = 90) {
+    if (!Array.isArray(seriesA) || !Array.isArray(seriesB)) return null;
+    const mapB = new Map();
+    const tailB = seriesB.slice(-lookback - 1);
+    for (let i = 1; i < tailB.length; i++) {
+      if (tailB[i][4] > 0 && tailB[i - 1][4] > 0) mapB.set(tailB[i][0], tailB[i][4] / tailB[i - 1][4] - 1);
+    }
+    const xs = [], ys = [];
+    const tailA = seriesA.slice(-lookback - 1);
+    for (let i = 1; i < tailA.length; i++) {
+      const rA = tailA[i][4] > 0 && tailA[i - 1][4] > 0 ? tailA[i][4] / tailA[i - 1][4] - 1 : null;
+      const rB = mapB.get(tailA[i][0]);
+      if (finite(rA) && finite(rB)) { xs.push(rA); ys.push(rB); }
+    }
+    if (xs.length < 20) return null;
+    const mx = xs.reduce((s, v) => s + v, 0) / xs.length;
+    const my = ys.reduce((s, v) => s + v, 0) / ys.length;
+    let num = 0, dx = 0, dy = 0;
+    for (let i = 0; i < xs.length; i++) {
+      const ax = xs[i] - mx, ay = ys[i] - my;
+      num += ax * ay; dx += ax * ax; dy += ay * ay;
+    }
+    const den = Math.sqrt(dx * dy);
+    return den > 0 ? round(num / den, 2) : null;
+  }
+
+  function analyzeBook({
+    capital = 500000,
+    positions = [],
+    pendingPlans = [],
+    metricsMap = new Map(),
+    seriesFn = null,
+    events = [],
+    limits = {},
+    nowIso = null,
+  } = {}) {
+    const cap = Math.max(1, Number(capital) || 500000);
+    const maxHeatPct = Number(limits.maxHeatPct ?? 6);
+    const maxSectorPct = Number(limits.maxSectorPct ?? 30);
+    const maxStockPct = Number(limits.maxStockPct ?? 20);
+    const maxSingleRiskPct = Number(limits.maxSingleRiskPct ?? 1.5);
+
+    const today = nowIso || new Date().toISOString().slice(0, 10);
+    const cutoff14 = new Date(Date.parse(today + 'T00:00:00Z') + 14 * 86400000).toISOString().slice(0, 10);
+
+    let openDeployed = 0, openMtm = 0, openKnownRiskRs = 0, openUnknownCount = 0;
+    const sectorCapital = new Map();
+    const industryCapital = new Map();
+    const openSymbols = [];
+
+    const enrichedOpen = (Array.isArray(positions) ? positions : []).map(p => {
+      const sym = String(p.symbol || '').toUpperCase();
+      const m = metricsMap.get?.(sym) || metricsMap[sym] || {};
+      const ltp = Number(m.close || p.entry);
+      const qty = Math.max(0, Number(p.qty) || 0);
+      const val = ltp * qty;
+      const cost = Number(p.entry) * qty;
+      openDeployed += cost;
+      openMtm += val;
+      openSymbols.push(sym);
+      const sec = m.sector || p.sector || 'Unclassified';
+      const ind = m.industry || p.industry || sec;
+      sectorCapital.set(sec, (sectorCapital.get(sec) || 0) + val);
+      industryCapital.set(ind, (industryCapital.get(ind) || 0) + val);
+
+      const stop = Number(p.stop);
+      let riskRs = null;
+      if (finite(stop) && stop > 0 && ltp > stop) {
+        riskRs = (ltp - stop) * qty;
+        openKnownRiskRs += riskRs;
+      } else if (!(stop >= Number(p.entry))) {
+        openUnknownCount++;
+      }
+
+      const ser = typeof seriesFn === 'function' ? seriesFn(sym) : null;
+      const avgVol20 = Array.isArray(ser) && ser.length >= 21 ? ser.slice(-21, -1).reduce((s, b) => s + (b[5] || 0), 0) / 20 : Number(m.va20 || 0);
+      const daysToExit5PctAdv = avgVol20 > 0 ? round(qty / (avgVol20 * 0.05), 2) : null;
+      const resSoon = (Array.isArray(events) ? events : []).some(e => e.symbol === sym && e.date >= today && e.date <= cutoff14 && /result|earning|board/i.test(`${e.title || ''} ${e.desc || ''}`));
+
+      return { symbol: sym, qty, ltp, val, stop, riskRs, sec, ind, daysToExit5PctAdv, resSoon, stockWeightPct: round((val / cap) * 100, 1) };
+    });
+
+    const availableCapital = Math.max(0, cap - openDeployed);
+    const currentHeatPct = round((openKnownRiskRs / cap) * 100, 2);
+    const remainingRiskBudgetPct = round(Math.max(0, maxHeatPct - currentHeatPct), 2);
+
+    // Correlations among open symbols
+    const highCorrPairs = [];
+    for (let i = 0; i < openSymbols.length; i++) {
+      for (let j = i + 1; j < openSymbols.length; j++) {
+        const sA = typeof seriesFn === 'function' ? seriesFn(openSymbols[i]) : null;
+        const sB = typeof seriesFn === 'function' ? seriesFn(openSymbols[j]) : null;
+        const r = computePairwiseCorr(sA, sB);
+        if (r !== null && r >= 0.65) highCorrPairs.push({ a: openSymbols[i], b: openSymbols[j], corr: r });
+      }
+    }
+
+    const sectorBreakdown = [...sectorCapital.entries()]
+      .map(([sector, val]) => ({ sector, val: round(val, 0), pct: round((val / cap) * 100, 1) }))
+      .sort((a, b) => b.pct - a.pct);
+
+    return {
+      capital: cap,
+      availableCapital: round(availableCapital, 0),
+      deployedPct: round((openDeployed / cap) * 100, 1),
+      openMtm: round(openMtm, 0),
+      currentHeatRs: round(openKnownRiskRs, 0),
+      currentHeatPct,
+      remainingRiskBudgetPct,
+      openUnknownRiskCount: openUnknownCount,
+      sectorBreakdown,
+      industryCount: industryCapital.size,
+      highCorrPairs,
+      earningsExposedCount: enrichedOpen.filter(x => x.resSoon).length,
+      illiquidPositions: enrichedOpen.filter(x => x.daysToExit5PctAdv !== null && x.daysToExit5PctAdv > 1.5),
+      enrichedOpen,
+      limits: { maxHeatPct, maxSectorPct, maxStockPct, maxSingleRiskPct },
+      pendingCount: (Array.isArray(pendingPlans) ? pendingPlans.filter(p => !p.pass) : []).length,
+    };
+  }
+
+  /**
+   * Separate Stock Quality from Portfolio Suitability (Phase 8).
+   */
+  function evaluateOpportunitySuitability({
+    symbol,
+    stockQualityScore,
+    entryPrice,
+    stopPrice,
+    qty,
+    sector,
+    industry,
+    bookAnalysis,
+    seriesFn = null,
+    upcomingEarnings = false,
+  }) {
+    const cap = bookAnalysis.capital;
+    const limits = bookAnalysis.limits;
+    const conflicts = [];
+    const notes = [];
+
+    const posVal = finite(entryPrice) && qty > 0 ? entryPrice * qty : 0;
+    const riskRs = finite(entryPrice) && finite(stopPrice) && entryPrice > stopPrice && qty > 0 ? (entryPrice - stopPrice) * qty : 0;
+    const addHeatPct = (riskRs / cap) * 100;
+    const newHeatPct = bookAnalysis.currentHeatPct + addHeatPct;
+    const addWeightPct = (posVal / cap) * 100;
+
+    if (bookAnalysis.enrichedOpen.some(x => x.symbol === symbol)) {
+      conflicts.push(`Already held in portfolio (${symbol})`);
+    }
+    if (posVal > bookAnalysis.availableCapital) {
+      conflicts.push(`Requires ₹${Math.round(posVal).toLocaleString('en-IN')} vs available ₹${Math.round(bookAnalysis.availableCapital).toLocaleString('en-IN')}`);
+    }
+    if (newHeatPct > limits.maxHeatPct) {
+      conflicts.push(`Portfolio heat rises to ${round(newHeatPct, 2)}% (exceeds ${limits.maxHeatPct}% limit)`);
+    }
+    const existingSecPct = bookAnalysis.sectorBreakdown.find(s => s.sector === sector)?.pct || 0;
+    if (existingSecPct + addWeightPct > limits.maxSectorPct) {
+      conflicts.push(`Sector ${sector || 'Unknown'} reaches ${round(existingSecPct + addWeightPct, 1)}% (> ${limits.maxSectorPct}% cap)`);
+    }
+    if (addWeightPct > limits.maxStockPct) {
+      conflicts.push(`Single-stock weight ${round(addWeightPct, 1)}% > ${limits.maxStockPct}% limit`);
+    }
+    if (addHeatPct > limits.maxSingleRiskPct) {
+      conflicts.push(`Single-trade risk ${round(addHeatPct, 2)}% > ${limits.maxSingleRiskPct}% budget`);
+    }
+    if (upcomingEarnings) notes.push('Upcoming results in 14D adds event risk');
+
+    // Correlation with existing holdings
+    let maxCorrWithHeld = null, maxCorrSym = null;
+    if (typeof seriesFn === 'function') {
+      const candSer = seriesFn(symbol);
+      for (const h of bookAnalysis.enrichedOpen) {
+        if (h.symbol === symbol) continue;
+        const c = computePairwiseCorr(candSer, seriesFn(h.symbol));
+        if (c !== null && (maxCorrWithHeld === null || c > maxCorrWithHeld)) {
+          maxCorrWithHeld = c; maxCorrSym = h.symbol;
+        }
+      }
+    }
+    if (maxCorrWithHeld !== null && maxCorrWithHeld >= 0.72) {
+      conflicts.push(`High correlation (r=${maxCorrWithHeld}) with existing holding ${maxCorrSym}`);
+    }
+
+    const status = conflicts.length >= 2 || conflicts.some(c => c.includes('heat rises') || c.includes('Already held'))
+      ? 'UNSUITABLE'
+      : conflicts.length === 1 || notes.length >= 1
+        ? 'CAUTION'
+        : 'FIT';
+
+    return {
+      symbol,
+      stockQualityScore,
+      portfolioSuitability: status,
+      reasons: conflicts.length ? conflicts : notes.length ? notes : ['Fits available cash, heat budget, sector limit, and correlation tolerance'],
+      projectedHeatPct: round(newHeatPct, 2),
+      projectedSectorPct: round(existingSecPct + addWeightPct, 1),
+      maxCorrWithHeld,
+      maxCorrSym,
+    };
+  }
+
+  /**
+   * "What happens if all my planned trades trigger?" Concurrent Execution Simulator + 5 Stress Scenarios.
+   */
+  function simulateConcurrentTrigger({ bookAnalysis, pendingPlans = [], metricsMap = new Map(), seriesFn = null } = {}) {
+    const cap = bookAnalysis.capital;
+    const limits = bookAnalysis.limits;
+    const activePlans = (Array.isArray(pendingPlans) ? pendingPlans : []).filter(p => p && !p.pass && finite(Number(p.entry)) && finite(Number(p.stop)) && Number(p.qty) > 0);
+
+    let plannedCapitalRequired = 0, plannedRiskRs = 0, plannedChargesRs = 0;
+    const postSectorMap = new Map(bookAnalysis.sectorBreakdown.map(s => [s.sector, (s.pct / 100) * cap]));
+    const allCombined = [...bookAnalysis.enrichedOpen.map(h => ({ ...h, source: 'open' }))];
+
+    for (const p of activePlans) {
+      const sym = String(p.symbol).toUpperCase();
+      const entry = Number(p.limit || p.entry);
+      const stop = Number(p.stop);
+      const qty = Math.floor(Number(p.qty));
+      const val = entry * qty;
+      const riskRs = Math.max(0, entry - stop) * qty;
+      const m = metricsMap.get?.(sym) || metricsMap[sym] || {};
+      const sec = m.sector || p.sector || 'Unclassified';
+      plannedCapitalRequired += val;
+      plannedRiskRs += riskRs;
+      plannedChargesRs += val * 0.0023; // ~23 bps round-trip statutory delivery charges
+      postSectorMap.set(sec, (postSectorMap.get(sec) || 0) + val);
+      allCombined.push({ symbol: sym, val, qty, ltp: entry, stop, riskRs, sec, source: 'planned' });
+    }
+
+    const totalCapitalDeployed = bookAnalysis.openMtm + plannedCapitalRequired;
+    const totalHeatRs = bookAnalysis.currentHeatRs + plannedRiskRs;
+    const totalHeatPct = round((totalHeatRs / cap) * 100, 2);
+    const totalDeployedPct = round((totalCapitalDeployed / cap) * 100, 1);
+
+    const postSectorExposure = [...postSectorMap.entries()]
+      .map(([sector, val]) => ({ sector, val: round(val, 0), pct: round((val / cap) * 100, 1) }))
+      .sort((a, b) => b.pct - a.pct);
+
+    const corrPairsPost = [];
+    for (let i = 0; i < allCombined.length; i++) {
+      for (let j = i + 1; j < allCombined.length; j++) {
+        if (allCombined[i].symbol === allCombined[j].symbol) continue;
+        const c = typeof seriesFn === 'function' ? computePairwiseCorr(seriesFn(allCombined[i].symbol), seriesFn(allCombined[j].symbol)) : null;
+        if (c !== null && c >= 0.65) corrPairsPost.push({ a: allCombined[i].symbol, b: allCombined[j].symbol, corr: c });
+      }
+    }
+
+    const violations = [];
+    if (totalCapitalDeployed > cap) violations.push(`Total deployed (₹${Math.round(totalCapitalDeployed).toLocaleString('en-IN')}) exceeds account capital (₹${Math.round(cap).toLocaleString('en-IN')})`);
+    if (totalHeatPct > limits.maxHeatPct) violations.push(`Combined open + planned heat (${totalHeatPct}%) breaches max heat (${limits.maxHeatPct}%)`);
+    for (const s of postSectorExposure) {
+      if (s.pct > limits.maxSectorPct) violations.push(`Sector "${s.sector}" concentrates to ${s.pct}% (above ${limits.maxSectorPct}% limit)`);
+    }
+    const dupes = activePlans.filter(p => bookAnalysis.enrichedOpen.some(o => o.symbol === String(p.symbol).toUpperCase())).map(p => p.symbol);
+    if (dupes.length) violations.push(`Duplicate symbol(s) already held & pending: ${dupes.join(', ')}`);
+
+    // 5 Clearly Labeled Stress Scenarios across combined (open + triggered plans) book
+    const topSec = postSectorExposure[0];
+    const stressScenarios = [
+      {
+        name: '1. Nifty 500 falls 3%',
+        lossRs: round(allCombined.reduce((s, p) => s + p.val * 0.036, 0), 0), // 1.2x high-beta swing sensitivity
+        lossPctCap: round((allCombined.reduce((s, p) => s + p.val * 0.036, 0) / cap) * 100, 2),
+        assumption: 'Assumes 1.2× mid/small-cap beta to a -3% Nifty 500 drop without intra-day stops triggering early.',
+      },
+      {
+        name: `2. Worst sector (${topSec?.sector || 'Top Sector'}) falls 5%`,
+        lossRs: round((topSec?.val || 0) * 0.05, 0),
+        lossPctCap: round(((topSec?.val || 0) * 0.05 / cap) * 100, 2),
+        assumption: `Assumes a 5% sudden drawdown concentrated in highest-weight sector (${topSec?.sector || 'None'}, ₹${Math.round(topSec?.val || 0).toLocaleString('en-IN')}).`,
+      },
+      {
+        name: '3. All positions hit exact stop-losses',
+        lossRs: round(totalHeatRs + plannedChargesRs, 0),
+        lossPctCap: round(((totalHeatRs + plannedChargesRs) / cap) * 100, 2),
+        assumption: 'Assumes clean fill at every defined stop plus statutory delivery charges across all open & planned positions.',
+      },
+      {
+        name: '4. Overnight gap 3% below every stop',
+        lossRs: round(allCombined.reduce((s, p) => s + (p.riskRs || 0) + p.val * 0.03, 0) + plannedChargesRs, 0),
+        lossPctCap: round(((allCombined.reduce((s, p) => s + (p.riskRs || 0) + p.val * 0.03, 0) + plannedChargesRs) / cap) * 100, 2),
+        assumption: 'Assumes a severe overnight shock fills exits 3% worse than every planned stop level simultaneously.',
+      },
+      {
+        name: '5. Correlated cluster stops fail together',
+        lossRs: (() => {
+          const clusterSyms = new Set(corrPairsPost.flatMap(cp => [cp.a, cp.b]));
+          const affected = clusterSyms.size ? allCombined.filter(p => clusterSyms.has(p.symbol)) : allCombined.slice(0, Math.min(3, allCombined.length));
+          return round(affected.reduce((s, p) => s + (p.riskRs || p.val * 0.06) + p.val * 0.015, 0), 0);
+        })(),
+        lossPctCap: (() => {
+          const clusterSyms = new Set(corrPairsPost.flatMap(cp => [cp.a, cp.b]));
+          const affected = clusterSyms.size ? allCombined.filter(p => clusterSyms.has(p.symbol)) : allCombined.slice(0, Math.min(3, allCombined.length));
+          const loss = affected.reduce((s, p) => s + (p.riskRs || p.val * 0.06) + p.val * 0.015, 0);
+          return round((loss / cap) * 100, 2);
+        })(),
+        assumption: 'Assumes correlated positions (r >= 0.65, or top 3 holdings if series missing) fail with +1.5% stop slippage together.',
+      },
+    ];
+
+    return {
+      plannedCount: activePlans.length,
+      plannedCapitalRequired: round(plannedCapitalRequired, 0),
+      totalCapitalDeployed: round(totalCapitalDeployed, 0),
+      totalDeployedPct,
+      plannedRiskRs: round(plannedRiskRs, 0),
+      totalHeatRs: round(totalHeatRs, 0),
+      totalHeatPct,
+      expectedTransactionCosts: round(plannedChargesRs, 0),
+      postSectorExposure,
+      correlatedPairsCount: corrPairsPost.length,
+      correlatedPairs: corrPairsPost.slice(0, 10),
+      violations,
+      stressScenarios,
+    };
+  }
+
+  return {
+    REVISION: 't1-portfolio-sim-r1',
+    computePairwiseCorr,
+    analyzeBook,
+    evaluateOpportunitySuitability,
+    simulateConcurrentTrigger,
+  };
+});

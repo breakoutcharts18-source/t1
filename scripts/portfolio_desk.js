@@ -225,6 +225,7 @@
           <div class="bc-controls" style="margin-top:14px">
             <button class="bc-btn primary" id="szAddPos" ${!res || !res.qty ? 'disabled' : ''}>Send to Open Positions</button>
             <button class="bc-btn" id="szCopyPlan" ${!res ? 'disabled' : ''}>Copy Trade Plan</button>
+            <button class="bc-btn" id="szSnapDec" ${!sizer.symbol ? 'disabled' : ''}>Log Immutable Snapshot</button>
           </div>
           <p class="bc-note" style="margin-top:12px">Illustrative delivery estimate only (0.1% STT each side + stamp/exchange/SEBI/GST, zero brokerage assumption). Verify against your broker contract note.</p>
         </section>
@@ -245,7 +246,82 @@
             </div>
           </div>`}
         </section>
-      </div>`;
+      </div>
+      ${(() => {
+        const TP = window.BCTradePlanner;
+        const PS = window.BCPortfolioSim;
+        if (!TP?.buildTradePlan) return '';
+        const symCode = (sizer.symbol || snap.selected || '').trim().toUpperCase();
+        const st = snap.metricsMap.get(symCode);
+        if (!symCode || !st) return '';
+        const bars = snap.series(symCode) || [];
+        const events = (BC.getLiveEvents?.()?.events || BC.getEventsSnapshot?.()?.events || []);
+        const reg = window.BCRegime?.getPrimary?.(snap)?.adaptiveState || window.BCRegime?.getPrimary?.(snap)?.label || 'Unknown';
+        const stopMethod = sizer.stopMethod || 'base_low';
+        const bookSummary = PS?.analyzeBook ? PS.analyzeBook({ capital: store.capital, positions: store.positions, metricsMap: snap.metricsMap, seriesFn: s => snap.series(s), events }) : null;
+        const plan = TP.buildTradePlan({
+          symbol: symCode,
+          bars,
+          stockMeta: st,
+          events,
+          portfolioState: { availableCapital: bookSummary?.availableCapital ?? store.capital, currentHeatPct: bookSummary?.currentHeatPct ?? 0 },
+          stopMethod,
+          customStop: sizer.stop,
+          capital: store.capital,
+          riskBudgetPct: +sizer.riskPct || 0.5,
+          slippageBps: 15,
+          marketRegimeLabel: reg,
+        });
+        if (!plan.ok) return '';
+        const suit = PS?.evaluateOpportunitySuitability && bookSummary ? PS.evaluateOpportunitySuitability({
+          symbol: symCode,
+          stockQualityScore: null,
+          entryPrice: plan.currentPrice,
+          stopPrice: plan.invalidationLevel,
+          qty: plan.positionSize,
+          sector: st.sector || st.industry,
+          bookAnalysis: bookSummary,
+          seriesFn: s => snap.series(s),
+          upcomingEarnings: !!plan.upcomingResults,
+        }) : null;
+        return `<section class="bc-panel" style="margin-top:12px">
+          <div class="bc-panel-head">
+            <div><h2>Phase 7 Trade Plan Engine — ${BC.esc(symCode)}</h2><div class="bc-sub">${BC.esc(plan.setupType)} (${BC.esc(plan.setupStage)}) · Uncapped structural stop distance</div></div>
+            <label style="font-size:11.5px">Stop Method
+              <select class="bc-select" id="szStopMethod" style="height:28px;margin-left:6px">
+                ${TP.STOP_METHODS.map(m => `<option value="${BC.esc(m.id)}" ${m.id === stopMethod ? 'selected' : ''}>${BC.esc(m.label)}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <div class="bc-kpis" style="margin-bottom:10px">
+            <div class="bc-kpi"><small>Pivot / Permitted Zone</small><strong>₹${plan.pivot}</strong><span>Entry ${plan.entryRange} (Max ₹${plan.maxPermittedEntry})</span></div>
+            <div class="bc-kpi"><small>Stop (${BC.esc(plan.stopMethod)})</small><strong class="bc-neg">₹${plan.invalidationLevel ?? '—'}</strong><span>Actual distance: ${plan.distanceToStopPct ?? '—'}% (ATR ₹${plan.atr14 ?? '—'})</span></div>
+            <div class="bc-kpi"><small>Budgeted Qty &amp; Risk</small><strong>${plan.positionSize} sh (₹${Math.round(plan.capitalRequired).toLocaleString('en-IN')})</strong><span>Heat +${plan.portfolioRiskPct}% · ${BC.esc(plan.sizingCapReason)}</span></div>
+            <div class="bc-kpi"><small>Portfolio Suitability</small><strong class="${suit?.portfolioSuitability === 'UNSUITABLE' ? 'bc-neg' : suit?.portfolioSuitability === 'CAUTION' ? 'bc-warn-txt' : 'bc-pos'}">${BC.esc(suit?.portfolioSuitability || plan.qualityPanel.portfolioSuitability)}</strong><span>${BC.esc(suit?.reasons?.[0] || '')}</span></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
+            <div class="bc-panel" style="padding:10px;margin:0">
+              <div style="font-weight:700;font-size:12px;margin-bottom:6px">7-Dimension Trade Quality Panel</div>
+              <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:11px">
+                <span class="muted">Entry quality:</span><strong>${BC.esc(plan.qualityPanel.entryQuality)}</strong>
+                <span class="muted">Stop quality:</span><strong>${BC.esc(plan.qualityPanel.stopQuality)}</strong>
+                <span class="muted">Upside evidence:</span><strong>${BC.esc(plan.qualityPanel.upsideEvidence)}</strong>
+                <span class="muted">Liquidity:</span><strong>${BC.esc(plan.qualityPanel.liquidity)}</strong>
+                <span class="muted">Event risk:</span><strong>${BC.esc(plan.qualityPanel.eventRisk)}</strong>
+                <span class="muted">Market regime:</span><strong>${BC.esc(plan.qualityPanel.marketConditions)}</strong>
+                <span class="muted">Charges + slip:</span><strong>₹${plan.estChargesAndSlippage.statutoryCharges} fees + ₹${plan.estChargesAndSlippage.roundTripSlippageRs} slip</strong>
+              </div>
+            </div>
+            <div class="bc-panel" style="padding:10px;margin:0">
+              <div style="font-weight:700;font-size:12px;margin-bottom:6px">Alternative Stops &amp; Mathematical R Scenarios</div>
+              <div style="font-size:11px;margin-bottom:6px"><strong>Stops:</strong> ${Object.entries(plan.alternativeStops).filter(([,v])=>v!=null).map(([k,v])=>`${BC.esc(k)}: ₹${v}`).join(' · ')}</div>
+              <div style="font-size:11px"><strong>Math scenarios (not predictions):</strong> ${plan.scenariosR.map(s=>`${s.multiple} ₹${s.price} (+${s.pctAboveEntry}%${s.estNetRupees!=null?', ~₹'+s.estNetRupees.toLocaleString('en-IN'):''})`).join(' · ') || '—'}</div>
+              ${plan.reasonsToAvoid.length ? `<div class="bc-note warn" style="margin-top:8px;padding:6px"><strong>Reasons to avoid / caution:</strong> ${plan.reasonsToAvoid.map(r => BC.esc(r)).join('; ')}</div>` : ''}
+            </div>
+          </div>
+        </section>`;
+      })()}
+      `;
   }
 
   function renderEquity(host, store) {
@@ -421,7 +497,136 @@
             <span class="bc-pill ${d.side === 'buy' ? 'pos' : 'neg'}">${BC.esc(String(d.side || '').toUpperCase())} ₹${BC.fmt(d.valueCr, 1)} cr</span>
           </div>`).join('')}</div>` : ''}
         </section>
-      </div>`;
+      </div>
+      ${(() => {
+        const PS = window.BCPortfolioSim;
+        if (!PS?.analyzeBook || !PS?.simulateConcurrentTrigger) return '';
+        const prefix = 'breakouts-swing-v1:' + location.pathname.replace(/index\.html$/, '');
+        let pendingPlans = [];
+        try {
+          const eodP = JSON.parse(localStorage.getItem(prefix + 'plans-eod') || '[]');
+          const perP = JSON.parse(localStorage.getItem(prefix + 'plans-personal') || '[]');
+          pendingPlans = [...(Array.isArray(eodP) ? eodP : []), ...(Array.isArray(perP) ? perP : [])].filter(p => !p.pass && (!p.bookId || p.bookId === store.id));
+        } catch {}
+        const bookInfo = PS.analyzeBook({
+          capital: store.capital,
+          positions: store.positions,
+          pendingPlans,
+          metricsMap: snap.metricsMap,
+          seriesFn: s => snap.series(s),
+          events: eventsData,
+        });
+        const sim = PS.simulateConcurrentTrigger({
+          bookAnalysis: bookInfo,
+          pendingPlans,
+          metricsMap: snap.metricsMap,
+          seriesFn: s => snap.series(s),
+        });
+        return `<section class="bc-panel" style="margin-top:12px">
+          <div class="bc-panel-head">
+            <h2>What happens if all my planned trades trigger?</h2>
+            <span class="bc-panel-meta">${sim.plannedCount} active pending plan(s) + ${holdings.length} open holding(s)</span>
+          </div>
+          <div class="bc-kpis" style="margin-bottom:10px">
+            <div class="bc-kpi"><small>Total Capital Required</small><strong class="${sim.totalCapitalDeployed > store.capital ? 'bc-neg' : ''}">${BC.fmtINR(sim.totalCapitalDeployed)} (${sim.totalDeployedPct}%)</strong><span>Open + ₹${sim.plannedCapitalRequired.toLocaleString('en-IN')} plans</span></div>
+            <div class="bc-kpi"><small>Combined Portfolio Heat</small><strong class="${sim.totalHeatPct > 6 ? 'bc-neg' : 'bc-pos'}">${sim.totalHeatPct}%</strong><span>${BC.fmtINR(sim.totalHeatRs)} risk · Fees ~₹${sim.expectedTransactionCosts}</span></div>
+            <div class="bc-kpi"><small>Correlated Clusters (r≥0.65)</small><strong>${sim.correlatedPairsCount}</strong><span>${sim.correlatedPairs.slice(0, 2).map(p => `${p.a}↔${p.b} (${p.corr})`).join(', ') || 'None detected'}</span></div>
+            <div class="bc-kpi"><small>Rule Violations</small><strong class="${sim.violations.length ? 'bc-neg' : 'bc-pos'}">${sim.violations.length}</strong><span>${sim.violations.length ? 'Check risk limits below' : 'All limits respected'}</span></div>
+          </div>
+          ${sim.violations.length ? `<div class="bc-note warn" style="margin-bottom:10px">${sim.violations.map(v => `<div>• ${BC.esc(v)}</div>`).join('')}</div>` : ''}
+          <div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Stress Scenario (Clearly Labeled Assumptions)</th><th class="num">Est. Loss ₹</th><th class="num">% Capital</th><th>Explicit Assumption</th></tr></thead>
+            <tbody>${sim.stressScenarios.map(sc => `<tr>
+              <td><strong>${BC.esc(sc.name)}</strong></td>
+              <td class="num bc-neg">${BC.fmtINR(sc.lossRs)}</td>
+              <td class="num bc-neg">−${sc.lossPctCap}%</td>
+              <td style="font-size:11px;white-space:normal">${BC.esc(sc.assumption)}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>
+        </section>`;
+      })()}`;
+  }
+
+  function renderPerfAndDecisions(host, store, snap) {
+    const JI = window.BCJournalIntel;
+    if (!JI?.analyzePerformance) return '<section class="bc-panel"><div class="bc-empty">Journal Intelligence module unavailable.</div></section>';
+    const prefix = 'breakouts-swing-v1:' + location.pathname.replace(/index\.html$/, '');
+    let plans = [];
+    try {
+      const eodP = JSON.parse(localStorage.getItem(prefix + 'plans-eod') || '[]');
+      const perP = JSON.parse(localStorage.getItem(prefix + 'plans-personal') || '[]');
+      plans = [...(Array.isArray(eodP) ? eodP : []), ...(Array.isArray(perP) ? perP : [])];
+    } catch {}
+    const perf = JI.analyzePerformance({
+      closedTrades: store.closed,
+      plans,
+      capital: store.capital,
+      seriesFn: s => snap.series(s),
+      metricsMap: snap.metricsMap,
+      events: (BC.getLiveEvents?.()?.events || BC.getEventsSnapshot?.()?.events || []),
+    });
+    const m = perf.metrics;
+    const ledgerRaw = JI.readLedger();
+    const ledgerReport = JI.analyzeDecisionLedger(ledgerRaw, {
+      seriesFn: s => snap.series(s),
+      realisedTrades: perf.trades,
+    });
+    const bkTable = (title, list) => `<section class="bc-panel" style="margin:0"><div class="bc-panel-head"><h3>${BC.esc(title)}</h3></div>
+      <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Bucket</th><th class="num">Trades</th><th class="num">Win%</th><th class="num">Avg R</th><th class="num">Net ₹</th></tr></thead>
+      <tbody>${(list || []).map(g => `<tr><td>${BC.esc(g.name)}</td><td class="num">${g.n}${g.lowSample ? '*' : ''}</td><td class="num">${g.winRatePct ?? '—'}%</td><td class="num ${BC.clsSign(g.avgR)}">${g.avgR != null ? g.avgR + 'R' : '—'}</td><td class="num ${BC.clsSign(g.netPnl)}">${BC.fmtINR(g.netPnl)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No trades recorded.</td></tr>'}</tbody></table></div></section>`;
+
+    return `<div id="bcPerfDecisionsRoot" style="display:flex;flex-direction:column;gap:12px">
+      ${perf.lowSample ? `<div class="bc-note info">Small sample note (n=${perf.count} closed trades). Wait for ≥ 15 completed trades before changing core system rules.</div>` : ''}
+      <div class="bc-kpis">
+        <div class="bc-kpi"><small>Net Expectancy / Profit Factor</small><strong class="${BC.clsSign(m.expectancyR)}">${m.expectancyR != null ? BC.fmtSigned(m.expectancyR, 2, 'R') : '—'} / ${m.profitFactor === Infinity ? '∞' : (m.profitFactor ?? '—')}</strong><span>Win ${m.winRatePct ?? '—'}% (${m.wins}W/${m.losses}L) · Charges ₹${(m.totalCharges || 0).toLocaleString('en-IN')}</span></div>
+        <div class="bc-kpi"><small>Avg Winner / Avg Loser</small><strong>${m.avgWinnerRs != null ? BC.fmtINR(m.avgWinnerRs) : '—'} / ${m.avgLoserRs != null ? BC.fmtINR(-m.avgLoserRs) : '—'}</strong><span>Avg W ${m.avgWinR ?? '—'}R · L ${m.avgLossR ?? '—'}R · Streak ${m.maxConsecutiveLosses}L</span></div>
+        <div class="bc-kpi"><small>MFE / MAE &amp; Exit Eff.</small><strong>${m.avgMfeR ?? '—'}R / ${m.avgMaeR ?? '—'}R</strong><span>Exit efficiency: ${m.avgExitEfficiencyPct != null ? m.avgExitEfficiencyPct + '%' : '—'} · Slip: ${m.avgEntrySlippagePct != null ? m.avgEntrySlippagePct + '%' : '—'}</span></div>
+        <div class="bc-kpi"><small>Max DD / Capital Use</small><strong class="bc-neg">${m.maxDrawdownPct ?? 0}%</strong><span>Util: ${m.capitalUtilizationPct ?? '—'}% · Avg hold ${m.avgHoldingDays ?? '—'}d</span></div>
+      </div>
+
+      <div class="bc-grid-2">
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Personal Mistake Audit (Supported by Actual Trades)</h2><span class="bc-panel-meta">${perf.mistakes.length} active category(ies)</span></div>
+          ${perf.mistakes.length ? `<div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Mistake</th><th class="num">Count</th><th class="num">Est Cost</th><th>Supporting Trades</th></tr></thead><tbody>
+            ${perf.mistakes.map(mk => `<tr><td><strong>${BC.esc(mk.label)}</strong></td><td class="num">${mk.count}</td><td class="num bc-neg">${BC.fmtINR(mk.estCostRs)}</td><td style="font-size:11px">${mk.trades.map(t => `${BC.esc(t.symbol)} (${t.date})`).join(', ')}</td></tr>`).join('')}
+          </tbody></table></div>` : '<div class="bc-empty">Zero recurring rule violations detected across recorded closed trades.</div>'}
+        </section>
+
+        <section class="bc-panel">
+          <div class="bc-panel-head"><h2>Weekly 9-Question Edge Review</h2><span class="bc-panel-meta">Evidence-first self-audit</span></div>
+          <div style="display:flex;flex-direction:column;gap:6px;font-size:11.5px;max-height:310px;overflow-y:auto">
+            ${perf.weeklyReview9.map(item => `<div style="padding:5px 0;border-bottom:1px solid var(--bc-line)"><strong>${BC.esc(item.q)}</strong><div class="muted">${BC.esc(item.a)}</div></div>`).join('')}
+          </div>
+        </section>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
+        ${bkTable('By Setup', perf.breakdowns.bySetup)}
+        ${bkTable('By Market Regime', perf.breakdowns.byRegime)}
+        ${bkTable('By Sector', perf.breakdowns.bySector)}
+        ${bkTable('By Size / Entry Day / Hold', [...perf.breakdowns.bySize, ...perf.breakdowns.byEntryDay, ...perf.breakdowns.byHoldDuration])}
+      </div>
+
+      <section class="bc-panel">
+        <div class="bc-panel-head">
+          <div><h2>Immutable Decision History &amp; Missed Opportunity Attribution (Phase 11)</h2><div class="bc-sub">Realised P&amp;L is strictly isolated from counterfactual simulations (only triggered pre-set entries count — zero hindsight bias).</div></div>
+          <button type="button" class="bc-btn sm primary" id="bcCaptureWlSnaps">Snapshot Watchlist Candidates</button>
+        </div>
+        <div class="bc-note info" style="margin-bottom:10px">
+          <strong>Realised vs Counterfactual:</strong> Realised Trades Avg R = <strong>${ledgerReport.realisedPerformanceOnly.avgR ?? '—'}R</strong> (n=${ledgerReport.realisedPerformanceOnly.tradesN}) vs Hypothetical Qualified Triggered Avg R = <strong>${ledgerReport.hypotheticalBenchmarkOnly.allQualifiedAvgR ?? '—'}R</strong> (n=${ledgerReport.hypotheticalBenchmarkOnly.allQualifiedTriggeredN}; Skipped triggered Avg R = <strong>${ledgerReport.hypotheticalBenchmarkOnly.skippedAvgR ?? '—'}R</strong>). ${BC.esc(ledgerReport.hypotheticalBenchmarkOnly.attributionNote)}
+        </div>
+        <div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Date</th><th>Symbol</th><th>Immutable Snapshot</th><th>Decision Category</th><th>Hindsight-Free Outcome</th></tr></thead>
+          <tbody>${ledgerReport.items.length ? [...ledgerReport.items].reverse().slice(0, 50).map(item => `<tr>
+            <td>${BC.esc(item.date)}</td>
+            <td><button type="button" class="bc-link-sym" data-open="${BC.esc(item.symbol)}">${BC.esc(item.symbol)}</button><div class="muted" style="font-size:10px">${BC.esc(item.setupStage)} · RS ${item.rs ?? '—'}</div></td>
+            <td style="font-size:11px">Px ₹${item.price} · Pivot ₹${item.pivot} · Stop ₹${item.stop} · Regime: ${BC.esc(item.marketRegime)}</td>
+            <td><select class="bc-select" data-dec-cat="${BC.esc(item.id)}" style="height:26px;font-size:11px">${JI.CATEGORIES.map(c => `<option value="${BC.esc(c)}" ${c === item.category ? 'selected' : ''}>${BC.esc(c)}</option>`).join('')}</select></td>
+            <td style="font-size:11px">${item.counterfactual.triggered ? `<span class="${BC.clsSign(item.counterfactual.rMult)}">Triggered ${BC.esc(item.counterfactual.entryDate)} → ${item.counterfactual.rMult}R (${item.counterfactual.netRetPct}%) · ${BC.esc(item.counterfactual.outcomeReason)}</span>` : `<span class="muted">${BC.esc(item.counterfactual.reason)}</span>`}</td>
+          </tr>`).join('') : '<tr><td colspan="5" class="bc-empty">No immutable decision snapshots yet. Save a trade plan or click "Snapshot Watchlist Candidates".</td></tr>'}</tbody>
+        </table></div>
+      </section>
+    </div>`;
   }
 
   function render(host) {
@@ -445,6 +650,7 @@
     const body = tab === 'positions' ? corrNote + renderPositions(host, store, snap)
       : tab === 'risk' ? renderRiskXRay(store, snap)
       : tab === 'sizer' ? renderSizer(host, store, snap)
+      : tab === 'intel' ? renderPerfAndDecisions(host, store, snap)
       : renderEquity(host, store);
 
     host.innerHTML = `<div class="bc-page">
@@ -477,6 +683,7 @@
         <button class="${tab === 'risk' ? 'active' : ''}" data-ptab="risk">Risk X-Ray</button>
         <button class="${tab === 'sizer' ? 'active' : ''}" data-ptab="sizer">Position Sizer &amp; R-Multiple</button>
         <button class="${tab === 'equity' ? 'active' : ''}" data-ptab="equity">Equity &amp; Drawdown (${store.closed.length})</button>
+        <button class="${tab === 'intel' ? 'active' : ''}" data-ptab="intel">Performance &amp; Decisions</button>
       </div>
 
       ${body}
@@ -617,6 +824,61 @@
       if (!calc) return;
       const text = `${sizer.symbol || 'TRADE'} Plan | Entry ₹${sizer.entry} | Stop ₹${sizer.stop} (${BC.fmt(calc.stopPct, 2)}%) | Qty ${calc.qty} (${BC.fmtINR(calc.positionVal)}, ${BC.fmt(calc.allocationPct, 1)}%) | Max Risk ${BC.fmtINR(calc.actualRisk)} | 2R ₹${BC.fmt(calc.ladders[1].price, 2)} | 3R ₹${BC.fmt(calc.ladders[2].price, 2)}`;
       navigator.clipboard?.writeText(text).then(() => BC.toast('Trade plan copied')).catch(() => BC.toast(text));
+    };
+    const szStopM = host.querySelector('#szStopMethod');
+    if (szStopM) szStopM.onchange = () => { sizer.stopMethod = szStopM.value; render(host); };
+    const szSnap = host.querySelector('#szSnapDec');
+    if (szSnap) szSnap.onclick = () => {
+      const symCode = (sizer.symbol || snap.selected || '').trim().toUpperCase();
+      const st = snap.metricsMap.get(symCode);
+      if (!symCode || !st) return;
+      const reg = window.BCRegime?.getPrimary?.(snap)?.adaptiveState || window.BCRegime?.getPrimary?.(snap)?.label || 'Unknown';
+      window.BCJournalIntel?.recordCandidateSnapshot?.({
+        symbol: symCode,
+        date: snap.latest || new Date().toISOString().slice(0, 10),
+        price: +sizer.entry || st.close,
+        pivot: +sizer.entry || st.close,
+        stop: +sizer.stop || (st.close * 0.94),
+        limit: (+sizer.entry || st.close) * 1.03,
+        rs: st.rs,
+        marketRegime: reg,
+        setupStage: 'NEAR PIVOT',
+        category: 'Planned but did not enter',
+        reason: `Sized ${sizer.riskPct}% risk in Planner`,
+      });
+      BC.toast(`Immutable snapshot saved for ${symCode}`);
+    };
+    host.querySelectorAll('[data-dec-cat]').forEach(sel => sel.onchange = () => {
+      window.BCJournalIntel?.updateDecisionCategory?.(sel.dataset.decCat, sel.value);
+      BC.toast('Decision category updated');
+      render(host);
+    });
+    const capWl = host.querySelector('#bcCaptureWlSnaps');
+    if (capWl) capWl.onclick = () => {
+      const reg = window.BCRegime?.getPrimary?.(snap)?.adaptiveState || window.BCRegime?.getPrimary?.(snap)?.label || 'Unknown';
+      let cnt = 0;
+      for (const symCode of snap.watchlist) {
+        const m = snap.metricsMap.get(symCode);
+        if (!m || !BC.finite(m.close)) continue;
+        const pivot = m.high20 || m.close;
+        const stop = m.swing?.low || (pivot * 0.93);
+        window.BCJournalIntel?.recordCandidateSnapshot?.({
+          symbol: symCode,
+          date: snap.latest || new Date().toISOString().slice(0, 10),
+          price: m.close,
+          pivot,
+          stop,
+          limit: pivot * 1.03,
+          rs: m.rs,
+          marketRegime: reg,
+          setupStage: m.triggered ? 'CONFIRMED BREAKOUT' : 'WATCH',
+          category: 'Deliberately skipped',
+          reason: 'Watchlist EOD snapshot',
+        });
+        cnt++;
+      }
+      BC.toast(cnt ? `Captured ${cnt} immutable watchlist snapshot(s)` : 'Add stocks to Watchlist first');
+      render(host);
     };
   }
 

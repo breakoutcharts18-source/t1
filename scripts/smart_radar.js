@@ -6,7 +6,7 @@
   const COL_PREF = 'bc-radar-cols-v2';
   const SAVED_KEY = 'bc-radar-saved-v1';
   const DEFAULT_COLS = {
-    grade: true, sector: true, r1: true, r21: false, turn: true, gap: true,
+    grade: true, stage: true, sector: true, r1: true, r21: false, turn: true, gap: true,
     rvol: true, udvr: false, rs: true, eps: true, sales: false, inst: true,
     adr: false, bulk: true, score: true, badges: true, why: false,
   };
@@ -17,6 +17,10 @@
     view: 'discovery',
     filter: 'aplus',
     qualityGate: true,
+    stageFilter: '',
+    volClassFilter: '',
+    basePatternFilter: '',
+    resultsPreset: 'all',
     sector: '',
     search: '',
     minRs: 0,
@@ -59,8 +63,16 @@
     if (state.filter === '3bo') state = beforeBO || DEFAULT_STATE();
     beforeBO = null;
   }
-  if (typeof URLSearchParams !== 'undefined' && new URLSearchParams(window.location?.search).get('setup') === '3bo') enterBO();
-  if (typeof URLSearchParams !== 'undefined' && new URLSearchParams(window.location?.search).get('setup') === 'swing') state.view = 'swing';
+  function applyUrlSetup() {
+    if (typeof URLSearchParams === 'undefined') return;
+    const sp = new URLSearchParams(window.location?.search).get('setup');
+    if (sp === '3bo') enterBO();
+    else if (sp === 'swing') { leaveBO(); state = { ...DEFAULT_STATE(), view: 'swing' }; }
+    else if (sp === 'emerging') { leaveBO(); state = { ...DEFAULT_STATE(), filter: 'emerging', qualityGate: false }; }
+    else if (sp === 'postresults') { leaveBO(); state = { ...DEFAULT_STATE(), filter: 'postresults', qualityGate: false }; }
+    else if (sp === 'aplus') { leaveBO(); state = { ...DEFAULT_STATE(), filter: 'aplus', qualityGate: true }; }
+  }
+  applyUrlSetup();
   let cache = { key: '', rows: [], sectors: [], strongest: [], weakest: [], qualityPass: 0 };
 
   let scanMap = null;
@@ -237,7 +249,7 @@
       const rsLeader = rs !== null && rs >= 80;
       const momImp = rsDelta !== null && rsDelta >= 5;
       const secLead = strongSectors.has(secName);
-      const { pivot, low20, distance: estRiskPct, confirmed } = evidence.levels(x);
+      const { pivot, low20, distance: evRiskPct, confirmed } = evidence.levels(x);
       const bo = confirmed && !extended;
       const tightBase = !!(x.vcp || x.tight || x.contraction || x.swing?.three || x.dry);
       const approaching = (!!x.ready || !!x.vcp || (tightBase && actionablePivot)) && !x.failed;
@@ -248,7 +260,7 @@
       const rf = window.BCRedFlags?.analyze
         ? window.BCRedFlags.analyze(sym, { mc, tech: x, events: evBySym.get(sym) || [], deals: dealRawMap.get(sym) || [] })
         : { score: 0, level: 'CLEAN', flags: [] };
-      const severeFlag = rf.level === 'CRITICAL' || rf.level === 'ELEVATED';
+      const severeFlag = rf.level === 'CRITICAL' || rf.level === 'HIGH' || rf.level === 'ELEVATED';
 
       // Bulk/block net-of-flip 30D
       const dealSum = deals30.get(sym) || null;
@@ -269,60 +281,56 @@
       const sqzRel = !!ind?.squeeze?.released;
       const ppFired = !!ind?.pocketPivot?.fired;
 
-      // Balanced Institutional Quality Score (pillar caps sum to exactly 100: 25+20+20+15+20)
-      const breakdown = [];
-      let score = 0;
+      // Unified A+ Evaluation via BCAplus + BCEarnings (Single Source of Truth)
+      const liveFundObj = BC.getLiveFundamentals?.() || null;
+      const ea = window.BCEarnings?.analyzeCompany
+        ? window.BCEarnings.analyzeCompany(sym, { mc, liveFundamentals: liveFundObj, events: evBySym.get(sym) || [], deals: dealRawMap.get(sym) || [] }, { sector: secName, industry: sc?.group || x.industry || '' })
+        : null;
+      const secObj = secMap.get(secName) || null;
+      const aplus = window.BCAplus?.evaluateStock
+        ? window.BCAplus.evaluateStock(sym, {
+            tech: x,
+            bars: bars.length >= 25 ? bars : null,
+            scanRow: sc,
+            earnings: ea,
+            sectorInfo: secObj,
+            industryMedianRet21: secObj?.r21 ?? null,
+            redFlags: rf,
+            latestSession: snap.latest,
+          })
+        : null;
 
-      // 1. Trend & Stage 2 (0–25)
-      if (minerviniPass) { score += 15; breakdown.push(['Minervini TT Pass', 15]); }
-      else if (maAligned) { score += 12; breakdown.push(['MA 20>50>200', 12]); }
-      else if (stage2) { score += 8; breakdown.push(['Stage 2 (C>50>200)', 8]); }
-      if (x.rising) { score += 5; breakdown.push(['SMA200 Rising', 5]); }
-      if (nearTight52) { score += 5; breakdown.push([`${BC.fmt(near, 1)}% off 52W Hi`, 5]); }
-      else if (near52) { score += 3; breakdown.push([`${BC.fmt(near, 1)}% off 52W Hi`, 3]); }
+      // Latest quarterly results drift when event exists
+      const resEv = (evBySym.get(sym) || []).find(ev => Array.isArray(ev?.tags) && ev.tags.includes('financial_results')) || null;
+      const postResult = resEv && window.BCPostResults?.evaluateEvent
+        ? window.BCPostResults.evaluateEvent(sym, {
+            announcementDate: resEv.date,
+            timeIst: resEv.time_ist || null,
+            filedUrl: resEv.url || null,
+            headline: resEv.summary || resEv.title || 'Quarterly Results',
+            bars: bars.length >= 25 ? bars : null,
+            earnings: ea,
+            sectorRet21: secObj?.r21 ?? null,
+          })
+        : null;
 
-      // 2. RS Leadership (0–20)
-      if (rs !== null && rs >= 90) { score += 16; breakdown.push([`RS Leader (${rs})`, 16]); }
-      else if (rsLeader) { score += 13; breakdown.push([`RS Strong (${rs})`, 13]); }
-      else if (rs !== null && rs >= 70) { score += 9; breakdown.push([`RS Solid (${rs})`, 9]); }
-      if (momImp) { score += 4; breakdown.push([`RS Δ +${rsDelta}`, 4]); }
+      const finalScore = aplus ? aplus.score : 0;
+      const grade = gradeFor(finalScore, !!x.failed || aplus?.stage === 'FAILED', rf.level);
+      const breakdown = aplus ? [
+        [`Price Strength (${aplus.pillarScores.price}/20)`, aplus.pillarScores.price],
+        [`Vol & Accum (${aplus.pillarScores.volume}/15)`, aplus.pillarScores.volume],
+        [`Base Quality (${aplus.pillarScores.base}/15)`, aplus.pillarScores.base],
+        [`Fundamentals (${aplus.pillarScores.fundamentals}/20)`, aplus.pillarScores.fundamentals],
+        [`Sector Lead (${aplus.pillarScores.sector}/10)`, aplus.pillarScores.sector],
+        [`Risk & Entry (${aplus.pillarScores.risk}/20)`, aplus.pillarScores.risk],
+      ] : [];
+      // True structural risk % — NEVER capped or artificially reduced
+      const estRiskPct = aplus && BC.finite(aplus.trueRiskPct) ? aplus.trueRiskPct
+        : (BC.finite(evRiskPct) ? evRiskPct : (BC.finite(x.swing?.low) && x.swing.low > 0 && x.swing.low < x.close ? ((x.close - x.swing.low) / x.close) * 100 : NaN));
 
-      // 3. Setup Tightness & Timing (0–20)
-      if (x.vcp || x.contraction) { score += 8; breakdown.push(['VCP / Contraction', 8]); }
-      else if (x.tight || x.swing?.three) { score += 6; breakdown.push([x.swing?.three ? '3 Weeks Tight' : 'Tight Base', 6]); }
-      if (x.dry) { score += 4; breakdown.push(['Volume Dry-Up', 4]); }
-      if (actionablePivot) { score += 8; breakdown.push([`Tight Pivot (${BC.fmtSigned(gap, 1)}%)`, 8]); }
-      else if (pullback) { score += 8; breakdown.push([x.swing?.pull ? 'First Pullback' : x.swing?.seed ? 'Seed Stage' : '20D Pullback', 8]); }
-
-      // 4. Volume & Accumulation (0–15)
-      if (unusualVol && BC.finite(r1) && r1 >= 0) { score += 6; breakdown.push([`Up-Vol ${BC.fmt(rvol, 1)}×`, 6]); }
-      else if (volExp && BC.finite(r1) && r1 >= 0) { score += 4; breakdown.push([`Vol Exp ${BC.fmt(rvol, 1)}×`, 4]); }
-      if (BC.finite(udvr) && udvr >= 1.3) { score += 4; breakdown.push([`UDVR ${BC.fmt(udvr, 2)}×`, 4]); }
-      else if (BC.finite(udvr) && udvr >= 1.15) { score += 2; breakdown.push([`UDVR ${BC.fmt(udvr, 2)}×`, 2]); }
-      if (hasBulkBuy) { score += 3; breakdown.push([`Bulk +₹${dealSum.netCr >= 100 ? Math.round(dealSum.netCr) : dealSum.netCr.toFixed(1)}cr`, 3]); }
-      if (secLead) { score += 2; breakdown.push([`${secName.slice(0, 18)} (${secMap.get(secName)?.quadrant})`, 2]); }
-
-      // 5. Fundamentals & Institutional Sponsorship (0–20)
-      if (BC.finite(epsYoy) && epsYoy >= 20) { score += 8; breakdown.push([`EPS YoY +${Math.round(epsYoy)}%`, 8]); }
-      else if (BC.finite(epsYoy) && epsYoy >= 10) { score += 4; breakdown.push([`EPS YoY +${Math.round(epsYoy)}%`, 4]); }
-      if (BC.finite(revYoy) && revYoy >= 15) { score += 6; breakdown.push([`Sales YoY +${Math.round(revYoy)}%`, 6]); }
-      else if (BC.finite(revYoy) && revYoy >= 8) { score += 3; breakdown.push([`Sales YoY +${Math.round(revYoy)}%`, 3]); }
-      if (dualInstUp) { score += 6; breakdown.push(['FII + DII ↑', 6]); }
-      else if (anyInstUp) { score += 3; breakdown.push([BC.finite(fiiD) && fiiD > 0 ? 'FII ↑' : (BC.finite(diiD) && diiD > 0 ? 'DII ↑' : `F+D +${BC.fmt(instDelta, 1)} pp`), 3]); }
-
-      // Strict Quality Penalties (eliminates low-quality junk from top ranks!)
-      if (below200) { score -= 10; breakdown.push(['Below 200 DMA', -10]); }
-      if (extended) { score -= 18; breakdown.push([BC.finite(gap) && gap > 5 ? `Extended +${BC.fmt(gap, 1)}% piv` : `Extended +${BC.fmt(ext50Pct, 1)}% 50D`, -18]); }
-      if (x.failed) { score -= 30; breakdown.push(['Failed Breakout', -30]); }
-      if (!passLiq) { score -= 20; breakdown.push([`Low Liq (₹${BC.fmt(turn, 1)}cr)`, -20]); }
-      if (!passPrice) { score -= 18; breakdown.push([`Low Price (₹${BC.fmt(x.close, 0)})`, -18]); }
-      if (!passAdr) { score -= 12; breakdown.push([`Wild ADR ${BC.fmt(adr, 1)}%`, -12]); }
-      if (severeFlag) { score -= 20; breakdown.push([`Red Flag (${rf.level})`, -20]); }
-      if (BC.finite(epsYoy) && epsYoy < -15) { score -= 10; breakdown.push([`EPS Drop ${Math.round(epsYoy)}%`, -10]); }
-      if (BC.finite(revYoy) && revYoy < -10) { score -= 6; breakdown.push([`Sales Drop ${Math.round(revYoy)}%`, -6]); }
-
-      const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
-      const grade = gradeFor(clampedScore, !!x.failed, rf.level);
+      const effEpsYoy = ea?.growth?.epsYoy ?? epsYoy;
+      const effRevYoy = ea?.growth?.revYoy ?? revYoy;
+      const effPatYoy = ea?.growth?.patYoy ?? patYoy;
 
       rows.push({
         symbol: sym,
@@ -337,7 +345,9 @@
         rvol, udvr, rvolDays: sc ? 50 : 20,
         rs, rsDelta,
         minerviniPass, minerviniScore, canslimFundScore, canslimTechScore, fundChecks, annualYear,
-        epsYoy, revYoy, patYoy,
+        epsYoy: BC.finite(effEpsYoy) ? effEpsYoy : NaN,
+        revYoy: BC.finite(effRevYoy) ? effRevYoy : NaN,
+        patYoy: BC.finite(effPatYoy) ? effPatYoy : NaN,
         fiiD, diiD, instDelta, dualInstUp, anyInstUp,
         stage2, below200, maAligned, near52, nearTight52, volExp, unusualVol, rsLeader, momImp, secLead,
         bo, approaching, tightBase, pullback, weak, actionablePivot,
@@ -345,13 +355,20 @@
         failed: !!x.failed, extended,
         sqzOn, sqzRel, ppFired,
         rf, severeFlag,
-        passQuality, passPrice, passLiq, passAdr,
         dealSum, dealNetCr, dealBlockCr, hasBulkBuy, isMatchedBlock,
-        score: clampedScore,
+        passQuality, passPrice, passLiq, passAdr,
+        ea, aplus, postResult,
+        stage: aplus?.stage || 'REVIEW',
+        basePattern: aplus?.base?.pattern || (x.vcp ? 'VCP' : x.tight ? 'Tight' : '—'),
+        volClass: aplus?.volume?.classification || 'Insufficient evidence',
+        emergingLeader: !!aplus?.emergingLeader,
+        aplusEligible: !!aplus?.aplusEligible,
+        score: finalScore,
         grade: grade.label,
         gradeCls: grade.cls,
         breakdown,
-        why: breakdown.slice(0, 5).map(b => b[0]).join(' · ') || (weak ? 'Weak RS below 50 DMA' : 'Neutral tape'),
+        why: [aplus?.stage, aplus?.base?.pattern, aplus?.volume?.classification, ea?.acceleration?.epsAccelerating ? 'EPS Accel' : '']
+          .filter(Boolean).join(' · ') || (weak ? 'Weak RS below 50 DMA' : 'Neutral tape'),
       });
     }
 
@@ -370,18 +387,31 @@
 
   function matchesPreset(r, f) {
     if (f === '3bo') return !!r.boSignal && (!state.boPro || r.boSignal.pro);
-    if (f === 'aplus') return r.passQuality && r.stage2 && r.rs !== null && r.rs >= 75 && r.near52 && (r.actionablePivot || r.tightBase || r.pullback);
+    if (f === 'swing') {
+      return !r.failed && BC.finite(r.close) && r.close >= 30 && BC.finite(r.turn) && r.turn >= 2 &&
+        r.rs !== null && r.rs >= 80 && r.stage2 && (!BC.finite(r.gap) || r.gap <= 5);
+    }
+    if (f === 'aplus') {
+      return r.passQuality && r.aplusEligible && ['EARLY WATCH', 'NEAR PIVOT', 'CONFIRMED BREAKOUT', 'RETEST'].includes(r.stage);
+    }
+    if (f === 'emerging') return r.emergingLeader && !r.failed && !r.severeFlag;
+    if (f === 'nearpivot') return r.stage === 'NEAR PIVOT' && !r.failed;
+    if (f === 'confirmed') return r.stage === 'CONFIRMED BREAKOUT';
+    if (f === 'retest') return r.stage === 'RETEST';
+    if (f === 'postresults') {
+      return !!r.postResult && (state.resultsPreset === 'all' || r.postResult.presetsMatched.includes(state.resultsPreset));
+    }
     if (f === 'minervini') return r.minerviniPass && !r.failed;
     if (f === 'canslim') return r.rs !== null && r.rs >= 80 && !r.failed && ((BC.finite(r.epsYoy) && r.epsYoy >= 15) || (BC.finite(r.revYoy) && r.revYoy >= 15 && !(BC.finite(r.epsYoy) && r.epsYoy < 0)));
     if (f === 'vcp') return r.stage2 && r.tightBase && !r.failed && !r.extended;
-    if (f === 'breakout') return r.bo && r.rs !== null && r.rs >= 70 && !r.failed;
+    if (f === 'breakout') return (r.bo || r.stage === 'CONFIRMED BREAKOUT') && r.rs !== null && r.rs >= 70 && !r.failed;
     if (f === 'pullback') return r.pullback;
     if (f === 'momentum') return r.maAligned && r.rs !== null && r.rs >= 85 && BC.finite(r.r21) && r.r21 > 0 && (!BC.finite(r.udvr) || r.udvr >= 1.15) && !r.failed;
     if (f === 'smart') return (r.dualInstUp || r.hasBulkBuy || (BC.finite(r.instDelta) && r.instDelta >= 0.5)) && !r.failed;
     if (f === 'bulk') return r.hasBulkBuy;
     if (f === 'blocks') return r.isMatchedBlock;
     if (f === 'volume') return r.volExp && BC.finite(r.r1) && r.r1 >= 0 && !r.failed;
-    if (f === 'weak') return r.weak || r.failed || r.severeFlag;
+    if (f === 'weak') return r.weak || r.failed || r.severeFlag || r.stage === 'FAILED';
     return true;
   }
 
@@ -391,8 +421,11 @@
   }
 
   function matchesCustom(r, st) {
-    if (st.qualityGate && st.filter !== 'weak' && !r.passQuality) return false;
+    if (st.qualityGate && !['weak', 'swing', 'emerging', 'postresults'].includes(st.filter) && !r.passQuality) return false;
     if (!matchesPriceAndSector(r, st)) return false;
+    if (st.stageFilter && r.stage !== st.stageFilter) return false;
+    if (st.volClassFilter && r.volClass !== st.volClassFilter) return false;
+    if (st.basePatternFilter && r.basePattern !== st.basePatternFilter) return false;
     if (st.minRs > 0 && (r.rs === null || r.rs < st.minRs)) return false;
     if (st.minTurn > 0 && (!BC.finite(r.turn) || r.turn < st.minTurn)) return false;
     if (st.maxAdr > 0 && (!BC.finite(r.adr) || r.adr > st.maxAdr)) return false;
@@ -423,6 +456,53 @@
     return true;
   }
 
+  function stageBadgeCls(stage) {
+    if (stage === 'CONFIRMED BREAKOUT' || stage === 'RETEST') return 'pos';
+    if (stage === 'NEAR PIVOT' || stage === 'EARLY WATCH') return 'info';
+    if (stage === 'EXTENDED' || stage === 'REVIEW') return 'warn';
+    if (stage === 'FAILED') return 'neg';
+    return '';
+  }
+
+  function showScoreModal(sel, latestDate) {
+    if (!sel) return;
+    let d = document.getElementById('smrFormulaDialog');
+    if (!d) {
+      d = document.createElement('dialog');
+      d.id = 'smrFormulaDialog';
+      d.className = 'sd-dialog';
+      d.style.width = 'min(640px, 95vw)';
+      document.body.appendChild(d);
+      d.addEventListener('click', e => { if (e.target === d) d.close(); });
+    }
+    const ap = sel.aplus;
+    const w = window.BCAplus?.SCORE_WEIGHTS || { price: 20, volume: 15, base: 15, fundamentals: 20, sector: 10, risk: 20 };
+    const rowHtml = (title, pts, maxPts, reasons = []) => `
+      <div style="border:1px solid var(--bc-line);border-radius:8px;padding:8px 10px">
+        <div style="display:flex;justify-content:space-between;align-items:center"><strong>${BC.esc(title)}</strong><strong>${BC.fmt(pts, 1)} / ${maxPts}</strong></div>
+        <div class="smr-meter" style="margin:5px 0"><i style="width:${Math.min(100, (pts / maxPts) * 100)}%;background:var(--bc-accent)"></i></div>
+        <div class="bc-panel-meta">${reasons.length ? reasons.map(x => BC.esc(x)).join(' · ') : 'No qualifying inputs on current session'}</div>
+      </div>`;
+    d.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div><h3 style="margin:0">${BC.esc(sel.symbol)} · A+ Setup Score Formula (${sel.score}/100)</h3>
+      <div class="bc-panel-meta">Stage: <strong>${BC.esc(sel.stage)}</strong> · As of ${BC.esc(latestDate || '—')} · Data confidence ${ap?.dataConfidencePct ?? '—'}%</div></div>
+      <button type="button" class="bc-btn sm" id="smrFormulaClose">Close ×</button>
+    </div>
+    <div class="bc-note warn" style="margin-bottom:10px;font-size:11.5px">${BC.esc(ap?.formulaDisclaimer || 'Research hypothesis score — NOT a probability of success.')}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      ${rowHtml('1. Price Strength', ap?.pillarScores?.price ?? 0, w.price, ap?.reasons?.price)}
+      ${rowHtml('2. Volume & Accumulation', ap?.pillarScores?.volume ?? 0, w.volume, ap?.reasons?.volume)}
+      ${rowHtml('3. Base Quality', ap?.pillarScores?.base ?? 0, w.base, [`${ap?.base?.pattern || '—'} · Depth ${ap?.base?.baseDepthPct ?? '—'}%`, ap?.base?.isGenuineVcp ? 'Tightening VCP contractions verified' : ''].filter(Boolean))}
+      ${rowHtml('4. Fundamentals & Earnings', ap?.pillarScores?.fundamentals ?? 0, w.fundamentals, ap?.reasons?.fundamentals)}
+      ${rowHtml('5. Sector Leadership', ap?.pillarScores?.sector ?? 0, w.sector, ap?.reasons?.sector)}
+      ${rowHtml('6. Trade Risk & Entry Quality', ap?.pillarScores?.risk ?? 0, w.risk, ap?.reasons?.risk)}
+    </div>
+    ${ap?.missingInputs?.length ? `<div class="bc-note info" style="margin-top:10px;font-size:11.5px"><strong>Missing inputs (awarded 0 pts, never guessed):</strong> ${BC.esc(ap.missingInputs.join(', '))}</div>` : ''}
+    ${ap?.eligibilityIssues?.length ? `<div class="bc-panel-meta" style="margin-top:8px"><strong>Eligibility blockers:</strong> ${BC.esc(ap.eligibilityIssues.join(' · '))}</div>` : '<div class="bc-panel-meta" style="margin-top:8px;color:var(--bc-pos)">Passes all default A+ eligibility checks.</div>'}`;
+    d.querySelector('#smrFormulaClose').onclick = () => d.close();
+    d.showModal();
+  }
+
   function fmtInstCell(r) {
     const parts = [];
     if (BC.finite(r.fiiD)) parts.push(`<span class="${BC.clsSign(r.fiiD)}">F${BC.fmtSigned(r.fiiD, 1)}</span>`);
@@ -435,13 +515,18 @@
     if (!sel && state.filter === '3bo') return '';
     if (!sel) return `<aside class="bc-panel smr-detail"><div class="bc-empty">No matching stocks — relax filters or toggle Quality Gate off to widen the scan.</div></aside>`;
     const starred = watchSet.has(sel.symbol);
-    const rfCls = sel.rf.level === 'CRITICAL' || sel.rf.level === 'ELEVATED' ? 'neg' : sel.rf.level === 'WATCH' ? 'warn' : 'pos';
+    const rfCls = sel.rf.level === 'CRITICAL' || sel.rf.level === 'ELEVATED' || sel.rf.level === 'HIGH' ? 'neg' : sel.rf.level === 'WATCH' ? 'warn' : 'pos';
+    const ap = sel.aplus;
+    const contractionsTxt = ap?.base?.contractions?.length
+      ? ap.base.contractions.map(c => `C${c.index}: −${c.depthPct}%`).join(' → ')
+      : 'Full OHLCV history loads on chart';
     return `<aside class="bc-panel smr-detail" aria-label="Selected stock inspector">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--bc-line)">
         <div>
-          <div style="display:flex;align-items:center;gap:6px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-size:16px;font-weight:700;letter-spacing:-0.02em">${BC.esc(sel.symbol)}</span>
             <span class="bc-pill ${sel.gradeCls}">${sel.grade}</span>
+            <span class="bc-pill ${stageBadgeCls(sel.stage)}">${BC.esc(sel.stage)}</span>
           </div>
           <div class="bc-panel-meta">${BC.esc(sel.name || sel.sector || 'NSE Equity')}</div>
           ${sel.group ? `<div class="bc-panel-meta" style="font-size:10px">${BC.esc(sel.sector)} · ${BC.esc(sel.group)}</div>` : ''}
@@ -456,35 +541,33 @@
       ${window.SwingScreen.mini(sel)}
       <div class="bc-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="bc-kpi" style="padding:8px 10px"><small>RS · Δ21D</small><strong style="font-size:15px">${sel.rs ?? '—'}</strong><span>Δ ${sel.rsDelta !== null ? BC.fmtSigned(sel.rsDelta, 0, '') : '—'} · Off 52W ${BC.fmtSigned(sel.near, 1, '%')}</span></div>
-        <div class="bc-kpi" style="padding:8px 10px"><small>RVOL ${sel.rvolDays}D · UDVR</small><strong style="font-size:15px" class="${sel.volExp ? 'bc-pos' : ''}">${BC.finite(sel.rvol) ? BC.fmt(sel.rvol, 2) + '×' : '—'}</strong><span>UDVR ${BC.finite(sel.udvr) ? BC.fmt(sel.udvr, 2) + '×' : '—'}</span></div>
-        <div class="bc-kpi" style="padding:8px 10px"><small>Liquidity · ADR</small><strong style="font-size:13.5px">${BC.finite(sel.turn) ? '₹' + BC.fmt(sel.turn, 1) + 'cr' : '—'}</strong><span>ADR ${BC.finite(sel.adr) ? BC.fmt(sel.adr, 1) + '%' : '—'}</span></div>
-        <div class="bc-kpi" style="padding:8px 10px" title="From the higher of pivot and close to the prior 20-session low. This is a reference distance, not a stop."><small>Pivot gap · 20D low</small><strong style="font-size:13.5px" class="${sel.actionablePivot ? 'bc-pos' : sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.gap) ? BC.fmtSigned(sel.gap, 1, '%') : '—'}</strong><span>Distance ${BC.finite(sel.estRiskPct) ? BC.fmt(sel.estRiskPct, 1) + '%' : '—'}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>RVOL ${sel.rvolDays}D · UDVR</small><strong style="font-size:15px" class="${sel.volExp ? 'bc-pos' : ''}">${BC.finite(sel.rvol) ? BC.fmt(sel.rvol, 2) + '×' : '—'}</strong><span>UDVR ${BC.finite(sel.udvr) ? BC.fmt(sel.udvr, 2) + '×' : '—'} · ${BC.esc(sel.volClass)}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>Base Pattern · Liquidity</small><strong style="font-size:12.5px">${BC.esc(sel.basePattern)}</strong><span>${BC.finite(ap?.base?.baseDepthPct) ? `Depth ${ap.base.baseDepthPct}% · ` : ''}${BC.finite(sel.turn) ? '₹' + BC.fmt(sel.turn, 1) + 'cr · ' : ''}ADR ${BC.finite(sel.adr) ? BC.fmt(sel.adr, 1) + '%' : '—'}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px" title="Uncapped structural distance from current close to base/contraction low"><small>Pivot Gap · Structural Risk</small><strong style="font-size:13.5px" class="${sel.actionablePivot ? 'bc-pos' : sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.gap) ? BC.fmtSigned(sel.gap, 1, '%') : '—'}</strong><span>Risk ${BC.finite(sel.estRiskPct) ? BC.fmt(sel.estRiskPct, 1) + '%' : '—'}${ap?.structuralLow ? ` (Stop ₹${BC.fmt(ap.structuralLow, 1)})` : ''}</span></div>
       </div>
 
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-          <span style="font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:0.05em;color:var(--bc-muted)">Quality Score Breakdown</span>
-          <strong style="font-size:13px">${sel.score} / 100</strong>
+          <span style="font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:0.05em;color:var(--bc-muted)">A+ Score Pillars</span>
+          <button type="button" class="bc-btn sm" id="smrInspectFormula"><strong>${sel.score}/100</strong> · Why?</button>
         </div>
         <div style="display:flex;flex-direction:column;gap:5px">
-          ${sel.breakdown.length ? sel.breakdown.map(([lbl, pts]) => `<div class="smr-score-bar">
+          ${sel.breakdown.map(([lbl, pts]) => `<div class="smr-score-bar">
             <span>${BC.esc(lbl)}</span>
-            <strong class="${pts < 0 ? 'bc-neg' : 'bc-pos'}">${pts > 0 ? '+' : ''}${pts}</strong>
-            <span class="smr-meter"><i style="width:${Math.min(100, Math.abs(pts) * 4.5)}%;background:${pts < 0 ? 'var(--bc-neg)' : 'var(--bc-pos)'}"></i></span>
-          </div>`).join('') : '<div class="bc-panel-meta">Neutral tape — no active signal factors.</div>'}
+            <strong class="${pts <= 0 ? 'muted' : 'bc-pos'}">${pts}</strong>
+            <span class="smr-meter"><i style="width:${Math.min(100, Math.abs(pts) * 5)}%;background:var(--bc-accent)"></i></span>
+          </div>`).join('')}
         </div>
       </div>
 
       <div style="padding-top:8px;border-top:1px solid var(--bc-line);font-size:11.2px;display:grid;grid-template-columns:1fr 1fr;gap:4px 8px">
-        <div><span class="bc-panel-meta">Minervini:</span> <strong class="${sel.minerviniPass ? 'bc-pos' : ''}">${sel.minerviniPass ? 'PASS' : '—'}${BC.finite(sel.minerviniScore) ? ` (${Math.round(sel.minerviniScore)})` : ''}</strong></div>
-        <div><span class="bc-panel-meta">CANSLIM F:</span> <strong>${BC.finite(sel.canslimFundScore) ? Math.round(sel.canslimFundScore) : '—'}</strong></div>
-        <div style="grid-column:1/-1" class="bc-panel-meta">${sel.fundChecks}/5 checks available · Annual EPS ${sel.annualYear ? 'FY' + BC.esc(sel.annualYear) : 'unavailable'}. Each confirmed pass earns 20 points. A score requires comparable quarterly EPS or sales.</div>
-        <div><span class="bc-panel-meta">EPS YoY:</span> <strong class="${BC.clsSign(sel.epsYoy)}">${BC.finite(sel.epsYoy) ? BC.fmtSigned(sel.epsYoy, 1, '%') : '—'}</strong></div>
-        <div><span class="bc-panel-meta">Sales YoY:</span> <strong class="${BC.clsSign(sel.revYoy)}">${BC.finite(sel.revYoy) ? BC.fmtSigned(sel.revYoy, 1, '%') : '—'}</strong></div>
-        <div><span class="bc-panel-meta">FII Δ (pp):</span> <strong class="${BC.clsSign(sel.fiiD)}">${BC.finite(sel.fiiD) ? BC.fmtSigned(sel.fiiD, 2) : '—'}</strong></div>
-        <div><span class="bc-panel-meta">DII Δ (pp):</span> <strong class="${BC.clsSign(sel.diiD)}">${BC.finite(sel.diiD) ? BC.fmtSigned(sel.diiD, 2) : '—'}</strong></div>
-        <div><span class="bc-panel-meta">21D / 63D:</span> <span class="${BC.clsSign(sel.r21)}">${BC.fmtSigned(sel.r21, 1, '%')}</span> / <span class="${BC.clsSign(sel.r63)}">${BC.fmtSigned(sel.r63, 1, '%')}</span></div>
-        <div><span class="bc-panel-meta">Ext vs 50D:</span> <strong class="${sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.ext50Pct) ? BC.fmtSigned(sel.ext50Pct, 1, '%') : '—'}</strong></div>
+        <div style="grid-column:1/-1"><span class="bc-panel-meta">Contractions:</span> <span>${BC.esc(contractionsTxt)}</span></div>
+        <div style="grid-column:1/-1"><span class="bc-panel-meta">Stage note:</span> <span>${BC.esc(ap?.stageNote || '—')}</span></div>
+        <div><span class="bc-panel-meta">EPS YoY:</span> <strong class="${BC.clsSign(sel.epsYoy)}">${BC.finite(sel.epsYoy) ? BC.fmtSigned(sel.epsYoy, 1, '%') : 'Unavailable'}</strong></div>
+        <div><span class="bc-panel-meta">Sales YoY:</span> <strong class="${BC.clsSign(sel.revYoy)}">${BC.finite(sel.revYoy) ? BC.fmtSigned(sel.revYoy, 1, '%') : 'Unavailable'}</strong></div>
+        <div><span class="bc-panel-meta">OPM · ROCE:</span> <span>${BC.finite(sel.ea?.growth?.opm) ? sel.ea.growth.opm + '%' : '—'} · ${BC.finite(sel.ea?.capital?.roce) ? sel.ea.capital.roce + '%' : '—'}</span></div>
+        <div><span class="bc-panel-meta">FII / DII Δ:</span> <span>${fmtInstCell(sel)}</span></div>
+        <div style="grid-column:1/-1"><span class="bc-panel-meta">Earnings Quality:</span> <strong>${BC.esc(sel.ea?.qualityStatus || 'Unavailable')}</strong></div>
         <div style="grid-column:1/-1"><span class="bc-panel-meta">Red Flags:</span> <span class="bc-pill ${rfCls}">${sel.rf.level}</span>${sel.rf.flags.length ? ` <span class="bc-panel-meta">${BC.esc(sel.rf.flags[0].label)}</span>` : ''}</div>
         <div style="grid-column:1/-1"><span class="bc-panel-meta">Bulk/Block 30D:</span> ${sel.dealSum && (sel.dealSum.dirBuyCount > 0 || sel.dealSum.dirSellCount > 0) ? `${sel.dealSum.isMatchedBlock ? BC.formatBlockBadge(sel.dealSum, false) : (BC.formatDealBadge(sel.dealSum, false) || `<span class="muted">Net ₹${BC.fmt(sel.dealSum.netCr, 1)} cr</span>`)}${sel.dealSum.topBuyer ? ` · <span class="bc-panel-meta">${BC.esc(sel.dealSum.topBuyer)}</span>` : ''}` : '<span class="muted">No disclosed deals</span>'}</div>
       </div>
@@ -626,7 +709,13 @@
 
     const arrow = k => state.sortKey === k ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '';
     const PRESETS = [
-      ['aplus', 'Stage 2 Setups'],
+      ['aplus', 'A+ Swing Setups'],
+      ['swing', 'Swing Shortlist'],
+      ['emerging', 'Emerging Leaders'],
+      ['nearpivot', 'Near Pivot'],
+      ['confirmed', 'Confirmed BO'],
+      ['retest', 'Retest'],
+      ['postresults', 'Post-Results Drift'],
       ['3bo', '3BO'],
       ['minervini', 'Minervini TT'],
       ['canslim', 'CANSLIM'],
@@ -648,9 +737,10 @@
     const minerviniCount = d.rows.filter(r => gateOk(r) && r.minerviniPass && !r.failed).length;
     const vcpCount = d.rows.filter(r => gateOk(r) && r.stage2 && r.tightBase && !r.failed && !r.extended).length;
     const bulkBuyCount = d.rows.filter(r => gateOk(r) && r.hasBulkBuy).length;
-    const avoidCount = d.rows.filter(r => r.failed || r.severeFlag).length;
+    const avoidCount = d.rows.filter(r => r.failed || r.severeFlag || r.stage === 'FAILED').length;
     const activeFilterCount = (isNewView ? [state.sector, state.minPrice] : [
-      state.sector, state.minRs, state.minPrice, state.minTurn, state.maxAdr, state.minRvol,
+      state.sector, state.stageFilter, state.volClassFilter, state.basePatternFilter,
+      state.minRs, state.minPrice, state.minTurn, state.maxAdr, state.minRvol,
       state.minUdvr, state.gapWin, state.minEps, state.minSales, state.instFilter,
       state.stage2Only, state.hideExtended, state.hideFailed, state.hideRedFlags,
       state.minPat, state.minAnnual, state.growthMode, state.risingMargin, state.reportedZero,
@@ -766,7 +856,7 @@
       <div class="smr-summary-strip">
         <div class="smr-stat"><small>Quality Pass</small><strong>${d.qualityPass} <span class="muted" style="font-size:10px">/ ${d.rows.length}</span></strong></div>
         <div class="smr-stat"><small>Matched</small><strong style="color:var(--bc-accent)">${isNewView ? extraFiltered.length : filtered.length}</strong></div>
-        <div class="smr-stat"><small>Stage 2 Setups</small><strong class="bc-pos">${aplusCount}</strong></div>
+        <div class="smr-stat"><small>A+ Swing Setups</small><strong class="bc-pos">${aplusCount}</strong></div>
         <div class="smr-stat"><small>Minervini TT</small><strong class="bc-pos">${minerviniCount}</strong></div>
         <div class="smr-stat"><small>Tight / VCP</small><strong>${vcpCount}</strong></div>
         <div class="smr-stat"><small>Bulk Buy 30D</small><strong class="bc-pos">${bulkBuyCount}</strong></div>
@@ -788,7 +878,7 @@
       ${serverVersion && !scan && !isNewView ? `<div class="bc-note info">${scanLoaded ? 'The stock list is unavailable or belongs to another session. Refresh to retry.' : 'Loading eligible equities…'}</div>` : ''}
       ${!d.checksReady && !isNewView ? `<div class="bc-note info">Waiting for filings, ownership and deals. Quality checks and exports will resume when all three load. <button type="button" class="bc-btn sm" id="smrRetry">Retry</button></div>` : ''}
       <div class="smr-preset-bar">
-        <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, sector, signal…">
+        <input class="bc-input" id="smrSearch" value="${BC.esc(state.search)}" placeholder="Search symbol, sector, stage, pattern, signal…">
         <div class="smr-presets" role="group" aria-label="Screening presets">
           ${PRESETS.map(([k, lbl]) => `<button type="button" class="bc-btn sm ${state.filter === k ? 'active' : ''}" data-rfilt="${k}">${lbl}</button>`).join('')}
         </div>
@@ -801,7 +891,18 @@
       ${state.excludeResults && !d.events.fresh && !isNewView ? '<div class="bc-note warn">Results calendar unavailable or stale. Results-filtered rows are withheld.</div>' : ''}
       ${state.filter === 'canslim' ? '<div class="bc-note info"><strong>CANSLIM:</strong> RS ≥ 80 with quarterly EPS YoY ≥ 15% (or Sales YoY ≥ 15% provided EPS is not contracting). Failed setups excluded.</div>' : ''}
       ${state.filter === 'vcp' ? '<div class="bc-note info"><strong>Tight / VCP:</strong> Stage 2 (Close &gt; 50 &gt; 200 DMA), tight/contracting base, non-extended, not failed.</div>' : ''}
-      ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>Stage 2 Setups</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
+      ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>A+ Swing Setups (6-Pillar Hypothesis · 100 pts max):</strong> Price ≥ ₹50 · ADTV ≥ ₹5 cr · RS ≥ 85 · Close &gt; 50 &amp; 200 SMA (50 &gt; 200) · within 15% of 52W high · ADR ≤ 6% · excludes stale/unresolved/extended/failed/flagged names. <em>Click any score to inspect formula &amp; missing inputs. Zero setups in weak markets is normal.</em></div>` : ''}
+      ${state.filter === 'swing' ? `<div class="bc-note info"><strong>Swing Shortlist (Legacy Preset · ?setup=swing#radar):</strong> Preserves original rules: Price ≥ ₹30 · ADTV ≥ ₹2 cr · RS ≥ 80 · Close &gt; 50 SMA · Pivot gap ≤ 5% · Failed setups excluded.</div>` : ''}
+      ${state.filter === 'emerging' ? `<div class="bc-note info"><strong>Emerging Leaders:</strong> Stocks with RS 55–84 accelerating rapidly (RS Δ21 ≥ +7, RS Δ10 ≥ +4, or RS line hitting 63D high before price) above 50 &amp; 200 SMA before hitting top decile.</div>` : ''}
+      ${state.filter === 'postresults' ? (() => {
+        const prList = window.BCPostResults?.POST_RESULTS_PRESETS || [];
+        const activePr = prList.find(p => p.id === state.resultsPreset) || prList[0];
+        const valStats = window.BCPostResults?.validateContinuationSetups?.(filtered.map(r => r.postResult).filter(Boolean));
+        return `<div class="bc-note info" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+          <div><strong>Post-Results Momentum &amp; Drift:</strong> ${BC.esc(activePr?.rule || '')} <em>Dated consensus unavailable — surprise/beat/miss labels withheld.</em>${valStats ? ` · Continuation sample n=${valStats.sampleSize}${valStats.completed10 ? ` (mean 10D ${BC.fmtSigned(valStats.mean10d, 1, '%')})` : ''}` : ''}</div>
+          <label style="font-size:11.5px;display:flex;align-items:center;gap:6px">Preset <select class="bc-select" id="smrResPreset" style="height:28px">${prList.map(p => `<option value="${BC.esc(p.id)}" ${state.resultsPreset === p.id ? 'selected' : ''}>${BC.esc(p.name)}</option>`).join('')}</select></label>
+        </div>`;
+      })() : ''}
       ${isNewView ? `<div class="bc-note info"><strong>New Listings (&lt;274 sessions)</strong> · Verified NSE listing date and a current close required. ${state.qualityGate ? 'EQ series only.' : 'All eligible series.'} Price, sector and search apply to both results and CSV. Other charts remain available in search.</div>` : ''}
       ${extraSearchHits.length ? `<div class="bc-note info" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><strong>New listings matching "${BC.esc(state.search.trim())}":</strong> ${extraSearchHits.map(r => `<button type="button" class="smr-chip" data-open-extra="${BC.esc(r.symbol)}">${BC.esc(r.symbol)} · ${r.sessions}D ↗</button>`).join('')} <button type="button" class="bc-btn sm" data-rfilt="newlist" style="margin-left:auto">View all in New Listings</button></div>` : ''}
 
@@ -809,6 +910,8 @@
         <div class="bc-form-grid">
           <div class="bc-field"><label for="smrMinPrice">Min Price (₹)</label><select class="bc-select" id="smrMinPrice">${[0, 50, 100, 250, 500].map(v => `<option value="${v}" ${state.minPrice === v ? 'selected' : ''}>${v ? '≥ ₹' + v : 'Any'}</option>`).join('')}</select></div>
           ${isNewView ? '' : `
+          <div class="bc-field"><label for="smrStageFilter">Setup Stage</label><select class="bc-select" id="smrStageFilter">${['', 'EARLY WATCH', 'NEAR PIVOT', 'CONFIRMED BREAKOUT', 'RETEST', 'EXTENDED', 'FAILED', 'REVIEW'].map(v => `<option value="${v}" ${state.stageFilter === v ? 'selected' : ''}>${v || 'Any Stage'}</option>`).join('')}</select></div>
+          <div class="bc-field"><label for="smrVolClass">Vol / Accum Class</label><select class="bc-select" id="smrVolClass">${['', 'Breakout participation', 'Potential accumulation', 'Short-term speculative activity', 'Distribution', 'Insufficient evidence'].map(v => `<option value="${v}" ${state.volClassFilter === v ? 'selected' : ''}>${v || 'Any Class'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinRs">Min RS Rating</label><select class="bc-select" id="smrMinRs">${[0, 60, 70, 80, 85, 90].map(v => `<option value="${v}" ${state.minRs === v ? 'selected' : ''}>${v ? 'RS ≥ ' + v : 'Any RS'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinTurn">Min Turnover</label><select class="bc-select" id="smrMinTurn">${[0, 2, 5, 10, 25, 50].map(v => `<option value="${v}" ${state.minTurn === v ? 'selected' : ''}>${v ? '≥ ₹' + v + ' cr' : 'Any'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMaxAdr">Max ADR (20D)</label><select class="bc-select" id="smrMaxAdr">${[0, 4, 5, 6, 8].map(v => `<option value="${v}" ${state.maxAdr === v ? 'selected' : ''}>${v ? '≤ ' + v + '%' : 'Any'}</option>`).join('')}</select></div>
@@ -842,7 +945,7 @@
         ${isNewView ? '' : `<div style="margin-top:8px">
           <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--bc-muted);margin-bottom:5px">Visible Columns</div>
           <div class="bc-controls">
-            ${[['grade','Grade'],['sector','Sector'],['r1','1D %'],['r21','21D %'],['turn','Turn ₹cr'],['gap','Pivot Gap'],['rvol',volumeLabel],['udvr','UDVR'],['rs','RS'],['adr','ADR %'],['eps','EPS YoY'],['sales','Sales YoY'],['inst','FII/DII Δ'],['bulk','Bulk 30D'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
+            ${[['grade','Grade'],['stage','Stage'],['sector','Sector'],['r1','1D %'],['r21','21D %'],['turn','Turn ₹cr'],['gap','Pivot Gap'],['rvol',volumeLabel],['udvr','UDVR'],['rs','RS'],['adr','ADR %'],['eps','EPS YoY'],['sales','Sales YoY'],['inst','FII/DII Δ'],['bulk','Bulk 30D'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
           </div>
         </div>`}
       </section>` : ''}
@@ -882,6 +985,7 @@
                 <th data-rsort="symbol">Stock${arrow('symbol')}</th>
                 ${isBO ? '<th class="num">Rally · Age</th><th class="num" title="Previous and latest volume as a percentage of rally volume">Vol / Rally</th>' : ''}
                 ${cols.grade ? `<th data-rsort="score">Grade${arrow('score')}</th>` : ''}
+                ${cols.stage ? '<th>Stage</th>' : ''}
                 ${cols.sector ? '<th>Sector</th>' : ''}
                 <th class="num" data-rsort="close">Close ₹${arrow('close')}</th>
                 ${cols.r1 ? `<th class="num" data-rsort="r1">1D %${arrow('r1')}</th>` : ''}
@@ -906,6 +1010,7 @@
                   ${isBO ? `<td class="num smr-nowrap">${r.boSignal.pro ? '<span class="bc-pill pos">Pro</span> ' : ''}+${BC.fmt(r.boSignal.gain, 1)}% · ${r.boSignal.age}D</td>
                     <td class="num smr-nowrap">${BC.fmt(r.boSignal.prev, 1)}% → ${BC.fmt(r.boSignal.last, 1)}%</td>` : ''}
                   ${cols.grade ? `<td class="smr-nowrap"><span class="bc-pill ${r.gradeCls}">${r.grade}</span></td>` : ''}
+                  ${cols.stage ? `<td class="smr-nowrap"><span class="bc-pill ${stageBadgeCls(r.stage)}" style="font-size:9.5px">${BC.esc(r.stage)}</span></td>` : ''}
                   ${cols.sector ? `<td class="muted smr-nowrap">${BC.esc((r.sector || '—').slice(0, 22))}</td>` : ''}
                   <td class="num smr-nowrap">${BC.fmt(r.close, 2)}</td>
                   ${cols.r1 ? `<td class="num smr-nowrap ${BC.clsSign(r.r1)}">${BC.fmtSigned(r.r1, 1, '%')}</td>` : ''}
@@ -920,7 +1025,7 @@
                   ${cols.sales ? `<td class="num smr-nowrap ${BC.clsSign(r.revYoy)}">${BC.finite(r.revYoy) ? BC.fmtSigned(r.revYoy, 0, '%') : '—'}</td>` : ''}
                   ${cols.inst ? `<td class="smr-nowrap" style="font-size:10.5px">${fmtInstCell(r)}</td>` : ''}
                   ${cols.bulk ? `<td class="num smr-nowrap">${(r.dealSum?.isMatchedBlock ? BC.formatBlockBadge(r.dealSum, false) : BC.formatDealBadge(r.dealSum, false)) || '<span class="muted">—</span>'}</td>` : ''}
-                  ${cols.score ? `<td class="num smr-nowrap"><strong>${r.score}</strong></td>` : ''}
+                  ${cols.score ? `<td class="num smr-nowrap"><button type="button" class="bc-link-sym" data-score-open="${BC.esc(r.symbol)}" title="Inspect 6-pillar formula & evidence"><strong>${r.score}</strong></button></td>` : ''}
                   ${cols.badges ? `<td class="smr-nowrap">
                     ${r.minerviniPass ? '<span class="bc-pill pos">MTT</span> ' : ''}
                     ${r.vcp ? '<span class="bc-pill info">VCP</span> ' : r.tight ? '<span class="bc-pill info">Tight</span> ' : ''}
@@ -1002,8 +1107,17 @@
     host.querySelector('#smrQualityGate')?.addEventListener('click', () => { state.qualityGate = !state.qualityGate; state.limit = 60; render(host); });
     host.querySelector('#smrToggleDrawer')?.addEventListener('click', () => { state.drawerOpen = !state.drawerOpen; render(host); });
     host.querySelector('#smrToggleMovers')?.addEventListener('click', () => { state.showMovers = !state.showMovers; render(host); });
+    host.querySelector('#smrInspectFormula')?.addEventListener('click', () => showScoreModal(selectedRow, snap.latest));
+    host.querySelectorAll('[data-score-open]').forEach(btn => btn.onclick = e => {
+      e.stopPropagation();
+      const row = filtered.find(x => x.symbol === btn.dataset.scoreOpen);
+      if (row) { state.selected = row.symbol; showScoreModal(row, snap.latest); }
+    });
     const bindNum = (id, key) => host.querySelector(id)?.addEventListener('change', e => { state[key] = Number(e.target.value) || 0; state.limit = 60; render(host); });
     const bindStr = (id, key) => host.querySelector(id)?.addEventListener('change', e => { state[key] = e.target.value; state.limit = 60; render(host); });
+    bindStr('#smrStageFilter', 'stageFilter');
+    bindStr('#smrVolClass', 'volClassFilter');
+    bindStr('#smrResPreset', 'resultsPreset');
     bindNum('#smrMinRs', 'minRs');
     bindNum('#smrMinPrice', 'minPrice');
     bindNum('#smrMinTurn', 'minTurn');
@@ -1075,11 +1189,12 @@
           ])
         )
         : BC.toCSV(
-          ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', volumeLabel, 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Inst Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why',
+          ['Symbol', 'Name', 'Grade', 'Stage', 'Score', 'Base Pattern', 'Vol Class', 'Structural Risk %', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', volumeLabel, 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Inst Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why',
             ...window.SwingScreen.csvHeaders,
             ...(isBO ? ['As of', '3BO Pro', '3BO RS', 'Rally date', 'Rally gain %', 'Rally high', 'Rally volume x', 'Pause range %', 'Prior volume %', 'Last volume %', 'RSI14', 'Vol / 9D', 'Weekly pivot'] : [])],
           filtered.map(r => [
-            r.symbol, r.name, r.grade, r.score, r.sector,
+            r.symbol, r.name, r.grade, r.stage, r.score, r.basePattern, r.volClass,
+            BC.finite(r.estRiskPct) ? r.estRiskPct.toFixed(2) : '', r.sector,
             BC.finite(r.close) ? r.close.toFixed(2) : '',
             BC.finite(r.r1) ? r.r1.toFixed(2) : '', BC.finite(r.r21) ? r.r21.toFixed(2) : '',
             BC.finite(r.turn) ? r.turn.toFixed(2) : '', BC.finite(r.gap) ? r.gap.toFixed(2) : '',

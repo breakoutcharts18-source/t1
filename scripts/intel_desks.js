@@ -351,9 +351,11 @@
   }
 
   /* ================= 2. Data Integrity & System Monitoring Centre (#datahealth) ================= */
-  let dhCache = { loaded: false, serverHealth: null, archiveHealth: null, picksHealth: null, productionQuality: null, errors: [] };
+  let dhCache = { loaded: false, loading: false, serverHealth: null, archiveHealth: null, picksHealth: null, productionQuality: null, listingDates: null, errors: [] };
 
   async function loadHealthFeeds(host) {
+    if (dhCache.loading) return;
+    dhCache.loading = true;
     const errs = [];
     const getJson = async (url, label) => {
       try {
@@ -365,20 +367,25 @@
         return null;
       }
     };
-    const [sh, ah, ph, qa] = await Promise.all([
-      getJson('./nse-health.json', 'NSE feed diagnostic'),
-      getJson('./alpha/reports/data_health.json', 'Research archive gates'),
-      getJson('./data/daily_picks.json', 'Daily picks status'),
-      getJson('./data/data-quality.json', 'Production data audit'),
-    ]);
-    dhCache = { loaded: true, serverHealth: sh, archiveHealth: ah, picksHealth: ph, productionQuality: qa, errors: errs };
+    try {
+      const [sh, ah, ph, qa, ld] = await Promise.all([
+        getJson('./nse-health.json', 'NSE feed diagnostic'),
+        getJson('./alpha/reports/data_health.json', 'Research archive gates'),
+        getJson('./data/daily_picks.json', 'Daily picks status'),
+        getJson('./data/data-quality.json', 'Production data audit'),
+        getJson('./data/listing-dates.json', 'Listing dates & ISIN map'),
+      ]);
+      dhCache = { loaded: true, loading: false, serverHealth: sh, archiveHealth: ah, picksHealth: ph, productionQuality: qa, listingDates: ld, errors: errs };
+    } catch {
+      dhCache.loading = false;
+    }
     if (window.BCHub?.current() === 'datahealth') renderDataHealth(host);
   }
 
   let baselineRequested = false;
   function renderDataHealth(host) {
     BC.ensureLiveOverlays?.();
-    if (!dhCache.loaded) loadHealthFeeds(host);
+    if (!dhCache.loaded && !dhCache.loading) loadHealthFeeds(host);
     const snap = BC.snapshot();
     const audit = I?.auditTape ? I.auditTape(snap) : { ok: true, symbols: snap.metrics.length, totalBars: 0, badOHLC: [], duplicates: [], stale: [], bigGaps: [] };
     const mc = BC.getMcSnapshot();
@@ -478,6 +485,44 @@
           ${dhCache.errors.length ? `<div class="bc-note warn" style="margin-top:10px"><strong>Feed notices:</strong> ${BC.esc(dhCache.errors.join(' · '))}</div>` : ''}
         </section>
       </div>
+
+      ${(() => {
+        const dh = typeof window !== 'undefined' && window.BCDataHealth?.auditIntegrity
+          ? window.BCDataHealth.auditIntegrity({
+              snap,
+              mc,
+              liveFundamentals: BC.getLiveFundamentals?.(),
+              liveEvents: BC.getLiveEvents?.(),
+              liveDeals: { rows: BC.getAllDeals?.() || [] },
+              listingDates: dhCache.listingDates,
+              now: new Date(),
+            })
+          : null;
+        if (!dh) return '';
+        const fClass = dh.freshness.status === 'FRESH' ? 'bc-pos' : dh.freshness.status === 'DELAYED' ? 'bc-warn' : 'bc-neg';
+        const c = dh.counts;
+        const p = dh.coveragePct;
+        return `<section class="bc-panel">
+          <div class="bc-panel-head">
+            <h2>Deep Financial Integrity, IST Calendar &amp; Statement Audit</h2>
+            <span class="bc-panel-meta">${BC.esc(dh.auditedAtIst)} · Expected EOD: ${BC.esc(dh.freshness.expectedSession)}</span>
+          </div>
+          <div class="bc-kpis">
+            <div class="bc-kpi"><small>IST EOD Freshness</small><strong class="${fClass}">${BC.esc(dh.freshness.status)}</strong><span>${BC.esc(dh.freshness.reason)}</span></div>
+            <div class="bc-kpi"><small>8Q TTM Coverage</small><strong>${p.ttmReady ?? '—'}%</strong><span>${c.ttmReadyCount}/${c.activeSymbols} active ready · ${c.missingQuartersCount} missing</span></div>
+            <div class="bc-kpi"><small>Ownership &amp; ISIN</small><strong>${p.ownership ?? '—'}% / ${p.isin ?? '—'}%</strong><span>${c.ownCovered} SHP · ${c.uniqueIsins} unique ISINs</span></div>
+            <div class="bc-kpi"><small>Basis &amp; P&amp;L Checks</small><strong class="${c.mixedBasisCount + c.inconsistentStatements > 0 ? 'bc-warn' : 'bc-pos'}">${c.mixedBasisCount} / ${c.inconsistentStatements}</strong><span>mixed basis / P&amp;L discrepancy</span></div>
+            <div class="bc-kpi"><small>Unresolved Actions</small><strong class="${c.unresolvedCorpActions + c.unverifiedBridge > 0 ? 'bc-neg' : 'bc-pos'}">${c.unresolvedCorpActions + c.unverifiedBridge}</strong><span>${c.unresolvedCorpActions} corp · ${c.unverifiedBridge} bridge</span></div>
+          </div>
+          ${(dh.criticalIssues.length || dh.samples.sampleMixed.length || dh.samples.sampleInconsistent.length) ? `
+            <div class="bc-note" style="margin-top:10px">
+              ${dh.criticalIssues.length ? `<div><strong>Critical alerts:</strong> ${BC.esc(dh.criticalIssues.join('; '))}</div>` : ''}
+              ${dh.samples.sampleMixed.length ? `<div><strong>Mixed Standalone/Consolidated samples:</strong> ${BC.esc(dh.samples.sampleMixed.join(', '))}</div>` : ''}
+              ${dh.samples.sampleInconsistent.length ? `<div><strong>P&amp;L identity flags:</strong> ${dh.samples.sampleInconsistent.map(x => `${BC.esc(x.symbol)} (${BC.esc(x.issues[0] || '')})`).join(' · ')}</div>` : ''}
+            </div>` : ''}
+          <div class="bc-sub" style="margin-top:8px">Safeguards enforced: negative-base % growth blocked (labeled turnaround/loss-widened), missing values kept null/Unavailable, and stale EOD sessions suppressed from active breakout rankings.</div>
+        </section>`;
+      })()}
 
       <section class="bc-panel">
         <div class="bc-panel-head"><h2>Module Dependency &amp; Fault Isolation</h2><span class="bc-panel-meta">One feed failure never crashes other modules</span></div>

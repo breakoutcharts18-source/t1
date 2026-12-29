@@ -98,6 +98,19 @@ jobs:
           node --check ui/views/fundamentals.js
           node --check scripts/build_suite_snapshots.mjs
           node --check scripts/suite_snapshot_audit.cjs
+          node --check scripts/data_health_engine.js
+          node --check scripts/earnings_engine.js
+          node --check scripts/aplus_screener.js
+          node --check scripts/post_results_engine.js
+          node --check scripts/institutional_engine.js
+          node --check scripts/regime_perf_engine.js
+          node --check scripts/false_breakout_engine.js
+          node --check scripts/trade_planner_engine.js
+          node --check scripts/portfolio_sim_engine.js
+          node --check scripts/journal_intel_engine.js
+          node --check scripts/research_centre_engine.js
+          node --check scripts/intelligent_alerts.js
+          node scripts/test_platform_edge.cjs
           node scripts/test_eod_client_sync_level.cjs
           node scripts/test_research_deck.cjs
           node scripts/test_chart_snapshot.cjs

@@ -563,7 +563,52 @@
         </section>`;
     } else {
       const histRows = loadAlertHistory().slice().reverse().slice(0, 20);
+      const intelAlertPanel = (() => {
+        const IA = window.BCIntelAlerts;
+        if (!IA?.evaluateSystem) return '';
+        const pfBook = BC.getModule('portfolio')?.getActivePortfolio?.() || {};
+        const apRows = [];
+        if (window.BCAplus?.evaluateStock) {
+          for (const st of (snap.active || []).slice(0, 180)) {
+            if (st.excluded || st.stale) continue;
+            const b = snap.series(st.symbol);
+            if (!Array.isArray(b) || b.length < 40) continue;
+            const ap = window.BCAplus.evaluateStock(st.symbol, { tech: st, bars: b, rawBars: b, mc, liveFundamentals: BC.getLiveFundamentals?.() });
+            if (ap && (ap.score >= 65 || snap.watchlist.has(st.symbol) || (pfBook.positions || []).some(p => p.symbol === st.symbol))) {
+              apRows.push(ap);
+            }
+          }
+        }
+        const evList = (BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || [];
+        const sysRes = IA.evaluateSystem({
+          snap,
+          portfolio: pfBook,
+          aplusRows: apRows,
+          events: evList,
+          sectors: snap.sectors,
+          regime: window.BCRegime?.getPrimary?.(snap),
+        });
+        return `<section class="bc-panel" style="border-left:3px solid var(--bc-accent)">
+          <div class="bc-panel-head">
+            <div><h2>Intelligent Action Alerts (19 Categories · Prioritized &amp; Deduplicated)</h2><span class="bc-panel-meta">${sysRes.p1Count} Holding/Plan critical · ${sysRes.p2Count} Watchlist · ${sysRes.categoriesCovered} categories fired</span></div>
+            <span class="bc-pill info">${sysRes.total} active</span>
+          </div>
+          <div class="bc-note info" style="margin-bottom:10px">Evaluates holdings &amp; planned entries first. Background alerts only evaluate while an active session or local companion monitor runs.</div>
+          ${sysRes.alerts.length ? `<div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Priority</th><th>Symbol</th><th>Category &amp; What Changed</th><th>Why It Matters &amp; Evidence</th><th class="num">Level</th><th>Freshness &amp; Invalidation</th></tr></thead>
+            <tbody>${sysRes.alerts.slice(0, 45).map(a => `<tr>
+              <td><span class="bc-pill ${a.priority === 1 ? 'neg' : a.priority === 2 ? 'warn' : ''}">${BC.esc(a.priorityLabel)}</span></td>
+              <td>${a.symbol === 'MARKET' ? '<strong>MARKET</strong>' : `<button type="button" class="bc-link-sym" data-open="${BC.esc(a.symbol)}">${BC.esc(a.symbol)}</button>`}<div class="muted" style="font-size:10px">${BC.esc(a.whenChanged)}</div></td>
+              <td><strong>${BC.esc(a.category)}</strong><div style="font-size:11px">${BC.esc(a.whatChanged)}</div></td>
+              <td style="font-size:11px;white-space:normal;min-width:200px">${BC.esc(a.whyItMatters)} <div class="muted">${BC.esc(a.supportingData)}</div></td>
+              <td class="num">${a.priceLevel != null ? '₹' + BC.fmt(a.priceLevel, 2) : '—'}</td>
+              <td style="font-size:11px;white-space:normal;min-width:170px"><span class="muted">${BC.esc(a.dataFreshness)}</span><div><strong>Invalidation:</strong> ${BC.esc(a.invalidationCondition)}</div></td>
+            </tr>`).join('')}</tbody>
+          </table></div>` : '<div class="bc-empty">Zero alert triggers fired on current session across all 19 monitored categories.</div>'}
+        </section>`;
+      })();
       body = `
+        ${intelAlertPanel}
         <section class="bc-panel">
           <div class="bc-panel-head">
             <h2>Create Alert Rule</h2>

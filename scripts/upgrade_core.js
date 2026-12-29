@@ -446,6 +446,7 @@
     }).finally(() => { _liveLoading = false; });
   }
   function getLiveEvents() { return _liveEvents; }
+  function getLiveFundamentals() { return _liveFund; }
   function getLiveMeta() {
     return {
       events: _liveEvents ? {
@@ -1219,7 +1220,7 @@
     computeSectorRotation, evaluateRule, evaluateAlert,
     readStore, writeStore, downloadFile, toCSV, toast,
     getMcapitalData, getMcSnapshot, getOwnershipDeltaMap,
-    ensureLiveOverlays, getLiveEvents, getLiveMeta, loadExtraCharts, getExtraIndex, getExtraChartMeta,
+    ensureLiveOverlays, getLiveEvents, getLiveFundamentals, getLiveMeta, loadExtraCharts, getExtraIndex, getExtraChartMeta,
     getEventsSnapshot, getDealsBySym, getAllDeals, ensureChunk, ensureRoute, setChunkLoaders,
     summarizeDeals, dedupeDeals, loadLiveDeals, getDealsState, getAllDealSummaries, getDealSummary, formatDealBadge, formatBlockBadge,
     getWatchlist, addToWatchlist, snapshot, ctx, openStock, sparkSVG,

@@ -738,9 +738,80 @@
         }))
       : '';
 
+    const renderEaPanel = () => {
+      const EA = typeof window !== 'undefined' ? window.BCEarnings : null;
+      if (!EA?.analyzeCompany) return '';
+      const symObj = (Array.isArray(snap?.metrics) ? snap.metrics.find(x => x.symbol === sym) : null) || {};
+      const tax = typeof window !== 'undefined' ? window.BCTaxonomy?.get?.(sym) : null;
+      const ea = EA.analyzeCompany(sym, {
+        mc,
+        liveFundamentals: BC.getLiveFundamentals?.(),
+        deals: BC.getAllDeals?.() || [],
+        events: Array.isArray(events) ? events : [],
+      }, { sector: tax?.sector || symObj.sector, industry: tax?.subIndustry || symObj.industry });
+      const fmtPct = (v, meta) => {
+        if (meta && !meta.comparable) return `<span class="bc-muted" title="${BC.esc(meta.note || '')}">${BC.esc(meta.label || 'Unavailable')}</span>`;
+        if (!Number.isFinite(v)) return '<span class="bc-muted">—</span>';
+        return `<span class="${v >= 0 ? 'bc-pos' : 'bc-neg'}">${v >= 0 ? '+' : ''}${v}%</span>`;
+      };
+      const qRows = ea.quarters.slice(-12);
+      const bridge = ea.driverBridge || {};
+      return `
+        <section class="bc-panel" style="border-left:3px solid ${ea.highSeverityCount ? 'var(--bc-neg,var(--red,#e11d48))' : ea.qualityStatus === 'High Quality' ? 'var(--bc-pos,var(--green,#059669))' : 'var(--bc-warn,var(--amber,#b45309))'}">
+          <div class="bc-panel-head">
+            <div>
+              <h2>Earnings Acceleration, Quality &amp; Drivers (${BC.esc(ea.basis)})</h2>
+              <div class="bc-sub">Status: <strong>${BC.esc(ea.qualityStatus)}</strong> · Template: ${BC.esc(ea.sectorTemplate?.label || 'General')} · Filed: ${BC.esc(ea.filedDate || 'Baseline')} ${ea.xbrlUrl ? `· <a href="${BC.esc(ea.xbrlUrl)}" target="_blank" rel="noopener">Source XBRL</a>` : ''}</div>
+            </div>
+            <span class="bc-panel-meta">${ea.quarterCount}Q verified (${ea.growth.ttmReady ? '8Q TTM Ready' : '<8Q TTM Unavailable'})</span>
+          </div>
+          <div class="bc-kpis" style="margin-bottom:10px">
+            <div class="bc-kpi"><small>Sales YoY / QoQ</small><strong>${fmtPct(ea.growth.revYoy)} / ${fmtPct(ea.growth.revQoq)}</strong><span>3Y CAGR: ${ea.growth.cagr3YRev != null ? ea.growth.cagr3YRev + '%' : 'Unavailable'}</span></div>
+            <div class="bc-kpi"><small>EPS YoY / QoQ</small><strong>${fmtPct(ea.growth.epsYoy, ea.quarters.at(-1)?.epsYoyMeta)} / ${fmtPct(ea.growth.epsQoq)}</strong><span>3Y PAT CAGR: ${ea.growth.cagr3YPat != null ? ea.growth.cagr3YPat + '%' : 'Unavailable'}</span></div>
+            <div class="bc-kpi"><small>OPM % &amp; Expansion</small><strong>${ea.growth.opm != null ? ea.growth.opm + '%' : '—'}</strong><span>${ea.growth.opmDeltaBps != null ? (ea.growth.opmDeltaBps >= 0 ? '+' : '') + ea.growth.opmDeltaBps + ' bps YoY' : 'Unavailable'}</span></div>
+            <div class="bc-kpi"><small>ROCE / Cash Conv.</small><strong>${ea.capital.roce != null ? ea.capital.roce + '%' : '—'} / ${ea.capital.cashConversionPct != null ? ea.capital.cashConversionPct + '%' : '—'}</strong><span>CFO: ${ea.capital.latestCfo != null ? '₹' + ea.capital.latestCfo + ' Cr' : '—'} · FCF: ${ea.capital.latestFcf != null ? '₹' + ea.capital.latestFcf + ' Cr' : '—'}</span></div>
+            <div class="bc-kpi"><small>TTM Growth (8Q req)</small><strong>${ea.growth.ttmReady ? `${fmtPct(ea.growth.ttmRevGrowth)} / ${fmtPct(ea.growth.ttmEpsGrowth)}` : 'Unavailable'}</strong><span>${ea.growth.ttmReady ? 'Sales TTM / EPS TTM' : 'Needs 8 same-basis quarters'}</span></div>
+          </div>
+          ${qRows.length ? `
+          <div style="overflow-x:auto;margin-bottom:10px">
+            <table class="bc-table" style="min-width:680px">
+              <thead><tr><th>Metric (${qRows.length}Q)</th>${qRows.map(q => `<th>${BC.esc(q.label || q.period)}</th>`).join('')}</tr></thead>
+              <tbody>
+                <tr><td><strong>Sales (₹ Cr)</strong></td>${qRows.map(q => `<td>${q.rev != null ? Math.round(q.rev) : '—'}</td>`).join('')}</tr>
+                <tr><td><strong>Sales YoY</strong></td>${qRows.map(q => `<td>${fmtPct(q.revYoy, q.revYoyMeta)}</td>`).join('')}</tr>
+                <tr><td><strong>OP YoY</strong></td>${qRows.map(q => `<td>${fmtPct(q.opYoy, q.opYoyMeta)}</td>`).join('')}</tr>
+                <tr><td><strong>OPM %</strong></td>${qRows.map(q => `<td>${q.opm != null ? q.opm + '%' : '—'}</td>`).join('')}</tr>
+                <tr><td><strong>PAT YoY</strong></td>${qRows.map(q => `<td>${fmtPct(q.patYoy, q.patYoyMeta)}</td>`).join('')}</tr>
+                <tr><td><strong>EPS YoY</strong></td>${qRows.map(q => `<td>${fmtPct(q.epsYoy, q.epsYoyMeta)}</td>`).join('')}</tr>
+              </tbody>
+            </table>
+          </div>` : '<div class="bc-note">Quarterly XBRL history unavailable.</div>'}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
+            <div class="bc-panel" style="padding:10px;margin:0">
+              <div style="font-weight:700;font-size:12px;margin-bottom:6px">What is driving earnings growth?</div>
+              ${bridge.available ? `<div style="font-size:12px">${BC.esc(bridge.summary || '')}</div>
+                <ul style="margin:6px 0 0 16px;font-size:11px;color:var(--muted)">
+                  ${(bridge.items || []).map(it => `<li><strong>${BC.esc(it.driver)}:</strong> ${BC.esc(it.impact)} (${BC.esc(it.detail)})</li>`).join('')}
+                </ul>` : `<div class="bc-muted" style="font-size:12px">${BC.esc(bridge.reason || 'Prior-year quarter bridge unavailable')}</div>`}
+            </div>
+            <div class="bc-panel" style="padding:10px;margin:0">
+              <div style="font-weight:700;font-size:12px;margin-bottom:6px">${BC.esc(ea.sectorMetrics?.template || 'Sector Specific Metrics')}</div>
+              <div style="display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:11px">
+                ${(ea.sectorMetrics?.metrics || []).map(([k, v, ok]) => `<span>${BC.esc(k)}</span><strong class="${ok ? '' : 'bc-muted'}">${BC.esc(v)}</strong>`).join('')}
+              </div>
+            </div>
+          </div>
+          ${(ea.positiveEvidence.length || ea.qualityFlags.length) ? `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px">
+            <div class="bc-note" style="margin:0"><strong>Positive Earnings Evidence:</strong> ${ea.positiveEvidence.length ? ea.positiveEvidence.map(x => BC.esc(x)).join(' · ') : 'None triggered yet'}</div>
+            <div class="bc-note" style="margin:0"><strong>Accounting &amp; Quality Checks:</strong> ${ea.qualityFlags.length ? ea.qualityFlags.map(f => `[${BC.esc(f.severity)}] ${BC.esc(f.label)}`).join(' · ') : 'No material accounting red flags detected'}</div>
+          </div>` : ''}
+        </section>`;
+    };
+
     const subBody =
       ddSubTab === 'financials'
-        ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}${qTable}${annualCard}</div>`
+        ? `<div style="display:flex;flex-direction:column;gap:14px">${renderEaPanel()}${qSvg || ''}${qTable}${annualCard}</div>`
         : ddSubTab === 'ownership'
         ? `<div class="bc-grid-even"><div><div class="td-subhead">Shareholding History</div>${hTable}${dealsCard ? `<div style="margin-top:14px"><div class="td-subhead">NSE Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}</div><div><div class="td-subhead">Industry Peers${ind ? ` · ${BC.esc(ind)}` : ''}</div>${pTable}</div></div>`
         : ddSubTab === 'catalysts'
@@ -1110,10 +1181,243 @@
     const mcCount = Object.keys(mc?.m || {}).length;
     const pledgeCount = Object.values(mc?.pledge || {}).filter(v => Array.isArray(v) && Number(v[1]) > 0).length;
 
+    const renderFundScreener = () => {
+      const EA = typeof window !== 'undefined' ? window.BCEarnings : null;
+      const presets = EA?.FUND_PRESETS || [];
+      if (!presets.length || !EA?.analyzeCompany) {
+        return '<div class="bc-panel"><div class="bc-note">Fundamental Screener requires verified company financial data.</div></div>';
+      }
+      const stKey = 'bc_fund_screen_state_v1';
+      const savedKey = 'bc_fund_saved_screens_v1';
+      const defState = { presetId: presets[0].id, minSalesYoy: '', minEpsYoy: '', minOpm: '', minRoce: '', cleanOnly: false, q: '' };
+      let fsState = { ...defState };
+      try { fsState = { ...defState, ...JSON.parse(localStorage.getItem(stKey) || '{}') }; } catch {}
+      let savedScreens = [];
+      try { savedScreens = JSON.parse(localStorage.getItem(savedKey) || '[]'); if (!Array.isArray(savedScreens)) savedScreens = []; } catch {}
+
+      const activePreset = presets.find(p => p.id === fsState.presetId) || presets[0];
+      const activeList = Array.isArray(snap?.active) ? snap.active : [];
+      const liveFund = BC.getLiveFundamentals?.();
+      const deals = BC.getAllDeals?.() || [];
+      const matches = [];
+      for (const stock of activeList) {
+        const symCode = stock.symbol;
+        if (!symCode) continue;
+        if (fsState.q) {
+          const qUp = fsState.q.trim().toUpperCase();
+          if (!symCode.includes(qUp) && !(stock.name || '').toUpperCase().includes(qUp)) continue;
+        }
+        const ea = EA.analyzeCompany(symCode, { mc, liveFundamentals: liveFund, deals, events }, { sector: stock.sector, industry: stock.industry });
+        if (!ea.latestQuarter && !Number.isFinite(ea.capital.roce)) continue;
+        const close = Number(stock.close);
+        const pivot = Number(stock.high20) || Number(stock.high52w) || close;
+        const gap = (Number.isFinite(close) && Number.isFinite(pivot) && pivot > 0) ? ((close / pivot) - 1) * 100 : null;
+        const tech = {
+          rs: Number(stock.rs),
+          rsDelta: Number(stock.rsDelta21),
+          close,
+          s50: Number(stock.sma50),
+          s200: Number(stock.sma200),
+          gap,
+          failed: !!stock.excluded,
+        };
+        if (!activePreset.test(ea, tech)) continue;
+        if (fsState.minSalesYoy !== '' && (!Number.isFinite(ea.growth.revYoy) || ea.growth.revYoy < Number(fsState.minSalesYoy))) continue;
+        if (fsState.minEpsYoy !== '' && (!Number.isFinite(ea.growth.epsYoy) || ea.growth.epsYoy < Number(fsState.minEpsYoy))) continue;
+        if (fsState.minOpm !== '' && (!Number.isFinite(ea.growth.opm) || ea.growth.opm < Number(fsState.minOpm))) continue;
+        if (fsState.minRoce !== '' && (!Number.isFinite(ea.capital.roce) || ea.capital.roce < Number(fsState.minRoce))) continue;
+        if (fsState.cleanOnly && ea.highSeverityCount > 0) continue;
+        matches.push({ stock, ea, tech });
+      }
+      matches.sort((a, b) => (b.ea.growth.epsYoy ?? -999) - (a.ea.growth.epsYoy ?? -999) || (b.tech.rs || 0) - (a.tech.rs || 0));
+
+      setTimeout(() => {
+        const rootEl = host.querySelector('#bcFundScreenRoot');
+        if (!rootEl) return;
+        const saveAndRerender = patch => {
+          fsState = { ...fsState, ...patch };
+          try { localStorage.setItem(stKey, JSON.stringify(fsState)); } catch {}
+          render(host);
+        };
+        rootEl.querySelector('#bcFsPreset')?.addEventListener('change', e => saveAndRerender({ presetId: e.target.value }));
+        rootEl.querySelector('#bcFsMinSales')?.addEventListener('change', e => saveAndRerender({ minSalesYoy: e.target.value }));
+        rootEl.querySelector('#bcFsMinEps')?.addEventListener('change', e => saveAndRerender({ minEpsYoy: e.target.value }));
+        rootEl.querySelector('#bcFsMinOpm')?.addEventListener('change', e => saveAndRerender({ minOpm: e.target.value }));
+        rootEl.querySelector('#bcFsMinRoce')?.addEventListener('change', e => saveAndRerender({ minRoce: e.target.value }));
+        rootEl.querySelector('#bcFsClean')?.addEventListener('change', e => saveAndRerender({ cleanOnly: e.target.checked }));
+        rootEl.querySelector('#bcFsSearch')?.addEventListener('change', e => saveAndRerender({ q: e.target.value }));
+        rootEl.querySelector('#bcFsReset')?.addEventListener('click', () => {
+          try { localStorage.removeItem(stKey); } catch {}
+          render(host);
+        });
+        rootEl.querySelector('#bcFsSaveBtn')?.addEventListener('click', () => {
+          const name = prompt('Save Fundamental Screen as:', activePreset.name);
+          if (!name || !name.trim()) return;
+          const next = savedScreens.filter(s => s.name !== name.trim()).concat([{ name: name.trim(), state: fsState }]);
+          try { localStorage.setItem(savedKey, JSON.stringify(next.slice(-15))); } catch {}
+          render(host);
+        });
+        rootEl.querySelector('#bcFsSavedPick')?.addEventListener('change', e => {
+          const hit = savedScreens.find(s => s.name === e.target.value);
+          if (hit?.state) saveAndRerender(hit.state);
+        });
+        rootEl.querySelector('#bcFsCsv')?.addEventListener('click', () => {
+          const hdr = ['Symbol', 'Sector', 'Quarter', 'Sales_YoY_%', 'EPS_YoY_%', 'OPM_%', 'OPM_Delta_Bps', 'ROCE_%', 'Cash_Conv_%', 'Quality_Status', 'RS', 'Basis'];
+          const lines = [hdr.join(',')].concat(matches.map(({ stock, ea, tech }) => [
+            stock.symbol, stock.sector || '', ea.latestQuarter || '', ea.growth.revYoy ?? '', ea.growth.epsYoy ?? '',
+            ea.growth.opm ?? '', ea.growth.opmDeltaBps ?? '', ea.capital.roce ?? '', ea.capital.cashConversionPct ?? '',
+            ea.qualityStatus || '', Number.isFinite(tech.rs) ? tech.rs : '', ea.basis || '',
+          ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')));
+          const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `fundamental-${activePreset.id}.csv`;
+          a.click();
+        });
+        rootEl.querySelectorAll('[data-fs-sym]').forEach(btn => btn.addEventListener('click', () => {
+          const sy = btn.getAttribute('data-fs-sym');
+          if (!sy) return;
+          state.company = sy;
+          syncCtxToCompany(sy);
+          tab = 'company';
+          render(host);
+        }));
+      }, 0);
+
+      const fmtV = v => Number.isFinite(v) ? `${v > 0 ? '+' : ''}${v}%` : '—';
+      return `<div id="bcFundScreenRoot" style="display:flex;flex-direction:column;gap:12px">
+        <section class="bc-panel">
+          <div class="bc-panel-head">
+            <div>
+              <h2>Fundamental Screener Engine (15 Presets + Multi-Filter Combiner)</h2>
+              <div class="bc-sub">Rule: <strong>${BC.esc(activePreset.ruleText)}</strong></div>
+            </div>
+            <span class="bc-panel-meta">${matches.length} qualifying companies</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">
+            <label style="font-size:11px">Preset<br>
+              <select id="bcFsPreset" class="bc-input" style="min-width:240px">
+                ${presets.map(p => `<option value="${BC.esc(p.id)}" ${p.id === activePreset.id ? 'selected' : ''}>${BC.esc(p.name)}</option>`).join('')}
+              </select>
+            </label>
+            <label style="font-size:11px">Min Sales YoY%<br><input id="bcFsMinSales" type="number" class="bc-input" style="width:90px" value="${BC.esc(fsState.minSalesYoy)}" placeholder="e.g. 15"></label>
+            <label style="font-size:11px">Min EPS YoY%<br><input id="bcFsMinEps" type="number" class="bc-input" style="width:90px" value="${BC.esc(fsState.minEpsYoy)}" placeholder="e.g. 20"></label>
+            <label style="font-size:11px">Min OPM%<br><input id="bcFsMinOpm" type="number" class="bc-input" style="width:80px" value="${BC.esc(fsState.minOpm)}" placeholder="e.g. 12"></label>
+            <label style="font-size:11px">Min ROCE%<br><input id="bcFsMinRoce" type="number" class="bc-input" style="width:80px" value="${BC.esc(fsState.minRoce)}" placeholder="e.g. 18"></label>
+            <label style="font-size:11px">Search<br><input id="bcFsSearch" type="text" class="bc-input" style="width:120px" value="${BC.esc(fsState.q)}" placeholder="Symbol..."></label>
+            <label style="display:flex;gap:5px;align-items:center;font-size:11px;padding-bottom:6px"><input id="bcFsClean" type="checkbox" ${fsState.cleanOnly ? 'checked' : ''}> Zero High/Critical flags</label>
+            <button id="bcFsSaveBtn" type="button" class="bc-btn sm">Save Screen</button>
+            ${savedScreens.length ? `<select id="bcFsSavedPick" class="bc-input" style="max-width:160px"><option value="">Load Saved (${savedScreens.length})</option>${savedScreens.map(s => `<option value="${BC.esc(s.name)}">${BC.esc(s.name)}</option>`).join('')}</select>` : ''}
+            <button id="bcFsCsv" type="button" class="bc-btn sm">Export CSV</button>
+            <button id="bcFsReset" type="button" class="bc-btn sm">Reset</button>
+          </div>
+        </section>
+        <section class="bc-panel">
+          <div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Symbol</th><th>Quarter</th><th>Sales YoY</th><th>EPS YoY</th><th>OPM % (Δbps)</th><th>ROCE %</th><th>CFO / OP</th><th>RS</th><th>Quality</th><th>Drivers / Acceleration</th></tr></thead>
+            <tbody>
+              ${matches.length ? matches.slice(0, 120).map(({ stock, ea, tech }) => `
+                <tr>
+                  <td><button type="button" class="bc-link" data-fs-sym="${BC.esc(stock.symbol)}">${BC.esc(stock.symbol)}</button></td>
+                  <td>${BC.esc(ea.latestQuarter || '—')} <small class="bc-muted">(${BC.esc(ea.basis)})</small></td>
+                  <td>${fmtV(ea.growth.revYoy)}</td>
+                  <td>${ea.quarters.at(-1)?.epsYoyMeta && !ea.quarters.at(-1).epsYoyMeta.comparable ? BC.esc(ea.quarters.at(-1).epsYoyMeta.label) : fmtV(ea.growth.epsYoy)}</td>
+                  <td>${ea.growth.opm ?? '—'}% <small class="${(ea.growth.opmDeltaBps || 0) >= 0 ? 'bc-pos' : 'bc-neg'}">(${ea.growth.opmDeltaBps != null ? (ea.growth.opmDeltaBps >= 0 ? '+' : '') + ea.growth.opmDeltaBps : '—'})</small></td>
+                  <td>${ea.capital.roce ?? '—'}%</td>
+                  <td>${ea.capital.cashConversionPct != null ? ea.capital.cashConversionPct + '%' : '—'}</td>
+                  <td>${Number.isFinite(tech.rs) ? Math.round(tech.rs) : '—'}</td>
+                  <td><span class="${ea.highSeverityCount ? 'bc-neg' : 'bc-pos'}">${BC.esc(ea.qualityStatus)}</span></td>
+                  <td style="font-size:11px">${BC.esc(ea.positiveEvidence.slice(0, 2).join('; ') || ea.driverBridge?.summary || '—')}</td>
+                </tr>`).join('') : '<tr><td colspan="10" class="bc-muted">No companies satisfy all active preset &amp; filter rules with verified financial history.</td></tr>'}
+            </tbody>
+          </table></div>
+        </section>
+      </div>`;
+    };
+
+    const renderStockCommandBrief = () => {
+      const sym = (state.company || snap?.selected || '').trim().toUpperCase();
+      if (!sym) return '';
+      const st = snap?.metricsMap?.get(sym);
+      const bars = snap?.series?.(sym) || [];
+      const AP = window.BCAplus;
+      const EA = window.BCEarnings;
+      const Inst = window.BCInstitutional;
+      const TP = window.BCTradePlanner;
+      const PS = window.BCPortfolioSim;
+
+      const ea = EA?.analyzeCompany ? EA.analyzeCompany(sym, { mc, liveFundamentals: BC.getLiveFundamentals?.(), deals: BC.getAllDeals?.() || [], events }, { sector: st?.sector, industry: st?.industry }) : null;
+      const ap = AP?.evaluateStock && st ? AP.evaluateStock(sym, { tech: st, bars, rawBars: bars, mc, liveFundamentals: BC.getLiveFundamentals?.(), earnings: ea }) : null;
+      const inst = Inst?.analyzeSymbol ? Inst.analyzeSymbol(sym, { mc, liveFundamentals: BC.getLiveFundamentals?.(), dealsMap: Inst.computeNetDirectionalDeals?.(BC.getAllDeals?.() || [], { windowDays: 90, refDate: snap?.latest })?.bySymbol, events, stockMeta: st, techVol: ap?.volume, ea }) : null;
+      const pfBook = BC.getModule('portfolio')?.getActivePortfolio?.() || { capital: 500000, positions: [] };
+      const regLabel = window.BCRegime?.getPrimary?.(snap)?.adaptiveState || window.BCRegime?.getPrimary?.(snap)?.label || 'Unknown';
+      const pfBookInfo = PS?.analyzeBook ? PS.analyzeBook({ capital: pfBook.capital || 500000, positions: pfBook.positions || [], metricsMap: snap?.metricsMap, seriesFn: s => snap?.series(s), events }) : null;
+      const tp = TP?.buildTradePlan && st ? TP.buildTradePlan({
+        symbol: sym, bars, stockMeta: st, aplusEval: ap, baseAnalysis: ap?.base, ea, inst, events,
+        portfolioState: { availableCapital: pfBookInfo?.availableCapital ?? (pfBook.capital || 500000), currentHeatPct: pfBookInfo?.currentHeatPct ?? 0 },
+        capital: pfBook.capital || 500000, riskBudgetPct: 0.5, marketRegimeLabel: regLabel,
+      }) : null;
+      const suit = PS?.evaluateOpportunitySuitability && pfBookInfo && tp?.ok ? PS.evaluateOpportunitySuitability({
+        symbol: sym, stockQualityScore: ap?.score ?? null, entryPrice: tp.currentPrice, stopPrice: tp.invalidationLevel,
+        qty: tp.positionSize, sector: st?.sector || st?.industry, bookAnalysis: pfBookInfo, seriesFn: s => snap?.series(s), upcomingEarnings: !!tp.upcomingResults,
+      }) : null;
+
+      // Assemble positive & negative evidence bullets strictly from real engine outputs
+      const posEv = [];
+      const negEv = [];
+      if (ea?.positiveEvidence?.length) posEv.push(...ea.positiveEvidence.slice(0, 3));
+      if (ap?.volume?.classification === 'Potential accumulation' || ap?.volume?.classification === 'Breakout participation') posEv.push(`Volume footprint: ${ap.volume.classification} (RVOL ${ap.volume.rvol20}×)`);
+      if (ap?.base?.isGenuineVcp) posEv.push(`Contracting base (${ap.base.contractions.map(c => c.depthPct + '%').join(' → ')})`);
+      if (st?.rs >= 80) posEv.push(`Strong RS leadership (${st.rs} percentile)`);
+      if (inst && ['Verified institutional accumulation', 'Sustained accumulation'].includes(inst.classification)) posEv.push(`${inst.classification} (${inst.reportingPeriod})`);
+
+      if (ea?.qualityFlags?.length) negEv.push(...ea.qualityFlags.slice(0, 2).map(f => `[${f.severity}] ${f.label}`));
+      if (tp?.reasonsToAvoid?.length) negEv.push(...tp.reasonsToAvoid.slice(0, 2));
+      if (suit?.portfolioSuitability === 'UNSUITABLE') negEv.push(`Portfolio conflict: ${suit.reasons?.[0] || 'Check heat/sector'}`);
+      if (ap?.stage === 'EXTENDED' || ap?.stage === 'FAILED') negEv.push(`Setup stage is ${ap.stage}`);
+
+      const q1Ans = !ea ? 'Insufficient fundamental data' : (ea.highSeverityCount === 0 && (ea.growth.revYoy >= 10 || ea.growth.epsYoy >= 12) ? `YES — ${ea.qualityStatus} (Rev ${ea.growth.revYoy ?? '—'}%, EPS ${ea.growth.epsYoy ?? '—'}%)` : `MIXED/CAUTION — ${ea.qualityStatus}`);
+      const q2Ans = !st ? 'Unavailable' : (st.rs >= 80 && st.close > st.s50 ? `YES — RS ${st.rs}, > 50/200 DMA` : `NO / DEVELOPING — RS ${st.rs ?? '—'}`);
+      const q3Ans = inst ? `${inst.classification} (${inst.reportingPeriod || 'Deals only'})` : 'Insufficient information';
+      const q4Ans = ap ? `${ap.base?.pattern || 'Base'} · Stage: ${ap.stage} (Score ${ap.score}/100 · Risk ${tp?.distanceToStopPct ?? ap.trueRiskPct ?? '—'}%)` : 'Need full daily price bars';
+      const q5Ans = tp?.ok ? `${suit?.portfolioSuitability || 'CHECK'} — Size ${tp.positionSize} sh (₹${Math.round(tp.capitalRequired).toLocaleString('en-IN')}, Risk ${tp.portfolioRiskPct}%)` : 'Verify price & capital';
+
+      return `<section class="bc-panel" style="margin-bottom:12px;border-left:3px solid var(--bc-accent)">
+        <div class="bc-panel-head">
+          <div><h2>Phase 15 Decision Brief — ${BC.esc(sym)}</h2><div class="bc-sub">${BC.esc(st?.industry || st?.sector || '')} · Immediate evidence-backed answers to all 5 trading questions</div></div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="bc-btn sm" onclick="window.BC.openStock('${BC.esc(sym)}')">Open Chart →</button>
+          </div>
+        </div>
+        <div class="bc-kpis" style="margin-bottom:10px">
+          <div class="bc-kpi"><small>1. Financially Strong?</small><strong class="${q1Ans.startsWith('YES') ? 'bc-pos' : ''}" style="font-size:12px">${BC.esc(q1Ans)}</strong></div>
+          <div class="bc-kpi"><small>2. Leadership?</small><strong class="${q2Ans.startsWith('YES') ? 'bc-pos' : ''}" style="font-size:12px">${BC.esc(q2Ans)}</strong></div>
+          <div class="bc-kpi"><small>3. Accumulation?</small><strong style="font-size:12px">${BC.esc(q3Ans)}</strong></div>
+          <div class="bc-kpi"><small>4. Technical Setup?</small><strong style="font-size:12px">${BC.esc(q4Ans)}</strong></div>
+          <div class="bc-kpi"><small>5. Within Risk Limits?</small><strong class="${suit?.portfolioSuitability === 'UNSUITABLE' ? 'bc-neg' : 'bc-pos'}" style="font-size:12px">${BC.esc(q5Ans)}</strong></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-size:11.5px">
+          <div class="bc-panel" style="padding:10px;margin:0">
+            <div style="font-weight:700;margin-bottom:4px">Structured Snapshot</div>
+            <div>Setup: <strong>${BC.esc(ap?.base?.pattern || '—')}</strong> (${BC.esc(ap?.stage || '—')}) · Contractions: ${ap?.base?.contractions?.length ? ap.base.contractions.map((c, idx) => `C${c.index ?? (idx + 1)} ${c.depthPct}%`).join(', ') : '—'}</div>
+            <div>Pivot: <strong>₹${tp?.pivot ?? '—'}</strong> · Dist: ${ap?.base?.distanceToPivotPct != null ? ap.base.distanceToPivotPct + '%' : '—'} · Invalidation (${BC.esc(tp?.stopMethod || 'base_low')}): <strong>₹${tp?.invalidationLevel ?? '—'}</strong> (${tp?.distanceToStopPct ?? ap?.trueRiskPct ?? '—'}% actual risk)</div>
+            <div>Event Risk: ${tp?.upcomingResults ? `<strong class="bc-neg">Upcoming results ${BC.esc(tp.upcomingResults.date)}</strong>` : 'No results in next 14D feed'} · Reg Posture: ${BC.esc(regLabel)}</div>
+          </div>
+          <div class="bc-panel" style="padding:10px;margin:0">
+            <div style="font-weight:700;color:var(--bc-pos,var(--green,#059669));margin-bottom:4px">Positive Evidence (${posEv.length})</div>
+            <ul style="margin:0 0 8px 16px">${posEv.length ? posEv.map(e => `<li>${BC.esc(e)}</li>`).join('') : '<li class="muted">No standout positive drivers fired</li>'}</ul>
+            <div style="font-weight:700;color:var(--bc-neg,var(--red,#e11d48));margin-bottom:4px">Negative / Caution Evidence (${negEv.length})</div>
+            <ul style="margin:0 0 0 16px">${negEv.length ? negEv.map(e => `<li>${BC.esc(e)}</li>`).join('') : '<li class="muted">No material negative risk flags active</li>'}</ul>
+          </div>
+        </div>
+      </section>`;
+    };
+
     lastApexCtx = null;
     const body =
       tab === 'apex' ? renderApex(events, snap, mc, host)
-      : tab === 'company' ? renderDeepDive(events, snap, mc)
+      : tab === 'company' ? renderStockCommandBrief() + renderDeepDive(events, snap, mc)
+      : tab === 'fundscreen' ? renderFundScreener()
       : tab === 'signals' ? renderSignalsAndOwnership(mc, snap, events)
       : tab === 'timeline' ? renderTimeline(events, tags, snap, mc)
       : tab === 'concalls' ? renderConcalls(events, snap, mc)
@@ -1146,6 +1450,7 @@
       <div class="bc-tabs">
         <button class="${tab === 'company' ? 'active' : ''}" data-rtab="company">Company Deep Dive</button>
         <button class="${tab === 'apex' ? 'active' : ''}" data-rtab="apex">Apex Fundamentals</button>
+        <button class="${tab === 'fundscreen' ? 'active' : ''}" data-rtab="fundscreen">Fundamental Screener (15 Presets)</button>
         <button class="${tab === 'signals' ? 'active' : ''}" data-rtab="signals">Ownership, Deals &amp; EPS</button>
         <button class="${tab === 'timeline' ? 'active' : ''}" data-rtab="timeline">Announcements Timeline</button>
         <button class="${tab === 'concalls' ? 'active' : ''}" data-rtab="concalls">Earnings &amp; Concalls</button>

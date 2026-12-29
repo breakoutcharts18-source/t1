@@ -610,10 +610,15 @@
       <div class="bc-page-head">
         <div>
           <div class="bc-eyebrow">NSE Cash Equities · Session ${BC.esc(d.session_date || '—')} · ${BC.esc(d.model_version || '')}</div>
-          <h1>Market Overview</h1>
+          <h1>Market Overview <span class="bc-pill info" style="vertical-align:middle;font-size:11px">Swing Trading Command Centre</span></h1>
           <p class="bc-sub">Review open risk, prepare the next session and follow saved plans.</p>
         </div>
-        ${actions}
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+          ${actions}
+          <div class="bc-tabs" role="group" aria-label="Trading Workflow Mode" style="margin:0">
+            ${[['morning', 'Morning Review'], ['market', 'Market Hours'], ['evening', 'Evening Research']].map(([k, lbl]) => `<button type="button" class="${(ui.workflow || 'evening') === k ? 'active' : ''}" data-tdwf="${k}">${lbl}</button>`).join('')}
+          </div>
+        </div>
       </div>
 
       ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(dataStatus)}:</strong> ${BC.esc(dataNote)}</div>` : ''}
@@ -744,6 +749,131 @@
       })()}
 
       <div id="t1SwingBoard"></div>
+
+      ${(() => {
+        const wf = ui.workflow || 'evening';
+        const AP = window.BCAplus;
+        const EA = window.BCEarnings;
+        const PR = window.BCPostResults;
+        const RP = window.BCRegimePerf;
+        const PS = window.BCPortfolioSim;
+        const JI = window.BCJournalIntel;
+        const mcCC = BC.getMcSnapshot?.() || null;
+        const lfCC = BC.getLiveFundamentals?.() || null;
+        const pfBook = BC.getModule('portfolio')?.getActivePortfolio?.() || { capital: 500000, positions: [], closed: [] };
+        const regDash = RP?.buildDashboard ? RP.buildDashboard({ snap, sectors: snap.sectors, benchmark: lastMh?.benchmarkContext ? { nifty500: lastMh.benchmarkContext } : null }) : null;
+        const env = regDash?.environment || {};
+        const roll20 = regDash?.rolling?.[20] || {};
+        const pfAnalysis = PS?.analyzeBook ? PS.analyzeBook({ capital: pfBook.capital || 500000, positions: pfBook.positions || [], metricsMap: snap.metricsMap, seriesFn: s => snap.series(s), events: evForBulk }) : null;
+
+        const apEvaluated = [];
+        if (AP?.evaluateStock) {
+          for (const st of (snap.active || []).slice(0, 160)) {
+            if (st.excluded || st.stale) continue;
+            const b = snap.series(st.symbol);
+            if (!Array.isArray(b) || b.length < 40) continue;
+            const ea = EA?.analyzeCompany && (mcCC || lfCC) ? EA.analyzeCompany(st.symbol, { mc: mcCC, liveFundamentals: lfCC }) : null;
+            const res = AP.evaluateStock(st.symbol, { tech: st, bars: b, rawBars: b, mc: mcCC, liveFundamentals: lfCC, earnings: ea });
+            if (res) apEvaluated.push({ ...res, ea, st });
+          }
+        }
+        const bestOpps = apEvaluated
+          .filter(r => r.aplusEligible && ['CONFIRMED BREAKOUT', 'RETEST', 'NEAR PIVOT'].includes(r.stage))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 5);
+        const almostReady = apEvaluated
+          .filter(r => ['NEAR PIVOT', 'EARLY WATCH'].includes(r.stage) && (r.rs ?? 0) >= 80 && !bestOpps.some(b => b.symbol === r.symbol))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 6);
+
+        const freshEarnings = [];
+        if (PR?.evaluateEvent && evForBulk.length) {
+          const seenRes = new Set();
+          for (const ev of evForBulk) {
+            if (seenRes.has(ev.symbol)) continue;
+            if (!/result|financial statement|quarter/i.test(`${ev.title || ''} ${ev.desc || ''} ${ev.summary || ''}`)) continue;
+            const st = snap.metricsMap.get(ev.symbol);
+            const b = snap.series(ev.symbol);
+            if (!st || !Array.isArray(b) || b.length < 30 || !ev.date) continue;
+            seenRes.add(ev.symbol);
+            const pr = PR.evaluateEvent(ev.symbol, {
+              announcementDate: ev.date,
+              timeIst: ev.time_ist || null,
+              headline: ev.summary || ev.title || 'Quarterly Results',
+              bars: b,
+              rawBars: b,
+              earnings: EA?.analyzeCompany ? EA.analyzeCompany(ev.symbol, { mc: mcCC, liveFundamentals: lfCC }) : null,
+            });
+            if (pr && (pr.dayChangePct > 0 || pr.ret5d > 0) && (!pr.revYoy || pr.revYoy > 0)) freshEarnings.push(pr);
+            if (freshEarnings.length >= 6) break;
+          }
+        }
+        const emergingSecs = (snap.sectors || []).filter(s => s.quadrant === 'Improving' || (s.move1w || 0) > 2 || ((s.r10 || s.r5 || 0) > 1.5 && (s.r21 || 0) > 0)).slice(0, 6);
+        const perfStats = JI?.analyzePerformance ? JI.analyzePerformance({ closedTrades: pfBook.closed || [], plans: [], capital: pfBook.capital || 500000, metricsMap: snap.metricsMap }) : null;
+        const wfHint = wf === 'morning'
+          ? 'Morning Review Focus: Overnight filings, Portfolio Attention, What Changed Since Yesterday, Near-Pivot triggers.'
+          : wf === 'market'
+          ? 'Market Hours Focus: Live Confirmed Breakouts / Retests, Portfolio Heat & Stop Alerts, Data Freshness.'
+          : 'Evening Research Focus: Best Qualifying Setups (max 5), Fresh Earnings Leaders, Emerging Sectors & Journal Review.';
+
+        return `<section class="bc-panel" style="margin:12px 0;border-left:3px solid var(--bc-accent)">
+          <div class="bc-panel-head">
+            <div><h2>Swing Trading Command Centre (8 Pillars)</h2><span class="bc-panel-meta">${BC.esc(wfHint)}</span></div>
+            <span class="bc-pill ${env.classification === 'Strong' || env.classification === 'Selectively bullish' ? 'pos' : env.classification === 'Weak' || env.classification === 'High risk' ? 'neg' : 'warn'}">${BC.esc(env.classification || reg.adaptive_state || reg.label || 'Neutral')} · Model Cap ${env.maxExposurePct ?? reg.exposure_cap_pct ?? '—'}%</span>
+          </div>
+          <div class="bc-kpis" style="margin-bottom:12px">
+            <div class="bc-kpi"><small>1. Market Conditions &amp; 5D Hold</small><strong>${BC.esc(env.classification || reg.label || '—')} (${roll20.hold5DRate != null ? roll20.hold5DRate + '% hold' : '—'})</strong><span>Fail 5D: ${roll20.failed5DRate ?? '—'}% · EOD: ${BC.esc(d.session_date || snap.latest || '—')}</span></div>
+            <div class="bc-kpi"><small>6. Portfolio Attention &amp; Heat</small><strong class="${(pfAnalysis?.currentHeatPct || 0) > 6 ? 'bc-neg' : 'bc-pos'}">${pfAnalysis ? pfAnalysis.currentHeatPct + '%' : '—'} (${pfBook.positions?.length || 0} open)</strong><span>Avail ₹${pfAnalysis ? Math.round(pfAnalysis.availableCapital).toLocaleString('en-IN') : '—'} · Earnings 14D: ${pfAnalysis?.earningsExposedCount || 0}</span></div>
+            <div class="bc-kpi"><small>7. Changed Since Yesterday</small><strong>${emerging.length} emerging · ${failed.length} failed</strong><span>BO ready: ${boList.length} · Filings: ${evForBulk.slice(0, 60).length}+</span></div>
+            <div class="bc-kpi"><small>8. Trading Performance (${perfStats?.count || 0} trades)</small><strong class="${BC.clsSign(perfStats?.metrics?.netAfterCharges)}">${perfStats?.count ? BC.fmtINR(perfStats.metrics.netAfterCharges) : 'No closed trades'}</strong><span>${perfStats?.count ? `${perfStats.metrics.expectancyR ?? '—'}R exp · DD ${perfStats.metrics.maxDrawdownPct}% · Mistake: ${BC.esc(perfStats.mistakes[0]?.label?.slice(0, 22) || 'None')}` : 'Import fills in Portfolio → Performance'}</span></div>
+          </div>
+          <div class="bc-grid-2" style="gap:10px">
+            <div class="bc-panel" style="margin:0;padding:10px">
+              <div class="bc-panel-head"><h3>2. Today’s Best Opportunities (${bestOpps.length}/5 max)</h3><button type="button" class="bc-btn sm" onclick="window.BCHub?.open('radar')">A+ Screener →</button></div>
+              ${bestOpps.length ? `<div class="bc-table-wrap"><table class="bc-table">
+                <thead><tr><th>Stock (Score)</th><th>Setup / Stage</th><th>Pivot / Risk</th><th>Suitability &amp; Why / Risk</th></tr></thead>
+                <tbody>${bestOpps.map(o => {
+                  const suit = PS?.evaluateOpportunitySuitability && pfAnalysis ? PS.evaluateOpportunitySuitability({ symbol: o.symbol, stockQualityScore: o.score, entryPrice: o.st.close, stopPrice: o.structuralLow, qty: 1, sector: o.st.sector, bookAnalysis: pfAnalysis }) : null;
+                  return `<tr>
+                    <td><button type="button" class="bc-link-sym" data-open="${BC.esc(o.symbol)}">${BC.esc(o.symbol)}</button> <span class="bc-pill pos">${o.score}</span><div class="muted" style="font-size:10px">${BC.esc((o.st.industry || '').slice(0, 22))} · RS ${o.rs}</div></td>
+                    <td style="font-size:11px"><strong>${BC.esc(o.base?.pattern || 'Base')}</strong><div><span class="bc-pill info">${BC.esc(o.stage)}</span></div></td>
+                    <td style="font-size:11px">Piv ₹${o.pivot}<div>Stop Risk <strong class="${o.trueRiskPct > 8 ? 'bc-neg' : 'bc-pos'}">${o.trueRiskPct}%</strong></div></td>
+                    <td style="font-size:10.5px;white-space:normal"><strong>${BC.esc(suit?.portfolioSuitability || 'FIT')}</strong> · ${BC.esc(o.volume?.classification || '')} · <em>Risk:</em> ${BC.esc(o.ea?.qualityFlags?.[0]?.label || 'Hold pivot')}</td>
+                  </tr>`;
+                }).join('')}</tbody>
+              </table></div>` : '<div class="bc-note"><strong>0 setups qualified today.</strong> Cash / selective stance strictly enforced over forced picks.</div>'}
+            </div>
+            <div class="bc-panel" style="margin:0;padding:10px">
+              <div class="bc-panel-head"><h3>3. Almost Ready (${almostReady.length})</h3><span class="bc-panel-meta">Developing near pivots</span></div>
+              ${almostReady.length ? `<div class="bc-table-wrap"><table class="bc-table">
+                <thead><tr><th>Symbol (Score)</th><th class="num">To Pivot</th><th>Setup / Trigger Required</th></tr></thead>
+                <tbody>${almostReady.map(o => `<tr>
+                  <td><button type="button" class="bc-link-sym" data-open="${BC.esc(o.symbol)}">${BC.esc(o.symbol)}</button> <span class="muted">(${o.score})</span></td>
+                  <td class="num">${o.base?.distanceToPivotPct != null ? BC.fmtSigned(o.base.distanceToPivotPct, 1, '%') : '—'}</td>
+                  <td style="font-size:11px;white-space:normal">Needs EOD close ≥ ₹${o.pivot} on ≥ 1.5× vol (${BC.esc(o.stage)})</td>
+                </tr>`).join('')}</tbody>
+              </table></div>` : '<div class="bc-note">No near-pivot developing setups in top liquid tier today.</div>'}
+            </div>
+            <div class="bc-panel" style="margin:0;padding:10px">
+              <div class="bc-panel-head"><h3>4. Fresh Earnings Leaders (${freshEarnings.length})</h3><span class="bc-panel-meta">Post-results constructive action</span></div>
+              ${freshEarnings.length ? `<div class="bc-table-wrap"><table class="bc-table">
+                <thead><tr><th>Symbol (Date)</th><th class="num">Res Day</th><th class="num">5D / Ret.</th><th>Preset</th></tr></thead>
+                <tbody>${freshEarnings.map(x => `<tr>
+                  <td><button type="button" class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button> <small class="muted">${BC.esc(x.announcementDate)}</small></td>
+                  <td class="num bc-pos">${x.dayChangePct != null ? BC.fmtSigned(x.dayChangePct, 1, '%') : '—'} (${x.rvol20 ?? '—'}×)</td>
+                  <td class="num">${x.ret5d != null ? BC.fmtSigned(x.ret5d, 1, '%') : '—'} / ${x.gainsRetainedPct != null ? x.gainsRetainedPct + '%' : '—'}</td>
+                  <td style="font-size:10.5px">${BC.esc(x.presetsMatched?.[0] || 'Post-Results Watch')}</td>
+                </tr>`).join('')}</tbody>
+              </table></div>` : '<div class="bc-note">No recent earnings continuation patterns matched on loaded bars.</div>'}
+            </div>
+            <div class="bc-panel" style="margin:0;padding:10px">
+              <div class="bc-panel-head"><h3>5. Emerging Sectors &amp; 6. Portfolio / Stop Attention</h3><button type="button" class="bc-btn sm" onclick="window.BCHub?.open('portfolio')">Portfolio →</button></div>
+              <div style="font-size:11.5px;margin-bottom:6px"><strong>5. Emerging Sectors:</strong> ${emergingSecs.length ? emergingSecs.map(s => `<span class="bc-pill info" style="margin:2px">${BC.esc(s.name)} (${BC.fmtSigned(s.r21, 1, '%')})</span>`).join('') : '<span class="muted">None flagged</span>'}</div>
+              <div style="font-size:11.5px"><strong>6. Portfolio Attention:</strong> ${pfAnalysis && pfAnalysis.enrichedOpen.length ? pfAnalysis.enrichedOpen.slice(0, 5).map(p => `<div style="padding:3px 0;border-bottom:1px solid var(--bc-line)"><button type="button" class="bc-link-sym" data-open="${BC.esc(p.symbol)}">${BC.esc(p.symbol)}</button> · Wt ${p.stockWeightPct}% · Stop ${p.stop || 'MISSING'} ${p.resSoon ? '<span class="bc-pill warn">Results ≤14D</span>' : ''}</div>`).join('') : '<span class="muted">No open holdings configured in Portfolio Desk.</span>'}</div>
+            </div>
+          </div>
+        </section>`;
+      })()}
 
       <!-- Main Split Analytical Layout -->
       <div class="bc-grid-2">
@@ -977,6 +1107,7 @@
       BC.openStock(sym, { list: list.length ? list : [sym], label: `Overview · ${panelTitle}`, originRoute: 'today', originTitle: 'Overview' });
     });
     host.querySelectorAll('[data-tdtab]').forEach(b => b.onclick = () => { ui.shortlistTab = b.dataset.tdtab; render(host); });
+    host.querySelectorAll('[data-tdwf]').forEach(b => b.onclick = () => { ui.workflow = b.dataset.tdwf; render(host); });
     host.querySelectorAll('[data-bulksub]').forEach(b => b.onclick = () => { ui.bulkSubTab = b.dataset.bulksub; render(host); });
     host.querySelectorAll('[data-tdsec]').forEach(b => b.onclick = () => { ui.sectorTab = b.dataset.tdsec; render(host); });
     host.querySelectorAll('[data-tdq]').forEach(b => b.onclick = () => { ui.queueTab = b.dataset.tdq; render(host); });

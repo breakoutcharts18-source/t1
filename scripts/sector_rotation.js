@@ -207,7 +207,158 @@
         };
       });
     }
-    const filtered = state.quadrantFilter === 'all' ? allSectors : allSectors.filter(g => g.quadrant === state.quadrantFilter);
+    const finite = BC.finite;
+    const medNum = arr => {
+      const s = arr.filter(finite).sort((a, b) => a - b);
+      if (!s.length) return NaN;
+      const m = Math.floor(s.length / 2);
+      return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+    };
+    const meanNum = arr => {
+      const f = arr.filter(finite);
+      return f.length ? f.reduce((s, v) => s + v, 0) / f.length : NaN;
+    };
+    const mc = BC.getMcSnapshot ? BC.getMcSnapshot() : null;
+    const lf = BC.getLiveFundamentals ? BC.getLiveFundamentals() : null;
+    const dealsRaw = BC.getAllDeals ? BC.getAllDeals() : [];
+    const dealsAgg = window.BCInstitutional?.computeNetDirectionalDeals ? window.BCInstitutional.computeNetDirectionalDeals(dealsRaw, { windowDays: 90, refDate: snap.latest }) : null;
+    const eaCache = new Map();
+    const getEa = sym => {
+      if (!window.BCEarnings?.analyzeCompany || (!mc && !lf)) return null;
+      if (!eaCache.has(sym)) eaCache.set(sym, window.BCEarnings.analyzeCompany(sym, { mc, liveFundamentals: lf }));
+      return eaCache.get(sym);
+    };
+
+    // Enrich each group with 10D return, RS>=80%, near-52W%, avg earnings & inst delta, completed breakout rate, 6 states & top picks
+    allSectors = allSectors.map(g => {
+      const members = Array.isArray(g.members) ? g.members : [];
+      const r10Vals = [];
+      const eaRev = [], eaAccList = [], instDeltas = [];
+      let rs80Cnt = 0, near15Cnt = 0, dist5Cnt = 0;
+      let boSample = 0, boHold = 0;
+      const setupCands = [], riskDefCands = [], instCands = [];
+
+      for (const m of members) {
+        const ms = snap.metricsMap?.get(m.symbol) || m;
+        if (finite(ms.rs) && ms.rs >= 80) rs80Cnt++;
+        if (finite(ms.near) && ms.near >= -15) near15Cnt++;
+        const ser = snap.series ? snap.series(m.symbol) : null;
+        if (Array.isArray(ser) && ser.length >= 12) {
+          const c0 = ser.at(-1)?.[4], c10 = ser.at(-11)?.[4];
+          if (c0 > 0 && c10 > 0) r10Vals.push(((c0 / c10) - 1) * 100);
+          // Recent completed 5D breakout follow-through across last 40 bars
+          for (let i = Math.max(21, ser.length - 45); i < ser.length - 5; i++) {
+            let p20 = -Infinity;
+            for (let q = i - 20; q < i; q++) if (ser[q][2] > p20) p20 = ser[q][2];
+            if (ser[i][4] >= p20 && ser[i][4] <= p20 * 1.05 && ser[i - 1][4] < p20) {
+              boSample++;
+              let held = true;
+              for (let k = i + 1; k <= i + 5; k++) if (ser[k][4] < p20 * 0.99) { held = false; break; }
+              if (held) boHold++;
+              break;
+            }
+          }
+          // Count dist days in recent 10 bars
+          let dist10 = 0;
+          for (let k = Math.max(1, ser.length - 10); k < ser.length; k++) {
+            if (ser[k][4] < ser[k - 1][4] * 0.998 && ser[k][5] > ser[k - 1][5]) dist10++;
+          }
+          if (dist10 >= 4) dist5Cnt++;
+        }
+        const ea = getEa(m.symbol);
+        if (ea) {
+          if (finite(ea.growth?.revYoy)) eaRev.push(ea.growth.revYoy);
+          if (ea.acceleration?.epsAccelerating || ea.acceleration?.salesAccelerating) eaAccList.push(1);
+          else if (ea.latestQuarter) eaAccList.push(0);
+        }
+        if (window.BCInstitutional?.analyzeSymbol) {
+          const inst = window.BCInstitutional.analyzeSymbol(m.symbol, { mc, liveFundamentals: lf, dealsMap: dealsAgg?.bySymbol, stockMeta: ms });
+          if (finite(inst.combInstDelta1Q)) instDeltas.push(inst.combInstDelta1Q);
+          if (['Verified institutional accumulation', 'Sustained accumulation', 'Potential early accumulation'].includes(inst.classification)) {
+            instCands.push({ symbol: m.symbol, cls: inst.classification, delta: inst.combInstDelta1Q });
+          }
+        }
+        if (window.BCAplus?.evaluateStock && Array.isArray(ser) && ser.length >= 60) {
+          const ap = window.BCAplus.evaluateStock(m.symbol, {
+            tech: ms,
+            bars: ser,
+            rawBars: ser,
+            mc,
+            liveFundamentals: lf,
+            earnings: ea,
+            sectorInfo: g,
+          });
+          if (ap && ap.aplusEligible !== false) {
+            setupCands.push({ symbol: m.symbol, score: ap.score, stage: ap.stage, riskPct: ap.trueRiskPct });
+            if (['NEAR PIVOT', 'CONFIRMED BREAKOUT', 'RETEST'].includes(ap.stage) && finite(ap.trueRiskPct)) {
+              riskDefCands.push({ symbol: m.symbol, riskPct: ap.trueRiskPct, score: ap.score, stage: ap.stage });
+            }
+          }
+        }
+      }
+
+      const nCnt = members.length || g.n || 1;
+      const r10 = medNum(r10Vals);
+      const pctRs80 = (rs80Cnt / nCnt) * 100;
+      const pctNear52 = (near15Cnt / nCnt) * 100;
+      const avgRevYoy = meanNum(eaRev);
+      const pctEpsAccel = eaAccList.length ? (eaAccList.filter(x => x === 1).length / eaAccList.length) * 100 : NaN;
+      const avgInstDelta = meanNum(instDeltas);
+      const breakoutFreqPct = (Number(g.breakoutCount || 0) / nCnt) * 100;
+      const boSuccessRate = boSample >= 2 ? (boHold / boSample) * 100 : NaN;
+      const relMom = (finite(g.r5) ? g.r5 : 0) + (finite(r10) ? r10 : 0) * 0.5 - (snap.universe.med5 || 0);
+
+      // 6 Phase-6 classifications
+      let phase6State = 'Weakening industries';
+      if ((g.quadrant === 'Weakening' || (finite(g.r63) && g.r63 > 8 && finite(g.r10 ?? r10) && (g.r10 ?? r10) < 0)) && ((dist5Cnt / nCnt) >= 0.25 || (finite(avgInstDelta) && avgInstDelta < -0.3) || (finite(g.r21) && g.r21 < -2))) {
+        phase6State = 'Industries showing distribution';
+      } else if (g.quadrant === 'Leading' && (g.above50 || 0) >= 55 && pctRs80 >= 30) {
+        phase6State = 'Established leaders';
+      } else if (g.quadrant === 'Improving' || ((finite(r10) && r10 > 2 || finite(g.r5) && g.r5 > 1.5) && (g.r63 || 0) < 12 && (g.rsMom || 100) >= 100 && (g.move1w || 0) > 0)) {
+        phase6State = (finite(g.r63) && g.r63 < -6) ? 'Oversold recoveries' : 'Emerging industries';
+      } else if ((g.rsRatio || 100) >= 99 && (g.rsMom || 100) >= 100 && (g.above50 || 0) >= 48) {
+        phase6State = 'Strengthening industries';
+      } else if (finite(g.r126) && g.r126 < -8 && finite(g.r5) && g.r5 > 1) {
+        phase6State = 'Oversold recoveries';
+      } else if (g.quadrant === 'Lagging' && ((dist5Cnt / nCnt) >= 0.2 || (finite(avgInstDelta) && avgInstDelta < -0.2))) {
+        phase6State = 'Industries showing distribution';
+      }
+
+      const estLeader = [...members].filter(m => finite(m.rs)).sort((a, b) => b.rs - a.rs)[0] || g.leaders?.[0] || null;
+      const emgLeader = [...members].filter(m => finite(snap.metricsMap?.get(m.symbol)?.rsDelta21 ?? m.r21)).sort((a, b) => (snap.metricsMap?.get(b.symbol)?.rsDelta21 ?? b.r21 ?? -99) - (snap.metricsMap?.get(a.symbol)?.rsDelta21 ?? a.r21 ?? -99))[0] || null;
+      const bestGrowthCand = [...members].map(m => ({ m, ea: getEa(m.symbol) })).filter(x => x.ea && finite(x.ea.growth?.epsYoy)).sort((a, b) => b.ea.growth.epsYoy - a.ea.growth.epsYoy)[0] || null;
+      setupCands.sort((a, b) => b.score - a.score);
+      riskDefCands.sort((a, b) => a.riskPct - b.riskPct || b.score - a.score);
+      instCands.sort((a, b) => (b.delta ?? 0) - (a.delta ?? 0));
+
+      return {
+        ...g,
+        r10,
+        relMom,
+        pctRs80,
+        pctNear52,
+        avgRevYoy,
+        pctEpsAccel,
+        avgInstDelta,
+        breakoutFreqPct,
+        boSuccessRate,
+        boSample,
+        phase6State,
+        estLeader,
+        emgLeader,
+        bestGrowth: bestGrowthCand ? { symbol: bestGrowthCand.m.symbol, epsYoy: bestGrowthCand.ea.growth.epsYoy } : null,
+        bestSetup: setupCands[0] || null,
+        bestRiskDef: riskDefCands[0] || null,
+        instPick: instCands[0] || null,
+      };
+    });
+
+    const p6Filter = state.p6Filter || 'all';
+    const filtered = allSectors.filter(g => {
+      if (state.quadrantFilter !== 'all' && g.quadrant !== state.quadrantFilter) return false;
+      if (p6Filter !== 'all' && g.phase6State !== p6Filter) return false;
+      return true;
+    });
     const sorted = [...filtered].sort((a, b) => {
       if (state.sortKey === 'name') return state.sortDir * a.name.localeCompare(b.name);
       const af = BC.finite(a[state.sortKey]), bf = BC.finite(b[state.sortKey]);
@@ -222,7 +373,21 @@
     const matrixSorted = state.matrixMode === 'clusters' ? [...allSectors].sort((a,b) => qOrder(a.quadrant)-qOrder(b.quadrant) || (BC.finite(a.rank)?a.rank:1e9)-(BC.finite(b.rank)?b.rank:1e9)) : allSectors;
     const qCounts = { Leading: 0, Improving: 0, Weakening: 0, Lagging: 0, 'Insufficient history': 0 };
     for (const g of allSectors) qCounts[g.quadrant]++;
-    const metricLabels = { r1: '1D Median %', r5: '5D Median %', r21: '21D Median %', r63: '63D Median %', rs: 'Median RS', above50: '% Above 50 DMA' };
+    const p6Counts = {};
+    for (const g of allSectors) p6Counts[g.phase6State] = (p6Counts[g.phase6State] || 0) + 1;
+    const earlyImprovingIndustries = allSectors.filter(g => ['Emerging industries', 'Strengthening industries'].includes(g.phase6State)).sort((a, b) => (b.move1w || 0) - (a.move1w || 0) || b.relMom - a.relMom).slice(0, 6);
+    const counterSectorStrong = [];
+    for (const g of allSectors) {
+      if (!['Weakening industries', 'Industries showing distribution'].includes(g.phase6State)) continue;
+      for (const m of g.members || []) {
+        const ms = snap.metricsMap?.get(m.symbol) || m;
+        if (finite(ms.rs) && ms.rs >= 82 && finite(ms.s50) && ms.close > ms.s50 && (ms.r21 ?? 0) > 2) {
+          counterSectorStrong.push({ symbol: m.symbol, sector: g.name, sectorState: g.phase6State, rs: ms.rs, r21: ms.r21, sectorR21: g.r21 });
+        }
+      }
+    }
+    counterSectorStrong.sort((a, b) => b.rs - a.rs);
+    const metricLabels = { r1: '1D Median %', r5: '5D Median %', r10: '10D Median %', r21: '21D Median %', r63: '63D Median %', rs: 'Median RS', above50: '% Above 50 DMA' };
 
     if (!allSectors.length) {
       host.innerHTML = `<div class="bc-page">
@@ -233,6 +398,7 @@
     }
 
     const qPill = q => q === 'Leading' ? 'pos' : q === 'Improving' ? 'info' : q === 'Weakening' ? 'warn' : 'neg';
+    const p6Pill = s => s === 'Established leaders' ? 'pos' : (s === 'Emerging industries' || s === 'Strengthening industries') ? 'info' : s === 'Oversold recoveries' ? 'warn' : 'neg';
     const arrow = key => (state.sortKey === key ? (state.sortDir > 0 ? ' ↑' : ' ↓') : '');
 
     host.innerHTML = `<div class="bc-page">
@@ -240,7 +406,7 @@
         <div>
           <div class="bc-eyebrow">Market Structure ${snap.isDemo ? '· Sample groups' : '· ' + BC.esc(snap.latest)}</div>
           <h1>Sector Rotation &amp; RS Rankings</h1>
-          <p class="bc-sub">Cross-sectional industry-group rankings, historical 1W/1M/3M/6M rank movement, weekly RS-Ratio vs RS-Momentum trails, and internal SMA breadth across ${snap.universe.count} active symbols.</p>
+          <p class="bc-sub">Cross-sectional industry-group rankings across 5D/10D/21D/63D/126D horizons, RS≥80 concentration, earnings &amp; SHP ownership shifts, completed breakout rates, and emerging leadership discovery across ${snap.universe.count} active symbols.</p>
         </div>
         <div class="bc-head-actions">
           <button class="bc-btn primary" id="bcSecOpenGroups">Groups · RRG · Matrix · Map →</button>
@@ -253,10 +419,48 @@
 
       <div class="bc-kpis">
         <div class="bc-kpi"><small>Universe 21D Median</small><strong class="${BC.clsSign(snap.universe.med21)}">${BC.fmtSigned(snap.universe.med21, 1, '%')}</strong><span>5D: ${BC.fmtSigned(snap.universe.med5, 1, '%')}</span></div>
-        <div class="bc-kpi"><small>Leading Sectors</small><strong class="bc-pos">${qCounts.Leading}</strong><span>Strong ratio &amp; momentum</span></div>
-        <div class="bc-kpi"><small>Improving Sectors</small><strong style="color:var(--bc-info)">${qCounts.Improving}</strong><span>Turning up beneath 100</span></div>
-        <div class="bc-kpi"><small>Weakening / Lagging</small><strong>${qCounts.Weakening} / ${qCounts.Lagging}</strong><span>Losing relative velocity</span></div>
+        <div class="bc-kpi"><small>Leading / Strengthening</small><strong class="bc-pos">${(p6Counts['Established leaders'] || 0)} / ${(p6Counts['Strengthening industries'] || 0)}</strong><span>High RS≥80% &amp; breadth</span></div>
+        <div class="bc-kpi"><small>Emerging / Recoveries</small><strong style="color:var(--bc-info)">${(p6Counts['Emerging industries'] || 0)} / ${(p6Counts['Oversold recoveries'] || 0)}</strong><span>Turning up early</span></div>
+        <div class="bc-kpi"><small>Weakening / Distribution</small><strong class="bc-neg">${(p6Counts['Weakening industries'] || 0)} / ${(p6Counts['Industries showing distribution'] || 0)}</strong><span>Losing relative velocity</span></div>
         <div class="bc-kpi"><small>Market Above 50 DMA</small><strong>${BC.fmt(snap.breadth.above50, 0)}%</strong><span>20D: ${BC.fmt(snap.breadth.above20, 0)}% · 200D: ${BC.fmt(snap.breadth.above200, 0)}%</span></div>
+      </div>
+
+      <div class="bc-grid-2">
+        <section class="bc-panel">
+          <div class="bc-panel-head">
+            <h2>Early Improving Industries (Before Consensus)</h2>
+            <span class="bc-panel-meta">Emerging &amp; Strengthening groups turning up early</span>
+          </div>
+          ${earlyImprovingIndustries.length ? `<div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Industry</th><th>State</th><th class="num">5D%</th><th class="num">10D%</th><th class="num">RS≥80</th><th class="num">Avg EPS/Rev</th><th>Emerging Pick</th></tr></thead>
+            <tbody>${earlyImprovingIndustries.map(g => `<tr data-sector="${BC.esc(g.name)}" style="cursor:pointer">
+              <td><strong>${BC.esc(g.name)}</strong></td>
+              <td><span class="bc-pill ${p6Pill(g.phase6State)}">${BC.esc(g.phase6State)}</span></td>
+              <td class="num ${BC.clsSign(g.r5)}">${BC.fmtSigned(g.r5, 1, '%')}</td>
+              <td class="num ${BC.clsSign(g.r10)}">${BC.finite(g.r10) ? BC.fmtSigned(g.r10, 1, '%') : '—'}</td>
+              <td class="num">${BC.fmt(g.pctRs80, 0)}%</td>
+              <td class="num">${BC.finite(g.avgRevYoy) ? BC.fmtSigned(g.avgRevYoy, 1, '%') : '—'}</td>
+              <td>${g.emgLeader ? `<button class="bc-link-sym" data-open="${BC.esc(g.emgLeader.symbol)}">${BC.esc(g.emgLeader.symbol)}</button>` : '—'}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>` : '<div class="bc-muted">No industries currently meet Emerging/Strengthening thresholds.</div>'}
+        </section>
+
+        <section class="bc-panel">
+          <div class="bc-panel-head">
+            <h2>Stocks Strong Despite Weakening Industry</h2>
+            <span class="bc-panel-meta">RS ≥ 82 &amp; above 50 DMA inside weak/distributing sectors</span>
+          </div>
+          ${counterSectorStrong.length ? `<div class="bc-table-wrap"><table class="bc-table">
+            <thead><tr><th>Symbol</th><th>Weak Industry</th><th class="num">Stock RS</th><th class="num">Stock 21D</th><th class="num">Industry 21D</th></tr></thead>
+            <tbody>${counterSectorStrong.slice(0, 8).map(x => `<tr>
+              <td><button class="bc-link-sym" data-open="${BC.esc(x.symbol)}">${BC.esc(x.symbol)}</button></td>
+              <td style="font-size:11px">${BC.esc(x.sector)} <small class="bc-muted">(${BC.esc(x.sectorState)})</small></td>
+              <td class="num"><strong>${Math.round(x.rs)}</strong></td>
+              <td class="num bc-pos">${BC.fmtSigned(x.r21, 1, '%')}</td>
+              <td class="num bc-neg">${BC.fmtSigned(x.sectorR21, 1, '%')}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>` : '<div class="bc-muted">No relative-strength outliers flagged in weak industries today.</div>'}
+        </section>
       </div>
 
       <div class="bc-grid-2">
@@ -287,6 +491,56 @@
           </div>
         </section>
       </div>
+
+      <section class="bc-panel">
+        <div class="bc-panel-head">
+          <h2>Industry Rotation Leadership Matrix (6 Phase-6 Regimes)</h2>
+          <div class="bc-controls" style="flex-wrap:wrap">
+            ${['all', 'Emerging industries', 'Strengthening industries', 'Established leaders', 'Weakening industries', 'Oversold recoveries', 'Industries showing distribution'].map(st => `<button class="bc-btn sm ${p6Filter === st ? 'active' : ''}" data-p6filter="${BC.esc(st)}">${st === 'all' ? 'All Regimes' : st + ' (' + (p6Counts[st] || 0) + ')'}</button>`).join('')}
+          </div>
+        </div>
+        <div class="bc-table-wrap">
+          <table class="bc-table">
+            <thead><tr>
+              <th data-sort="rank">Rank</th><th data-sort="name">Industry${arrow('name')}</th>
+              <th>Lifecycle State</th>
+              <th class="num" data-sort="r5">5D%${arrow('r5')}</th>
+              <th class="num" data-sort="r10">10D%${arrow('r10')}</th>
+              <th class="num" data-sort="r21">21D%${arrow('r21')}</th>
+              <th class="num" data-sort="r63">63D%${arrow('r63')}</th>
+              <th class="num" data-sort="r126">126D%${arrow('r126')}</th>
+              <th class="num" data-sort="pctRs80">RS≥80</th>
+              <th class="num" data-sort="pctNear52">Near52W</th>
+              <th class="num" data-sort="avgRevYoy">Rev YoY</th>
+              <th class="num" data-sort="avgInstDelta">Inst Δ</th>
+              <th class="num" data-sort="boSuccessRate">BO 5D Hold</th>
+              <th>Established / Emerging</th>
+              <th>Best Growth / Setup</th>
+              <th>Risk-Def / Inst</th>
+            </tr></thead>
+            <tbody>
+              ${sorted.map(g => `<tr data-sector="${BC.esc(g.name)}" style="cursor:pointer;${activeSector?.name === g.name ? 'background:var(--bc-accent-soft)' : ''}">
+                <td class="num"><strong>${g.rank ?? '—'}</strong></td>
+                <td><strong>${BC.esc(g.name)}</strong> <small class="bc-muted">(${g.n})</small></td>
+                <td><span class="bc-pill ${p6Pill(g.phase6State)}">${BC.esc(g.phase6State)}</span></td>
+                <td class="num ${BC.clsSign(g.r5)}">${BC.fmtSigned(g.r5, 1, '%')}</td>
+                <td class="num ${BC.clsSign(g.r10)}">${BC.finite(g.r10) ? BC.fmtSigned(g.r10, 1, '%') : '—'}</td>
+                <td class="num ${BC.clsSign(g.r21)}">${BC.fmtSigned(g.r21, 1, '%')}</td>
+                <td class="num ${BC.clsSign(g.r63)}">${BC.fmtSigned(g.r63, 1, '%')}</td>
+                <td class="num ${BC.clsSign(g.r126)}">${BC.fmtSigned(g.r126, 1, '%')}</td>
+                <td class="num">${BC.fmt(g.pctRs80, 0)}%</td>
+                <td class="num">${BC.fmt(g.pctNear52, 0)}%</td>
+                <td class="num ${BC.clsSign(g.avgRevYoy)}">${BC.finite(g.avgRevYoy) ? BC.fmtSigned(g.avgRevYoy, 1, '%') : '—'}</td>
+                <td class="num ${BC.clsSign(g.avgInstDelta)}">${BC.finite(g.avgInstDelta) ? BC.fmtSigned(g.avgInstDelta, 2) : '—'}</td>
+                <td class="num">${BC.finite(g.boSuccessRate) ? `${BC.fmt(g.boSuccessRate, 0)}% (${g.boSample})` : '—'}</td>
+                <td style="font-size:11px">${g.estLeader ? `<button class="bc-link-sym" data-open="${BC.esc(g.estLeader.symbol)}">${BC.esc(g.estLeader.symbol)}</button>` : '—'} / ${g.emgLeader ? `<button class="bc-link-sym" data-open="${BC.esc(g.emgLeader.symbol)}">${BC.esc(g.emgLeader.symbol)}</button>` : '—'}</td>
+                <td style="font-size:11px">${g.bestGrowth ? `<button class="bc-link-sym" data-open="${BC.esc(g.bestGrowth.symbol)}">${BC.esc(g.bestGrowth.symbol)}</button> (+${g.bestGrowth.epsYoy}%)` : '—'} / ${g.bestSetup ? `<button class="bc-link-sym" data-open="${BC.esc(g.bestSetup.symbol)}">${BC.esc(g.bestSetup.symbol)}</button> (${g.bestSetup.score})` : '—'}</td>
+                <td style="font-size:11px">${g.bestRiskDef ? `<button class="bc-link-sym" data-open="${BC.esc(g.bestRiskDef.symbol)}">${BC.esc(g.bestRiskDef.symbol)}</button> (${g.bestRiskDef.riskPct}%)` : '—'} / ${g.instPick ? `<button class="bc-link-sym" data-open="${BC.esc(g.instPick.symbol)}">${BC.esc(g.instPick.symbol)}</button>` : '—'}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section class="bc-panel">
         <div class="bc-panel-head">
@@ -399,6 +653,7 @@
     host.querySelectorAll('[data-matrix]').forEach(b => b.onclick = () => { state.matrixMode=b.dataset.matrix; render(host); });
     host.querySelectorAll('[data-hmetric]').forEach(b => b.onclick = () => { state.metric = b.dataset.hmetric; render(host); });
     host.querySelectorAll('[data-qfilter]').forEach(b => b.onclick = () => { state.quadrantFilter = b.dataset.qfilter; render(host); });
+    host.querySelectorAll('[data-p6filter]').forEach(b => b.onclick = () => { state.p6Filter = b.dataset.p6filter; render(host); });
     host.querySelectorAll('[data-mfilter]').forEach(b => b.onclick = () => { state.memberFilter = b.dataset.mfilter; render(host); });
     host.querySelectorAll('[data-sort]').forEach(th => th.onclick = () => {
       const k = th.dataset.sort;
@@ -434,8 +689,8 @@
     const csvBtn = host.querySelector('#bcSecCsv');
     if (csvBtn) csvBtn.onclick = () => {
       const csv = BC.toCSV(
-        ['Rank','Industry group','Quadrant','1W rank change','1M rank change','3M rank change','6M rank change','Stocks','Adv','Dec','1D %','5D %','21D %','63D %','126D %','Excess 21D pp','Median RS','Above 20D %','Above 50D %','Above 200D %','RS-Ratio','RS-Momentum'],
-        sorted.map(g => [g.rank,g.name,g.quadrant,g.move1w,g.move1m,g.move3m,g.move6m,g.n,g.adv ?? 0,g.dec ?? 0,BC.fmt(g.r1,2),BC.fmt(g.r5,2),BC.fmt(g.r21,2),BC.fmt(g.r63,2),BC.fmt(g.r126,2),BC.fmt(g.excess21,2),BC.fmt(g.rs,0),BC.fmt(g.above20,1),BC.fmt(g.above50,1),BC.fmt(g.above200,1),BC.fmt(g.rsRatio,2),BC.fmt(g.rsMom,2)])
+        ['Rank','Industry group','Lifecycle State','Quadrant','1W rank change','1M rank change','3M rank change','6M rank change','Stocks','Adv','Dec','1D %','5D %','10D %','21D %','63D %','126D %','Excess 21D pp','Median RS','RS>=80 %','Near 52W %','Avg Rev YoY %','Inst Delta pp','BO 5D Hold %','Above 20D %','Above 50D %','Above 200D %','RS-Ratio','RS-Momentum'],
+        sorted.map(g => [g.rank,g.name,g.phase6State,g.quadrant,g.move1w,g.move1m,g.move3m,g.move6m,g.n,g.adv ?? 0,g.dec ?? 0,BC.fmt(g.r1,2),BC.fmt(g.r5,2),BC.finite(g.r10)?BC.fmt(g.r10,2):'',BC.fmt(g.r21,2),BC.fmt(g.r63,2),BC.fmt(g.r126,2),BC.fmt(g.excess21,2),BC.fmt(g.rs,0),BC.fmt(g.pctRs80,1),BC.fmt(g.pctNear52,1),BC.finite(g.avgRevYoy)?BC.fmt(g.avgRevYoy,1):'',BC.finite(g.avgInstDelta)?BC.fmt(g.avgInstDelta,2):'',BC.finite(g.boSuccessRate)?BC.fmt(g.boSuccessRate,1):'',BC.fmt(g.above20,1),BC.fmt(g.above50,1),BC.fmt(g.above200,1),BC.fmt(g.rsRatio,2),BC.fmt(g.rsMom,2)])
       );
       BC.downloadFile('sector-rotation-' + (snap.latest || 'sample') + '.csv', csv, 'text/csv');
       BC.toast('Sector rotation CSV exported');
