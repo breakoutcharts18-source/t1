@@ -529,12 +529,13 @@ class TestDedupRescheduleAndPilot10(unittest.TestCase):
                 }
             }), encoding="utf-8")
             loaded = store._load_previous_filings(Path(td))["TCS"]
+            self.assertEqual(loaded[0]["category"], "board_meeting_notice")
             self.assertEqual(loaded[0]["fiscal_quarter"], "Q3 FY27")
             self.assertEqual(loaded[1]["fiscal_quarter"], "Q2 FY27")
 
             xbrl = {
                 "id": "FIL-XBRL-Q2",
-                "adapter": "nse_xbrl_seeded",
+                "adapter": "nse_xbrl_results",
                 "symbol": "TCS",
                 "exchange": "NSE",
                 "category": "results",
@@ -547,6 +548,7 @@ class TestDedupRescheduleAndPilot10(unittest.TestCase):
                 "disseminated_at_ist": "2026-10-08T22:08:10+05:30",
                 "status_hint": "confirmed",
                 "fiscal_quarter": "Q2 FY27",
+                "meta": {"xbrl_seeded": True},
             }
             _, evs = store.build_company_events("CMP-TCS", [loaded[1], xbrl])
             self.assertEqual(len(evs), 1)
@@ -554,12 +556,12 @@ class TestDedupRescheduleAndPilot10(unittest.TestCase):
             self.assertEqual(evs[0]["time_ist"], "16:10:00")
             self.assertEqual(len(evs[0]["filing_ids"]), 2)
 
-            # Tie-breaker prefers fresh incoming record over stale cached row
-            stale = dict(loaded[1], fiscal_quarter="Q3 FY27")
-            fresh = dict(loaded[1], fiscal_quarter="Q2 FY27")
+            # Tie-breaker & same-id dedup across category shifts
+            stale = dict(loaded[0], category="results")
+            fresh = dict(loaded[0], category="board_meeting_notice")
             deduped = store._dedupe_filings([stale, fresh])
             self.assertEqual(len(deduped), 1)
-            self.assertEqual(deduped[0]["fiscal_quarter"], "Q2 FY27")
+            self.assertEqual(deduped[0]["category"], "board_meeting_notice")
 
 
 if __name__ == "__main__":

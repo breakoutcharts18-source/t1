@@ -188,7 +188,18 @@ def _dedupe_filings(raw_filings: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     prev["received_at_ist"] = f["received_at_ist"]
                 if not prev.get("bse_code") and f.get("bse_code"):
                     prev["bse_code"] = f["bse_code"]
-    return list(by_key.values())
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in by_key.values():
+        rid = str(row.get("id") or "")
+        if not rid:
+            continue
+        prev = by_id.get(rid)
+        if prev is None or (bool(row.get("disseminated_at_ist")) and not bool(prev.get("disseminated_at_ist"))) or (
+            bool(row.get("disseminated_at_ist")) == bool(prev.get("disseminated_at_ist"))
+            and len(row.get("summary") or "") >= len(prev.get("summary") or "")
+        ):
+            by_id[rid] = row
+    return list(by_id.values())
 
 
 def _is_results_notice(ev: dict[str, Any]) -> bool:
@@ -243,11 +254,14 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
                 if _jaccard(f_toks, ref_toks) >= 0.5:
                     matched_group = g
                     break
+            def _is_xbrl(x: dict[str, Any]) -> bool:
+                return bool((x.get("meta") or {}).get("xbrl_seeded") or str(x.get("adapter") or "").startswith("nse_xbrl_"))
+
             if (
                 f["category"] in {"results", "shareholding"}
                 and same_q
                 and ddiff <= 7
-                and (f.get("adapter") == "nse_xbrl_seeded" or any(x.get("adapter") == "nse_xbrl_seeded" for x in g))
+                and (_is_xbrl(f) or any(_is_xbrl(x) for x in g))
             ):
                 matched_group = g
                 break
@@ -394,13 +408,18 @@ def _load_previous_filings(previous_dir: Path | None) -> dict[str, list[dict[str
                     if not isinstance(f, dict) or not f.get("id"):
                         continue
                     item = dict(f)
-                    if item.get("adapter") not in ("nse_xbrl_seeded", "bse_concall_index"):
+                    adapter_name = str(item.get("adapter") or "")
+                    is_xbrl = bool((item.get("meta") or {}).get("xbrl_seeded") or adapter_name.startswith("nse_xbrl_"))
+                    if not is_xbrl and adapter_name != "bse_concall_index":
                         hl = str(item.get("headline") or "")
                         sm = str(item.get("summary") or "")
                         url = str(item.get("url") or "")
-                        cat, grp = classify_event(hl, sm, url=url)
-                        item["category"] = cat
-                        item["event_group"] = grp
+                        if adapter_name != "ekdost_nse_events":
+                            cat, grp = classify_event(hl, sm, url=url)
+                            item["category"] = cat
+                            item["event_group"] = grp
+                        else:
+                            cat = str(item.get("category") or "")
                         item["status_hint"] = detect_status_hint(hl, sm)
                         item["fiscal_quarter"] = infer_period_from_text(
                             f"{hl} {sm}", str(item.get("date_ist") or ""), category=cat
