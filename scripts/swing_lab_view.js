@@ -16,6 +16,8 @@
     modalSym: '',
     modalStrat: 'vcp',
     modalExit: 'rr3_40',
+    modalList: [],
+    modalListLabel: '',
   };
   let _cache = { key: '', res: null };
   let _srv = { data: null, version: '', loading: false, failed: false };
@@ -25,6 +27,19 @@
   let activeHost = null;
   let isRendering = false;
 
+  function stepModal(delta) {
+    if (!state.modalSym || !state.modalList.length || !activeHost) return;
+    const idx = state.modalList.indexOf(state.modalSym);
+    const nextIdx = idx >= 0
+      ? (idx + delta + state.modalList.length) % state.modalList.length
+      : 0;
+    const nextSym = state.modalList[nextIdx];
+    if (nextSym && nextSym !== state.modalSym) {
+      state.modalSym = nextSym;
+      render(activeHost);
+    }
+  }
+
   function ensureMonitorListener() {
     if (listenerBound || typeof window === 'undefined') return;
     listenerBound = true;
@@ -33,6 +48,14 @@
     };
     window.addEventListener('bc-entry-monitor-updated', rerender);
     window.addEventListener('bc-lab-brain-ready', rerender);
+    window.addEventListener('keydown', e => {
+      if (!state.modalSym || window.BCHub?.current?.() !== 'swinglab') return;
+      const tag = String(e.target?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); stepModal(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); stepModal(1); }
+      else if (e.key === 'Escape') { e.preventDefault(); state.modalSym = ''; if (activeHost) render(activeHost); }
+    });
   }
 
   function remoteVer() {
@@ -327,6 +350,9 @@
           upcomingPlan?.risk_pct ?? upcomingPlan?.risk ?? null,
           getLiveQ(state.modalSym)?.price ?? null
         );
+        const modalBrainBadges = modalBrain?.enriched && LB?.renderBrainBadgesHTML
+          ? LB.renderBrainBadgesHTML(modalBrain.enriched, modalBrain.decision, { showSizing: false })
+          : (modalBrain?.badgesHtml || '');
         const modalThesisHtml = modalBrain?.thesis && LB?.renderThesisBlockHTML ? LB.renderThesisBlockHTML(modalBrain.thesis) : '';
         let modalPlanHTML = '';
         if (Array.isArray(bars) && bars.length >= 20 && window.BCTradePlanner?.buildTradePlan) {
@@ -350,13 +376,29 @@
                 <div><small>Max Chase Entry</small><strong>₹${BC.fmt(tp.maxPermittedEntry, 2)}</strong><span>Pivot ₹${BC.fmt(tp.pivot, 2)}</span></div>
                 <div><small>Est. Costs + Slip</small><strong>₹${Math.round(costTot).toLocaleString('en-IN')}</strong><span>Stat ₹${Math.round(tp.estChargesAndSlippage?.statutoryCharges || 0)} · Slip ₹${Math.round(tp.estChargesAndSlippage?.roundTripSlippageRs || 0)}</span></div>
               </div>
-              ${modalBrain?.badgesHtml || ''}
+              ${modalBrainBadges}
               ${modalThesisHtml}
             </div>`;
           }
         } else if (modalBrain?.badgesHtml || modalThesisHtml) {
           modalPlanHTML = `<div class="lb-modal-plan">${modalBrain?.badgesHtml || ''}${modalThesisHtml}</div>`;
         }
+        const navList = state.modalList.length ? state.modalList : [...new Set([...res.forming.map(x => x.sym), ...res.signals.map(x => x.sym), ...res.openTrades.map(x => x.sym)].filter(Boolean))];
+        const navIdx = navList.indexOf(state.modalSym);
+        const hasNav = navList.length > 1 && navIdx >= 0;
+        if (hasNav) {
+          const prevSym = navList[(navIdx - 1 + navList.length) % navList.length];
+          const nextSym = navList[(navIdx + 1) % navList.length];
+          if (prevSym && prevSym !== state.modalSym && !_chartCache.has(prevSym) && !snap.series(prevSym)?.length) ensureModalChart(prevSym, host);
+          if (nextSym && nextSym !== state.modalSym && !_chartCache.has(nextSym) && !snap.series(nextSym)?.length) ensureModalChart(nextSym, host);
+        }
+        const navHtml = hasNav
+          ? `<div class="sl-mod-nav">
+              <button type="button" class="bc-btn sm" id="slModPrev" title="Previous chart (←)">‹ Prev</button>
+              <span class="sl-mod-count">${navIdx + 1} / ${navList.length}${state.modalListLabel ? ` · ${BC.esc(state.modalListLabel)}` : ''}</span>
+              <button type="button" class="bc-btn sm" id="slModNext" title="Next chart (→)">Next ›</button>
+            </div>`
+          : '';
         const planBanner = upcomingPlan
           ? `<div class="bc-note warn" style="margin-bottom:8px"><strong>Upcoming VCP Plan (dashed lines on right):</strong> Trigger <strong>₹${BC.fmt(upcomingPlan.trigger, 2)}</strong> · Stop <strong>₹${BC.fmt(upcomingPlan.stop, 2)}</strong> · 3R Target <strong>₹${BC.fmt(upcomingPlan.target, 2)}</strong>${openModalTrade ? ` · <strong>Note:</strong> An earlier unfiltered trade is already <strong>OPEN since ${BC.esc(openModalTrade.d_in)}</strong> (blue/red/green box).` : ' · Boxes labeled <strong>PAST</strong> are older closed trades.'}</div>`
           : '';
@@ -364,10 +406,11 @@
           <div class="ss-modal-head">
             <div><strong style="font-size:17px">${BC.esc(state.modalSym)}</strong> <span class="muted">· Swing Trades, R:R Boxes &amp; SMC Layers</span></div>
             <div class="bc-controls">
+              ${navHtml}
               <select class="bc-select" id="slModStrat" style="height:30px">${SW.STRATS.map(s => `<option value="${s.key}" ${state.modalStrat === s.key ? 'selected' : ''}>${BC.esc(s.name)}</option>`).join('')}</select>
               <select class="bc-select" id="slModExit" style="height:30px">${Object.values(SW.EXITS).map(x => `<option value="${x.key}" ${state.modalExit === x.key ? 'selected' : ''}>${BC.esc(x.name)}</option>`).join('')}</select>
               <button type="button" class="bc-btn sm primary" data-openchart="${BC.esc(state.modalSym)}">Terminal Chart ↗</button>
-              <button type="button" class="bc-btn sm" id="slModClose">✕</button>
+              <button type="button" class="bc-btn sm" id="slModClose" title="Close (Esc)">✕</button>
             </div>
           </div>
           <div class="ss-modal-body" style="margin-top:10px">
@@ -662,10 +705,22 @@
       });
       host.querySelectorAll('[data-slcombo]').forEach(el => el.onclick = () => { state.selectedCombo = el.dataset.slcombo; render(host); });
       host.querySelectorAll('[data-slsym]').forEach(el => el.onclick = () => {
+        const container = el.closest('.em-pt-list, .smr-wf, #swingEntryMonitor');
+        if (container) {
+          const syms = [...new Set([...container.querySelectorAll('[data-slsym]')].map(n => n.dataset.slsym).filter(Boolean))];
+          state.modalList = syms;
+          const headTxt = el.closest('section, .em-pt-group')?.querySelector('h2, h3')?.textContent || '';
+          state.modalListLabel = headTxt.replace(/\s+\d+$/, '').trim().slice(0, 22);
+        } else {
+          state.modalList = [...new Set([...res.forming.map(x => x.sym), ...res.signals.map(x => x.sym), ...res.openTrades.map(x => x.sym)].filter(Boolean))];
+          state.modalListLabel = 'VCP';
+        }
         state.modalSym = el.dataset.slsym;
         state.modalStrat = el.dataset.slstrat || 'vcp';
         render(host);
       });
+      host.querySelector('#slModPrev')?.addEventListener('click', () => stepModal(-1));
+      host.querySelector('#slModNext')?.addEventListener('click', () => stepModal(1));
       host.querySelector('#slModClose')?.addEventListener('click', () => { state.modalSym = ''; render(host); });
       host.querySelector('#slModalBg')?.addEventListener('click', e => { if (e.target.id === 'slModalBg') { state.modalSym = ''; render(host); } });
       host.querySelector('#slModStrat')?.addEventListener('change', e => { state.modalStrat = e.target.value; render(host); });

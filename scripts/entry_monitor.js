@@ -477,7 +477,7 @@
   let cachedPicks = null;
   let cachedSwing = null;
   const ALPHA_PAPER_KEY = 'bc-alpha-paper-v1';
-  let alphaPaper = { open: [], closed: [], skipped: [] };
+  let alphaPaper = { open: [], closed: [], skipped: [], watchlist: [] };
   let lastSnap = null;
   let lastFetchMs = 0;
   let fetching = false;
@@ -511,6 +511,7 @@
             open: parsed.open.slice(0, 120),
             closed: parsed.closed.slice(0, 300),
             skipped: Array.isArray(parsed.skipped) ? parsed.skipped.slice(0, 40) : [],
+            watchlist: Array.isArray(parsed.watchlist) ? parsed.watchlist.slice(0, 120) : [],
           };
         }
       }
@@ -546,14 +547,46 @@
     return { netPct, r };
   }
 
+  const LEGACY_RECORDED_SRC = /^Recorded (?:Confluence|Technical)$/i;
+
   function syncAlphaPaperLedger(picksPayload, alphaItems, prevLedger, quoteLookup = () => null, eodLookup = () => null, opts = {}) {
+    const rawOpen = Array.isArray(prevLedger?.open) ? prevLedger.open.map(x => ({ ...x })) : [];
     const ledger = {
-      open: Array.isArray(prevLedger?.open) ? prevLedger.open.map(x => ({ ...x })) : [],
+      open: [],
       closed: Array.isArray(prevLedger?.closed) ? prevLedger.closed.map(x => ({ ...x })) : [],
       skipped: Array.isArray(prevLedger?.skipped) ? prevLedger.skipped.map(x => ({ ...x })) : [],
+      watchlist: Array.isArray(prevLedger?.watchlist) ? prevLedger.watchlist.map(x => ({ ...x })) : [],
     };
-    if (!picksPayload || typeof picksPayload !== 'object') return { ledger, changed: false };
     let changed = false;
+    const seenWatch = new Set(ledger.watchlist.map(x => x.key));
+    const addWatch = row => {
+      if (!row.symbol || !(row.entry > 0) || !row.entryDate) return;
+      const key = `${row.symbol}|${row.entryDate}`;
+      if (seenWatch.has(key)) return;
+      seenWatch.add(key);
+      ledger.watchlist.unshift({ ...row, key });
+      changed = true;
+    };
+
+    // Migrate legacy snapshot-only rows out of active open trades (never masquerade un-triggered picks as entered trades)
+    for (const pos of rawOpen) {
+      if (LEGACY_RECORDED_SRC.test(String(pos.source || ''))) {
+        addWatch({
+          symbol: pos.symbol,
+          setup: pos.setup || 'ALPHA',
+          source: pos.source,
+          entryDate: pos.entryDate,
+          entry: pos.entry,
+          stop: pos.stop ?? null,
+          riskPct: pos.riskPct ?? null,
+        });
+        changed = true;
+      } else {
+        ledger.open.push(pos);
+      }
+    }
+
+    if (!picksPayload || typeof picksPayload !== 'object') return { ledger, changed };
     const sessionDate = String(picksPayload.session_date || '');
     const seenKeys = new Set([
       ...ledger.open.map(x => x.key),
@@ -664,7 +697,7 @@
       });
     }
 
-    // 2. Dated selection_history.recent technical/confluence picks (immutable archive)
+    // 2. Dated selection_history.recent technical/confluence picks -> separate Watchlist Log (NOT entered trades)
     const techMap = new Map((alphaItems || []).map(a => [a.symbol, a]));
     for (const h of (picksPayload.selection_history?.recent || [])) {
       if (h?.bucket !== 'confluence' && h?.bucket !== 'technical') continue;
@@ -672,14 +705,13 @@
       const entry = num(h.entry_ref_close);
       const entryDate = String(h.date || '');
       const ref = techMap.get(sym);
-      addOpen({
+      addWatch({
         symbol: sym,
         setup: h.setup || ref?.setup || 'ALPHA',
         source: h.bucket === 'confluence' ? 'Recorded Confluence' : 'Recorded Technical',
         entryDate,
         entry: round2(entry),
         stop: ref?.stop ?? null,
-        target: null,
         riskPct: ref?.riskPct ?? null,
       });
     }
@@ -745,6 +777,7 @@
     ledger.open = stillOpen.slice(0, 120);
     ledger.closed = ledger.closed.slice(0, 300);
     ledger.skipped = ledger.skipped.slice(0, 40);
+    ledger.watchlist = ledger.watchlist.slice(0, 120);
     return { ledger, changed };
   }
 
@@ -764,8 +797,7 @@
       return { px: null, isLive: false, tsIso: '', date: '' };
     };
 
-    // ALPHA open + closed
-    const alphaOpen = (paperLedger?.open || []).map(p => {
+    const mapAlphaRow = (p, defaultStatus) => {
       const m = liveMark(p.symbol, p.entryDate);
       const ltp = m.px ?? p.entry;
       const { netPct, r } = calcNetAndR(p.entry, ltp, p.stop);
@@ -781,23 +813,39 @@
         hasQuote: m.px !== null,
         isLive: m.isLive,
         stop: p.stop,
-        target: p.target,
+        target: p.target ?? null,
         riskPct: p.riskPct ?? (p.stop > 0 && p.entry > p.stop ? round2(((p.entry - p.stop) / p.entry) * 100) : null),
         days,
         netPct,
         r,
-        status: p.source?.includes('Live') ? 'Live ≥ Pivot' : 'Open',
+        status: defaultStatus || (p.source?.includes('Live') ? 'Live ≥ Pivot' : 'Open'),
         qty: p.qty ?? null,
         riskRs: p.riskRs ?? null,
         estCharges: p.estCharges ?? null,
         trapLevel: p.trapLevel || '',
         dealNetCr: p.dealNetCr ?? null,
         deliv20: p.deliv20 ?? null,
+        sector: p.sector || '',
         stance: p.stance || '',
       };
-    });
+    };
+
+    // ALPHA real triggered open + closed + legacy/snapshot watchlist log (kept separate!)
+    const rawOpen = Array.isArray(paperLedger?.open) ? paperLedger.open : [];
+    const realOpen = rawOpen.filter(p => !LEGACY_RECORDED_SRC.test(String(p.source || '')));
+    const legacyWatch = rawOpen.filter(p => LEGACY_RECORDED_SRC.test(String(p.source || '')));
+    const alphaOpen = realOpen.map(p => mapAlphaRow(p));
     const alphaClosed = (paperLedger?.closed || []).map(c => ({ ...c }));
     const alphaSkipped = Array.isArray(paperLedger?.skipped) ? paperLedger.skipped.map(s => ({ ...s })) : [];
+    const watchSeen = new Set();
+    const alphaWatchlist = [...(Array.isArray(paperLedger?.watchlist) ? paperLedger.watchlist : []), ...legacyWatch]
+      .filter(w => {
+        const k = w.key || `${w.symbol}|${w.entryDate}`;
+        if (!w.symbol || watchSeen.has(k)) return false;
+        watchSeen.add(k);
+        return true;
+      })
+      .map(w => mapAlphaRow(w, 'Snapshot'));
 
     // Also surface any recently_invalidated ALPHA setups not yet in closed as informational? No — keep closed strictly to tracked trades.
 
@@ -886,7 +934,7 @@
     };
 
     return {
-      alpha: { id: '__lab_alpha__', name: 'ALPHA Lab — Auto Book', asOf: alphaDate, open: alphaOpen, closed: alphaClosed, skipped: alphaSkipped, stats: summarize(alphaOpen, alphaClosed) },
+      alpha: { id: '__lab_alpha__', name: 'ALPHA Lab — Auto Book', asOf: alphaDate, open: alphaOpen, closed: alphaClosed, skipped: alphaSkipped, watchlist: alphaWatchlist, stats: summarize(alphaOpen, alphaClosed) },
       swing: { id: '__lab_swing__', name: 'Swing Lab — Auto Book', asOf: swingDate, costPct: num(swingPayload?.costPct), open: swingOpen, closed: swingClosed, stats: summarize(swingOpen, swingClosed) },
     };
   }
@@ -1469,7 +1517,7 @@
     getSnapshot: () => lastSnap,
     getPrefs: () => ({ ...prefs }),
     getAlertLog: () => [...alertLog],
-    getAlphaPaper: () => ({ open: [...alphaPaper.open], closed: [...alphaPaper.closed], skipped: [...(alphaPaper.skipped || [])] }),
+    getAlphaPaper: () => ({ open: [...alphaPaper.open], closed: [...alphaPaper.closed], skipped: [...(alphaPaper.skipped || [])], watchlist: [...(alphaPaper.watchlist || [])] }),
     renderMonitorPanel,
     bindMonitorPanel,
   };

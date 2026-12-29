@@ -159,6 +159,7 @@ def main(argv: list[str]) -> int:
             assert "ALPHA · Regime & Multibagger Lab" in alpha_text, "ALPHA Lab did not render"
             assert page.locator("#alphaWeather").count() == 1, "ALPHA Market Weather panel missing"
             assert page.locator("#alphaAnalystBrief").count() == 1, "ALPHA Analyst Brief panel missing"
+            assert page.locator("#alphaPaperBook").count() == 1, "ALPHA Auto-Paper Trade Book missing"
             assert page.locator("#bcAlphaOpen3BO").count() == 1, "3BO shortcut missing from Alpha"
             assert "alpha-lab.html" not in page.locator("#hubView").inner_html(), "Legacy alpha-lab.html link still present"
 

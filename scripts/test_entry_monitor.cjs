@@ -133,14 +133,28 @@ const seedPicks = {
 const s1 = EM.buildMonitorSnapshot(seedPicks, null, () => null);
 const synced1 = EM.syncAlphaPaperLedger(seedPicks, s1.alphaItems, { open: [], closed: [] }, () => null, () => null);
 assert.equal(synced1.changed, true);
-assert.equal(synced1.ledger.open.length, 2, 'Should open AAA (Breakout) and BBB (selection_history)');
+assert.equal(synced1.ledger.open.length, 1, 'Should open AAA (Breakout) only');
+assert.equal(synced1.ledger.open[0].symbol, 'AAA');
+assert.equal(synced1.ledger.watchlist.length, 1, 'selection_history snapshot BBB belongs in watchlist, not open');
+assert.equal(synced1.ledger.watchlist[0].symbol, 'BBB');
 
 // Duplicate sync makes zero extra entries
 const syncedDup = EM.syncAlphaPaperLedger(seedPicks, s1.alphaItems, synced1.ledger, () => null, () => null);
 assert.equal(syncedDup.changed, false);
-assert.equal(syncedDup.ledger.open.length, 2);
+assert.equal(syncedDup.ledger.open.length, 1);
+assert.equal(syncedDup.ledger.watchlist.length, 1);
 
-// Failed breakout invalidation closes AAA; stop hit closes CCC later
+// Legacy Recorded Confluence/Technical entries migrate cleanly out of open into watchlist
+const legacyLedger = {
+  open: [{ key: 'OLD|2026-12-29', symbol: 'OLD', setup: 'PULLBACK20', source: 'Recorded Confluence', entryDate: '2026-12-29', entry: 500, stop: 465 }],
+  closed: [],
+};
+const migrated = EM.syncAlphaPaperLedger(seedPicks, [], legacyLedger, () => null, () => null);
+assert.equal(migrated.changed, true);
+assert.equal(migrated.ledger.open.length, 0, 'Legacy Recorded Confluence must migrate out of open');
+assert.ok(migrated.ledger.watchlist.some(w => w.symbol === 'OLD'), 'Legacy entry preserved in watchlist');
+
+// Failed breakout invalidation closes AAA
 const nextPicks = {
   ...seedPicks,
   session_date: '2026-12-21',
@@ -148,8 +162,7 @@ const nextPicks = {
   recently_invalidated: [{ symbol: 'AAA', close: 90, reason: 'Closed below pivot' }],
 };
 const synced2 = EM.syncAlphaPaperLedger(nextPicks, [], synced1.ledger, () => null, sym => (sym === 'BBB' ? { close: 210, date: '2026-12-21' } : null));
-assert.equal(synced2.ledger.open.length, 1);
-assert.equal(synced2.ledger.open[0].symbol, 'BBB');
+assert.equal(synced2.ledger.open.length, 0);
 assert.equal(synced2.ledger.closed.length, 1);
 assert.equal(synced2.ledger.closed[0].symbol, 'AAA');
 assert.equal(synced2.ledger.closed[0].reason, 'Failed BO / Invalidated');
@@ -168,8 +181,9 @@ const books = EM.buildLabBooks(
   () => null,
   sym => (sym === 'BBB' ? { close: 210, date: '2026-12-21' } : null)
 );
-assert.equal(books.alpha.open.length, 1);
-assert.equal(books.alpha.open[0].netPct, 5);
+assert.equal(books.alpha.open.length, 0);
+assert.equal(books.alpha.watchlist.length, 1);
+assert.equal(books.alpha.watchlist[0].netPct, 5);
 assert.equal(books.alpha.closed.length, 1);
 assert.equal(books.alpha.stats.winPct, 0);
 assert.equal(books.swing.open.length, 2, 'Should include pending NEW signal + active open trade');

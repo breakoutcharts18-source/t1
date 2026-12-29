@@ -4291,3 +4291,7 @@ dialog.sd-dialog { width: min(460px, 94vw); padding: 20px; max-height: 90dvh; bo
 @media (max-width: 900px) {
   .lb-brief-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Swing Lab Chart Modal Prev/Next Navigation */
+.sl-mod-nav { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; }
+.sl-mod-count { font-size: 10.5px; color: var(--bc-muted); font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 3px; }

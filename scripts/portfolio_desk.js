@@ -679,7 +679,7 @@
             <td><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}"><strong>${BC.esc(r.symbol)}</strong></button> <span class="bc-pill ${r.status === 'New Signal' || r.status === 'Live ≥ Pivot' ? 'pos' : 'info'}" style="font-size:9.2px;padding:1px 5px">${BC.esc(r.status)}</span></td>
             <td><strong>${BC.esc(r.setup)}</strong><div class="muted" style="font-size:9.8px">${BC.esc(r.source)}</div></td>
             <td class="smr-nowrap">${BC.esc(r.entryDate || '—')}</td>
-            <td class="num">${BC.finite(r.entry) ? BC.fmt(r.entry, 2) : '—'}</td>
+            <td class="num">${BC.finite(r.entry) ? BC.fmt(r.entry, 2) : '—'}${BC.finite(r.qty) && r.qty > 0 ? `<div class="muted" style="font-size:9.4px">${r.qty} sh${BC.finite(r.riskRs) ? ` · ₹${Math.round(r.riskRs)} risk` : ''}</div>` : ''}</td>
             <td class="num">${BC.finite(r.ltp) ? BC.fmt(r.ltp, 2) : '—'}<div class="muted" style="font-size:9.4px">${r.isLive ? 'delayed live' : r.hasQuote ? 'EOD' : 'at cost'}</div></td>
             <td class="num">${BC.finite(r.stop) && r.stop > 0 ? BC.fmt(r.stop, 2) : '—'}</td>
             <td class="num">${BC.finite(r.target) && r.target > 0 ? BC.fmt(r.target, 2) : '—'}</td>
@@ -691,7 +691,7 @@
         </table></div>`;
 
     const closedHtml = !closedRows.length
-      ? `<div class="bc-empty">${book.closed?.length ? 'No closed trades match your filter.' : (isAlpha ? 'No closed ALPHA Lab forward trades yet. Recorded picks auto-close here on Failed Breakout / Invalidated, Stop Hit, or 20D Time Exit.' : 'No closed Swing Lab trades exported yet — rebuild eod/swinglab.json to populate historical closed VCP trades.')}</div>`
+      ? `<div class="bc-empty">${book.closed?.length ? 'No closed trades match your filter.' : (isAlpha ? 'No closed ALPHA Lab forward trades yet. Triggered paper trades auto-close here on Failed Breakout / Invalidated, Stop Hit, or 20D Time Exit.' : 'No closed Swing Lab trades exported yet — rebuild eod/swinglab.json to populate historical closed VCP trades.')}</div>`
       : `<div class="bc-table-wrap"><table class="bc-table compact">
           <thead><tr>
             <th>Symbol</th><th>Setup</th><th>Entry → Exit</th><th class="num">Entry ₹ → Exit ₹</th><th class="num">Stop ₹</th><th>Reason</th><th class="num">Days</th><th class="num">Net %</th><th class="num">R</th><th>Result</th>
@@ -714,8 +714,29 @@
           }).join('')}</tbody>
         </table></div>`;
 
+    const watchRows = isAlpha && Array.isArray(book.watchlist) ? book.watchlist : [];
+    const watchHtml = watchRows.length
+      ? `<details class="bc-panel" style="margin-top:12px">
+          <summary style="cursor:pointer;font-weight:700">Dated Forward Watchlist Snapshots (${watchRows.length}) — Not Entered Trades</summary>
+          <p class="td-meta" style="margin:6px 0 10px">Immutable dated selections (including <code>Pre-breakout</code>, <code>Contracting</code>, and research-only <code>PULLBACK20</code> / <code>EARLY_LEADER</code> picks) tracked from EOD reference close. Separated from Open Trades so Day-0 un-triggered snapshots never masquerade as entered paper trades.</p>
+          <div class="bc-table-wrap"><table class="bc-table compact">
+            <thead><tr><th>Symbol</th><th>Setup / Lane</th><th>Recorded</th><th class="num">Ref ₹</th><th class="num">Mark ₹</th><th class="num">Stop ₹</th><th class="num">Since Snap</th><th class="num">Days</th></tr></thead>
+            <tbody>${watchRows.map(w => `<tr>
+              <td><button type="button" class="bc-link-sym" data-open="${BC.esc(w.symbol)}"><strong>${BC.esc(w.symbol)}</strong></button> <span class="bc-pill">Watch</span></td>
+              <td><strong>${BC.esc(w.setup)}</strong><div class="muted" style="font-size:9.6px">${BC.esc(w.source || '')}</div></td>
+              <td class="smr-nowrap">${BC.esc(w.entryDate || '—')}</td>
+              <td class="num">${BC.finite(w.entry) ? BC.fmt(w.entry, 2) : '—'}</td>
+              <td class="num">${BC.finite(w.ltp) ? BC.fmt(w.ltp, 2) : '—'}<div class="muted" style="font-size:9.2px">${w.isLive ? 'delayed live' : w.hasQuote ? 'EOD' : 'at ref'}</div></td>
+              <td class="num">${BC.finite(w.stop) && w.stop > 0 ? BC.fmt(w.stop, 2) : '—'}</td>
+              <td class="num ${BC.clsSign(w.netPct)}">${BC.finite(w.netPct) ? BC.fmtSigned(w.netPct, 2, '%') : '—'}</td>
+              <td class="num">${BC.finite(w.days) ? w.days : '—'}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>
+        </details>`
+      : '';
+
     const noteText = isAlpha
-      ? `Read-only auto book forward-tracked from <code>data/daily_picks.json</code> + local session history (<code>bc-alpha-paper-v1</code>). Entries are recorded from Breakout/Retest, live delayed pivot triggers, and dated confluence/technical selections; exits trigger automatically on Failed BO / Invalidated, Stop Hit, or 20D Time Exit. Your real portfolio is untouched.`
+      ? `Read-only auto book of <strong>confirmed &amp; gated</strong> ALPHA Lab paper trades (Breakout/Retest or live delayed ≥ Pivot passing regime, results-blackout, trap &amp; sector-cap checks; stored in <code>bc-alpha-paper-v1</code>). Un-triggered or research-only dated snapshots (<code>PULLBACK20</code> / <code>EARLY_LEADER</code>) sit separately below. Your real portfolio is untouched.`
       : `Read-only auto book from <strong>Swing Lab</strong> (<code>eod/swinglab.json</code> — filtered VCP <code>3R / 40D</code> strategy${book.costPct ? `, ~${BC.fmt(book.costPct, 2)}% round-trip Indian delivery costs` : ''}). Open trades mark live using delayed market quotes when fresh. Your real portfolio is untouched.`;
 
     return {
@@ -752,13 +773,14 @@
 
         ${showOpen ? `<section class="bc-panel">
           <div class="bc-panel-head"><h2>Current / Open Trades (${openRows.length})</h2><span class="bc-panel-meta">Live MTM uses delayed quotes when fresh</span></div>
-          ${openHtml}
+          ${openRows.length ? openHtml : `<div class="bc-empty">${isAlpha ? 'No triggered &amp; gated ALPHA paper trades open yet. Today\'s Pre-breakout, Contracting, and research-only picks wait until a confirmed Breakout/Retest close or live ≥ Pivot trigger passes regime, blackout &amp; trap checks.' : 'No open Swing Lab trades match your filter.'}</div>`}
         </section>` : ''}
 
         ${showClosed ? `<section class="bc-panel">
           <div class="bc-panel-head"><h2>All Closed / Past Trades (${closedRows.length})</h2><span class="bc-panel-meta">Newest exit first${closedRows.length > 200 ? ' · showing latest 200' : ''}</span></div>
           ${closedHtml}
         </section>` : ''}
+        ${watchHtml}
 
         ${chron.length >= 2 ? `<div class="bc-grid-2">
           <section class="bc-panel"><div class="bc-panel-head"><h2>Illustrative Equity Curve (10% Equal Slot)</h2><span class="bc-panel-meta">Scaled from ₹1L base · Max DD ${BC.fmt(Math.min(...ddVals), 1)}%</span></div>${equitySVG(eqVals, 'Lab Equity', 'var(--bc-pos)')}</section>
