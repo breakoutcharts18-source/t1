@@ -63,7 +63,7 @@ if fii_path.is_file():
     fii = json.loads(fii_path.read_text(encoding="utf-8"))
     assert fii.get("schema") == 1 and isinstance(fii.get("h"), dict) and len(fii["h"]) >= 1000, f"Invalid {fii_path}"
 
-for name in ("live-fundamentals.json", "live-events.json", "company-metrics-baseline.json", "quarterly.json", "business-story.json"):
+for name in ("live-fundamentals.json", "live-events.json", "company-metrics-baseline.json", "company-events-baseline.json"):
     path = site / "data" / name
     assert path.is_file(), f"Missing external data file: {path}"
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -71,6 +71,11 @@ for name in ("live-fundamentals.json", "live-events.json", "company-metrics-base
     if name == "company-metrics-baseline.json":
         companies = (payload.get("mc") or payload).get("m") or {}
         assert len(companies) >= 3000, f"Unexpected company-metrics-baseline.json company count: {len(companies)}"
+
+for name in ("quarterly.json", "business-story.json"):
+    path = site / "data" / name
+    if path.is_file():
+        print(f"Deferred {name}: {path.stat().st_size:,} bytes")
 
 sw_path = site / "sw.js"
 assert sw_path.is_file(), "Missing built sw.js"
