@@ -603,6 +603,7 @@
 
     return {
       curve,
+      openPositions: [...pos.entries()].map(([sym, p]) => ({ sym, entry: p.entry, d_out: p.d_out })),
       metrics: {
         trades: executed.length,
         finalVal: eqVals.at(-1) || capital,
@@ -757,6 +758,10 @@
     const candTrades = tradesByCombo.get(candKey) || [];
     const candFiltered = candTrades.filter(t => t.mkt_up);
     const lastDate = allDates.at(-1) || '';
+    const allOpenSet = new Set();
+    for (const t of candTrades) {
+      if (t.open && t.d_in <= lastDate) allOpenSet.add(t.sym);
+    }
     for (const t of candFiltered) {
       if (t.open && t.d_in <= lastDate) openTrades.push(t);
       else if (!t.open && t.d_out && t.d_out <= lastDate) closedTrades.push(t);
@@ -781,6 +786,7 @@
     const simTrades = tradesByCombo.get(simCombo) || [];
     const portFiltered = simulatePortfolio(simTrades, featMap, mktProxy, { k: 10, useRegime: true });
     const portUnfiltered = simulatePortfolio(simTrades, featMap, mktProxy, { k: 10, useRegime: false });
+    const simOpenSyms = (portFiltered.openPositions || []).map(p => p.sym);
 
     const profiles = stockProfile(profileTrades, mcData, sectorOf);
 
@@ -793,6 +799,9 @@
       cutDate,
       lastDate,
       mktUpNow: mktProxy.mktUp.get(lastDate) !== false,
+      simOpenCount: simOpenSyms.length,
+      simOpenSyms,
+      allOpenSyms: [...allOpenSet],
       leaderboard,
       forming,
       signals,

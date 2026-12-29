@@ -634,6 +634,9 @@ const swingPayload = {
   cutDate: lab.cutDate,
   lastDate: lab.lastDate,
   mktUpNow: !!lab.mktUpNow,
+  simOpenCount: Number.isFinite(lab.simOpenCount) ? lab.simOpenCount : (lab.portFiltered?.openPositions?.length ?? null),
+  simOpenSyms: Array.isArray(lab.simOpenSyms) ? lab.simOpenSyms : (lab.portFiltered?.openPositions || []).map(x => x.sym),
+  allOpenSyms: Array.isArray(lab.allOpenSyms) ? lab.allOpenSyms : [...new Set((lab.openTrades || []).map(x => x.sym))],
   simCombo: lab.simCombo,
   leaderboard: lab.leaderboard.map(r => ({
     ...r,

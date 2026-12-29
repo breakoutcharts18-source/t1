@@ -4169,3 +4169,13 @@ dialog.sd-dialog { width: min(460px, 94vw); padding: 20px; max-height: 90dvh; bo
 @media (max-width: 680px) {
   .em-pt-list { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Compact Cross-Lab Alert Strip & Inline Live Quote Timestamp */
+.em-strip { padding: 9px 12px; }
+.em-strip-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.em-strip-stats { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.em-strip-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bc-muted); margin-right: 2px; }
+.em-drawer { margin-top: 8px; border-top: 1px solid var(--bc-line); padding-top: 7px; }
+.em-drawer > summary { cursor: pointer; font-size: 11px; font-weight: 600; color: var(--bc-ink-2); }
+.em-pt-lvls > span { white-space: nowrap; }
+.em-live-span small { font-size: 9px; color: var(--bc-muted); }

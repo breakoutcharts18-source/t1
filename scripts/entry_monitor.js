@@ -862,15 +862,38 @@
       .map(buildAlphaEntry);
 
     const mktUpNow = swingPayload?.mktUpNow !== false;
-    const openCount = Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades.length : 0;
-    const slotsFree = Math.max(0, 10 - openCount);
+    const rawOpenCount = Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades.length : 0;
+    const simOpenCount = finite(swingPayload?.simOpenCount) ? Number(swingPayload.simOpenCount) : null;
+    const slotsFree = simOpenCount !== null ? Math.max(0, 10 - simOpenCount) : null;
+    const openSymSet = new Set([
+      ...((Array.isArray(swingPayload?.allOpenSyms) ? swingPayload.allOpenSyms : []).map(x => String(x || '').toUpperCase())),
+      ...((Array.isArray(swingPayload?.simOpenSyms) ? swingPayload.simOpenSyms : []).map(x => String(x || '').toUpperCase())),
+      ...((Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades : []).map(t => String(t?.sym || '').toUpperCase())),
+    ].filter(Boolean));
     const swingBlockedReason = !mktUpNow
       ? 'Market filter is CASH (≤ 200-DMA proxy) — Swing Lab skips new entries until the market proxy recovers above 200-DMA.'
       : slotsFree === 0
-        ? 'All 10 portfolio slots are occupied — Swing Lab waits for an exit before buying.'
+        ? 'All 10 portfolio simulator slots are occupied — Swing Lab waits for an exit before buying.'
         : '';
 
+    const fmtShortIst = tsIso => {
+      if (!tsIso) return '';
+      const d = new Date(tsIso);
+      if (Number.isNaN(d.getTime())) return '';
+      try {
+        return new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(d) + ' IST';
+      } catch {
+        return '';
+      }
+    };
+
     const buildSwingEntry = s => {
+      const alreadyOpen = openSymSet.has(s.symbol);
       const reasons = [];
       if (s.rs !== null) reasons.push(`3M RS vs market ${s.rs >= 0 ? '+' : ''}${s.rs.toFixed(1)} pp`);
       if (s.fromHigh !== null) reasons.push(`${Math.abs(s.fromHigh).toFixed(1)}% off 52W high (must be ≤8%)`);
@@ -879,26 +902,33 @@
       if (s.sector) reasons.push(`Sector: ${s.sector}`);
       if (snap.alphaMap.has(s.symbol)) reasons.push('Also tracked in ALPHA Lab');
       const cautions = [];
+      if (alreadyOpen) cautions.push('Already holds an open VCP trade — no duplicate entry');
       if (!mktUpNow) cautions.push('Will be skipped while market filter is CASH (≤200 DMA proxy)');
-      else if (slotsFree === 0) cautions.push('Waiting for a free slot (10/10 occupied)');
+      else if (slotsFree === 0) cautions.push('Waiting for a free slot (10/10 simulator slots occupied)');
       if (s.riskPct !== null && s.riskPct > 10) cautions.push(`Wide base risk (${s.riskPct.toFixed(1)}%)`);
       const volStr = s.volNeed !== null && s.volNeed > 0 ? `>1.3× vol (≈ ${fmtVol(s.volNeed)})` : '>1.3× 50D avg vol';
       const action = s.status === 'ENTERED_NEW'
         ? 'Buy next open'
-        : s.status === 'LIVE_TRIGGER'
-          ? 'Live ≥ Trigger'
-          : s.status === 'READY'
-            ? 'Buy if ≥ Trigger'
-            : 'Watch';
+        : alreadyOpen
+          ? 'Already Open'
+          : s.status === 'LIVE_TRIGGER'
+            ? 'Live ≥ Trigger'
+            : s.status === 'READY'
+              ? 'Buy if ≥ Trigger'
+              : 'Watch';
+      const eodAway = s.distToPivotPct !== null ? ` · ${fmtPct(s.distToPivotPct)} below (EOD)` : '';
       const condition = s.status === 'ENTERED_NEW'
         ? `VCP signal fired on ${snap.swingDate || 'prior close'} (${volStr}) · fills next-day open`
-        : s.pivot !== null
-          ? `Break ${fmtPx(s.pivot)} on ${volStr}${s.maxChasePx !== null ? ` (max chase ${fmtPx(s.maxChasePx)})` : ''}${s.distToPivotPct !== null ? ` · ${fmtPct(s.distToPivotPct)} away` : ''}`
-          : `Wait for 10D high break on ${volStr}`;
+        : alreadyOpen
+          ? `Active VCP trade already open — new base trigger ${s.pivot !== null ? fmtPx(s.pivot) : '—'} is for reference only`
+          : s.pivot !== null
+            ? `Break ${fmtPx(s.pivot)} on ${volStr}${s.maxChasePx !== null ? ` (max chase ${fmtPx(s.maxChasePx)})` : ''}${eodAway}`
+            : `Wait for 10D high break on ${volStr}`;
       return {
         symbol: s.symbol,
         setup: s.setup || 'VCP',
-        status: s.status,
+        status: alreadyOpen && s.status !== 'ENTERED_NEW' ? 'OPEN' : s.status,
+        alreadyOpen,
         action,
         condition,
         close: s.close,
@@ -919,9 +949,9 @@
     const swingNextOpen = snap.swingItems.filter(s => s.status === 'ENTERED_NEW').map(buildSwingEntry);
     const swingOnTrigger = snap.swingItems
       .filter(s => s.lifecycle === 'Forming')
-      .sort((a, b) => statusRank(b.status) - statusRank(a.status) || ((a.distToPivotPct ?? 999) - (b.distToPivotPct ?? 999)) || ((b.rs ?? 0) - (a.rs ?? 0)))
-      .slice(0, 15)
-      .map(buildSwingEntry);
+      .map(buildSwingEntry)
+      .sort((a, b) => Number(a.alreadyOpen) - Number(b.alreadyOpen) || statusRank(b.status) - statusRank(a.status) || ((a.distPct ?? 999) - (b.distPct ?? 999)))
+      .slice(0, 15);
 
     return {
       alpha: {
@@ -936,7 +966,8 @@
       swing: {
         asOf: snap.swingDate,
         mktUpNow,
-        openCount,
+        openCount: rawOpenCount,
+        simOpenCount,
         slotsFree,
         blockedReason: swingBlockedReason,
         nextOpen: swingNextOpen,
@@ -955,6 +986,26 @@
     const isAlpha = lab === 'ALPHA';
     const dataAttr = opts.dataAttr || (isAlpha ? 'data-alpha-stock' : 'data-slsym');
     const extraAttr = isAlpha ? '' : ' data-slstrat="vcp"';
+    const fmtShortIst = tsIso => {
+      if (!tsIso) return '';
+      const d = new Date(tsIso);
+      if (Number.isNaN(d.getTime())) return '';
+      try {
+        return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(d) + ' IST';
+      } catch { return ''; }
+    };
+    const pillClassFor = r => {
+      if (r.alreadyOpen && r.status === 'OPEN') return 'info';
+      if (r.status === 'ENTERED_EOD' || r.status === 'ENTERED_NEW' || r.status === 'LIVE_TRIGGER') return 'pos';
+      if (r.status === 'READY') return 'warn';
+      return '';
+    };
+    const renderLiveSpan = r => {
+      if (!r.liveQuote) return '';
+      const t = fmtShortIst(r.liveQuote.tsIso);
+      const vsPiv = finite(r.liveQuote.vsPivotPct) ? ` (${r.liveQuote.vsPivotPct >= 0 ? '+' : ''}${Number(r.liveQuote.vsPivotPct).toFixed(1)}% vs ${isAlpha ? 'piv' : 'trig'})` : '';
+      return `<span class="em-live-span" title="Delayed Yahoo quote${t ? ' at ' + t : ''}${vsPiv}">Live <b>${fmtPx(r.liveQuote.price)}</b>${t ? ` <small>${esc(t)}</small>` : ''}</span>`;
+    };
     const renderGroup = (title, emptyText, rows, badgeCls) => `
       <div class="em-pt-group">
         <div class="em-pt-head"><h3>${esc(title)} <span class="bc-pill ${badgeCls}">${rows.length}</span></h3></div>
@@ -964,7 +1015,7 @@
               <strong>${esc(r.symbol)}</strong>
               <span class="em-card-pills">
                 ${r.inOtherLab ? `<span class="bc-pill info">In ${isAlpha ? 'Swing' : 'ALPHA'}</span>` : ''}
-                <span class="bc-pill ${r.status === 'ENTERED_EOD' || r.status === 'ENTERED_NEW' || r.status === 'LIVE_TRIGGER' ? 'pos' : r.status === 'READY' ? 'warn' : ''}">${esc(r.action)}</span>
+                <span class="bc-pill ${pillClassFor(r)}">${esc(r.action)}</span>
                 <span class="bc-pill">${esc(r.setup)}</span>
               </span>
             </div>
@@ -973,23 +1024,26 @@
               <span>${isAlpha ? 'Pivot' : 'Trigger'} <b>${r.pivot !== null ? fmtPx(r.pivot) : '—'}</b></span>
               <span>Stop <b>${r.stop !== null ? fmtPx(r.stop) : '—'}</b>${r.riskPct !== null ? ` (−${Number(r.riskPct).toFixed(1)}%)` : ''}</span>
               ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : `<span>Chase ≤ <b>${r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—'}</b></span>`}
-              ${r.liveQuote ? `<span>Live <b>${fmtPx(r.liveQuote.price)}</b></span>` : ''}
+              ${renderLiveSpan(r)}
             </div>
             <div class="em-pt-why"><strong>Why:</strong> ${esc(r.reasons.join(' · ') || 'Qualified by latest close screen.')}</div>
             ${r.cautions.length ? `<div class="em-pt-warn"><strong>Watch out:</strong> ${esc(r.cautions.slice(0, 2).join(' · '))}</div>` : ''}
           </button>`).join('')}</div>` : `<div class="td-meta" style="padding:6px 0">${esc(emptyText)}</div>`}
       </div>`;
 
+    const slotMeta = queue.slotsFree !== null
+      ? `Free sim slots: ${queue.slotsFree}/10`
+      : `Raw open signals: ${queue.openCount} (10-slot count rebuilds on next snapshot)`;
     const metaBits = isAlpha
       ? `Prior close ${queue.asOf || '—'} · Regime: ${queue.regimeLabel || 'Unknown'}${queue.regimeCapPct !== null ? ` (${queue.regimeCapPct}% cap)` : ''}`
-      : `Prior close ${queue.asOf || '—'} · Market filter: ${queue.mktUpNow ? 'ON (>200 DMA proxy)' : 'CASH (≤200 DMA proxy)'} · Free slots: ${queue.slotsFree}/10`;
+      : `Prior close ${queue.asOf || '—'} · Market filter: ${queue.mktUpNow ? 'ON (>200 DMA proxy)' : 'CASH (≤200 DMA proxy)'} · ${slotMeta}`;
 
     return `<section class="bc-panel em-pt-panel" id="${esc(opts.id || (isAlpha ? 'alphaPreTrade' : 'swingPreTrade'))}">
       <div class="bc-panel-head">
         <div>
           <div class="bc-eyebrow">BEFORE TRADE · NEXT SESSION PLAN · ${esc(metaBits)}</div>
           <h2>What ${isAlpha ? 'ALPHA Lab' : 'Swing Lab'} Might Buy Next &amp; Why</h2>
-          <p class="bc-sub">Prepared from the prior EOD close so you can review exact triggers, volume requirements, stops, and reasons <em>before</em> the next session opens. Not guaranteed fills or financial advice.</p>
+          <p class="bc-sub">Prepared from the prior EOD close so you can review exact triggers, volume requirements, stops, and reasons <em>before</em> the next session opens. Distance % uses EOD close; delayed Live ₹ shows its IST quote time.</p>
         </div>
       </div>
       ${queue.blockedReason ? `<div class="bc-note warn" style="margin-bottom:10px"><strong>Paused / Blocked:</strong> ${esc(queue.blockedReason)}</div>` : ''}
@@ -1156,15 +1210,24 @@
 
     const logHtml = alertLog.slice(0, 12).map(ev => `<li><span class="bc-pill ${ev.scope === 'BOTH' ? 'pos' : 'info'}">${esc(ev.scope)}</span> <strong>${esc(ev.title)}</strong> <small class="muted">${esc(fmtIstTime(ev.ts))}</small><div><small>${esc(ev.body)}</small></div></li>`).join('');
 
-    return `<section class="bc-panel em-panel" id="${esc(opts.id || 'bcEntryMonitorPanel')}">
-      <div class="bc-panel-head">
-        <div>
-          <div class="bc-eyebrow">LIVE DUAL-LAB MONITOR · ${liveTs ? `Delayed quote feed ${esc(liveTs)}` : 'Waiting for delayed quote feed (EOD active)'}</div>
-          <h2>Entry Trigger &amp; Overlap Alerts (ALPHA + Swing Lab)</h2>
-          <p class="bc-sub">Alerts fire once per session/event when both labs trigger the same stock (or any single lab if toggled). Uses 15-min delayed quotes while T1 is open + EOD snapshots — not real-time ticks or closed-tab push.</p>
+    const bothCount = snap?.bothEntered?.length || 0;
+    const alphaCount = snap?.alphaEntered?.length || 0;
+    const swingCount = snap?.swingEntered?.length || 0;
+    const watchBothCount = snap?.bothWatching?.length || 0;
+    const drawerOpen = opts.expanded === true || panelFilter !== 'all' ? ' open' : '';
+
+    return `<section class="bc-panel em-panel em-strip" id="${esc(opts.id || 'bcEntryMonitorPanel')}">
+      <div class="em-strip-row">
+        <div class="em-strip-stats">
+          <span class="em-strip-title">Cross-Lab Alerts</span>
+          <span class="bc-pill ${bothCount ? 'pos em-both-pill' : ''}">Both Entered: ${snap ? bothCount : '—'}</span>
+          <span class="bc-pill">ALPHA: ${snap ? alphaCount : '—'}</span>
+          <span class="bc-pill">Swing: ${snap ? swingCount : '—'}</span>
+          <span class="bc-pill ${watchBothCount ? 'warn' : ''}">Watching Both: ${snap ? watchBothCount : '—'}</span>
+          <small class="muted">${liveTs ? `Delayed feed ${esc(liveTs)}` : 'EOD active'}</small>
         </div>
         <div class="em-controls">
-          <select class="bc-select" data-em-scope aria-label="Alert trigger scope" style="height:30px">
+          <select class="bc-select" data-em-scope aria-label="Alert trigger scope" style="height:28px;font-size:11px">
             <option value="both" ${prefs.notifyScope === 'both' ? 'selected' : ''}>Notify: Both labs only</option>
             <option value="all" ${prefs.notifyScope === 'all' ? 'selected' : ''}>Notify: Any lab entry</option>
           </select>
@@ -1174,31 +1237,25 @@
         </div>
       </div>
 
-      <div class="bc-kpis em-kpis">
-        <div class="bc-kpi"><small>BOTH Entered</small><strong class="${(snap?.bothEntered?.length || 0) ? 'bc-pos' : ''}">${snap ? snap.bothEntered.length : '—'}</strong><span>ALPHA + Swing active</span></div>
-        <div class="bc-kpi"><small>ALPHA Entered</small><strong>${snap ? snap.alphaEntered.length : '—'}</strong><span>EOD ${esc(snap?.alphaDate || '—')}</span></div>
-        <div class="bc-kpi"><small>Swing Entered / Open</small><strong>${snap ? snap.swingEntered.length : '—'}</strong><span>EOD ${esc(snap?.swingDate || '—')}</span></div>
-        <div class="bc-kpi"><small>Watching Both</small><strong>${snap ? snap.bothWatching.length : '—'}</strong><span>Pre-trigger overlap</span></div>
-        <div class="bc-kpi"><small>Saved Alert Log</small><strong>${alertLog.length}</strong><span>Deduped per session</span></div>
-      </div>
-
-      <div class="ss-seg em-filters">
-        <button type="button" class="${panelFilter === 'all' ? 'active' : ''}" data-em-filter="all">All (${snap?.combined?.length || 0})</button>
-        <button type="button" class="${panelFilter === 'both_entered' ? 'active' : ''}" data-em-filter="both_entered">Both Entered (${snap?.bothEntered?.length || 0})</button>
-        <button type="button" class="${panelFilter === 'entered' ? 'active' : ''}" data-em-filter="entered">Any Entered (${(snap?.combined || []).filter(r => r.alpha?.entered || r.swing?.entered).length})</button>
-        <button type="button" class="${panelFilter === 'alpha_entered' ? 'active' : ''}" data-em-filter="alpha_entered">ALPHA (${snap?.alphaEntered?.length || 0})</button>
-        <button type="button" class="${panelFilter === 'swing_entered' ? 'active' : ''}" data-em-filter="swing_entered">Swing (${snap?.swingEntered?.length || 0})</button>
-        <button type="button" class="${panelFilter === 'both_all' ? 'active' : ''}" data-em-filter="both_all">Watching Both (${snap?.bothWatching?.length || 0})</button>
-      </div>
-
-      ${bodyRows ? `<div class="bc-table-wrap"><table class="bc-table compact em-monitor-table">
-        <thead><tr><th>Symbol</th><th>ALPHA Lab</th><th>Swing Lab</th><th class="num">Live (Delayed)</th><th>Entry Trigger Status</th></tr></thead>
-        <tbody>${bodyRows}</tbody>
-      </table></div>` : `<div class="bc-empty">${snap ? 'No symbols match this filter on the current snapshot.' : 'Loading ALPHA & Swing Lab snapshots…'}</div>`}
-
-      <details class="em-log" ${alertLog.length ? '' : ''}>
-        <summary>Alert history log (${alertLog.length})${alertLog.length ? ' · latest: ' + esc(alertLog[0].title) : ''}</summary>
-        ${logHtml ? `<ul class="em-log-list">${logHtml}</ul><button type="button" class="bc-btn sm" data-em-clear-log style="margin-top:6px">Clear Log</button>` : '<p class="td-meta" style="margin:6px 0 0">No entry alerts recorded yet. When both labs (or any lab, depending on your filter) enter a trade, it is logged and notified here once.</p>'}
+      <details class="em-drawer"${drawerOpen}>
+        <summary>View combined ALPHA + Swing overlap table (${snap?.combined?.length || 0}) &amp; alert log (${alertLog.length})</summary>
+        <p class="td-meta" style="margin:8px 0">Alerts fire once per session/event when both labs trigger the same stock (or any single lab if toggled). Uses 15-min delayed quotes while T1 is open + EOD snapshots — not real-time ticks or closed-tab push.</p>
+        <div class="ss-seg em-filters">
+          <button type="button" class="${panelFilter === 'all' ? 'active' : ''}" data-em-filter="all">All (${snap?.combined?.length || 0})</button>
+          <button type="button" class="${panelFilter === 'both_entered' ? 'active' : ''}" data-em-filter="both_entered">Both Entered (${bothCount})</button>
+          <button type="button" class="${panelFilter === 'entered' ? 'active' : ''}" data-em-filter="entered">Any Entered (${(snap?.combined || []).filter(r => r.alpha?.entered || r.swing?.entered).length})</button>
+          <button type="button" class="${panelFilter === 'alpha_entered' ? 'active' : ''}" data-em-filter="alpha_entered">ALPHA (${alphaCount})</button>
+          <button type="button" class="${panelFilter === 'swing_entered' ? 'active' : ''}" data-em-filter="swing_entered">Swing (${swingCount})</button>
+          <button type="button" class="${panelFilter === 'both_all' ? 'active' : ''}" data-em-filter="both_all">Watching Both (${watchBothCount})</button>
+        </div>
+        ${bodyRows ? `<div class="bc-table-wrap"><table class="bc-table compact em-monitor-table">
+          <thead><tr><th>Symbol</th><th>ALPHA Lab</th><th>Swing Lab</th><th class="num">Live (Delayed)</th><th>Entry Trigger Status</th></tr></thead>
+          <tbody>${bodyRows}</tbody>
+        </table></div>` : `<div class="bc-empty">${snap ? 'No symbols match this filter on the current snapshot.' : 'Loading ALPHA & Swing Lab snapshots…'}</div>`}
+        <details class="em-log">
+          <summary>Alert history log (${alertLog.length})${alertLog.length ? ' · latest: ' + esc(alertLog[0].title) : ''}</summary>
+          ${logHtml ? `<ul class="em-log-list">${logHtml}</ul><button type="button" class="bc-btn sm" data-em-clear-log style="margin-top:6px">Clear Log</button>` : '<p class="td-meta" style="margin:6px 0 0">No entry alerts recorded yet. When both labs (or any lab, depending on your filter) enter a trade, it is logged and notified here once.</p>'}
+        </details>
       </details>
     </section>`;
   }

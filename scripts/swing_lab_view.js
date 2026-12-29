@@ -132,16 +132,22 @@
     </svg>`;
   }
 
-  function tradeOverlayChartSVG(sym, bars, stratKey, exitKey, mktProxy) {
+  function tradeOverlayChartSVG(sym, bars, stratKey, exitKey, mktProxy, upcomingPlan = null) {
     const { trades } = SW.tradesForSymbol(sym, bars, stratKey, exitKey, mktProxy);
     const slice = (bars || []).slice(-180);
     if (slice.length < 15) return { svg: '<div class="bc-empty">Not enough bars for chart overlay.</div>', trades };
     const startDt = slice[0][0];
     const dateIdx = new Map(slice.map((b, i) => [b[0], i]));
-    const W = 820, H = 300, pl = 10, pr = 56, pt = 14, pb = 22;
+    const W = 820, H = 310, pl = 10, pr = 86, pt = 18, pb = 22;
     const iw = W - pl - pr, ih = H - pt - pb, ph = ih * 0.80;
-    const lo = Math.min(...slice.map(b => b[3])) * 0.97;
-    const hi = Math.max(...slice.map(b => b[2])) * 1.03;
+    const planPrices = [];
+    if (upcomingPlan) {
+      if (BC.finite(upcomingPlan.trigger) && upcomingPlan.trigger > 0) planPrices.push(upcomingPlan.trigger);
+      if (BC.finite(upcomingPlan.stop) && upcomingPlan.stop > 0) planPrices.push(upcomingPlan.stop);
+      if (BC.finite(upcomingPlan.target) && upcomingPlan.target > 0) planPrices.push(upcomingPlan.target);
+    }
+    const lo = Math.min(...slice.map(b => b[3]), ...planPrices) * 0.97;
+    const hi = Math.max(...slice.map(b => b[2]), ...planPrices) * 1.03;
     const span = hi - lo || 1;
     const xOf = i => pl + (i + 0.5) * (iw / slice.length);
     const yOf = v => pt + ph - ((v - lo) / span) * ph;
@@ -165,7 +171,7 @@
       }
     }
 
-    // Swing Trade R:R Boxes (entry → stop red, entry → target green)
+    // Swing Trade R:R Boxes (explicitly labeled PAST vs OPEN so never confused with upcoming plan)
     const visTrades = trades.filter(t => t.d_out >= startDt);
     const rrBoxes = visTrades.map(t => {
       const i1 = dateIdx.get(t.d_in) ?? 0;
@@ -173,10 +179,27 @@
       const x1 = xOf(i1), x2 = Math.max(x1 + 8, xOf(i2)), w = x2 - x1;
       const yE = yOf(t.entry), yS = yOf(t.stop);
       const yT = t.target ? yOf(Math.min(hi, Math.max(lo, t.target))) : yOf(t.exitPx);
-      const riskBox = `<rect x="${x1.toFixed(1)}" y="${Math.min(yE, yS).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(2, Math.abs(yS - yE)).toFixed(1)}" fill="rgba(244,63,94,0.18)" stroke="rgba(244,63,94,0.65)" stroke-width="0.9"/>`;
-      const rewBox = `<rect x="${x1.toFixed(1)}" y="${Math.min(yE, yT).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(2, Math.abs(yE - yT)).toFixed(1)}" fill="rgba(16,185,129,0.18)" stroke="rgba(16,185,129,0.7)" stroke-width="0.9"/>`;
-      return `${riskBox}${rewBox}<circle cx="${x1.toFixed(1)}" cy="${yE.toFixed(1)}" r="3.5" fill="#38bdf8"><title>${BC.esc(t.d_in)} Entry ₹${BC.fmt(t.entry, 1)} · Stop ₹${BC.fmt(t.stop, 1)} · Exit ${BC.esc(t.d_out)} (${BC.esc(t.reason)}) ${BC.fmtSigned(t.net, 1, '%')}</title></circle>`;
+      const boxTop = Math.min(yE, yS, yT);
+      const lbl = t.open ? `OPEN · ${t.d_in.slice(5)}` : `PAST · ${t.d_out.slice(5)}`;
+      const lblFill = t.open ? '#38bdf8' : '#94a3b8';
+      const riskBox = `<rect x="${x1.toFixed(1)}" y="${Math.min(yE, yS).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(2, Math.abs(yS - yE)).toFixed(1)}" fill="rgba(244,63,94,0.16)" stroke="rgba(244,63,94,0.6)" stroke-width="0.9"/>`;
+      const rewBox = `<rect x="${x1.toFixed(1)}" y="${Math.min(yE, yT).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(2, Math.abs(yE - yT)).toFixed(1)}" fill="rgba(16,185,129,0.16)" stroke="rgba(16,185,129,0.65)" stroke-width="0.9"/>`;
+      return `${riskBox}${rewBox}<text x="${(x1 + 3).toFixed(1)}" y="${Math.max(pt + 9, boxTop - 3).toFixed(1)}" font-size="8.6" font-weight="600" fill="${lblFill}">${lbl}</text><circle cx="${x1.toFixed(1)}" cy="${yE.toFixed(1)}" r="3.5" fill="#38bdf8"><title>${t.open ? 'OPEN' : 'PAST'} ${BC.esc(t.d_in)} Entry ₹${BC.fmt(t.entry, 1)} · Stop ₹${BC.fmt(t.stop, 1)} · ${t.open ? 'Mark' : 'Exit'} ${BC.esc(t.d_out)} (${BC.esc(t.reason)}) ${BC.fmtSigned(t.net, 1, '%')}</title></circle>`;
     }).join('');
+
+    // Upcoming VCP Trigger / Stop / 3R dashed plan lines (drawn on the right side)
+    let planLines = '';
+    if (upcomingPlan && BC.finite(upcomingPlan.trigger)) {
+      const pxStart = xOf(Math.max(0, slice.length - 30));
+      const pxEnd = pl + iw;
+      const drawLvl = (val, col, tag) => {
+        if (!BC.finite(val) || val <= 0) return '';
+        const y = yOf(val);
+        return `<line x1="${pxStart.toFixed(1)}" y1="${y.toFixed(1)}" x2="${pxEnd.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${col}" stroke-width="1.4" stroke-dasharray="5,3"/>
+          <text x="${(pxEnd + 4).toFixed(1)}" y="${(y + 3).toFixed(1)}" font-size="8.8" font-weight="700" fill="${col}">${tag} ₹${BC.fmt(val, 0)}</text>`;
+      };
+      planLines = drawLvl(upcomingPlan.target, '#10b981', '3R') + drawLvl(upcomingPlan.trigger, '#f59e0b', 'TRIG') + drawLvl(upcomingPlan.stop, '#f43f5e', 'STOP');
+    }
 
     const candles = slice.map((b, i) => {
       const x = xOf(i), up = b[4] >= b[1], c = up ? 'var(--bc-pos)' : 'var(--bc-neg)';
@@ -185,8 +208,8 @@
     }).join('');
 
     const svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:var(--bc-bg);border:1px solid var(--bc-line);border-radius:8px">
-      ${smcBoxes}${rrBoxes}${candles}
-      <text x="${W - 6}" y="${pt + 12}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">₹${BC.fmt(hi, 0)}</text>
+      ${smcBoxes}${rrBoxes}${candles}${planLines}
+      <text x="${W - 6}" y="${pt + 10}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">₹${BC.fmt(hi, 0)}</text>
       <text x="${W - 6}" y="${pt + ph}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">₹${BC.fmt(lo, 0)}</text>
       <text x="${pl}" y="${H - 6}" font-size="9.5" fill="var(--bc-muted)">${BC.esc(slice[0][0])}</text>
       <text x="${W - pr}" y="${H - 6}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">${BC.esc(slice.at(-1)[0])}</text>
@@ -241,9 +264,16 @@
           ensureModalChart(state.modalSym, host);
         }
         const loadingChart = (!bars || bars.length < 20) && _chartInFlight.has(state.modalSym);
-        const built = loadingChart ? { svg: '<div class="bc-empty">Loading EOD bar history…</div>', trades: [] } : tradeOverlayChartSVG(state.modalSym, bars, state.modalStrat, state.modalExit, res.mktProxy || null);
+        const upcomingPlan = state.modalStrat === 'vcp'
+          ? (res.signals.find(x => x.sym === state.modalSym) || res.forming.find(x => x.sym === state.modalSym) || null)
+          : null;
+        const built = loadingChart ? { svg: '<div class="bc-empty">Loading EOD bar history…</div>', trades: [] } : tradeOverlayChartSVG(state.modalSym, bars, state.modalStrat, state.modalExit, res.mktProxy || null, upcomingPlan);
         const { svg, trades } = built;
         const modalStratMeta = stratMetaByKey.get(state.modalStrat);
+        const openModalTrade = trades.find(t => t.open);
+        const planBanner = upcomingPlan
+          ? `<div class="bc-note warn" style="margin-bottom:8px"><strong>Upcoming VCP Plan (dashed lines on right):</strong> Trigger <strong>₹${BC.fmt(upcomingPlan.trigger, 2)}</strong> · Stop <strong>₹${BC.fmt(upcomingPlan.stop, 2)}</strong> · 3R Target <strong>₹${BC.fmt(upcomingPlan.target, 2)}</strong>${openModalTrade ? ` · <strong>Note:</strong> An earlier unfiltered trade is already <strong>OPEN since ${BC.esc(openModalTrade.d_in)}</strong> (blue/red/green box).` : ' · Boxes labeled <strong>PAST</strong> are older closed trades.'}</div>`
+          : '';
         modalHTML = `<div class="ss-modal-backdrop" id="slModalBg"><div class="ss-modal" role="dialog" aria-label="${BC.esc(state.modalSym)} swing trades">
           <div class="ss-modal-head">
             <div><strong style="font-size:17px">${BC.esc(state.modalSym)}</strong> <span class="muted">· Swing Trades, R:R Boxes &amp; SMC Layers</span></div>
@@ -256,11 +286,12 @@
           </div>
           <div class="ss-modal-body" style="margin-top:10px">
             <div class="bc-note info" style="margin-bottom:8px"><strong>Entry rule:</strong> ${BC.esc(modalStratMeta?.desc || 'See strategy rules.')} · <strong>Execution:</strong> backtest enters at <strong>next-day open</strong> after signal close.</div>
+            ${planBanner}
             ${svg}
-            <div class="bc-panel-meta" style="margin:8px 0">Green boxes = reward target · Red boxes = risk stop · Shaded bands = active FVG &amp; Demand/Supply order blocks (daily EOD).</div>
+            <div class="bc-panel-meta" style="margin:8px 0">Dashed lines = <strong>upcoming VCP plan</strong> (TRIG / STOP / 3R) · Solid boxes = <strong>PAST / OPEN historical trades</strong> (unfiltered per-symbol run; ignores 200-DMA market gate) · Shaded bands = FVG &amp; Order Blocks.</div>
             <div class="bc-table-wrap"><table class="bc-table compact">
-              <thead><tr><th>Entry</th><th>Exit</th><th>Reason</th><th class="num">Entry ₹</th><th class="num">Stop ₹</th><th class="num">Exit ₹</th><th class="num">Net %</th><th class="num">R</th></tr></thead>
-              <tbody>${trades.slice(0, 15).map(t => `<tr><td>${t.d_in}</td><td>${t.d_out}</td><td>${BC.esc(t.reason)}</td><td class="num">${BC.fmt(t.entry, 2)}</td><td class="num">${BC.fmt(t.stop, 2)}</td><td class="num">${BC.fmt(t.exitPx, 2)}</td><td class="num ${BC.clsSign(t.net)}">${BC.fmtSigned(t.net, 1, '%')}</td><td class="num ${BC.clsSign(t.R)}">${BC.fmtSigned(t.R, 2, 'R')}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="text-align:center;padding:12px">No signals in visible window.</td></tr>'}</tbody>
+              <thead><tr><th>Status</th><th>Entry</th><th>Exit / Mark</th><th>Reason</th><th class="num">Entry ₹</th><th class="num">Stop ₹</th><th class="num">Exit ₹</th><th class="num">Net %</th><th class="num">R</th></tr></thead>
+              <tbody>${trades.slice(0, 15).map(t => `<tr><td><span class="bc-pill ${t.open ? 'info' : ''}">${t.open ? 'OPEN' : 'PAST'}</span></td><td>${t.d_in}</td><td>${t.d_out}</td><td>${BC.esc(t.reason)}</td><td class="num">${BC.fmt(t.entry, 2)}</td><td class="num">${BC.fmt(t.stop, 2)}</td><td class="num">${BC.fmt(t.exitPx, 2)}</td><td class="num ${BC.clsSign(t.net)}">${BC.fmtSigned(t.net, 1, '%')}</td><td class="num ${BC.clsSign(t.R)}">${BC.fmtSigned(t.R, 2, 'R')}</td></tr>`).join('') || '<tr><td colspan="9" class="muted" style="text-align:center;padding:12px">No signals in visible window.</td></tr>'}</tbody>
             </table></div>
           </div>
         </div></div>`;
@@ -336,14 +367,13 @@
         </div>
 
         ${monitorHTML}
-        ${swingPreTrade}
 
         <div class="bc-kpis">
           <div class="bc-kpi"><small>Strategies Tested</small><strong>${res.totalStrategies}</strong><span>${res.workingCount} beat EW OOS</span></div>
           <div class="bc-kpi"><small>Active Combo CAGR</small><strong class="${BC.clsSign(pfF.metrics?.cagr)}">${BC.fmtSigned(pfF.metrics?.cagr, 1, '%')}</strong><span>Unfiltered ${BC.fmtSigned(pfU.metrics?.cagr, 1, '%')}</span></div>
           <div class="bc-kpi"><small>Max Drawdown</small><strong class="bc-neg">${BC.fmt(pfF.metrics?.maxDD, 1)}%</strong><span>Sharpe ${BC.fmt(pfF.metrics?.sharpe, 2)}</span></div>
           <div class="bc-kpi"><small>Portfolio Trades</small><strong>${pfF.metrics?.trades ?? 0}</strong><span>Max 10 slots · ${pfF.metrics?.skippedRegime ?? 0} skipped</span></div>
-          <div class="bc-kpi"><small>VCP Forming / Signal</small><strong class="bc-pos">${res.forming.length} / ${res.signals.length}</strong><span>${res.openTrades.length} active open</span></div>
+          <div class="bc-kpi"><small>VCP Forming / Signal</small><strong class="bc-pos">${res.forming.length} / ${res.signals.length}</strong><span>${Number.isFinite(res.simOpenCount) ? res.simOpenCount + '/10 sim slots' : res.openTrades.length + ' raw open'}</span></div>
         </div>
 
         <section class="bc-panel">
@@ -352,6 +382,8 @@
           </div>
           ${equitySVG(pfF, pfU)}
         </section>
+
+        ${swingPreTrade}
 
         <div class="bc-grid-3">
           <section class="bc-panel">

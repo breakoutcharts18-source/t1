@@ -183,14 +183,18 @@ const queues = EM.buildPreTradeQueues(
   {
     lastDate: '2026-12-28',
     mktUpNow: false,
+    simOpenCount: 3,
+    simOpenSyms: ['H1', 'H2', 'H3'],
+    allOpenSyms: ['H1', 'H2', 'H3', 'ETERNAL'],
     openTrades: [{ sym: 'H1' }],
     signals: [{ sym: 'VCPNOW', trigger: 250, stop: 235, target: 295, risk_pct: 6, vol_need: 320000, from_high: -1.5, atr_pct: 2.8, rs63: 28, sector: 'Pharma' }],
     forming: [
+      { sym: 'ETERNAL', trigger: 414.05, stop: 391.68, target: 481.16, dist_pct: 0.4, vol_need: 32100000, from_high: -0.4, atr_pct: 2.3, rs63: 20.8 },
       { sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.4, vol_need: 125000, from_high: -4.2, atr_pct: 3.1, rs63: 32, sector: 'Consumer' },
       { sym: 'FARVCP', trigger: 900, stop: 820, target: 1140, dist_pct: 6.8, vol_need: 80000, from_high: -7.1, atr_pct: 3.9, rs63: 18 },
     ],
   },
-  () => null
+  sym => (sym === 'KDDL' ? { price: 4790, changePct: 1.2, timestamp: new Date('2026-12-29T09:15:00Z') } : null)
 );
 assert.ok(queues.alpha.nextOpen.some(x => x.symbol === 'MOCAPITAL'), 'ALPHA nextOpen should list MOCAPITAL Breakout');
 assert.ok(queues.alpha.onTrigger.length >= 4, 'ALPHA onTrigger should list pre-breakout/watch candidates');
@@ -199,13 +203,28 @@ assert.ok(queues.alpha.onTrigger.find(x => x.symbol === 'KDDL')?.reasons.length 
 assert.ok(queues.alpha.onTrigger.find(x => x.symbol === 'SANSERA')?.cautions.some(c => /Research-only/i.test(c)), 'EARLY_LEADER must carry research-only caution');
 assert.equal(queues.swing.mktUpNow, false);
 assert.match(queues.swing.blockedReason, /CASH/i, 'Swing queue must explain CASH market filter block');
-assert.equal(queues.swing.slotsFree, 9);
+assert.equal(queues.swing.simOpenCount, 3);
+assert.equal(queues.swing.slotsFree, 7, 'Must use real 10-slot simulator open count, not raw openTrades length');
 assert.equal(queues.swing.nextOpen[0].symbol, 'VCPNOW');
-assert.equal(queues.swing.onTrigger[0].symbol, 'KDDL', 'Closest trigger must sort first');
+assert.equal(queues.swing.onTrigger[0].symbol, 'KDDL', 'Fresh triggerable candidate must sort ahead of already-open stock');
 assert.match(queues.swing.onTrigger[0].condition, /1\.25 L/, 'Should show formatted volume needed');
+const etRow = queues.swing.onTrigger.find(x => x.symbol === 'ETERNAL');
+assert.equal(etRow?.alreadyOpen, true, 'ETERNAL in allOpenSyms must be marked alreadyOpen');
+assert.equal(etRow?.action, 'Already Open');
 
-const ptHtml = EM.renderPreTradePanel('ALPHA', queues.alpha, { id: 'testPT' });
-assert.match(ptHtml, /What ALPHA Lab Might Buy Next/);
-assert.match(ptHtml, /MOCAPITAL/);
+const ptHtml = EM.renderPreTradePanel('SWING', queues.swing, { id: 'testPT' });
+assert.match(ptHtml, /What Swing Lab Might Buy Next/);
+assert.match(ptHtml, /Free sim slots: 7\/10/);
+assert.match(ptHtml, /IST/, 'Live quote must show IST timestamp');
+assert.match(ptHtml, /Already Open/);
+
+// Legacy snapshot without simOpenCount must NOT fake 10/10 occupied
+const legacyQ = EM.buildPreTradeQueues(null, { lastDate: '2026-12-28', mktUpNow: true, openTrades: Array.from({ length: 25 }, (_, i) => ({ sym: 'S' + i })), forming: [] }, () => null);
+assert.equal(legacyQ.swing.slotsFree, null);
+assert.equal(legacyQ.swing.blockedReason, '', 'Missing simOpenCount must not falsely block queue');
+
+const stripHtml = EM.renderMonitorPanel({ id: 'testStrip' });
+assert.match(stripHtml, /Cross-Lab Alerts/);
+assert.match(stripHtml, /<details class="em-drawer">/);
 
 console.log('Entry monitor unit tests passed.');
