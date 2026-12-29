@@ -96,6 +96,12 @@ def main(argv: list[str]) -> int:
             page.on("console", on_console)
             page.on("response", on_response)
 
+            # A cold start must never publish demo metrics under the live close.
+            page.add_init_script("""window.addEventListener('prices-active', () => {
+                if (window.remoteSnapshot && window.BC) {
+                    window.__sessionMismatch ||= BC.snapshot().latest !== remoteSnapshot.latest;
+                }
+            });""")
             # 1. Load Overview (#today) and wait for EOD sync + sectors
             page.goto(f"{base_url}/", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(4500)
@@ -185,7 +191,19 @@ def main(argv: list[str]) -> int:
             page.locator("[data-bo-research] table").wait_for(state="visible")
             page.locator("[data-rfilt='aplus']").click()
 
+            assert not page.evaluate("!!window.__sessionMismatch"), "EOD activation published stale metrics"
             check_new_listings(page, site_dir)
+
+            # The shortlist is independent of the active preset. A stale build may have no rows.
+            page.locator("[data-rview='swing']").click()
+            page.locator(".se-summary").wait_for()
+            page.locator("[data-se-panel='rules']").click()
+            assert "Two-quarter growth" in page.locator(".se-rules").inner_text()
+            page.locator("[data-se-tab='Confirmed']").click()
+            assert all(s == "Confirmed" for s in page.locator(".se-table td.se-stage").all_inner_texts())
+            page.locator("[data-se-panel='trial']").click()
+            assert "0.40%" in page.locator(".se-trial").inner_text()
+            page.locator("[data-rview='discovery']").click()
 
             # 4b. Portfolio Risk X-Ray (#portfolio)
             page.goto(f"{base_url}/#portfolio", wait_until="domcontentloaded", timeout=30000)

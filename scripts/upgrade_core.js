@@ -411,9 +411,9 @@
   let _ownDeltaCache = null;
   let _ownDeltaSrc = null;
 
-  function ensureLiveOverlays() {
+  function ensureLiveOverlays(force = false) {
     if (typeof loadExtraCharts === 'function') loadExtraCharts();
-    if (typeof fetch !== 'function' || _liveLoading || (_liveEventsLoaded && _liveFundLoaded)) return;
+    if (typeof fetch !== 'function' || _liveLoading || (!force && _liveEventsLoaded && _liveFundLoaded)) return;
     _liveLoading = true;
     const loadOne = (url, validate, cb) =>
       fetch(url, { cache: 'no-store' })
@@ -425,8 +425,8 @@
         })
         .catch(() => false);
     Promise.all([
-      _liveEventsLoaded ? Promise.resolve(false) : loadOne('./data/live-events.json', d => !!d && Array.isArray(d.events), d => { _liveEvents = d; }),
-      _liveFundLoaded ? Promise.resolve(false) : loadOne('./data/live-fundamentals.json', d => !!d && typeof d === 'object' && (!!d.q || !!d.h), d => {
+      _liveEventsLoaded && !force ? Promise.resolve(false) : loadOne('./data/live-events.json', d => !!d && Array.isArray(d.events), d => { _liveEvents = d; }),
+      _liveFundLoaded && !force ? Promise.resolve(false) : loadOne('./data/live-fundamentals.json', d => !!d && typeof d === 'object' && (!!d.q || !!d.h), d => {
         _liveFund = d;
         _mergedMcCache = null;
         _mergedBaseKey = null;
@@ -686,14 +686,15 @@
     return clean;
   }
 
-  function loadLiveDeals() {
-    if (_liveDealsLoaded && _liveDeals) return Promise.resolve(_liveDeals);
+  function loadLiveDeals(force = false) {
+    if (!force && _liveDealsLoaded && _liveDeals) return Promise.resolve(_liveDeals);
     if (_liveDealsPromise) return _liveDealsPromise;
     if (typeof fetch !== 'function') return Promise.resolve(null);
     _liveDealsPromise = fetch('./data/live-deals.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
         if (!d || !Array.isArray(d.rows)) return null;
+        _dealsBySymCache = null;
         _liveDeals = d;
         _liveDealsLoaded = true;
         _dealSummaryCache.clear();
@@ -897,6 +898,8 @@
         pledge: _liveFund.pledge || {},
         date: baseDt,
         xbrlMeta: _liveFund.meta || {},
+        xbrlQ: _liveFund.q || {},
+        statements: _liveFund.statements || {},
         ownershipArchive: _liveFund.ownership_archive || null,
         liveMeta: getLiveMeta().fundamentals,
       };

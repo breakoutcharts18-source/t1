@@ -483,12 +483,11 @@ function setMode(m) {
         : metadata.adjusted
           ? (metadata.source === 'TejHQ' ? 'Adjusted prices · raw volume. Verify corporate actions and eligibility.' : 'Adjusted status is user-declared.')
           : 'Unadjusted data: verify corporate actions and eligibility.'));
-  if (m === 'actual') {
-    window.dispatchEvent(new Event('prices-active'));
-    refreshSectorReference();
-  }
+  if (m === 'actual') refreshSectorReference();
   for (const fn of window.T1Hooks.onMode) { try { fn(m); } catch {} }
   scan();
+  // Route listeners read metrics synchronously. Publish only after replacing demo rows.
+  if (m === 'actual') window.dispatchEvent(new Event('prices-active'));
 }
 
 function preset(kind, rs, liq) {

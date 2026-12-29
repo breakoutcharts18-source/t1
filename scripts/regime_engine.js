@@ -132,6 +132,7 @@
       guidance: r.guidance || cls.guidance,
       universe: 'Liquid-500 proxy',
       source: 'ALPHA daily_picks.json',
+      dataStatus: picksPayload.data_status || '',
       sessionDate: serverSession,
       pctAbv20: finite(r.pct_abv20) ? Number(r.pct_abv20) : NaN,
       pctAbv50: finite(r.pct_abv50) ? Number(r.pct_abv50) : NaN,

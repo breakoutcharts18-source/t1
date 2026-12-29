@@ -148,7 +148,8 @@
         ${[['focus','Shortlist',report.shortlist.length],['watch','My list',watch.length],['all','All',report.rows.length]].map(
           ([value,label,n]) => `<button data-sd-list="${value}" aria-pressed="${value === list}">${label} ${n}</button>`).join('')}
       </div>
-      <button class="bc-btn sm" data-sd-route="radar">Open Radar →</button></div>
+      <div class="sd-actions"><button class="bc-btn sm" data-sd-act="shortlist">Swing shortlist</button>
+      <button class="bc-btn sm" data-sd-route="radar">Open Radar →</button></div></div>
       ${table(expanded ? rows : rows.slice(0, list === 'focus' ? 5 : 10))}
       ${rows.length > (list === 'focus' ? 5 : 10) ? `<button class="sd-more" data-sd-act="expand">${expanded ? 'Show fewer' : 'See all ' + rows.length}</button>` : ''}
       <p class="sd-meta">${list === 'focus' ? 'Ranked by stage, RS and pivot distance. Skips holdings, plans and known results in the next seven days. ' : ''}${esc(report.boStatus)} Prices and stages use the close. Review levels before saving.</p>
@@ -400,6 +401,7 @@
     const b = e.target.closest('button');
     if (!b || !host.contains(b)) return;
     const d = b.dataset;
+    if (d.sdAct === 'shortlist') return window.BCHub.openSwingShortlist();
     if (d.sdRoute) return window.BCHub.open(d.sdRoute);
     if (d.sdTab) {
       tab = d.sdTab; expanded = false; paint();

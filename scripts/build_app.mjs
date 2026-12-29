@@ -173,6 +173,8 @@ function buildSite({ outDir, mode }) {
     'scripts/core/fundamentals_runtime.js',
     ...syncScripts,
     'scripts/upgrade_core.js',
+    'scripts/swing_evidence.js',
+    'scripts/swing_growth_view.js',
     'scripts/catalysts_store.js',
     'scripts/swing_desk.js',
     'scripts/swing_board.js',
@@ -215,6 +217,8 @@ function buildSite({ outDir, mode }) {
     ],
     discovery: [
       'scripts/scan_engine.js',
+      'scripts/swing_trial.js',
+      'scripts/swing_screen.js',
       'scripts/smart_radar.js',
       'scripts/genesis_2x.js',
       'scripts/alerts_briefing.js',

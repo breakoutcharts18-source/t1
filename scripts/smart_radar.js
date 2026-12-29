@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const BC = window.BC;
+  const evidence = window.SwingEvidence;
   const COL_PREF = 'bc-radar-cols-v2';
   const SAVED_KEY = 'bc-radar-saved-v1';
   const DEFAULT_COLS = {
@@ -27,6 +28,13 @@
     gapWin: '',
     minEps: '',
     minSales: '',
+    minPat: '',
+    minAnnual: '',
+    growthMode: '',
+    risingMargin: false,
+    reportedZero: false,
+    excludeResults: false,
+    maxRisk: '',
     instFilter: '',
     stage2Only: false,
     hideExtended: false,
@@ -52,6 +60,7 @@
     beforeBO = null;
   }
   if (typeof URLSearchParams !== 'undefined' && new URLSearchParams(window.location?.search).get('setup') === '3bo') enterBO();
+  if (typeof URLSearchParams !== 'undefined' && new URLSearchParams(window.location?.search).get('setup') === 'swing') state.view = 'swing';
   let cache = { key: '', rows: [], sectors: [], strongest: [], weakest: [], qualityPass: 0 };
 
   let scanMap = null;
@@ -119,12 +128,13 @@
     const mc = BC.getMcSnapshot?.() || {};
     const liveEvRaw = BC.getLiveEvents?.();
     const liveEv = Array.isArray(liveEvRaw) ? liveEvRaw : (Array.isArray(liveEvRaw?.events) ? liveEvRaw.events : []);
+    const events = evidence.eventWindow(liveEvRaw);
     const ownDeltaMap = BC.getOwnershipDeltaMap?.() || new Map();
-    const dealRawMap = BC.getModule?.('hub')?.getDealsBySym?.() || BC.getDealsBySym?.() || new Map();
-    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${requireScan}|${scan ? scanVersion : ''}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}|${ownDeltaMap.size}|${dealRawMap.size}|${(snap.sectors || []).length}|${Object.keys(mc?.m || {}).length}`;
+    const dealRawMap = BC.getDealsBySym();
+    const key = `${events.today}|${events.fresh}|${snap.mode}|${snap.latest}|${snap.active.length}|${requireScan}|${scan ? scanVersion : ''}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}|${ownDeltaMap.size}|${dealRawMap.size}|${(snap.sectors || []).length}|${Object.keys(mc?.m || {}).length}`;
     // The ownership overlay can finish after the events file with no change
     // in row counts. Invalidate on the data object, not just the count.
-    if (cache.key === key && cache.mc === mc && cache.liveEvRaw === liveEvRaw) return cache;
+    if (cache.key === key && cache.mc === mc && cache.dealRawMap === dealRawMap && cache.liveEvRaw === liveEvRaw && cache.scan === scan && cache.metrics === snap.metrics) return cache;
     const checksReady = !requireScan || !!(mc.liveMeta && liveEvRaw && ds.loaded);
 
     const deals30 = BC.getAllDealSummaries?.(30)?.bySym || new Map();
@@ -146,12 +156,12 @@
     let qualityPass = 0;
 
     for (const x of snap.active) {
-      if (x.stale || x.excluded) continue;
+      if (x.stale || x.excluded || x.unverifiedBridge || x.adjustmentStatus === 'unresolved' || x.date !== snap.latest) continue;
       const sym = x.symbol;
       const sc = scan?.get(sym) || null;
       // The published scan is the common-equity allowlist for this EOD build.
       // Do not silently reintroduce ETFs while the join is loading or offline.
-      if (requireScan && !sc) continue;
+      if (requireScan && (!sc || sc.date !== snap.latest || sc.close !== x.close)) continue;
       const bars = snap.series(sym) || [];
       const ind = bars.length >= 25 && window.BCIntel?.indicatorSnapshot ? window.BCIntel.indicatorSnapshot(bars) : null;
 
@@ -170,7 +180,9 @@
       const r63 = BC.finite(x.ret63) ? x.ret63 : (BC.finite(sc?.ret63) ? sc.ret63 : NaN);
       const rs = BC.finite(x.rs) ? x.rs : (BC.finite(sc?.rs) ? sc.rs : null);
       const rsDelta = BC.finite(x.rsDelta) ? x.rsDelta : null;
-      const rvol = BC.finite(sc?.rvol50) ? sc.rvol50 : (BC.finite(x.rvol) ? x.rvol : NaN);
+      // Breakout confirmation uses the prior 20 sessions, separate from the scan's RVOL50.
+      const rvol20 = BC.finite(x.rvol) ? x.rvol : NaN;
+      const rvol = sc ? sc.rvol50 : rvol20;
       const udvr = BC.finite(sc?.upDownVolumeRatio) ? sc.upDownVolumeRatio : (BC.finite(ind?.udvr20) ? ind.udvr20 : NaN);
       const adr = BC.finite(x.adr) ? x.adr : (BC.finite(sc?.adr20) ? sc.adr20 : (BC.finite(ind?.adr20Pct) ? ind.adr20Pct : NaN));
       const near = BC.finite(x.near) ? x.near : (BC.finite(sc?.fromHigh) ? sc.fromHigh : NaN);
@@ -190,6 +202,18 @@
       const fundChecks = sc?.canslim?.fundamentalAvailable ?? 0;
       const annualYear = sc?.fundamentals?.annualEpsYear;
       const patYoy = BC.finite(sc?.fundamentals?.patYoy) ? sc.fundamentals.patYoy : NaN;
+      const f = sc?.fundamentals;
+      const annualGrowth = f?.annualEpsGrowth;
+      let earnings = evidence.earnings(mc, sym, snap.latest);
+      if (earnings.latest && (!f || earnings.latest.end !== f.latestQuarter || earnings.filed !== f.filed ||
+          earnings.basis !== f.basis || earnings.latest.eps !== f.epsYoy || earnings.latest.sales !== f.revenueYoy ||
+          earnings.latest.pat !== f.patYoy)) {
+        earnings = { label: 'Incomplete', reason: 'Filing and dated scan do not match.' };
+      }
+      const pledgeRow = mc?.pledge?.[sym];
+      const pledge = evidence.recent(pledgeRow?.[0], snap.latest) && BC.finite(pledgeRow[1]) &&
+        pledgeRow[1] >= 0 && pledgeRow[1] <= 100 ? pledgeRow[1] : null;
+      const resultsDate = events.results.get(sym) || '';
 
       // Ownership (quarterly FII/DII Δ in pp; scan.json carries combined fiiDiiChangePp)
       const own = ownDeltaMap.get(sym) || null;
@@ -213,7 +237,8 @@
       const rsLeader = rs !== null && rs >= 80;
       const momImp = rsDelta !== null && rsDelta >= 5;
       const secLead = strongSectors.has(secName);
-      const bo = (!!x.triggered || (BC.finite(gap) && gap >= -1 && gap <= 3.5 && BC.finite(rvol) && rvol >= 1.2)) && !x.failed;
+      const { pivot, low20, distance: estRiskPct, confirmed } = evidence.levels(x);
+      const bo = confirmed && !extended;
       const tightBase = !!(x.vcp || x.tight || x.contraction || x.swing?.three || x.dry);
       const approaching = (!!x.ready || !!x.vcp || (tightBase && actionablePivot)) && !x.failed;
       const pullback = !!(x.swing?.pull || x.swing?.seed || (stage2 && !extended && BC.finite(x.s20) && x.close >= x.s20 * 0.98 && x.close <= x.s20 * 1.03 && BC.finite(r21) && r21 > 0)) && !x.failed;
@@ -225,12 +250,6 @@
         : { score: 0, level: 'CLEAN', flags: [] };
       const severeFlag = rf.level === 'CRITICAL' || rf.level === 'ELEVATED';
 
-      // Estimated structural risk % from close using swing low fallback
-      const stopRef = BC.finite(x.swing?.low) && x.swing.low > 0 && x.swing.low < x.close
-        ? Math.max(x.close * 0.92, x.swing.low)
-        : NaN;
-      const estRiskPct = BC.finite(stopRef) && x.close > 0 ? ((x.close - stopRef) / x.close) * 100 : NaN;
-
       // Bulk/block net-of-flip 30D
       const dealSum = deals30.get(sym) || null;
       const dealNetCr = dealSum && BC.finite(dealSum.netCr) ? dealSum.netCr : NaN;
@@ -241,7 +260,7 @@
       // Institutional Quality Gate (kills penny, illiquid, wild whipsaw, failed, extended & red-flag stocks!)
       const passPrice = x.close >= 50;
       const passLiq = BC.finite(turn) && turn >= 5;
-      const passAdr = !BC.finite(adr) || adr <= 6.0;
+      const passAdr = BC.finite(adr) && adr > 0 && adr <= 6.0;
       const passQuality = checksReady && passPrice && passLiq && passAdr && !x.failed && !extended && !severeFlag;
       if (passQuality) qualityPass++;
 
@@ -312,8 +331,10 @@
         group: sc?.group || '',
         close: x.close,
         r1, r5, r21, r63,
-        turn, adr, gap, near, ext50Pct, estRiskPct,
-        rvol, udvr,
+        turn, adr, gap, near, ext50Pct, estRiskPct, pivot, low20, rvol20,
+        earnings, annualGrowth, pledge, resultsDate, eventsFresh: events.fresh,
+        isin: sc?.listing?.isin || '', annualBasis: f?.annualEpsBasis || '', annualSource: f?.annualEpsSourceUrl || '',
+        rvol, udvr, rvolDays: sc ? 50 : 20,
         rs, rsDelta,
         minerviniPass, minerviniScore, canslimFundScore, canslimTechScore, fundChecks, annualYear,
         epsYoy, revYoy, patYoy,
@@ -337,7 +358,7 @@
     rows.sort((a, b) => b.score - a.score || (b.rs ?? 0) - (a.rs ?? 0) || (b.turn ?? 0) - (a.turn ?? 0));
     const by1d = rows.filter(r => BC.finite(r.r1) && r.passQuality).sort((a, b) => b.r1 - a.r1);
     cache = {
-      key, mc, liveEvRaw, checksReady,
+      key, mc, dealRawMap, liveEvRaw, checksReady, events, scan, metrics: snap.metrics,
       rows,
       qualityPass,
       sectors: snap.sectors || [],
@@ -383,9 +404,17 @@
     if (st.gapWin === 'above' && !(BC.finite(r.gap) && r.gap > 0 && r.gap <= 5)) return false;
     if (st.minEps !== '' && !(BC.finite(r.epsYoy) && r.epsYoy >= Number(st.minEps))) return false;
     if (st.minSales !== '' && !(BC.finite(r.revYoy) && r.revYoy >= Number(st.minSales))) return false;
+    if (st.minPat !== '' && !(BC.finite(r.patYoy) && r.patYoy >= +st.minPat)) return false;
+    if (st.minAnnual !== '' && !(BC.finite(r.annualGrowth) && r.annualGrowth >= +st.minAnnual)) return false;
+    if (st.maxRisk !== '' && !(BC.finite(r.estRiskPct) && r.estRiskPct <= +st.maxRisk)) return false;
+    if (st.growthMode === 'supported' && !r.earnings.supported) return false;
+    if (st.growthMode === 'accelerating' && !r.earnings.accelerating) return false;
+    if (st.risingMargin && !(r.earnings.latest?.margin > 0)) return false;
+    if (st.reportedZero && r.pledge !== 0) return false;
+    if (st.excludeResults && (!r.eventsFresh || r.resultsDate)) return false;
     if (st.instFilter === 'fii' && !(BC.finite(r.fiiD) && r.fiiD > 0)) return false;
     if (st.instFilter === 'dii' && !(BC.finite(r.diiD) && r.diiD > 0)) return false;
-    if (st.instFilter === 'both' && !(r.dualInstUp || (!BC.finite(r.fiiD) && !BC.finite(r.diiD) && BC.finite(r.instDelta) && r.instDelta > 0))) return false;
+    if (st.instFilter === 'both' && !r.dualInstUp) return false;
     if (st.instFilter === 'bulk' && !r.hasBulkBuy) return false;
     if (st.stage2Only && !r.stage2) return false;
     if (st.hideExtended && r.extended) return false;
@@ -424,11 +453,12 @@
       </div>
 
       ${sel.boSignal ? window.BCThreeBO.inspector(sel.boSignal) : ''}
+      ${window.SwingScreen.mini(sel)}
       <div class="bc-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="bc-kpi" style="padding:8px 10px"><small>RS · Δ21D</small><strong style="font-size:15px">${sel.rs ?? '—'}</strong><span>Δ ${sel.rsDelta !== null ? BC.fmtSigned(sel.rsDelta, 0, '') : '—'} · Off 52W ${BC.fmtSigned(sel.near, 1, '%')}</span></div>
-        <div class="bc-kpi" style="padding:8px 10px"><small>RVOL · UDVR</small><strong style="font-size:15px" class="${sel.volExp ? 'bc-pos' : ''}">${BC.finite(sel.rvol) ? BC.fmt(sel.rvol, 2) + '×' : '—'}</strong><span>UDVR ${BC.finite(sel.udvr) ? BC.fmt(sel.udvr, 2) + '×' : '—'}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px"><small>RVOL ${sel.rvolDays}D · UDVR</small><strong style="font-size:15px" class="${sel.volExp ? 'bc-pos' : ''}">${BC.finite(sel.rvol) ? BC.fmt(sel.rvol, 2) + '×' : '—'}</strong><span>UDVR ${BC.finite(sel.udvr) ? BC.fmt(sel.udvr, 2) + '×' : '—'}</span></div>
         <div class="bc-kpi" style="padding:8px 10px"><small>Liquidity · ADR</small><strong style="font-size:13.5px">${BC.finite(sel.turn) ? '₹' + BC.fmt(sel.turn, 1) + 'cr' : '—'}</strong><span>ADR ${BC.finite(sel.adr) ? BC.fmt(sel.adr, 1) + '%' : '—'}</span></div>
-        <div class="bc-kpi" style="padding:8px 10px" title="Distance from close to swing low (capped at 8% max floor)"><small>Pivot Gap · Swing Risk</small><strong style="font-size:13.5px" class="${sel.actionablePivot ? 'bc-pos' : sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.gap) ? BC.fmtSigned(sel.gap, 1, '%') : '—'}</strong><span>Swing risk ${BC.finite(sel.estRiskPct) ? BC.fmt(sel.estRiskPct, 1) + '%' : '—'}</span></div>
+        <div class="bc-kpi" style="padding:8px 10px" title="From the higher of pivot and close to the prior 20-session low. This is a reference distance, not a stop."><small>Pivot gap · 20D low</small><strong style="font-size:13.5px" class="${sel.actionablePivot ? 'bc-pos' : sel.extended ? 'bc-neg' : ''}">${BC.finite(sel.gap) ? BC.fmtSigned(sel.gap, 1, '%') : '—'}</strong><span>Distance ${BC.finite(sel.estRiskPct) ? BC.fmt(sel.estRiskPct, 1) + '%' : '—'}</span></div>
       </div>
 
       <div>
@@ -539,6 +569,20 @@
     const serverVersion = !snap.isDemo && typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version;
     const scan = !snap.isDemo && scanLatest === snap.latest && (!serverVersion || scanVersion === serverVersion) ? scanMap : null;
     const d = buildData(snap, scan, !!serverVersion);
+    const primaryReg = window.BCRegime?.getPrimary?.(snap);
+    const volumeLabel = scan ? 'RVOL 50D' : 'RVOL 20D';
+    const modeTabs = `<div class="bc-tabs" style="margin-bottom:2px">
+      <button type="button" class="${state.view === 'discovery' ? 'active' : ''}" data-rview="discovery"><span class="smr-wide">Institutional </span>Screener</button>
+      <button type="button" class="${state.view === 'swing' ? 'active' : ''}" data-rview="swing">Swing shortlist</button>
+      <button type="button" class="${state.view === 'factors' ? 'active' : ''}" data-rview="factors">Multi-Factor<span class="smr-wide"> Ranking (12 Factors)</span></button>
+    </div>`;
+
+    if (state.view === 'swing') {
+      window.SwingScreen.render(host, { snap, data: d, version: serverVersion, scan, primaryReg, modeTabs,
+        refresh: () => render(host) });
+      host.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { state.view = b.dataset.rview; render(host); });
+      return;
+    }
     const isBO = state.view === 'discovery' && state.filter === '3bo';
     const boData = isBO ? window.BCThreeBO.read(snap, host, 'radar', render) : null;
     // On missing or stale data, keep the result empty. Leave cached Radar rows untouched.
@@ -609,9 +653,10 @@
       state.sector, state.minRs, state.minPrice, state.minTurn, state.maxAdr, state.minRvol,
       state.minUdvr, state.gapWin, state.minEps, state.minSales, state.instFilter,
       state.stage2Only, state.hideExtended, state.hideFailed, state.hideRedFlags,
-    ]).filter(v => v && v !== '0').length;
+      state.minPat, state.minAnnual, state.growthMode, state.risingMargin, state.reportedZero,
+      state.excludeResults, state.maxRisk,
+    ]).filter(Boolean).length;
 
-    const primaryReg = window.BCRegime?.getPrimary ? window.BCRegime.getPrimary(snap) : null;
     const regime = window.BCIntel?.classifyRegime ? window.BCIntel.classifyRegime(snap) : null;
     const regimeStrip = primaryReg ? `<section class="bc-panel" style="padding:10px 14px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
@@ -623,11 +668,6 @@
         <span class="bc-panel-meta">${scan && scanCoverage ? `Quarterly results ${scanCoverage.fundamentalCoverage.toLocaleString('en-IN')}/${scan.size.toLocaleString('en-IN')} · YoY comparisons ${scanCoverage.fundamentalYoYCoverage.toLocaleString('en-IN')}` : scanLoaded ? 'No matching quarterly snapshot' : 'Loading Minervini & EPS data…'}</span>
       </div>
     </section>` : '';
-
-    const modeTabs = `<div class="bc-tabs" style="margin-bottom:2px">
-      <button type="button" class="${state.view !== 'factors' ? 'active' : ''}" data-rview="discovery">Institutional Screener</button>
-      <button type="button" class="${state.view === 'factors' ? 'active' : ''}" data-rview="factors">Multi-Factor Ranking (12 Factors)</button>
-    </div>`;
 
     if (state.view === 'factors' && window.BCIntel?.scoreUniverse) {
       const I = window.BCIntel;
@@ -757,6 +797,8 @@
       ${isBO ? window.BCThreeBO.panel(boData, filtered, candidates, state) : ''}
       ${state.filter === 'bulk' ? `<div class="bc-note"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${BC.getDealsState?.()?.windowEnd ? ` (thru ${BC.esc(BC.getDealsState().windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include illiquid/small names.</div>` : ''}
       ${state.filter === 'blocks' ? `<div class="bc-note info"><strong>Matched Blocks (30D):</strong> Large block transfers (≥ ₹25 cr) where buyer ≈ seller (net &lt; ₹5 cr${BC.getDealsState?.()?.windowEnd ? `, thru ${BC.esc(BC.getDealsState().windowEnd)}` : ''}). Cross-tape mirrors deduplicated; disclosed clients ≠ automatically FII/DII. Toggle <strong>Quality Gate</strong> off to include names below price/ADR/liquidity gates.</div>` : ''}
+      ${state.filter === 'breakout' ? '<div class="bc-note info"><strong>Breakout Now</strong> · Fresh close at the prior 20-session high to 3% above it, volume ≥ 1.5× the prior 20 sessions, RS ≥ 70. Failed and extended setups excluded.</div>' : ''}
+      ${state.excludeResults && !d.events.fresh && !isNewView ? '<div class="bc-note warn">Results calendar unavailable or stale. Results-filtered rows are withheld.</div>' : ''}
       ${state.filter === 'canslim' ? '<div class="bc-note info"><strong>CANSLIM:</strong> RS ≥ 80 with quarterly EPS YoY ≥ 15% (or Sales YoY ≥ 15% provided EPS is not contracting). Failed setups excluded.</div>' : ''}
       ${state.filter === 'vcp' ? '<div class="bc-note info"><strong>Tight / VCP:</strong> Stage 2 (Close &gt; 50 &gt; 200 DMA), tight/contracting base, non-extended, not failed.</div>' : ''}
       ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>Stage 2 Setups</strong> Price ≥ ₹50 · 20D avg turnover ≥ ₹5 cr · ADR ≤ 6% · Stage 2 (Close &gt; 50 &gt; 200 DMA) · RS ≥ 75 · within 15% of 52W high · pivot (−5% to +3.5%), tight/VCP base, or 20D pullback · excludes extended, failed &amp; red-flag stocks.</div>` : ''}
@@ -770,16 +812,22 @@
           <div class="bc-field"><label for="smrMinRs">Min RS Rating</label><select class="bc-select" id="smrMinRs">${[0, 60, 70, 80, 85, 90].map(v => `<option value="${v}" ${state.minRs === v ? 'selected' : ''}>${v ? 'RS ≥ ' + v : 'Any RS'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinTurn">Min Turnover</label><select class="bc-select" id="smrMinTurn">${[0, 2, 5, 10, 25, 50].map(v => `<option value="${v}" ${state.minTurn === v ? 'selected' : ''}>${v ? '≥ ₹' + v + ' cr' : 'Any'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMaxAdr">Max ADR (20D)</label><select class="bc-select" id="smrMaxAdr">${[0, 4, 5, 6, 8].map(v => `<option value="${v}" ${state.maxAdr === v ? 'selected' : ''}>${v ? '≤ ' + v + '%' : 'Any'}</option>`).join('')}</select></div>
-          <div class="bc-field"><label for="smrMinRvol">Min RVOL</label><select class="bc-select" id="smrMinRvol">${[0, 1.0, 1.2, 1.5, 2.0, 3.0].map(v => `<option value="${v}" ${state.minRvol === v ? 'selected' : ''}>${v ? '≥ ' + v + '×' : 'Any'}</option>`).join('')}</select></div>
+          <div class="bc-field"><label for="smrMinRvol">Min ${volumeLabel}</label><select class="bc-select" id="smrMinRvol">${[0, 1.0, 1.2, 1.5, 2.0, 3.0].map(v => `<option value="${v}" ${state.minRvol === v ? 'selected' : ''}>${v ? '≥ ' + v + '×' : 'Any'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinUdvr">Min UDVR</label><select class="bc-select" id="smrMinUdvr">${[0, 1.0, 1.2, 1.4, 1.6].map(v => `<option value="${v}" ${state.minUdvr === v ? 'selected' : ''}>${v ? '≥ ' + v + '×' : 'Any'}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrGapWin">Pivot Gap</label><select class="bc-select" id="smrGapWin">${[['','Any'],['tight','−5% to +3%'],['very','−3% to +2%'],['under','−8% to 0%'],['above','0% to +5%']].map(([v, l]) => `<option value="${v}" ${state.gapWin === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinEps">Min EPS YoY</label><select class="bc-select" id="smrMinEps">${[['','Any'],['0','≥ 0%'],['15','≥ 15%'],['25','≥ 25%'],['50','≥ 50%']].map(([v, l]) => `<option value="${v}" ${state.minEps === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           <div class="bc-field"><label for="smrMinSales">Min Sales YoY</label><select class="bc-select" id="smrMinSales">${[['','Any'],['0','≥ 0%'],['10','≥ 10%'],['20','≥ 20%'],['30','≥ 30%']].map(([v, l]) => `<option value="${v}" ${state.minSales === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          ${[
+            ['smrMinPat','Min PAT YoY','minPat',[0,10,20,30]],
+            ['smrMinAnnual','Min annual EPS growth','minAnnual',[0,10,15,25]],
+            ['smrMaxRisk','Max distance to 20D low','maxRisk',[5,8,10,12,15]],
+          ].map(([id,label,key,values]) => `<div class="bc-field"><label for="${id}">${label}</label><select class="bc-select" id="${id}"><option value="">Any</option>${values.map(v => `<option value="${v}" ${String(v) === state[key] ? 'selected' : ''}>${v}%</option>`).join('')}</select></div>`).join('')}
+          <div class="bc-field"><label for="smrGrowth">Earnings trend</label><select class="bc-select" id="smrGrowth"><option value="">Any</option><option value="supported" ${state.growthMode === 'supported' ? 'selected' : ''}>Two quarters of growth</option><option value="accelerating" ${state.growthMode === 'accelerating' ? 'selected' : ''}>Accelerating sales &amp; EPS</option></select></div>
           <div class="bc-field"><label for="smrInst">Institutions</label><select class="bc-select" id="smrInst">${[['','Any'],['fii','FII ↑'],['dii','DII ↑'],['both','Both FII+DII ↑'],['bulk','30D Bulk Buy']].map(([v, l]) => `<option value="${v}" ${state.instFilter === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           `}
         </div>
         <div class="bc-controls" style="margin-top:8px">
-          ${isNewView ? '' : [['stage2Only','Stage 2 (C>50>200)'],['hideExtended','Hide Extended'],['hideFailed','Hide Failed'],['hideRedFlags','Hide Red Flags']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rchk="${k}" ${state[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
+          ${isNewView ? '' : [['stage2Only','Stage 2 (C>50>200)'],['hideExtended','Hide Extended'],['hideFailed','Hide Failed'],['hideRedFlags','Hide Red Flags'],['risingMargin','Operating margin up YoY'],['reportedZero','Reported zero pledge'],['excludeResults','Exclude known results within 7 days']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rchk="${k}" ${state[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
           <button type="button" class="bc-btn sm" id="smrSaveView">Save Screen</button>
           <button type="button" class="bc-btn sm" id="smrResetFilters">Reset All</button>
         </div>
@@ -794,7 +842,7 @@
         ${isNewView ? '' : `<div style="margin-top:8px">
           <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--bc-muted);margin-bottom:5px">Visible Columns</div>
           <div class="bc-controls">
-            ${[['grade','Grade'],['sector','Sector'],['r1','1D %'],['r21','21D %'],['turn','Turn ₹cr'],['gap','Pivot Gap'],['rvol','RVOL'],['udvr','UDVR'],['rs','RS'],['adr','ADR %'],['eps','EPS YoY'],['sales','Sales YoY'],['inst','FII/DII Δ'],['bulk','Bulk 30D'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
+            ${[['grade','Grade'],['sector','Sector'],['r1','1D %'],['r21','21D %'],['turn','Turn ₹cr'],['gap','Pivot Gap'],['rvol',volumeLabel],['udvr','UDVR'],['rs','RS'],['adr','ADR %'],['eps','EPS YoY'],['sales','Sales YoY'],['inst','FII/DII Δ'],['bulk','Bulk 30D'],['score','Score'],['badges','Signals'],['why','Rationale']].map(([k, lbl]) => `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11.6px;color:var(--bc-ink-2);cursor:pointer"><input type="checkbox" data-rcol="${k}" ${cols[k] ? 'checked' : ''}> ${lbl}</label>`).join('')}
           </div>
         </div>`}
       </section>` : ''}
@@ -840,7 +888,7 @@
                 ${cols.r21 ? `<th class="num" data-rsort="r21">21D %${arrow('r21')}</th>` : ''}
                 ${cols.turn ? `<th class="num" data-rsort="turn">Turn ₹cr${arrow('turn')}</th>` : ''}
                 ${cols.gap ? `<th class="num" data-rsort="gap">Gap %${arrow('gap')}</th>` : ''}
-                ${cols.rvol ? `<th class="num" data-rsort="rvol">RVOL${arrow('rvol')}</th>` : ''}
+                ${cols.rvol ? `<th class="num" data-rsort="rvol">${volumeLabel}${arrow('rvol')}</th>` : ''}
                 ${cols.udvr ? `<th class="num" data-rsort="udvr">UDVR${arrow('udvr')}</th>` : ''}
                 ${cols.rs ? `<th class="num" data-rsort="rs">RS${arrow('rs')}</th>` : ''}
                 ${cols.adr ? `<th class="num" data-rsort="adr">ADR %${arrow('adr')}</th>` : ''}
@@ -966,6 +1014,10 @@
     bindStr('#smrMinEps', 'minEps');
     bindStr('#smrMinSales', 'minSales');
     bindStr('#smrInst', 'instFilter');
+    bindStr('#smrMinPat', 'minPat');
+    bindStr('#smrMinAnnual', 'minAnnual');
+    bindStr('#smrMaxRisk', 'maxRisk');
+    bindStr('#smrGrowth', 'growthMode');
 
     host.querySelector('#smrSaveView')?.addEventListener('click', () => {
       const name = (prompt('Name this custom screener:') || '').trim().slice(0, 32);
@@ -986,6 +1038,7 @@
         const n = Number(loaded[k]);
         loaded[k] = BC.finite(n) && n >= 0 ? n : 0;
       }
+      if (!['supported', 'accelerating'].includes(loaded.growthMode)) loaded.growthMode = '';
       state = loaded;
       render(host);
     });
@@ -1004,7 +1057,7 @@
       cache.key = '';
       loadScanJson(host, true);
       BC.loadLiveDeals?.(true);
-      BC.loadLiveEvents?.(true);
+      BC.ensureLiveOverlays(true);
       render(host);
     });
     host.querySelector('#smrCsv')?.addEventListener('click', () => {
@@ -1022,7 +1075,8 @@
           ])
         )
         : BC.toCSV(
-          ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', 'RVOL', 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Inst Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why',
+          ['Symbol', 'Name', 'Grade', 'Score', 'Sector', 'Close', '1D %', '21D %', 'Turn Cr', 'Gap %', volumeLabel, 'UDVR', 'RS', 'ADR %', 'Minervini', 'EPS YoY %', 'Sales YoY %', 'FII Delta pp', 'DII Delta pp', 'Inst Delta pp', 'Bulk 30D Cr', 'Red Flag', 'Why',
+            ...window.SwingScreen.csvHeaders,
             ...(isBO ? ['As of', '3BO Pro', '3BO RS', 'Rally date', 'Rally gain %', 'Rally high', 'Rally volume x', 'Pause range %', 'Prior volume %', 'Last volume %', 'RSI14', 'Vol / 9D', 'Weekly pivot'] : [])],
           filtered.map(r => [
             r.symbol, r.name, r.grade, r.score, r.sector,
@@ -1036,7 +1090,7 @@
             BC.finite(r.fiiD) ? r.fiiD.toFixed(2) : '', BC.finite(r.diiD) ? r.diiD.toFixed(2) : '',
             BC.finite(r.instDelta) ? r.instDelta.toFixed(2) : '',
             BC.finite(r.dealNetCr) ? r.dealNetCr.toFixed(2) : '',
-            r.rf.level, r.why,
+            r.rf.level, r.why, ...window.SwingScreen.csvValues(r),
             ...(isBO ? [snap.latest, r.boSignal?.pro ? 'YES' : 'NO', r.boSignal?.rs ?? '', r.boSignal?.date ?? '',
               ...['gain', 'high', 'multiple', 'range', 'prev', 'last', 'rsi', 'ratio', 'pivot'].map(k => BC.finite(r.boSignal?.[k]) ? r.boSignal[k].toFixed(2) : '')] : []),
           ])
@@ -1083,6 +1137,7 @@
 
   BC.register('radar', {
     render, title: 'Institutional Screener & Radar',
+    openSwing() { state.view = 'swing'; window.BCHub?.open('radar'); },
     open3BO() { enterBO(); window.BCHub?.open('radar'); },
   });
 })();

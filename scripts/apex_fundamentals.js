@@ -713,11 +713,12 @@
           <div class="apx-kpi">
             <small>Promoter Holding</small>
             <strong>${Number.isFinite(promHold) ? fmt(promHold, 2) + '%' : '—'}</strong>
-            <span>${Number.isFinite(pledgePct) ? `${fmt(pledgePct, 2)}% pledged (XBRL)` : 'No pledge reported'}</span>
+            <span>${Number.isFinite(pledgePct) ? `${fmt(pledgePct, 2)}% pledged (XBRL)` : 'Pledge unavailable'}</span>
           </div>
         </div>
       </section>
 
+      ${globalThis.SwingGrowth?.company(mc, sym) || ''}
       <section class="apx-panel apx-constellation">
         <div class="apx-panel-head">
           <div>

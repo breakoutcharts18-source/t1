@@ -531,6 +531,16 @@
       return p;
     }
 
+    async function openSwingShortlist() {
+      const epoch = _openEpoch;
+      try {
+        await ensureRoute('radar');
+        if (epoch === _openEpoch) BC.getModule('radar').openSwing();
+      } catch {
+        BC.toast('Unable to load Radar. Check your connection and retry.', 'warn');
+      }
+    }
+
     function ensureRoute(route) {
       return ensureChunk(ROUTE_CHUNKS[route] || 'core');
     }
@@ -675,6 +685,7 @@
         { group: 'Market', label: 'FII / DII Flows & Accumulation/Dist.', meta: '#flows', run: () => open('flows') },
         { group: 'Discovery', label: '2X Winner Discovery Engine (All NSE)', meta: '#genesis', run: () => open('genesis') },
         { group: 'Discovery', label: 'Radar — Discovery, SMC & 12-Factor Scores', meta: '#radar', run: () => open('radar') },
+        { group: 'Discovery', label: 'Swing shortlist · Earnings and breakouts', meta: '#radar', run: openSwingShortlist },
         { group: 'Discovery', label: 'Alerts Engine & Custom Screens', meta: '#alerts', run: () => open('alerts') },
         { group: 'Research', label: 'Chart — Price Terminal & Watchlist', meta: 'Terminal', run: () => close() },
         { group: 'Research', label: 'Research — Company Dossier & XBRL Filings', meta: '#hub', run: () => open('hub') },
@@ -1082,6 +1093,7 @@
       'breakouts-alerts-v1',
       'breakouts-alert-history-v1',
       't1-swing-board-v1',
+      'breakouts-swing-trials-v1',
       'bc-catalysts-manual-v1',
       'bc-catalysts-notes-v1',
       'bc-catalysts-last-visit-v1',
@@ -1134,7 +1146,7 @@
     const rawOpen = open;
     const wrappedOpen = (route, pushHash = true) => {
       closeToolsMenu();
-      if ((route === 'hub' || route === 'genesis') && !Object.keys(window.__bcMc?.mc?.m || {}).length) {
+      if ((route === 'hub' || route === 'genesis' || route === 'radar') && !Object.keys(window.__bcMc?.mc?.m || {}).length) {
         ensureBaselineMetrics();
       }
       if (route === 'hub' && !BC.getModule('hub')) {
@@ -1142,7 +1154,7 @@
       }
       return rawOpen(route, pushHash);
     };
-    window.BCHub = { open: wrappedOpen, close, openCmd, updateBadge, ensureChunk, ensureRoute, current: () => activeRoute };
+    window.BCHub = { open: wrappedOpen, openSwingShortlist, close, openCmd, updateBadge, ensureChunk, ensureRoute, current: () => activeRoute };
     updateBadge();
     renderCtxBar();
     updateActiveButtons();

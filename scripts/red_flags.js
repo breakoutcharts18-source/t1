@@ -81,7 +81,8 @@
     const mRow = mc?.m?.[symbol];
     if (Array.isArray(mRow)) {
       const de = Number(mRow[7]);
-      if (mRow[7] != null && Number.isFinite(de)) {
+      // Industrial leverage thresholds are not comparable for financial companies.
+      if (!mc.statements?.[symbol]?.financial_company && mRow[7] != null && Number.isFinite(de)) {
         if (de >= 2.0) flags.push({ key: 'leverage', severity: 'HIGH', label: `High leverage (D/E ${de.toFixed(2)}×)`, detail: 'Debt-to-equity at or above 2.0× in metrics baseline.' });
         else if (de >= 1.2) flags.push({ key: 'leverage', severity: 'WATCH', label: `Elevated debt (D/E ${de.toFixed(2)}×)`, detail: 'Debt-to-equity between 1.2× and 2.0× in metrics baseline.' });
       }

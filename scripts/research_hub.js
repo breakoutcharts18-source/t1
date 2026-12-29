@@ -796,6 +796,8 @@
         </details>`;
       })()}
 
+      ${window.SwingGrowth.company(mc, sym)}
+
       <div class="bc-kpis" style="margin-bottom:14px">
         <div class="bc-kpi"><small>Market Cap</small><strong>${mRow && Number.isFinite(mRow[1]) ? '₹' + Math.round(mRow[1]).toLocaleString('en-IN') + ' cr' : '—'}</strong><span>${mcDt ? 'Snapshot: ' + BC.esc(mcDt) : (baselineTriggered ? 'Loading baseline…' : 'Unavailable')}${mRow?.[9] ? ' · ' + BC.esc(String(mRow[9]).toUpperCase()) : ''}</span></div>
         <div class="bc-kpi"><small>Valuation (P/E · P/B)</small><strong>${mRow ? `${BC.fmt(mRow[2], 1)}× / ${BC.fmt(mRow[3], 2)}×` : '—'}</strong><span>Div yield ${mRow ? BC.fmt(mRow[4], 2) + '%' : '—'}</span></div>

@@ -13,6 +13,10 @@ assert.equal(BC.normalizeSearch('A.Bond'), 'A.Bond');
 const root = path.resolve(__dirname, '..');
 const files = [
   'scripts/upgrade_core.js',
+  'scripts/swing_evidence.js',
+  'scripts/swing_growth_view.js',
+  'scripts/swing_trial.js',
+  'scripts/swing_screen.js',
   'scripts/swing_board.js',
   'scripts/swing_board_view.js',
   'scripts/intelligence_engine.js',
@@ -37,7 +41,8 @@ const files = [
 for (const f of files) {
   execFileSync('node', ['--check', path.join(root, f)]);
 }
-execFileSync(process.execPath, ['--test', path.join(root, 'scripts/test_swing_board.cjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--test', path.join(root, 'scripts/test_swing_board.cjs'),
+  path.join(root, 'scripts/test_swing_evidence.cjs')], { stdio: 'inherit' });
 // Minimal navigation keeps core workspaces visible and moves secondary tools into More.
 const shellSrc = fs.readFileSync(path.join(root, 'scripts/upgrade_shell.js'), 'utf8');
 for (const route of ['today', 'sectors', 'groups', 'radar', 'alerts', 'hub', 'scan', 'smartmoney', 'flows', 'events', 'briefing', 'genesis', 'alpha', 'compare', 'assistant', 'swinglab', 'portfolio', 'brokers', 'datahealth']) {
