@@ -1,4 +1,4 @@
-/* Project Genesis unit tests: 2X Winner Discovery Engine + BC.ctx persistent stock context */
+/* Project Genesis unit tests: 5-Pillar Equity Research Scanner + BC.ctx persistent stock context */
 'use strict';
 const assert = require('node:assert/strict');
 const BC = require('./upgrade_core.js');
@@ -124,5 +124,70 @@ assert.equal(bankDup.hardExclude, false, 'bank must not be hard-excluded solely 
 assert.ok(bankDup.riskFlags.some(f => /CAR\/GNPA/i.test(f)));
 assert.ok(Math.abs(bankDup.instDelta - 1.9) < 1e-6, `duplicate holdings must deduplicate; got instDelta=${bankDup.instDelta}`);
 assert.ok(Math.abs(bankDup.patYoy - 10) < 1e-6, `richer duplicate quarter must win; got patYoy=${bankDup.patYoy}`);
+assert.equal(bankDup.isFinancial, true);
+assert.ok(bankDup.missing.some(m => /CAR\/GNPA\/NIM/.test(m)), 'bank must note CAR/GNPA/NIM instead of corporate D/E');
+assert.ok(bankDup.pillars.quality >= 50, `bank Quality must not be crushed by corporate D/E; got ${bankDup.pillars.quality}`);
 
-console.log('Genesis 2X Discovery & BC.ctx unit tests passed.');
+// 7. Low-base distortion, turnaround realism, PAT-vs-sales outlier, and stale filing check
+const lowBaseCo = G.scoreCompany('LOWBASE', {
+  mRow: ['Tiny Base Ltd', 800, 22, 3.0, 0, 18, 22, 0.1, 60, 'small'],
+  qRowsRaw: [
+    ['2026-09-30', 22, 4.4, 2.0, 6, 20],
+    ['2025-09-30', 12, 2.0, 0.9, 2.5, 16],
+  ],
+  hRowsRaw: [],
+  pledgeRow: null,
+  xMeta: null,
+  tech: null,
+});
+assert.equal(lowBaseCo.lowBase, true, 'must flag small prior-year base');
+assert.ok(lowBaseCo.weaknesses.some(w => /Low .* base/i.test(w)));
+assert.ok(lowBaseCo.pillars.growth < 88, `low-base +120% PAT must not max out Growth at 100; got ${lowBaseCo.pillars.growth}`);
+
+const weakTurn = G.scoreCompany('WEAKTURN', {
+  mRow: ['Weak Turn Ltd', 1500, 30, 2.5, 0, 8, 9, 0.4, 52, 'small'],
+  qRowsRaw: [
+    ['2026-09-30', 100, 1.5, 0.5, 3, 3],
+    ['2025-09-30', 102, -5.0, -1.6, -2, -2],
+  ],
+  hRowsRaw: [],
+  pledgeRow: null,
+  xMeta: null,
+  tech: null,
+});
+assert.equal(weakTurn.isTurnaround, true);
+assert.ok(weakTurn.pillars.growth <= 68, `weak turnaround must not score 86; got ${weakTurn.pillars.growth}`);
+
+const oneOff = G.scoreCompany('ONEOFF', {
+  mRow: ['One Off Ltd', 3500, 20, 2.5, 0, 14, 16, 0.2, 55, 'small'],
+  qRowsRaw: [
+    ['2026-09-30', 202, 40, 4.0, 24, 12],
+    ['2025-09-30', 200, 20, 2.0, 24, 12],
+  ],
+  hRowsRaw: [],
+  pledgeRow: null,
+  xMeta: null,
+  tech: { close: 200, date: '2026-12-29', rs: 65, s50: 195, s200: 185, near: -5, rvol: 1.0 },
+});
+assert.ok(oneOff.weaknesses.some(w => /other income/i.test(w)), 'PAT +100% with flat sales must flag other income check');
+
+const staleCo = G.scoreCompany('STALEQ', {
+  mRow: ['Stale Ltd', 2500, 20, 2.0, 0, 15, 18, 0.2, 60, 'small'],
+  qRowsRaw: [
+    ['2025-12-31', 300, 30, 3.0, 50, 16],
+    ['2024-12-31', 250, 25, 2.5, 42, 16],
+  ],
+  hRowsRaw: [],
+  pledgeRow: null,
+  xMeta: null,
+  tech: { close: 150, date: '2026-12-29', rs: 60, s50: 145, s200: 140, near: -8, rvol: 1.0 },
+});
+assert.ok(staleCo.riskFlags.some(f => /Stale quarterly/i.test(f)));
+
+const fs = require('node:fs');
+const gSrc = fs.readFileSync(require('node:path').join(__dirname, 'genesis_2x.js'), 'utf8');
+assert.ok(gSrc.includes('5-Pillar Equity Research Scanner'));
+assert.ok(!gSrc.includes('2X Winner Discovery Engine'));
+assert.ok(!gSrc.includes('All Asymmetric'));
+
+console.log('5-Pillar Equity Research Scanner & BC.ctx unit tests passed.');

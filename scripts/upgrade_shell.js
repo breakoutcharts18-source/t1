@@ -134,7 +134,7 @@
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Discovery</div>
         <button type="button" class="hub-btn" data-hub="radar" title="Radar scanner, SMC, 3BO, New Listings &amp; Swing Shortlist" aria-label="Stock discovery scanner">${ICONS.radar}<span>Radar</span></button>
-        <button type="button" class="hub-btn hub-desktop-only" data-hub="genesis" title="2X Winner Discovery Engine (5-Pillar)" aria-label="2X Winner Discovery Engine">${ICONS.genesis}<span>2X Engine</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="genesis" title="5-Pillar Equity Research Scanner" aria-label="5-Pillar Equity Research Scanner">${ICONS.genesis}<span>5-Pillar Scan</span></button>
         <button type="button" class="hub-btn" data-hub="alerts" title="Alerts and custom screens" aria-label="Alerts and custom screens">${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
         <button type="button" class="hub-btn hub-desktop-only" data-hub="briefing" title="Daily Market Briefing &amp; Red-Flag Pulse" aria-label="Daily Market Briefing">${ICONS.briefing}<span>Briefing</span></button>
       </div>
@@ -353,7 +353,7 @@
           <button type="button" data-mhub="radar">${ICONS.radar}<span><b>Smart Radar</b><small>SMC, 12-factor &amp; new listings</small></span></button>
           <button type="button" id="bcMoreSwingShortlist">${ICONS.swinglab}<span><b>Swing Shortlist</b><small>Dated earnings &amp; breakouts</small></span></button>
           <button type="button" id="bcMore3BO">${ICONS.radar}<span><b>3BO Scan</b><small>3-breakout daily report</small></span></button>
-          <button type="button" data-mhub="genesis">${ICONS.genesis}<span><b>2X Engine</b><small>5-pillar winner discovery</small></span></button>
+          <button type="button" data-mhub="genesis">${ICONS.genesis}<span><b>5-Pillar Scan</b><small>Fundamental + technical screen</small></span></button>
           <button type="button" data-mhub="alerts">${ICONS.alerts}<span><b>Alerts &amp; Screens</b><small>Custom rules &amp; triggers</small></span></button>
           <button type="button" data-mhub="briefing">${ICONS.briefing}<span><b>Daily Briefing</b><small>Morning digest &amp; risk pulse</small></span></button>
         </div>
@@ -412,7 +412,7 @@
       const hasList = c.list.length > 1;
       const inTape = snap.metricsMap.has(c.symbol);
       const hasChart = inTape || !!BC.getExtraChartMeta?.(c.symbol);
-      const originLabel = c.originTitle || (c.originRoute === 'sectors' ? 'Markets' : c.originRoute === 'genesis' ? '2X Discovery' : c.originRoute === 'radar' ? 'Radar' : c.originRoute || '');
+      const originLabel = c.originTitle || (c.originRoute === 'sectors' ? 'Markets' : c.originRoute === 'genesis' ? '5-Pillar Scan' : c.originRoute === 'radar' ? 'Radar' : c.originRoute || '');
       const showBack = !!(c.originRoute && c.originRoute !== (activeRoute || 'scan') && ROUTES.includes(c.originRoute));
       ctxBar.innerHTML = `
         <div class="ctx-left">
@@ -463,7 +463,7 @@
       smartmoney: ['Market', 'Smart Money Tape'],
       flows: ['Market', 'FII / DII Flows'],
       radar: ['Discovery', 'Smart Money Radar'],
-      genesis: ['Discovery', '2X Winner Engine'],
+      genesis: ['Discovery', '5-Pillar Scanner'],
       alerts: ['Discovery', 'Alerts & Screens'],
       scan: ['Research', 'Chart Terminal'],
       hub: ['Research', 'Company Dossier'],
@@ -743,7 +743,7 @@
         { group: 'Market', label: 'Groups — IBD Rankings, RRG, Matrix & Sector Map', meta: '#groups', run: () => open('groups') },
         { group: 'Market', label: 'Smart Money Tape — Displacement & EOD Replay', meta: '#smartmoney', run: () => open('smartmoney') },
         { group: 'Market', label: 'FII / DII Flows & Accumulation/Dist.', meta: '#flows', run: () => open('flows') },
-        { group: 'Discovery', label: '2X Winner Discovery Engine (All NSE)', meta: '#genesis', run: () => open('genesis') },
+        { group: 'Discovery', label: '5-Pillar Equity Research Scanner (All NSE)', meta: '#genesis', run: () => open('genesis') },
         { group: 'Discovery', label: 'Radar — Discovery, SMC & 12-Factor Scores', meta: '#radar', run: () => open('radar') },
         { group: 'Discovery', label: 'Swing shortlist · Earnings and breakouts', meta: '#radar', run: openSwingShortlist },
         { group: 'Discovery', label: 'Alerts Engine & Custom Screens', meta: '#alerts', run: () => open('alerts') },

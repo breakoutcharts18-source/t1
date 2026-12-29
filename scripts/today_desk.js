@@ -1050,7 +1050,7 @@
             <button type="button" data-td-go="radar"><strong>Smart Radar</strong><small>SMC, 12-factor &amp; new listings</small></button>
             <button type="button" data-td-act="swing"><strong>Swing Shortlist</strong><small>Dated earnings &amp; breakouts</small></button>
             <button type="button" data-td-act="3bo"><strong>3BO Scan</strong><small>3-breakout daily report</small></button>
-            <button type="button" data-td-go="genesis"><strong>2X Winner Engine</strong><small>5-pillar multibagger screener</small></button>
+            <button type="button" data-td-go="genesis"><strong>5-Pillar Scanner</strong><small>Fundamental + technical screen</small></button>
             <button type="button" data-td-go="alerts"><strong>Alerts &amp; Screens</strong><small>Custom rules &amp; triggers</small></button>
             <button type="button" data-td-go="briefing"><strong>Daily Briefing</strong><small>Morning digest &amp; risk pulse</small></button>
           </div>

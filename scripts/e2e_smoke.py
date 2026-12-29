@@ -171,15 +171,16 @@ def main(argv: list[str]) -> int:
             assert page.locator("#swingTacGate").count() == 1, "Swing Tactical Regime Gate missing"
             assert page.locator("#swingPreTrade").count() == 1, "Swing Before-Trade queue missing"
 
-            # 4. 2X Winner Engine (#genesis)
+            # 4. 5-Pillar Equity Research Scanner (#genesis)
             page.goto(f"{base_url}/#genesis", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(2000)
             gen_text = page.inner_text("#hubView")
-            assert "2X Winner Discovery Engine" in gen_text, "Genesis did not render"
-            assert "No companies match the active filters." not in gen_text, "Genesis rendered empty default state"
-            assert page.locator("#genNoRisk").count() == 1, "Genesis red-flag filter missing"
-            assert page.locator("#genBulkOnly").count() == 1, "Genesis bulk buy filter missing"
-            assert page.locator("#genCmpTop3").count() == 1, "Genesis Compare Top 3 button missing"
+            assert "5-Pillar Equity Research Scanner" in gen_text, "5-Pillar Scanner did not render"
+            assert "2X Winner" not in gen_text, "Legacy SEBI-risky 2X Winner heading still visible"
+            assert "No companies match the active filters." not in gen_text, "5-Pillar Scanner rendered empty default state"
+            assert page.locator("#genNoRisk").count() == 1, "5-Pillar red-flag filter missing"
+            assert page.locator("#genBulkOnly").count() == 1, "5-Pillar bulk buy filter missing"
+            assert page.locator("#genCmpTop3").count() == 1, "5-Pillar Compare Top 3 button missing"
 
             # 4a. Smart Money Radar (#radar) Bulk Buys preset
             page.goto(f"{base_url}/#radar", wait_until="domcontentloaded", timeout=30000)

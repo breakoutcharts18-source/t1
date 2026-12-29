@@ -1742,7 +1742,7 @@ body.desk[data-ctx="on"]:not([data-sidebar="mobile"]) > header { height: 48px; }
   #ctxCmp { display: none; }
 }
 
-/* 9. Project Genesis — 2X Winner Discovery Engine */
+/* 9. Project Genesis — 5-Pillar Equity Research Scanner */
 .gen-weights-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
@@ -1777,6 +1777,24 @@ body.desk[data-ctx="on"]:not([data-sidebar="mobile"]) > header { height: 48px; }
 .gen-sec ul { margin: 0; padding-left: 16px; font-size: 11.4px; line-height: 1.48; color: var(--bc-ink-2); }
 .gen-sec li.bc-pos-li { color: var(--bc-pos); }
 .gen-sec li.bc-neg-li { color: var(--bc-neg); }
+
+.gen-filter-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.gen-filter-inputs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.gen-filter-actions { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; margin-left: auto; }
+.gen-chk { font-size: 11px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; color: var(--bc-ink-2); }
+.gen-dnav { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; padding-bottom: 7px; border-bottom: 1px solid var(--bc-line); }
+.gen-mini-p { display: inline-flex; align-items: center; gap: 2px; font-style: normal; font-size: 9px; font-weight: 700; }
+.gen-mini-p i { font-style: normal; width: 15px; height: 15px; line-height: 15px; text-align: center; border-radius: 3px; color: var(--bc-ink); background: var(--bc-surface-2); border: 1px solid var(--bc-line); }
+.gen-mini-p i.hi { background: color-mix(in srgb, var(--bc-pos) 24%, transparent); border-color: color-mix(in srgb, var(--bc-pos) 55%, transparent); color: var(--bc-pos); }
+.gen-mini-p i.mid { background: color-mix(in srgb, var(--bc-warn) 22%, transparent); border-color: color-mix(in srgb, var(--bc-warn) 50%, transparent); color: var(--bc-warn); }
+.gen-mini-p i.lo { background: color-mix(in srgb, var(--bc-neg) 22%, transparent); border-color: color-mix(in srgb, var(--bc-neg) 50%, transparent); color: var(--bc-neg); }
+.gen-mini-p i.na { opacity: 0.45; }
+@media (min-width: 1180px) {
+  .gen-shell { grid-template-columns: minmax(0, 1fr) 295px; }
+}
+@media (max-width: 1179px) {
+  .gen-shell { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* Sidebar tight spacing for 5 Genesis groups (desktop only — never crush mobile bottom nav icons!) */
 @media (min-width: 761px) {
@@ -3025,12 +3043,12 @@ html[data-theme="dark"] .bc-warn-txt { color: #f5b961; }
 .bc-md-hit { background: rgba(245, 144, 66, 0.35); color: inherit; border-radius: 2px; padding: 0 1px; }
 .desk .charthead #xBadge { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .desk #chartwrap #xBadge { max-width: calc(100% - 30px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1420px) {
-  .gen-shell { grid-template-columns: minmax(0, 1fr) 244px !important; gap: 8px; }
-  .gen-shell .bc-table { font-size: 10.4px; }
+@media (min-width: 1180px) and (max-width: 1420px) {
+  .gen-shell { grid-template-columns: minmax(0, 1fr) 268px; gap: 8px; }
+  .gen-shell .bc-table { font-size: 10.6px; }
   .gen-shell .bc-table th,
-  .gen-shell .bc-table td { padding-left: 4px !important; padding-right: 4px !important; }
-  .gen-shell .bc-table td:first-child .muted { max-width: 112px !important; }
+  .gen-shell .bc-table td { padding-left: 5px !important; padding-right: 5px !important; }
+  .gen-shell .bc-table td:first-child .muted { max-width: 120px !important; }
 }
 
 /* Apex Fundamentals Command */

@@ -1,6 +1,7 @@
-/* Project Genesis — Flagship 2X Winner Discovery Engine (All NSE Equities)
- * Transparent 5-pillar opportunity ranking + risk/exclusion engine + saved screens + dated snapshot log.
+/* 5-Pillar Equity Research Scanner (All NSE Equities · Route #genesis)
+ * Transparent 5-pillar educational ranking + risk/exclusion engine + saved screens + dated snapshot log.
  * Pure scoring core is dual-exported (window.BCGenesis & module.exports) for deterministic Node unit testing.
+ * Rule-based research filter — NOT SEBI-registered investment advice or a return forecast.
  * Strictly zero fabrication: missing metrics stay null and reduce Data Confidence honestly.
  */
 (function (root, factory) {
@@ -42,6 +43,7 @@
     const de = mRow && finite(mRow[7]) && mRow[7] >= 0 ? mRow[7] : null;
     const cap = mRow?.[9] || (mcap === null ? 'unknown' : mcap >= 50000 ? 'large' : mcap >= 15000 ? 'mid' : mcap >= 2000 ? 'small' : 'micro');
     const name = xMeta?.name || mRow?.[0] || sym;
+    const isFinancial = /\b(bank|banking|nbfc|housing finance|financial services|insurance|lending|microfinance)\b/i.test(String(tech?.industry || name || ''));
 
     const qMap = new Map();
     const qScore = x => [x[1], x[2], x[3], x[4], x[5]].filter(finite).length;
@@ -67,6 +69,8 @@
     const prevYoyQ = prevQ ? prevYearQuarter(qRows, prevQ) : null;
     const prevPatYoy = prevQ && prevYoyQ ? yoyPct(prevQ[2], prevYoyQ[2]) : null;
     const accelerating = finite(patYoy) && finite(prevPatYoy) && patYoy > prevPatYoy + 5;
+    const lowSalesBase = !!(yoyQ && finite(yoyQ[1]) && yoyQ[1] > 0 && yoyQ[1] < 20);
+    const lowPatBase = !!(yoyQ && finite(yoyQ[2]) && yoyQ[2] > 0 && yoyQ[2] < 5);
 
     const hMap = new Map();
     const hScore = x => [x[1], x[2], x[3], x[4]].filter(v => finite(Number(v)) && v !== null && v !== '').length;
@@ -93,7 +97,7 @@
     const diiDelta = h0 && h1 && finite(h0[3]) && finite(h1[3]) ? h0[3] - h1[3] : null;
     const instDelta = fiiDelta !== null && diiDelta !== null ? fiiDelta + diiDelta : null;
     const pledgePct = Array.isArray(pledgeRow) && finite(pledgeRow[1]) && pledgeRow[1] >= 0 ? pledgeRow[1] : null;
-    const peg = pe !== null && pe > 0 && patYoy !== null && patYoy >= 8 ? pe / patYoy : null;
+    const peg = pe !== null && pe > 0 && patYoy !== null && patYoy >= 8 && !lowPatBase ? pe / patYoy : null;
 
     const evidence = [];
     const weaknesses = [];
@@ -101,19 +105,38 @@
     const riskFlags = [];
     let hardExclude = false;
 
-    /* 1. Growth Pillar */
+    /* 1. Growth Pillar (with low-base, turnaround & profit-vs-sales outlier guards) */
     const gParts = [];
     if (salesYoy !== null) {
-      gParts.push(clamp((salesYoy + 5) * 2.2, 0, 100));
-      if (salesYoy >= 18) evidence.push(`Sales YoY +${round1(salesYoy)}%`);
+      let sScore = clamp((salesYoy + 5) * 2.2, 0, 100);
+      if (lowSalesBase && salesYoy >= 30) {
+        sScore = Math.min(76, sScore * 0.78);
+        weaknesses.push(`Low sales base (₹${round1(yoyQ[1])} cr yr ago)`);
+      }
+      gParts.push(sScore);
+      if (salesYoy >= 18 && !lowSalesBase) evidence.push(`Sales YoY +${round1(salesYoy)}%`);
       else if (salesYoy < 0) weaknesses.push(`Sales contracting (${round1(salesYoy)}% YoY)`);
     }
     if (isTurnaround) {
-      gParts.push(86);
+      const qualTurn = (salesYoy ?? 0) >= 10 && finite(lastQ[5]) && lastQ[5] >= 5;
+      gParts.push(qualTurn ? 72 : 58);
       evidence.push(`Profit turnaround (${lastQ[0]})`);
+      if (!qualTurn) weaknesses.push('Early turnaround — confirm with next quarter');
     } else if (patYoy !== null) {
-      gParts.push(clamp((patYoy + 10) * 1.45, 0, 100));
-      if (patYoy >= 25) evidence.push(`PAT YoY +${round1(patYoy)}%`);
+      let pScore = clamp((patYoy + 10) * 1.45, 0, 100);
+      const spikeOutpacedSales = patYoy >= 60 && salesYoy !== null && salesYoy < 5;
+      if (lowPatBase && patYoy >= 35) {
+        pScore = Math.min(78, pScore * 0.78);
+        weaknesses.push(`Low PAT base (₹${round1(yoyQ[2])} cr yr ago)`);
+      }
+      if (spikeOutpacedSales) {
+        pScore = Math.min(68, pScore);
+        weaknesses.push('PAT spike outpaced sales — check other income / tax');
+      } else if (patYoy > 150) {
+        weaknesses.push('Extreme YoY PAT spike — verify one-offs');
+      }
+      gParts.push(pScore);
+      if (patYoy >= 25 && !lowPatBase && !spikeOutpacedSales) evidence.push(`PAT YoY +${round1(patYoy)}%`);
       else if (patYoy < -10) weaknesses.push(`PAT declining (${round1(patYoy)}% YoY)`);
     }
     if (opmChg !== null) {
@@ -122,21 +145,23 @@
       else if (opmChg <= -3) weaknesses.push(`Margin squeeze (${round1(opmChg)} pp YoY)`);
     }
     let growth = avg(gParts);
-    if (growth !== null && accelerating) {
-      growth = clamp(growth + 8, 0, 100);
+    if (growth !== null && accelerating && !lowPatBase) {
+      growth = clamp(growth + 6, 0, 100);
       evidence.push('Earnings YoY accelerating');
     }
     if (growth === null) missing.push('Quarterly YoY financials');
 
-    /* 2. Quality Pillar */
+    /* 2. Quality Pillar (skip corporate D/E penalty on Banks/NBFCs) */
     const qParts = [];
-    if (roce !== null) {
+    if (roce !== null && !isFinancial) {
       qParts.push(clamp(roce * 2.6, 0, 100));
       if (roce >= 20) evidence.push(`ROCE ${round1(roce)}%`);
       else if (roce < 8) weaknesses.push(`Low ROCE (${round1(roce)}%)`);
     }
     if (roe !== null) qParts.push(clamp(roe * 2.8, 0, 100));
-    if (de !== null) {
+    if (isFinancial) {
+      missing.push('Bank/NBFC metrics (CAR/GNPA/NIM)');
+    } else if (de !== null) {
       const dScore = de <= 0.1 ? 100 : de <= 0.5 ? 84 : de <= 1.0 ? 64 : de <= 1.5 ? 42 : clamp(35 - (de - 1.5) * 15, 5, 35);
       qParts.push(dScore);
       if (de <= 0.25) evidence.push(`Low leverage (D/E ${round1(de)}×)`);
@@ -164,7 +189,7 @@
     if (pe !== null && pe > 0) {
       const peScore = pe <= 15 ? 90 : pe <= 25 ? 76 : pe <= 38 ? 58 : pe <= 55 ? 40 : pe <= 80 ? 24 : 10;
       vParts.push(peScore);
-      if (pe <= 22 && (patYoy ?? 0) >= 15) evidence.push(`GARP valuation (${round1(pe)}× P/E)`);
+      if (pe <= 22 && (patYoy ?? 0) >= 15 && !lowPatBase) evidence.push(`Reasonable P/E vs growth (${round1(pe)}×)`);
     } else if (pe !== null && pe <= 0) {
       weaknesses.push('Negative / loss-making P/E');
     }
@@ -173,7 +198,7 @@
     }
     if (peg !== null) {
       vParts.push(peg <= 0.8 ? 95 : peg <= 1.3 ? 80 : peg <= 2.0 ? 62 : peg <= 3.0 ? 40 : 22);
-      if (peg <= 1.0) evidence.push(`PEG proxy ${round1(peg)}×`);
+      if (peg <= 1.0) evidence.push(`PEG (1Q YoY proxy) ${round1(peg)}×`);
       else if (peg > 3.0) weaknesses.push(`Rich vs growth (PEG ${round1(peg)}×)`);
     }
     const valuation = avg(vParts);
@@ -209,7 +234,6 @@
     }
 
     /* 5. Risk & Exclusion Engine (higher safety = lower risk) */
-    const isFinancial = /\b(bank|banking|nbfc|housing finance|financial services|insurance|lending|microfinance)\b/i.test(String(tech?.industry || name || ''));
     let safety = 92;
     if (de !== null && de > 2.5) {
       if (isFinancial) { riskFlags.push(`Financial leverage (D/E ${round1(de)}×) — check CAR/GNPA`); safety -= 12; }
@@ -221,8 +245,8 @@
     if (pledgePct !== null && pledgePct > 35) { hardExclude = true; riskFlags.push(`Heavy Pledge (${round1(pledgePct)}%)`); safety -= 45; }
     else if (pledgePct !== null && pledgePct > 10) { riskFlags.push(`Promoter Pledge (${round1(pledgePct)}%)`); safety -= 20; }
 
-    if (pe !== null && pe > 100 && !((patYoy ?? 0) > 40)) { hardExclude = true; riskFlags.push(`Extreme P/E (${round1(pe)}×)`); safety -= 35; }
-    else if (pe !== null && pe > 60 && !((patYoy ?? 0) > 35)) { riskFlags.push(`Rich P/E (${round1(pe)}×)`); safety -= 16; }
+    if (pe !== null && pe > 100 && !((patYoy ?? 0) > 40 && !lowPatBase)) { hardExclude = true; riskFlags.push(`Extreme P/E (${round1(pe)}×)`); safety -= 35; }
+    else if (pe !== null && pe > 60 && !((patYoy ?? 0) > 35 && !lowPatBase)) { riskFlags.push(`Rich P/E (${round1(pe)}×)`); safety -= 16; }
 
     if (promDelta !== null && promDelta < -5) { hardExclude = true; riskFlags.push(`Promoter Dilution (${round1(promDelta)} pp)`); safety -= 35; }
     else if (promDelta !== null && promDelta < -1.5) { riskFlags.push(`Promoter trimming (${round1(promDelta)} pp)`); safety -= 14; }
@@ -231,6 +255,14 @@
       hardExclude = true;
       riskFlags.push('Latest Quarter Net Loss');
       safety -= 32;
+    }
+    if (lastQ && /^\d{4}-\d{2}-\d{2}$/.test(lastQ[0])) {
+      const refMs = tech?.date && /^\d{4}-\d{2}-\d{2}$/.test(tech.date) ? Date.parse(tech.date + 'T00:00:00Z') : Date.now();
+      const ageDays = (refMs - Date.parse(lastQ[0] + 'T00:00:00Z')) / 86400000;
+      if (finite(ageDays) && ageDays > 210) {
+        riskFlags.push(`Stale quarterly filing (${lastQ[0]})`);
+        safety -= 12;
+      }
     }
     if (mcap !== null && mcap < 500) { riskFlags.push('Microcap / Thin Liquidity'); safety -= 15; }
     if (!lastQ || !yoyQ) { riskFlags.push('Incomplete YoY Quarters'); safety -= 12; }
@@ -266,6 +298,8 @@
       opmChg: round1(opmChg),
       isTurnaround,
       accelerating,
+      lowBase: lowSalesBase || lowPatBase,
+      isFinancial,
       lastQe: lastQ?.[0] || '',
       xbrlBasis: xMeta?.basis || '',
       xbrlFiled: xMeta?.filed || '',
@@ -345,7 +379,7 @@
   const WEIGHTS_KEY = 'bc-genesis-weights-v1';
 
   const PRESETS = [
-    { id: 'all', label: 'All Asymmetric' },
+    { id: 'all', label: 'All Eligible' },
     { id: 'bulk', label: 'Bulk Buys (30D)' },
     { id: 'accel', label: 'Earnings Accel' },
     { id: 'quality', label: 'Quality Compounders' },
@@ -397,7 +431,7 @@
       if (st.preset === 'turnaround' && !(r.isTurnaround && (r.pledgePct === null || r.pledgePct <= 10))) return false;
       if (st.preset === 'aligned' && !(r.inTape && (r.pillars.technical ?? 0) >= 60 && (r.pillars.growth ?? 0) >= 55)) return false;
       if (st.cap !== 'all' && r.cap !== st.cap) return false;
-      if (st.preset !== 'excluded' && st.preset !== 'bulk' && minMc !== null && finite(minMc) && hasAnyMcap && !((r.mcap ?? -1) >= minMc)) return false;
+      if (st.preset !== 'excluded' && minMc !== null && finite(minMc) && hasAnyMcap && !((r.mcap ?? -1) >= minMc)) return false;
       if (st.preset !== 'excluded' && st.preset !== 'bulk' && st.minConf === 'high' && hasHighConf && r.availPillars < 4) return false;
       if (st.preset !== 'excluded' && st.preset !== 'bulk' && st.minConf === 'med' && r.availPillars < 3) return false;
       if (minPat !== null && finite(minPat) && !(finite(r.patYoy) && r.patYoy >= minPat)) return false;
@@ -436,9 +470,26 @@
     </div>`;
   }
 
-  function renderDrawer(row, orderedSyms, watchlist) {
+  function miniPillars(p) {
+    const cols = [
+      ['G', p.growth],
+      ['Q', p.quality],
+      ['V', p.valuation],
+      ['T', p.technical],
+      ['S', p.safety],
+    ];
+    const tip = `Growth ${p.growth ?? 'N/A'} · Quality ${p.quality ?? 'N/A'} · Valuation ${p.valuation ?? 'N/A'} · Tech ${p.technical ?? 'N/A'} · Safety ${p.safety ?? 'N/A'}`;
+    return `<span class="gen-mini-p" title="${BC.esc(tip)}">${cols.map(([k, v]) => {
+      const cls = !finite(v) ? 'na' : v >= 70 ? 'hi' : v >= 48 ? 'mid' : 'lo';
+      return `<i class="${cls}">${k}</i>`;
+    }).join('')}</span>`;
+  }
+
+  function renderDrawer(row, orderedSyms, watchlist, brainCtx) {
     if (!row) return `<aside class="smr-detail"><div class="bc-empty">Select any company to inspect its 5-pillar breakdown, supporting evidence, weaknesses, missing metrics, and invalidation triggers.</div></aside>`;
     const watched = watchlist.has(row.symbol);
+    const idx = orderedSyms.indexOf(row.symbol);
+    const hasNav = orderedSyms.length > 1 && idx >= 0;
     const safeXUrl = typeof row.xbrlUrl === 'string' && /^https:\/\/nsearchives\.nseindia\.(com|in)\//.test(row.xbrlUrl) ? row.xbrlUrl : '';
     const extraMeta = !row.inTape ? BC?.getExtraChartMeta?.(row.symbol) : null;
     const chartLabel = row.inTape ? 'Open Chart' : extraMeta ? `Open Chart (${extraMeta.n}D)` : 'Chart (Sync EOD)';
@@ -448,7 +499,27 @@
     const invalClean = extraMeta
       ? row.invalidation.map(x => /after syncing EOD tape/i.test(x) ? `New listing (${extraMeta.n}D chart): monitor base formation once ≥200D history builds` : x)
       : row.invalidation;
+    const rf = row._rf || null;
+    const rfHtml = rf && rf.flags?.length
+      ? `<div class="gen-sec"><h4>Red-Flag Audit · <span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : rf.level === 'ELEVATED' ? 'warn' : 'info'}">${BC.esc(rf.level)}</span></h4><ul>${rf.flags.slice(0, 5).map(f => `<li class="${rf.level === 'CRITICAL' ? 'bc-neg-li' : ''}">${BC.esc(f.label)}</li>`).join('')}</ul></div>`
+      : '';
+    const LB = typeof window !== 'undefined' ? window.BCLabBrain : null;
+    const enr = brainCtx && LB?.enrichStock
+      ? LB.enrichStock(row.symbol, { sector: row.industry, close: row.close }, brainCtx)
+      : null;
+    const liveChips = [];
+    if (enr?.resultsSoon) liveChips.push(`<span class="bc-pill ${enr.resultsBlackout ? 'neg' : 'warn'}">Results in ${enr.resultsSoon.days}d (${BC.esc(enr.resultsSoon.date)})</span>`);
+    if (enr?.fpiMatch) liveChips.push(`<span class="bc-pill info">FPI+ ${BC.esc(enr.fpiMatch.sector.split(/[\s-]+/)[0])}</span>`);
+    if (enr?.grpMatch) liveChips.push(`<span class="bc-pill info">RRG ${BC.esc(enr.grpMatch.quadrant || 'RS')}</span>`);
+    if (row.lowBase) liveChips.push('<span class="bc-pill warn">Low ₹ Base</span>');
+    if (row.isFinancial) liveChips.push('<span class="bc-pill info">Financials (D/E exempt)</span>');
+
     return `<aside class="smr-detail gen-drawer">
+      ${hasNav ? `<div class="gen-dnav">
+        <button type="button" class="bc-btn sm" id="genPrev" title="Previous row (↑ / k)">‹ Prev</button>
+        <span class="sl-mod-count">${idx + 1} / ${orderedSyms.length}</span>
+        <button type="button" class="bc-btn sm" id="genNext" title="Next row (↓ / j)">Next ›</button>
+      </div>` : ''}
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px">
         <div style="min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -457,6 +528,7 @@
             <span class="bc-pill">${BC.esc(row.confidence)} · ${row.availPillars}/5</span>
           </div>
           <div class="muted" style="font-size:11.4px;margin-top:2px">${BC.esc(row.name)} · ${BC.esc(row.cap.toUpperCase())}${row.mcap ? ` · ₹${Math.round(row.mcap).toLocaleString('en-IN')} cr` : ''}</div>
+          ${liveChips.length ? `<div class="lb-badge-row" style="margin-top:5px">${liveChips.join('')}</div>` : ''}
         </div>
         <button type="button" class="bc-btn sm" id="genStar">${watched ? '★' : '☆'}</button>
       </div>
@@ -480,11 +552,12 @@
         <div><small>PAT YoY</small><strong class="${row.isTurnaround ? 'bc-pos' : BC.clsSign(row.patYoy)}">${row.isTurnaround ? 'Turnaround' : BC.fmtSigned(row.patYoy, 1, '%')}</strong></div>
         <div><small>OPM Δ YoY</small><strong class="${BC.clsSign(row.opmChg)}">${BC.fmtSigned(row.opmChg, 1, ' pp')}</strong></div>
         <div><small>ROCE / ROE</small><strong>${BC.fmt(row.roce, 1)}% / ${BC.fmt(row.roe, 1)}%</strong></div>
-        <div><small>P/E · PEG proxy</small><strong>${BC.fmt(row.pe, 1)}× · ${row.peg !== null ? BC.fmt(row.peg, 2) + '×' : '—'}</strong></div>
-        <div><small>D/E · Pledge</small><strong>${BC.fmt(row.de, 2)}× · ${row.pledgePct !== null ? BC.fmt(row.pledgePct, 1) + '%' : 'N/R'}</strong></div>
+        <div><small>P/E · PEG (1Q proxy)</small><strong>${BC.fmt(row.pe, 1)}× · ${row.peg !== null ? BC.fmt(row.peg, 2) + '×' : '—'}</strong></div>
+        <div><small>D/E · Pledge</small><strong>${row.isFinancial ? 'N/A (Fin)' : `${BC.fmt(row.de, 2)}×`} · ${row.pledgePct !== null ? BC.fmt(row.pledgePct, 1) + '%' : 'N/R'}</strong></div>
         <div style="grid-column:1/-1"><small>Bulk / Block 30D</small><span>${row._dealSum && (row._dealSum.dirBuyCount > 0 || row._dealSum.dirSellCount > 0) ? `${BC.formatDealBadge(row._dealSum, false) || `Net ₹${BC.fmt(row._dealSum.netCr, 1)} cr`}${row._dealSum.topBuyer ? ` · ${BC.esc(row._dealSum.topBuyer)}` : ''}${row._dealSum.latestBuyDate && row._dealSum.netCr > 0 ? ` (${BC.esc(row._dealSum.latestBuyDate)})` : ''}${row._dealSum.flipCount > 0 ? ` · ${row._dealSum.flipCount} flip(s) netted` : ''}` : '<span class="muted">No disclosed 30D deals</span>'}</span></div>
       </div>
 
+      ${rfHtml}
       ${row.evidence.length ? `<div class="gen-sec"><h4>Supporting Evidence</h4><ul>${row.evidence.map(e => `<li class="bc-pos-li">${BC.esc(e)}</li>`).join('')}</ul></div>` : ''}
       ${row.weaknesses.length ? `<div class="gen-sec"><h4>Weaknesses &amp; Risk Flags</h4><ul>${row.weaknesses.map(w => `<li class="bc-neg-li">${BC.esc(w)}</li>`).join('')}</ul></div>` : ''}
       <div class="gen-sec"><h4>Invalidation Triggers</h4><ul>${invalClean.map(x => `<li>${BC.esc(x)}</li>`).join('')}</ul></div>
@@ -498,13 +571,42 @@
     </aside>`;
   }
 
+  let _lastHost = null;
+  let _lastSyms = [];
+  let _keyBound = false;
+  function bindKeysOnce() {
+    if (_keyBound || typeof window === 'undefined') return;
+    _keyBound = true;
+    window.addEventListener('keydown', e => {
+      if (!_lastHost || !_lastSyms.length || st.tab !== 'discover' || window.BCHub?.current?.() !== 'genesis') return;
+      const tag = String(e.target?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      const curIdx = _lastSyms.indexOf(st.selected);
+      if (e.key === 'ArrowDown' || e.key === 'j') {
+        e.preventDefault();
+        st.selected = _lastSyms[Math.min(_lastSyms.length - 1, curIdx + 1)];
+        render(_lastHost);
+      } else if (e.key === 'ArrowUp' || e.key === 'k') {
+        e.preventDefault();
+        st.selected = _lastSyms[Math.max(0, curIdx - 1)];
+        render(_lastHost);
+      }
+    });
+  }
+
   function render(host) {
+    _lastHost = host;
+    bindKeysOnce();
     BC.ensureLiveOverlays?.();
     BC.loadLiveDeals?.();
     BC.loadExtraCharts?.();
+    const LB = typeof window !== 'undefined' ? window.BCLabBrain : null;
+    LB?.ensureLoaded?.();
+    const brainCtx = LB?.getContext ? LB.getContext(null) : null;
     const snap = BC.snapshot();
     const mc = BC.getMcSnapshot();
     const weights = readWeights();
+    const weightSum = Object.values(weights).reduce((s, v) => s + Math.max(0, Number(v) || 0), 0) || 1;
     const allRows = buildUniverse(mc, snap, weights);
     const dealsState = BC.getDealsState?.() || {};
     const deals30 = BC.getAllDealSummaries?.(30)?.bySym || new Map();
@@ -528,10 +630,12 @@
     }
     const filtered = sortRows(applyFilters(allRows));
     const orderedSyms = filtered.slice(0, 200).map(r => r.symbol);
+    _lastSyms = orderedSyms;
     const lmFn = BC.getLiveMeta?.()?.fundamentals;
     const tapeCount = allRows.filter(r => r.inTape).length;
     const exclCount = allRows.filter(r => r.hardExclude).length;
     const accelCount = allRows.filter(r => !r.hardExclude && (r.patYoy ?? -999) >= 20 && (r.salesYoy ?? -999) >= 12).length;
+    const hasCustomFilter = st.preset !== 'all' || st.cap !== 'all' || st.minMcap !== '500' || st.minConf !== 'high' || st.search || st.minPatYoy || st.maxPe || st.maxDe || st.excludeRisk || st.bulkOnly;
 
     const selectedRow = filtered.find(r => r.symbol === st.selected) || filtered[0] || null;
     if (selectedRow) st.selected = selectedRow.symbol;
@@ -549,11 +653,11 @@
             <td><strong>${BC.esc(s.name)}</strong></td>
             <td><span class="bc-pill info">${BC.esc(s.preset)}</span></td>
             <td>${BC.esc(s.cap)}</td>
-            <td class="muted">PAT≥${BC.esc(s.minPatYoy || 'any')}% · P/E≤${BC.esc(s.maxPe || 'any')} · D/E≤${BC.esc(s.maxDe || 'any')}</td>
+            <td class="muted">PAT≥${BC.esc(s.minPatYoy || 'any')}% · P/E≤${BC.esc(s.maxPe || 'any')} · D/E≤${BC.esc(s.maxDe || 'any')}${s.excludeRisk ? ' · Safe' : ''}${s.bulkOnly ? ' · Bulk' : ''}</td>
             <td class="muted">${BC.esc((s.savedAt || '').slice(0, 10))}</td>
             <td class="num"><button type="button" class="bc-btn sm primary" data-sload="${idx}">Load</button> <button type="button" class="bc-btn sm" data-sdel="${idx}">Delete</button></td>
           </tr>`).join('')}</tbody>
-        </table></div>` : '<div class="bc-empty">Configure filters on the Discovery tab and click "Save Current Screen" to track repeatable setups locally.</div>'}
+        </table></div>` : '<div class="bc-empty">Configure filters on the Screener tab and click "Save Screen" to track repeatable setups locally.</div>'}
       </section>`;
     } else if (st.tab === 'snapshots') {
       body = `<section class="bc-panel">
@@ -561,7 +665,7 @@
           <h2>Dated Shortlist Snapshot Log (${snapshots.length})</h2>
           <button type="button" class="bc-btn sm primary" id="genSaveSnap">+ Save Today's Top 20</button>
         </div>
-        <p class="bc-panel-meta" style="margin:0 0 10px">Stores dated top-20 picks locally in your browser without hindsight rewriting. Compare later against live prices to validate whether the engine genuinely compounds capital.</p>
+        <p class="bc-panel-meta" style="margin:0 0 10px">Stores dated top-20 screen snapshots locally without hindsight rewriting. Compare later against EOD prices for objective educational review.</p>
         ${snapshots.length ? snapshots.slice().reverse().map((sn, rIdx) => {
           const idx = snapshots.length - 1 - rIdx;
           const items = sn.items || [];
@@ -573,11 +677,11 @@
           });
           return `<div class="bc-note" style="margin-bottom:10px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-              <strong>${BC.esc(sn.date)} · ${BC.esc(sn.preset)} (${items.length} picks)</strong>
+              <strong>${BC.esc(sn.date)} · ${BC.esc(sn.preset)} (${items.length} symbols)</strong>
               <button type="button" class="bc-btn sm" data-sndel="${idx}">Delete</button>
             </div>
             <div class="bc-table-wrap"><table class="bc-table">
-              <thead><tr><th>Symbol</th><th class="num">Score</th><th class="num">Entry ₹</th><th class="num">Latest ₹</th><th class="num">Fwd %</th></tr></thead>
+              <thead><tr><th>Symbol</th><th class="num">Score</th><th class="num">Ref ₹</th><th class="num">Latest ₹</th><th class="num">Change %</th></tr></thead>
               <tbody>${tracked.map(it => `<tr>
                 <td><button type="button" class="bc-link-sym" data-gopen="${BC.esc(it.symbol)}" data-gdest="hub">${BC.esc(it.symbol)}</button></td>
                 <td class="num">${BC.fmt(it.score, 1)}</td>
@@ -587,53 +691,56 @@
               </tr>`).join('')}</tbody>
             </table></div>
           </div>`;
-        }).join('') : '<div class="bc-empty">No dated snapshots saved yet. Click "+ Save Today\'s Top 20" to start forward validation.</div>'}
+        }).join('') : '<div class="bc-empty">No dated snapshots saved yet. Click "+ Save Today\'s Top 20" to record a shortlist.</div>'}
       </section>`;
     } else {
       const sortArrow = k => (st.sortKey === k ? (st.sortDir < 0 ? ' ↓' : ' ↑') : '');
       body = `
         <section class="bc-panel gen-open-bar">
           <div class="bc-controls" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
-            <input class="bc-input" id="genSearch" value="${BC.esc(st.search)}" placeholder="Search symbol, company, sector…" style="width:210px;height:30px">
+            <input class="bc-input" id="genSearch" value="${BC.esc(st.search)}" placeholder="Search symbol, company, sector…" style="width:200px;height:30px">
             <div class="smr-chip-row" style="flex:1;min-width:0">
               ${PRESETS.map(p => `<button type="button" class="smr-chip ${st.preset === p.id ? 'active' : ''}" data-gpre="${p.id}">${p.label}</button>`).join('')}
             </div>
             <span class="bc-panel-meta" style="white-space:nowrap">${filtered.length.toLocaleString('en-IN')} matching</span>
           </div>
-          <div class="bc-controls" style="gap:6px;flex-wrap:wrap">
-            <select class="bc-select" id="genCap" aria-label="Market cap filter">
-              <option value="all" ${st.cap === 'all' ? 'selected' : ''}>All Caps</option>
-              <option value="large" ${st.cap === 'large' ? 'selected' : ''}>Large Cap</option>
-              <option value="mid" ${st.cap === 'mid' ? 'selected' : ''}>Mid Cap</option>
-              <option value="small" ${st.cap === 'small' ? 'selected' : ''}>Small Cap</option>
-              <option value="micro" ${st.cap === 'micro' ? 'selected' : ''}>Micro Cap</option>
-            </select>
-            <select class="bc-select" id="genMinMcap" aria-label="Minimum market cap filter">
-              <option value="500" ${st.minMcap === '500' ? 'selected' : ''}>MCap ≥ ₹500 cr</option>
-              <option value="2000" ${st.minMcap === '2000' ? 'selected' : ''}>MCap ≥ ₹2,000 cr</option>
-              <option value="10000" ${st.minMcap === '10000' ? 'selected' : ''}>MCap ≥ ₹10,000 cr</option>
-              <option value="all" ${st.minMcap === 'all' ? 'selected' : ''}>All incl. Micro</option>
-            </select>
-            <select class="bc-select" id="genConf" aria-label="Data confidence filter">
-              <option value="high" ${st.minConf === 'high' ? 'selected' : ''}>4+ / 5 Pillars</option>
-              <option value="med" ${st.minConf === 'med' ? 'selected' : ''}>3+ / 5 Pillars</option>
-              <option value="all" ${st.minConf === 'all' ? 'selected' : ''}>Include Sparse</option>
-            </select>
-            <input class="bc-input" id="genMinPat" value="${BC.esc(st.minPatYoy)}" placeholder="Min PAT %" style="width:94px" inputmode="decimal">
-            <input class="bc-input" id="genMaxPe" value="${BC.esc(st.maxPe)}" placeholder="Max P/E" style="width:82px" inputmode="decimal">
-            <input class="bc-input" id="genMaxDe" value="${BC.esc(st.maxDe)}" placeholder="Max D/E" style="width:82px" inputmode="decimal">
-            <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="genNoRisk" ${st.excludeRisk ? 'checked' : ''}> No Crit/Elevated</label>
-            <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="genBulkOnly" ${st.bulkOnly ? 'checked' : ''}> Bulk Buy 30D</label>
-            <div class="bc-controls" style="margin-left:auto">
+          <div class="gen-filter-row">
+            <div class="gen-filter-inputs">
+              <select class="bc-select" id="genCap" aria-label="Market cap filter">
+                <option value="all" ${st.cap === 'all' ? 'selected' : ''}>All Caps</option>
+                <option value="large" ${st.cap === 'large' ? 'selected' : ''}>Large Cap</option>
+                <option value="mid" ${st.cap === 'mid' ? 'selected' : ''}>Mid Cap</option>
+                <option value="small" ${st.cap === 'small' ? 'selected' : ''}>Small Cap</option>
+                <option value="micro" ${st.cap === 'micro' ? 'selected' : ''}>Micro Cap</option>
+              </select>
+              <select class="bc-select" id="genMinMcap" aria-label="Minimum market cap filter">
+                <option value="500" ${st.minMcap === '500' ? 'selected' : ''}>MCap ≥ ₹500 cr</option>
+                <option value="2000" ${st.minMcap === '2000' ? 'selected' : ''}>MCap ≥ ₹2,000 cr</option>
+                <option value="10000" ${st.minMcap === '10000' ? 'selected' : ''}>MCap ≥ ₹10,000 cr</option>
+                <option value="all" ${st.minMcap === 'all' ? 'selected' : ''}>All incl. Micro</option>
+              </select>
+              <select class="bc-select" id="genConf" aria-label="Data confidence filter">
+                <option value="high" ${st.minConf === 'high' ? 'selected' : ''}>4+ / 5 Pillars</option>
+                <option value="med" ${st.minConf === 'med' ? 'selected' : ''}>3+ / 5 Pillars</option>
+                <option value="all" ${st.minConf === 'all' ? 'selected' : ''}>Include Sparse</option>
+              </select>
+              <input class="bc-input" id="genMinPat" value="${BC.esc(st.minPatYoy)}" placeholder="Min PAT %" style="width:82px" inputmode="decimal">
+              <input class="bc-input" id="genMaxPe" value="${BC.esc(st.maxPe)}" placeholder="Max P/E" style="width:74px" inputmode="decimal">
+              <input class="bc-input" id="genMaxDe" value="${BC.esc(st.maxDe)}" placeholder="Max D/E" style="width:74px" inputmode="decimal">
+              <label class="gen-chk"><input type="checkbox" id="genNoRisk" ${st.excludeRisk ? 'checked' : ''}> No Crit/Elev</label>
+              <label class="gen-chk"><input type="checkbox" id="genBulkOnly" ${st.bulkOnly ? 'checked' : ''}> Bulk 30D</label>
+            </div>
+            <div class="gen-filter-actions">
+              ${hasCustomFilter ? '<button type="button" class="bc-btn sm" id="genReset">Reset</button>' : ''}
               <button type="button" class="bc-btn sm" id="genCmpTop3" ${filtered.length >= 2 ? '' : 'disabled'}>Compare Top 3</button>
               <button type="button" class="bc-btn sm" id="genWeightTog">${st.showWeights ? 'Hide Weights' : 'Weights'}</button>
-              <button type="button" class="bc-btn sm" id="genSaveScrTop">Save Screen</button>
+              <button type="button" class="bc-btn sm" id="genSaveScrTop">Save</button>
               <button type="button" class="bc-btn sm" id="genCsv">CSV</button>
             </div>
           </div>
-          ${(st.preset === 'bulk' || st.bulkOnly) ? `<div class="bc-note" style="margin-top:8px"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${dealsState.windowEnd ? ` (thru ${BC.esc(dealsState.windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Excludes hard-risk names (see Excluded tab).${!dealsState.loaded ? ' <em>Loading deals…</em>' : ''}</div>` : ''}
+          ${(st.preset === 'bulk' || st.bulkOnly) ? `<div class="bc-note" style="margin-top:8px"><strong>Bulk Buys (30D):</strong> Net directional bulk/block buys ≥ ₹5 cr after netting same-day round-trip flips by the same client${dealsState.windowEnd ? ` (thru ${BC.esc(dealsState.windowEnd)})` : ''}. Disclosed clients are not automatically FII/DII. Respects MCap filter; relaxes pillar-count filter.${!dealsState.loaded ? ' <em>Loading deals…</em>' : ''}</div>` : ''}
           ${st.showWeights ? `<div class="gen-weights-grid">
-            ${['growth', 'quality', 'valuation', 'technical', 'safety'].map(k => `<label class="bc-field"><span>${k.toUpperCase()} (${weights[k]})</span><input type="range" min="0" max="50" step="5" data-gw="${k}" value="${weights[k]}"></label>`).join('')}
+            ${['growth', 'quality', 'valuation', 'technical', 'safety'].map(k => `<label class="bc-field"><span>${k.toUpperCase()} (${Math.round(((Math.max(0, Number(weights[k]) || 0)) / weightSum) * 100)}%)</span><input type="range" min="0" max="50" step="5" data-gw="${k}" value="${weights[k]}"></label>`).join('')}
           </div>` : ''}
         </section>
 
@@ -644,10 +751,7 @@
                 <thead><tr>
                   <th data-gsort="symbol">Symbol${sortArrow('symbol')}</th>
                   <th class="num" data-gsort="score">Score${sortArrow('score')}</th>
-                  <th class="num" data-gsort="growth">Grw${sortArrow('growth')}</th>
-                  <th class="num" data-gsort="quality">Qlt${sortArrow('quality')}</th>
-                  <th class="num" data-gsort="valuation">Val${sortArrow('valuation')}</th>
-                  <th class="num" data-gsort="technical">Tech${sortArrow('technical')}</th>
+                  <th title="Growth / Quality / Valuation / Technical / Safety pillar heatmap (green ≥70, amber ≥48, red <48)">G·Q·V·T·S</th>
                   <th class="num" data-gsort="salesYoy">Sales YoY${sortArrow('salesYoy')}</th>
                   <th class="num" data-gsort="patYoy">PAT YoY${sortArrow('patYoy')}</th>
                   <th class="num" data-gsort="roce">ROCE${sortArrow('roce')}</th>
@@ -659,16 +763,14 @@
                   ${filtered.slice(0, st.limit).map(r => {
                     const rf = r._rf;
                     const rfTag = rf && (rf.level === 'CRITICAL' || rf.level === 'ELEVATED') ? ` <span class="bc-pill ${rf.level === 'CRITICAL' ? 'neg' : 'warn'}" title="${BC.esc(rf.flags.map(f => f.label).join(' · '))}" style="font-size:9px;padding:0 4px">${BC.esc(rf.level === 'CRITICAL' ? 'CRIT' : 'ELEV')}</span>` : '';
+                    const baseTag = r.lowBase ? ' <span class="bc-pill warn" title="Low prior-year revenue or PAT base — verify scale" style="font-size:8.5px;padding:0 3px">BASE</span>' : '';
                     return `<tr data-gpick="${BC.esc(r.symbol)}" class="${r.symbol === st.selected ? 'is-selected' : ''}" style="cursor:pointer">
                     <td>
-                      <button type="button" class="bc-link-sym" data-gopen="${BC.esc(r.symbol)}" data-gdest="hub">${BC.esc(r.symbol)}</button>${rfTag}
-                      <div class="muted" style="max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${BC.esc(r.name)}</div>
+                      <button type="button" class="bc-link-sym" data-gopen="${BC.esc(r.symbol)}" data-gdest="hub">${BC.esc(r.symbol)}</button>${rfTag}${baseTag}
+                      <div class="muted" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${BC.esc(r.name)}</div>
                     </td>
                     <td class="num"><strong class="${r.hardExclude ? 'bc-neg' : r.score >= 70 ? 'bc-pos' : ''}">${r.score !== null ? BC.fmt(r.score, 1) : '—'}</strong></td>
-                    <td class="num">${r.pillars.growth !== null ? BC.fmt(r.pillars.growth, 0) : '—'}</td>
-                    <td class="num">${r.pillars.quality !== null ? BC.fmt(r.pillars.quality, 0) : '—'}</td>
-                    <td class="num">${r.pillars.valuation !== null ? BC.fmt(r.pillars.valuation, 0) : '—'}</td>
-                    <td class="num">${r.pillars.technical !== null ? BC.fmt(r.pillars.technical, 0) : '<span class="muted">—</span>'}</td>
+                    <td>${miniPillars(r.pillars)}</td>
                     <td class="num ${BC.clsSign(r.salesYoy)}">${r.salesYoy !== null ? BC.fmtSigned(r.salesYoy, 1, '%') : '—'}</td>
                     <td class="num ${r.isTurnaround ? 'bc-pos' : BC.clsSign(r.patYoy)}">${r.isTurnaround ? 'Turn' : r.patYoy !== null ? BC.fmtSigned(r.patYoy, 1, '%') : '—'}</td>
                     <td class="num">${r.roce !== null ? BC.fmt(r.roce, 1) + '%' : '—'}</td>
@@ -676,25 +778,25 @@
                     <td class="num">${BC.formatDealBadge(r._dealSum, false) || '<span class="muted">—</span>'}</td>
                     <td><span class="bc-pill ${r.hardExclude ? 'neg' : r.availPillars >= 4 ? 'pos' : 'warn'}">${r.hardExclude ? 'Excl' : `${r.availPillars}/5`}</span></td>
                   </tr>`;
-                  }).join('') || `<tr><td colspan="12" class="muted" style="text-align:center;padding:22px">${(st.preset === 'bulk' || st.bulkOnly) && !dealsState.loaded ? 'Loading disclosed bulk/block deals…' : 'No companies match the active filters.'}</td></tr>`}
+                  }).join('') || `<tr><td colspan="9" class="muted" style="text-align:center;padding:22px">${(st.preset === 'bulk' || st.bulkOnly) && !dealsState.loaded ? 'Loading disclosed bulk/block deals…' : 'No companies match the active filters.'}</td></tr>`}
                 </tbody>
               </table>
             </div>
             ${filtered.length > st.limit ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="genMore">Show more (${filtered.length - st.limit} remaining)</button></div>` : ''}
           </div>
-          ${renderDrawer(selectedRow, orderedSyms, snap.watchlist)}
+          ${renderDrawer(selectedRow, orderedSyms, snap.watchlist, brainCtx)}
         </div>`;
     }
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Project Genesis · All-NSE Asymmetric Discovery · 1-Year Horizon</div>
-          <h1>2X Winner Discovery Engine</h1>
-          <p class="bc-sub">Evidence-driven 5-pillar screening across ${allRows.length.toLocaleString('en-IN')} NSE companies using ${lmFn ? `live NSE XBRL (${BC.esc(lmFn.results_qe || '—')}, filed ${BC.esc(lmFn.latest_filed || '—')})` : 'latest fundamentals'} + ${BC.esc(mc.date || '—')} ratios baseline. <strong>Not a guaranteed-return predictor</strong> — every rank exposes missing data, risk flags, and invalidation triggers.</p>
+          <div class="bc-eyebrow">All-NSE Fundamental &amp; Technical Screen · Educational Research Only</div>
+          <h1>5-Pillar Equity Research Scanner</h1>
+          <p class="bc-sub">Rule-based 5-pillar screening across ${allRows.length.toLocaleString('en-IN')} NSE companies using ${lmFn ? `quarterly XBRL (${BC.esc(lmFn.results_qe || '—')}, filed ${BC.esc(lmFn.latest_filed || '—')})` : 'latest fundamentals'} + ${BC.esc(mc.date || '—')} ratios baseline. <strong>Not SEBI-registered investment advice or a return forecast</strong> — every rank exposes low-base flags, missing data, risk exclusions, and invalidation triggers.</p>
         </div>
         <div class="bc-tabs">
-          <button type="button" class="${st.tab === 'discover' ? 'active' : ''}" data-gtab="discover">Discovery</button>
+          <button type="button" class="${st.tab === 'discover' ? 'active' : ''}" data-gtab="discover">Screener</button>
           <button type="button" class="${st.tab === 'screens' ? 'active' : ''}" data-gtab="screens">Saved Screens (${savedScreens.length})</button>
           <button type="button" class="${st.tab === 'snapshots' ? 'active' : ''}" data-gtab="snapshots">Snapshot Log (${snapshots.length})</button>
         </div>
@@ -727,14 +829,22 @@
       st.selected = tr.dataset.gpick;
       render(host);
     });
+    host.querySelector('#genPrev')?.addEventListener('click', () => {
+      const i = orderedSyms.indexOf(st.selected);
+      if (i > 0) { st.selected = orderedSyms[i - 1]; render(host); }
+    });
+    host.querySelector('#genNext')?.addEventListener('click', () => {
+      const i = orderedSyms.indexOf(st.selected);
+      if (i >= 0 && i < orderedSyms.length - 1) { st.selected = orderedSyms[i + 1]; render(host); }
+    });
     host.querySelectorAll('[data-gopen]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       const dest = b.dataset.gdest || 'hub';
       BC.openStock(b.dataset.gopen, {
         list: orderedSyms.length ? orderedSyms : [b.dataset.gopen],
-        label: `2X · ${PRESETS.find(p => p.id === st.preset)?.label || st.preset}`,
+        label: `5-Pillar · ${PRESETS.find(p => p.id === st.preset)?.label || st.preset}`,
         originRoute: 'genesis',
-        originTitle: '2X Discovery',
+        originTitle: '5-Pillar Scan',
         targetRoute: dest,
         forceChart: dest === 'scan',
       });
@@ -751,6 +861,12 @@
     host.querySelector('#genConf')?.addEventListener('change', e => { st.minConf = e.target.value; st.limit = 60; render(host); });
     host.querySelector('#genNoRisk')?.addEventListener('change', e => { st.excludeRisk = e.target.checked; st.limit = 60; render(host); });
     host.querySelector('#genBulkOnly')?.addEventListener('change', e => { st.bulkOnly = e.target.checked; st.limit = 60; render(host); });
+    host.querySelector('#genReset')?.addEventListener('click', () => {
+      st.preset = 'all'; st.cap = 'all'; st.minMcap = '500'; st.minConf = 'high';
+      st.search = ''; st.minPatYoy = ''; st.maxPe = ''; st.maxDe = '';
+      st.excludeRisk = false; st.bulkOnly = false; st.sortKey = 'score'; st.sortDir = -1; st.limit = 60;
+      render(host);
+    });
     host.querySelector('#genCmpTop3')?.addEventListener('click', () => {
       const top = filtered.slice(0, 3).map(r => r.symbol);
       if (top.length < 2) return;
@@ -804,17 +920,17 @@
     });
     host.querySelector('#genCsv')?.addEventListener('click', () => {
       const csv = BC.toCSV(
-        ['Symbol', 'Name', 'Cap', 'Score', 'Growth', 'Quality', 'Valuation', 'Technical', 'Safety', 'Sales YoY %', 'PAT YoY %', 'ROCE %', 'ROE %', 'P/E', 'P/B', 'D/E', 'Pledge %', 'Bulk Net 30D Cr', 'Top Buyer', 'Latest Buy Date', 'Confidence', 'Excluded', 'Risk Flags'],
-        filtered.slice(0, 500).map(r => [r.symbol, r.name, r.cap, r.score ?? '', r.pillars.growth ?? '', r.pillars.quality ?? '', r.pillars.valuation ?? '', r.pillars.technical ?? '', r.pillars.safety ?? '', r.salesYoy ?? '', r.patYoy ?? '', r.roce ?? '', r.roe ?? '', r.pe ?? '', r.pb ?? '', r.de ?? '', r.pledgePct ?? '', finite(r._dealSum?.netCr) ? r._dealSum.netCr.toFixed(2) : '', r._dealSum?.topBuyer || '', r._dealSum?.latestBuyDate || '', r.confidence, r.hardExclude ? 'YES' : 'NO', r.riskFlags.join('; ')])
+        ['Symbol', 'Name', 'Cap', 'Score', 'Growth', 'Quality', 'Valuation', 'Technical', 'Safety', 'Sales YoY %', 'PAT YoY %', 'ROCE %', 'ROE %', 'P/E', 'P/B', 'D/E', 'Pledge %', 'Low Base', 'Bulk Net 30D Cr', 'Top Buyer', 'Latest Buy Date', 'Confidence', 'Excluded', 'Risk Flags'],
+        filtered.slice(0, 500).map(r => [r.symbol, r.name, r.cap, r.score ?? '', r.pillars.growth ?? '', r.pillars.quality ?? '', r.pillars.valuation ?? '', r.pillars.technical ?? '', r.pillars.safety ?? '', r.salesYoy ?? '', r.patYoy ?? '', r.roce ?? '', r.roe ?? '', r.pe ?? '', r.pb ?? '', r.de ?? '', r.pledgePct ?? '', r.lowBase ? 'YES' : 'NO', finite(r._dealSum?.netCr) ? r._dealSum.netCr.toFixed(2) : '', r._dealSum?.topBuyer || '', r._dealSum?.latestBuyDate || '', r.confidence, r.hardExclude ? 'YES' : 'NO', r.riskFlags.join('; ')])
       );
-      BC.downloadFile(`genesis-2x-${st.preset}-${new Date(Date.now() + 19800000).toISOString().slice(0, 10)}.csv`, csv, 'text/csv');
-      BC.toast('2X Discovery CSV exported');
+      BC.downloadFile(`five-pillar-screen-${st.preset}-${new Date(Date.now() + 19800000).toISOString().slice(0, 10)}.csv`, csv, 'text/csv');
+      BC.toast('5-Pillar Scanner CSV exported');
     });
 
     const saveCurrentScreen = () => {
       const label = `${PRESETS.find(p => p.id === st.preset)?.label || st.preset}${st.cap !== 'all' ? ' · ' + st.cap : ''}`;
       const list = BC.readStore(SCREENS_KEY, []);
-      list.push({ name: label, preset: st.preset, cap: st.cap, minMcap: st.minMcap, minConf: st.minConf, minPatYoy: st.minPatYoy, maxPe: st.maxPe, maxDe: st.maxDe, bulkOnly: st.bulkOnly, weights: readWeights(), savedAt: new Date().toISOString() });
+      list.push({ name: label, preset: st.preset, cap: st.cap, minMcap: st.minMcap, minConf: st.minConf, minPatYoy: st.minPatYoy, maxPe: st.maxPe, maxDe: st.maxDe, excludeRisk: st.excludeRisk, bulkOnly: st.bulkOnly, weights: readWeights(), savedAt: new Date().toISOString() });
       BC.writeStore(SCREENS_KEY, list);
       BC.toast('Screen saved locally');
       render(host);
@@ -825,7 +941,8 @@
       const s = BC.readStore(SCREENS_KEY, [])[+b.dataset.sload];
       if (!s) return;
       st.preset = s.preset || 'all'; st.cap = s.cap || 'all'; st.minMcap = s.minMcap || '500'; st.minConf = s.minConf || 'high';
-      st.minPatYoy = s.minPatYoy || ''; st.maxPe = s.maxPe || ''; st.maxDe = s.maxDe || ''; st.bulkOnly = !!s.bulkOnly;
+      st.minPatYoy = s.minPatYoy || ''; st.maxPe = s.maxPe || ''; st.maxDe = s.maxDe || '';
+      st.excludeRisk = !!s.excludeRisk; st.bulkOnly = !!s.bulkOnly;
       if (s.weights) BC.writeStore(WEIGHTS_KEY, s.weights);
       st.tab = 'discover';
       render(host);
@@ -846,7 +963,7 @@
       const rec = { date, preset: st.preset, items };
       if (existing >= 0) list[existing] = rec; else list.push(rec);
       BC.writeStore(SNAPS_KEY, list);
-      BC.toast(`Snapshot saved (${items.length} picks for ${date})`);
+      BC.toast(`Snapshot saved (${items.length} symbols for ${date})`);
       render(host);
     });
     host.querySelectorAll('[data-sndel]').forEach(b => b.onclick = () => {
@@ -866,9 +983,13 @@
       const hv = document.getElementById('hubView');
       if (hv && window.BCHub?.current?.() === 'genesis') render(hv);
     });
+    window.addEventListener('bc-lab-brain-ready', () => {
+      const hv = document.getElementById('hubView');
+      if (hv && window.BCHub?.current?.() === 'genesis') render(hv);
+    });
   }
 
-  if (BC?.register) BC.register('genesis', { render, title: '2X Discovery' });
+  if (BC?.register) BC.register('genesis', { render, title: '5-Pillar Scanner' });
 
   return { DEFAULT_WEIGHTS, scoreCompany, computeComposite, buildUniverse };
 });
