@@ -583,7 +583,7 @@ jobs:
             --rules data/sebi-rules.json \
             --out-dir _site/data/catalysts \
             --max-quarters 8 \
-            --max-desk-days 45 \
+            --max-desk-days 90 \
             --fetch-live || echo "::warning::Events & Catalysts store refresh failed; site deploy continues."
           if [ -s _site/data/catalysts/source-status.json ]; then
             python3 - <<'PY'

@@ -476,6 +476,132 @@ def _pick_next_event(events: list[dict[str, Any]], today: str) -> dict[str, Any]
     }
 
 
+def _seed_xbrl_filings(
+    fundamentals: dict[str, Any] | None,
+    ingested_at_utc: str,
+    only_symbols: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Seed verified NSE XBRL results & shareholding filings so already-filed quarters never flag overdue."""
+    if not isinstance(fundamentals, dict):
+        return []
+    from adapters import make_filing, parse_ist_datetime
+    from sebi_rules import quarter_label_from_end
+
+    out: list[dict[str, Any]] = []
+    stmts = fundamentals.get("statements") or {}
+    meta = fundamentals.get("meta") or {}
+    holdings = fundamentals.get("h") or {}
+
+    seen_res: set[tuple[str, str]] = set()
+    for raw_sym, st in stmts.items():
+        sym = str(raw_sym).upper()
+        if only_symbols and sym not in only_symbols:
+            continue
+        if not isinstance(st, dict):
+            continue
+        qe = str(st.get("period_end") or "")
+        fq = quarter_label_from_end(qe)
+        if not fq:
+            continue
+        d_ist, t_ist, diss_ist = parse_ist_datetime(st.get("filed_at") or st.get("filed_date"))
+        if not d_ist:
+            continue
+        basis = str(st.get("reporting_basis") or "Consolidated")
+        xurl = str(st.get("xbrl_url") or "")
+        out.append(make_filing(
+            adapter="nse_xbrl_results",
+            symbol=sym,
+            exchange="NSE",
+            source_id=f"xbrl:res:{sym}:{qe}:{basis}",
+            category="results",
+            event_group="results",
+            headline=f"{fq} financial results ({basis}, NSE XBRL)",
+            summary=f"Official NSE XBRL financial results for quarter ended {qe} ({basis}).",
+            url=xurl,
+            date_ist=d_ist,
+            time_ist=t_ist,
+            disseminated_at_ist=diss_ist,
+            received_at_ist=None,
+            ingested_at_utc=ingested_at_utc,
+            status_hint="confirmed",
+            fiscal_q=fq,
+            meta={"basis": basis, "period_end": qe, "xbrl_seeded": True},
+        ))
+        seen_res.add((sym, fq))
+
+    for raw_sym, m in meta.items():
+        sym = str(raw_sym).upper()
+        if only_symbols and sym not in only_symbols:
+            continue
+        if not isinstance(m, dict):
+            continue
+        qe = str(m.get("qe") or "")
+        fq = quarter_label_from_end(qe)
+        if not fq or (sym, fq) in seen_res:
+            continue
+        d_ist, t_ist, diss_ist = parse_ist_datetime(m.get("filed"))
+        if not d_ist:
+            continue
+        basis = str(m.get("basis") or "Consolidated")
+        out.append(make_filing(
+            adapter="nse_xbrl_results",
+            symbol=sym,
+            exchange="NSE",
+            source_id=f"xbrl:res:{sym}:{qe}:{basis}",
+            category="results",
+            event_group="results",
+            headline=f"{fq} financial results ({basis}, NSE XBRL)",
+            summary=f"Official NSE XBRL financial results for quarter ended {qe} ({basis}).",
+            url=str(m.get("url") or ""),
+            date_ist=d_ist,
+            time_ist=t_ist,
+            disseminated_at_ist=diss_ist,
+            received_at_ist=None,
+            ingested_at_utc=ingested_at_utc,
+            status_hint="confirmed",
+            fiscal_q=fq,
+            meta={"basis": basis, "period_end": qe, "xbrl_seeded": True},
+        ))
+
+    for raw_sym, h_rows in holdings.items():
+        sym = str(raw_sym).upper()
+        if only_symbols and sym not in only_symbols:
+            continue
+        if not isinstance(h_rows, list):
+            continue
+        for r in h_rows[:4]:
+            if not isinstance(r, list) or len(r) < 9:
+                continue
+            qe = str(r[0] or "")
+            fq = quarter_label_from_end(qe)
+            if not fq:
+                continue
+            d_ist, t_ist, diss_ist = parse_ist_datetime(r[8])
+            if not d_ist:
+                continue
+            xurl = str(r[10]) if len(r) > 10 and r[10] else ""
+            out.append(make_filing(
+                adapter="nse_xbrl_shp",
+                symbol=sym,
+                exchange="NSE",
+                source_id=f"xbrl:shp:{sym}:{qe}",
+                category="shareholding",
+                event_group="ownership",
+                headline=f"{fq} shareholding pattern (NSE XBRL)",
+                summary=f"Official NSE XBRL shareholding pattern as of {qe}.",
+                url=xurl,
+                date_ist=d_ist,
+                time_ist=t_ist,
+                disseminated_at_ist=diss_ist,
+                received_at_ist=None,
+                ingested_at_utc=ingested_at_utc,
+                status_hint="confirmed",
+                fiscal_q=fq,
+                meta={"period_end": qe, "xbrl_seeded": True},
+            ))
+    return out
+
+
 def build_store(
     *,
     companies_doc: dict[str, Any],
@@ -526,7 +652,8 @@ def build_store(
     )
 
     merged_by_sym = _load_previous_filings(previous_dir)
-    for f in incoming_filings:
+    all_incoming = list(incoming_filings) + _seed_xbrl_filings(fundamentals, now_utc, only_symbols=only_symbols)
+    for f in all_incoming:
         raw_sym = str(f.get("symbol") or "").upper()
         canon_sym = alias_to_canon.get(raw_sym, raw_sym)
         if only_symbols and canon_sym not in only_symbols:

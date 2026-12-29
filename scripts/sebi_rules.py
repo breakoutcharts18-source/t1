@@ -363,9 +363,10 @@ def build_quarter_checklists(
             return {"state": "missing", "due_date": due_date, "event_id": None, "date_ist": None, "url": None}
 
         no_concall_reason = "Company has no indexed concall history" if (not has_concall_history and not call_sched and not aud and not tr) else ""
-        call_base = (call_sched or res)["date_ist"] if (call_sched or res) else None
-        audio_due = (dt.date.fromisoformat(call_base) + dt.timedelta(days=1)).isoformat() if call_base else None
-        tr_due = calendar.add_working_days(call_base, tr_wd) if call_base else None
+        post_res_call = call_sched if (res and call_sched and call_sched["date_ist"] >= res["date_ist"]) else None
+        quarter_ended = bool(qe_iso and qe_iso <= today)
+        audio_due = (dt.date.fromisoformat(post_res_call["date_ist"]) + dt.timedelta(days=1)).isoformat() if (quarter_ended and post_res_call) else None
+        tr_due = calendar.add_working_days(post_res_call["date_ist"], tr_wd) if (quarter_ended and post_res_call) else None
 
         bm_due = calendar.add_working_days(res["date_ist"], -2) if res else None
         res_not_app = "SME half-yearly cycle" if not due.get("results_required", True) else ""
@@ -391,8 +392,8 @@ def build_quarter_checklists(
             "board_notice": step_entry(bm, due_date=bm_due, not_app=res_not_app),
             "results": step_entry(res, due_date=due.get("results_due_date"), not_app=res_not_app),
             "presentation": step_entry(pres, not_app="" if (res or call_sched) else ""),
-            "concall_audio": step_entry(aud, due_date=audio_due if call_sched else None, not_app=no_concall_reason),
-            "transcript": step_entry(tr, due_date=tr_due if call_sched else None, not_app=no_concall_reason),
+            "concall_audio": step_entry(aud, due_date=audio_due, not_app=no_concall_reason),
+            "transcript": step_entry(tr, due_date=tr_due, not_app=no_concall_reason),
             "price_reaction": rx_step,
             "audio_rule_hours": audio_hours,
         })

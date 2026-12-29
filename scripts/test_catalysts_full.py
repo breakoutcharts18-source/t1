@@ -115,6 +115,26 @@ class TestSebiRulesAndCalendar(unittest.TestCase):
         self.assertEqual(cl[0]["concall_audio"]["state"], "not_applicable")
         self.assertEqual(cl[0]["transcript"]["state"], "not_applicable")
 
+        # Mid-quarter investor meet in unended Q3 FY27 must NOT flag transcript overdue
+        q3_evs = [{"event_id": "E2", "type": "concall_schedule", "status": "confirmed", "date_ist": "2026-11-10", "time_ist": "12:00:00", "fiscal_quarter": "Q3 FY27"}]
+        cl_q3 = build_quarter_checklists(events=q3_evs, has_concall_history=True, board_type="mainboard", today="2026-12-29", rules=self.rules, calendar=self.cal)
+        self.assertEqual(cl_q3[0]["transcript"]["state"], "pending")
+        self.assertEqual(cl_q3[0]["concall_audio"]["state"], "pending")
+
+    def test_xbrl_seeding_clears_false_q2_overdue(self):
+        co_doc = {"companies": [{"company_id": "CMP-TCS", "nse_symbol": "TCS", "bse_code": "532540", "board_type": "mainboard", "has_concall_history": True}]}
+        fund = {
+            "statements": {"TCS": {"period_end": "2026-09-30", "reporting_basis": "Consolidated", "filed_at": "08-Oct-2026 22:08:10", "xbrl_url": "https://nsearchives.nseindia.com/corporate/ixbrl/TCS.html", "quarter": {"rev": 100.0, "pat": 20.0}}},
+            "h": {"TCS": [["2026-09-30", 72.0, 12.0, 10.0, 6.0, None, None, None, "2026-10-15", 4.0, "https://nsearchives.nseindia.com/corporate/xbrl/SHP.xml"]]},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            summary = store.build_store(companies_doc=co_doc, incoming_filings=[], source_statuses=[], out_dir=Path(td), today="2026-12-29", fundamentals=fund)
+            self.assertEqual(summary["overdue_events"], 0)
+            shard = json.loads((Path(td) / "shards" / "T.json").read_text(encoding="utf-8"))
+            q2 = next(q for q in shard["companies"]["TCS"]["quarter_checklist"] if q["fiscal_quarter"] == "Q2 FY27")
+            self.assertEqual(q2["results"]["state"], "present")
+            self.assertEqual(q2["results"]["time_ist"], "22:08:10")
+
 
 class TestCatalystEngine(unittest.TestCase):
     def setUp(self):
