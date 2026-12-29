@@ -21,8 +21,8 @@ assert(flags.SIM0);assert.equal(copy.SIM0.at(-1)[0],d);
 const noMatch=dayBars(d).map(x=>({...x,open:98}));
 assert.throws(()=>kit.align(saved,d,kit.parse(noMatch,d),{}),/Legacy/);
 assert.throws(()=>kit.restore([],{days:[target],baseDate:d},new Map()),/missing/);
-const page=fs.readFileSync(process.argv[2],'utf8');
-const actor=page.slice(page.indexOf('function workerMain(){'),page.indexOf('async function sync(manual=false,rebuild=false)'));
+const workerSrc=fs.readFileSync(process.argv[2]&&fs.existsSync(process.argv[2])?process.argv[2]:'scripts/core/personal_sync.js','utf8');
+const actor=workerSrc.slice(workerSrc.indexOf('function workerMain() {')!==-1?workerSrc.indexOf('function workerMain() {'):workerSrc.indexOf('function workerMain(){'),workerSrc.indexOf('async function sync('));
 assert(actor.includes('fetchDaily')&&!actor.includes('catchUp('));
 async function run(out,base,hashes={},broken=false,pending=false,alternate=false){
   let result,historyRequests=0,network=0;

@@ -1,0 +1,117 @@
+/* Breakout Charts T1 — Base Reset, Typography & Accessible Primitives */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bc-bg);
+  color: var(--bc-ink);
+  font-family: var(--bc-font);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bc-bg);
+  color: var(--bc-ink);
+  font-family: var(--bc-font);
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--bc-accent);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--bc-accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.num {
+  font-family: var(--bc-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hidden,
+[hidden] {
+  display: none !important;
+}
+
+.up {
+  color: var(--bc-pos) !important;
+}
+
+.down {
+  color: var(--bc-neg) !important;
+}
+
+.muted {
+  color: var(--bc-muted);
+}
+
+.empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: var(--bc-muted);
+  font-size: 12px;
+}
+
+.riskFlag {
+  color: var(--bc-warn);
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+dialog {
+  background: var(--bc-surface);
+  color: var(--bc-ink);
+  border: 1px solid var(--bc-line-strong);
+  border-radius: var(--bc-radius-lg);
+  box-shadow: var(--bc-shadow-lg);
+  padding: 18px 20px;
+  max-width: min(560px, 94vw);
+}
+
+dialog::backdrop {
+  background: rgba(6, 10, 18, 0.65);
+  backdrop-filter: blur(4px);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--bc-line-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--bc-muted);
+}

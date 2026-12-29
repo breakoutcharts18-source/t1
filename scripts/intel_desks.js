@@ -36,8 +36,8 @@
     const lastVisitIso = Cat?.getLastVisit?.() || null;
 
     const catIdx = Cat?.getIndexData?.();
-    const raw = BC.getModule('hub')?.loadEvents?.().events || [];
-    const deals = (BC.getModule('flows')?.getAllDeals?.() || []).map(d => ({
+    const raw = (BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || [];
+    const deals = (BC.getModule('flows')?.getAllDeals?.() || BC.getAllDeals?.() || []).map(d => ({
       date: d.date,
       symbol: d.symbol,
       summary: `${d.side.toUpperCase()} ₹${BC.fmt(d.valueCr, 1)} cr — ${d.investor} (${d.exchange})`,

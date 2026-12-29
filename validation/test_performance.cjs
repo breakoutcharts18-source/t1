@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const assert=require('node:assert/strict');
 const P=require('./performance.cjs'),builder=require('./build_performance.cjs');
 const Swing=require('../scripts/swing_engine.js'),Lab=require('../scripts/lab.js');
 assert.equal(builder.published,'https://breakoutcharts18-source.github.io/t1/data/performance.json');
@@ -31,10 +31,7 @@ a[3][5]=0;
 assert.equal(measure().missing,1);assert.equal(measure().n,0);
 a[3][5]=1e6;a[3][0]=dates[4];
 assert.equal(measure().missing,1);
-const page=fs.readFileSync(process.argv[2],'utf8');
-const source=page.slice(page.indexOf('function calc(symbol,a)'),page.indexOf('function scan()'));
-const live=vm.runInNewContext(source+';({calc,rankRows})',{Lab,referenceMaster:{},instrumentMaster:{},
-  window:{},mode:'actual',finite:Number.isFinite,last:a=>a.at(-1),mean:a=>a.reduce((s,x)=>s+x,0)/a.length});
+const live=require('../scripts/core/indicators.js');
 const tied=[1,1,2,3,4,4,4].map(raw=>({raw}));
 live.rankRows(tied,'raw','expected');P.percentile(tied,'raw','actual');
 assert(tied.every(t=>t.expected===t.actual));

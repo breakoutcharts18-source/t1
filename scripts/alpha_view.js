@@ -341,7 +341,7 @@
     host.querySelector('#bcOpenEdgeLab')?.addEventListener('click', () => document.getElementById('labBtn')?.click());
     host.querySelector('#bcAlphaOpenDiscovery')?.addEventListener('click', () => window.BCHub?.open('genesis'));
     host.querySelector('#bcAlphaOpenScanner')?.addEventListener('click', () => window.BCHub?.open('genesis'));
-    host.querySelector('#bcAlphaOpen3BO')?.addEventListener('click', () => BC.getModule('radar')?.open3BO());
+    host.querySelector('#bcAlphaOpen3BO')?.addEventListener('click', () => (BC.ensureRoute?.('radar') || Promise.resolve()).then(() => BC.getModule('radar')?.open3BO()));
     if (boData.error) window.BCThreeBO.bind(host, {}, [], () => render(host));
     host.querySelectorAll('[data-alpha-stock]').forEach(b => b.addEventListener('click', () => {
       const symbol = b.dataset.alphaStock;

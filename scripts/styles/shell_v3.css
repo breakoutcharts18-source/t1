@@ -1,0 +1,195 @@
+/* Breakout Charts T1 — Unified In-Flow Grid Shell & Lazy Route Skeleton */
+html, body {
+  min-height: 100dvh;
+  background: var(--bc-bg);
+  color: var(--bc-ink);
+}
+
+#bcShellLayout {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  width: 100%;
+  background: var(--bc-bg);
+}
+
+#appHeader {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--bc-hdr-h);
+  background: color-mix(in srgb, var(--bc-surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--bc-line);
+}
+
+#appHeader .toolbar,
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (min-width: 761px) {
+  #appHeader .toolbar {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+}
+
+#bcShellBody {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+}
+
+/* Override legacy fixed overlay on #hubView so hubs render natively inside #bcStageWrap */
+#bcAppShell #bcStageWrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  background: var(--bc-bg);
+}
+
+#bcAppShell #hubView {
+  position: static !important;
+  inset: auto !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  height: auto !important;
+  min-height: calc(100dvh - 104px);
+  overflow: visible !important;
+  background: var(--bc-bg);
+}
+
+#bcAppShell #hubView[hidden],
+#bcAppShell #scanView[hidden] {
+  display: none !important;
+}
+
+#bcAppShell #bcCtxBar {
+  position: sticky;
+  top: 52px;
+  z-index: 35;
+  background: color-mix(in srgb, var(--bc-surface-2) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--bc-line);
+}
+
+#bcAppShell #hubBar {
+  background: var(--bc-surface);
+  border-bottom: 1px solid var(--bc-line);
+}
+
+/* Lazy Route Loading Skeleton */
+.bc-chunk-skeleton {
+  max-width: 1240px;
+  margin: 24px auto;
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.bc-chunk-skeleton__bar {
+  height: 16px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--bc-surface-2) 0%, var(--bc-surface-3) 50%, var(--bc-surface-2) 100%);
+  background-size: 200% 100%;
+  animation: bcPulse 1.3s ease-in-out infinite;
+}
+
+.bc-chunk-skeleton__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.bc-chunk-skeleton__card {
+  height: 112px;
+  border-radius: var(--bc-radius);
+  border: 1px solid var(--bc-line);
+  background: var(--bc-surface);
+}
+
+@keyframes bcPulse {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* Clean utility popover menu */
+.utilityMenu {
+  position: relative;
+}
+
+.utilityMenu summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--bc-radius-sm);
+  border: 1px solid var(--bc-line-strong);
+  background: var(--bc-surface-2);
+  color: var(--bc-ink);
+  font-size: 12px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.utilityMenu summary::-webkit-details-marker {
+  display: none;
+}
+
+.utilityMenu[open] .utilityItems {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 80;
+  min-width: 210px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: var(--bc-radius);
+  border: 1px solid var(--bc-line-strong);
+  background: var(--bc-surface);
+  box-shadow: var(--bc-shadow-lg);
+}
+
+.utilityMenu .utilityItems button {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: var(--bc-radius-sm);
+  border: 0;
+  background: transparent;
+  color: var(--bc-ink);
+  font-size: 12px;
+}
+
+.utilityMenu .utilityItems button:hover {
+  background: var(--bc-hover);
+}
+
+@media (max-width: 760px) {
+  #bcAppShell #bcCtxBar {
+    top: 48px;
+  }
+  #bcAppShell #hubView {
+    min-height: calc(100dvh - 120px);
+    padding-bottom: 68px;
+  }
+  #bcAppShell #bcMobileNav {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}

@@ -222,3 +222,10 @@ function companyReports(host,sym){
   ownershipBlock(holders,sym);
   loadReport(annual,sym,'annual',(element,record)=>annualSummary(element,record,false));
 }
+if(typeof window!=='undefined'){
+  window.companyReports=companyReports;
+  window.businessReadout=businessReadout;
+  window.profileReport=profileReport;
+  window.archiveBlock=archiveBlock;
+  window.researchBar=researchBar;
+}

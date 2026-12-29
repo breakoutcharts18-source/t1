@@ -697,6 +697,7 @@
         _liveDeals = d;
         _liveDealsLoaded = true;
         _dealSummaryCache.clear();
+        _dealsBySymCache = null;
         if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
           window.dispatchEvent(new CustomEvent('bc-live-deals', { detail: { count: d.rows.length, windowEnd: d.window_end || '' } }));
         }
@@ -706,6 +707,50 @@
       .finally(() => { _liveDealsPromise = null; });
     return _liveDealsPromise;
   }
+
+  let _dealsBySymCache = null;
+  function getDealsBySym() {
+    loadLiveDeals();
+    if (!_liveDeals?.rows?.length) return new Map();
+    if (_dealsBySymCache) return _dealsBySymCache;
+    const rows = [..._liveDeals.rows].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (Number(b.valueCr) || 0) - (Number(a.valueCr) || 0));
+    const bySym = new Map();
+    for (const d of rows) {
+      const s = String(d.symbol || '').toUpperCase();
+      if (!s) continue;
+      if (!bySym.has(s)) bySym.set(s, []);
+      bySym.get(s).push(d);
+    }
+    _dealsBySymCache = bySym;
+    return bySym;
+  }
+
+  function getAllDeals() {
+    loadLiveDeals();
+    return Array.isArray(_liveDeals?.rows) ? _liveDeals.rows : [];
+  }
+
+  function getEventsSnapshot() {
+    ensureLiveOverlays();
+    const events = Array.isArray(_liveEvents?.events) ? _liveEvents.events : [];
+    const bySym = new Map();
+    for (const ev of events) {
+      const s = String(ev?.symbol || '').toUpperCase();
+      if (!s) continue;
+      if (!bySym.has(s)) bySym.set(s, []);
+      bySym.get(s).push(ev);
+    }
+    return { events, bySym };
+  }
+
+  let _chunkEnsurer = null;
+  let _routeEnsurer = null;
+  function setChunkLoaders(chunkFn, routeFn) {
+    _chunkEnsurer = typeof chunkFn === 'function' ? chunkFn : null;
+    _routeEnsurer = typeof routeFn === 'function' ? routeFn : null;
+  }
+  function ensureChunk(name) { return _chunkEnsurer ? _chunkEnsurer(name) : Promise.resolve(); }
+  function ensureRoute(route) { return _routeEnsurer ? _routeEnsurer(route) : Promise.resolve(); }
 
   function getDealsState() {
     return {
@@ -1097,7 +1142,10 @@
         } else {
           const hubMod = modules.hub;
           if (hubMod?.openCompany) hubMod.openCompany(sym);
-          else window.BCHub?.open('hub');
+          else {
+            ensureRoute('hub').then(() => modules.hub?.openCompany?.(sym));
+            window.BCHub?.open('hub');
+          }
           toast(sym + ' opened in Research Hub (no NSE EOD chart history found for this symbol).', 'info');
         }
       });
@@ -1106,15 +1154,25 @@
     if (want === 'hub' || (!inTape && want === 'scan')) {
       const hubMod = modules.hub;
       if (hubMod?.openCompany) hubMod.openCompany(sym);
-      else if (typeof window !== 'undefined') window.BCHub?.open('hub');
+      else {
+        ensureRoute('hub').then(() => modules.hub?.openCompany?.(sym));
+        if (typeof window !== 'undefined') window.BCHub?.open('hub');
+      }
       if (!inTape && want === 'scan') {
         toast(sym + ' opened in Research Hub (no NSE EOD chart history found for this symbol).', 'info');
       }
       return;
     }
     if (want === 'compare') {
-      modules.compare?.addSymbol?.(sym);
-      if (typeof window !== 'undefined') window.BCHub?.open('compare');
+      if (modules.compare?.addSymbol) {
+        modules.compare.addSymbol(sym);
+        if (typeof window !== 'undefined') window.BCHub?.open('compare');
+      } else {
+        ensureRoute('compare').then(() => {
+          modules.compare?.addSymbol?.(sym);
+          if (typeof window !== 'undefined') window.BCHub?.open('compare');
+        });
+      }
       return;
     }
     if (typeof window !== 'undefined') window.BCHub?.close();
@@ -1149,6 +1207,7 @@
     readStore, writeStore, downloadFile, toCSV, toast,
     getMcapitalData, getMcSnapshot, getOwnershipDeltaMap,
     ensureLiveOverlays, getLiveEvents, getLiveMeta, loadExtraCharts, getExtraIndex, getExtraChartMeta,
+    getEventsSnapshot, getDealsBySym, getAllDeals, ensureChunk, ensureRoute, setChunkLoaders,
     summarizeDeals, dedupeDeals, loadLiveDeals, getDealsState, getAllDealSummaries, getDealSummary, formatDealBadge, formatBlockBadge,
     getWatchlist, addToWatchlist, snapshot, ctx, openStock, sparkSVG,
     register(id, mod) { modules[id] = mod; },

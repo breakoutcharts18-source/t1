@@ -1,19 +1,42 @@
+'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const sw = fs.readFileSync(path.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'bc-shell-v38'"), 'service worker cache version must be bumped');
-assert.ok(!sw.includes("'./'"), 'root and index aliases must not be precached twice');
-assert.ok(sw.includes("const isAppCode = /\\.(?:js|mjs|css)$/"), 'JS, MJS and CSS paths must be recognized');
-assert.ok(sw.includes('if (isHtmlOrNav)'), 'HTML navigation must use the fast cached-shell path');
-assert.ok(sw.includes("new URL('index.html', self.registration.scope).href"), 'Root navigation must fall back to the single cached index shell');
-assert.ok(sw.includes('isRootShell ?'), 'Only root/index navigations may fall back to cached index.html');
-assert.ok(sw.includes('event.waitUntil(update.catch(() => {}))'), 'Cached shell refresh must continue in the background');
-assert.ok(sw.includes('if (cached) return cached'), 'Repeat visits must not block on the network when a shell is cached');
-assert.ok(sw.includes('return shell || update'), 'First offline navigation must fall back to the cached shell or network');
-assert.ok(sw.includes("if (isAppCode && url.searchParams.has('v'))"), 'Versioned app code must use cache-first loading');
-assert.ok(sw.includes('const cached = await caches.match(req)'), 'Versioned modules must be served from Cache Storage immediately');
-assert.ok(sw.includes('html.matchAll(') && sw.includes('company_encyclopedia.js?v='), 'Service worker install must precache the versioned app modules for offline use');
-assert.ok(sw.includes('if (isData || isAppCode)'), 'Data and unversioned app code must stay network-first');
-assert.ok(sw.includes('setTimeout(() => controller.abort(), 9000)'), 'Network-first data requests must have a bounded wait');
-console.log('Service worker cache strategy tests passed.');
+const vm = require('node:vm');
+
+async function main() {
+  const swTemplate = fs.readFileSync('sw.js', 'utf8');
+  assert.ok(swTemplate.includes("'/eod/'") && swTemplate.includes("'/data/'") && swTemplate.includes("'/nse-health.json'"), 'Dynamic feeds must bypass cache');
+  assert.ok(swTemplate.includes('__BC_CACHE_VERSION__'), 'sw.js must expose deterministic cache version placeholder');
+  assert.ok(swTemplate.includes('__BC_PRECACHE_LIST__'), 'sw.js must expose precache list placeholder');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-sw-'));
+  try {
+    const { buildSite } = await import('./build_app.mjs');
+    const summary = buildSite({ outDir: tmp, mode: 'eod' });
+    const builtSw = fs.readFileSync(path.join(tmp, 'sw.js'), 'utf8');
+    assert.ok(!builtSw.includes('__BC_CACHE_VERSION__'), 'Built sw.js must stamp cache version');
+    assert.ok(!builtSw.includes('__BC_PRECACHE_LIST__'), 'Built sw.js must stamp precache assets');
+    assert.ok(builtSw.includes(`bc-shell-v39-${summary.buildVersion}`), 'Built cache name must match buildVersion');
+    assert.ok(builtSw.includes(summary.css.file), 'Built sw.js must precache hashed CSS bundle');
+    assert.ok(builtSw.includes(summary.core.file), 'Built sw.js must precache hashed core JS bundle');
+    for (const chunk of Object.values(summary.chunks)) {
+      assert.ok(builtSw.includes(chunk.file), `Built sw.js must precache ${chunk.file}`);
+    }
+    const sandbox = {
+      self: { addEventListener() {}, skipWaiting: async () => {}, clients: { claim: async () => {} }, location: { origin: 'https://example.org' } },
+      caches: { open: async () => ({}), keys: async () => [], delete: async () => {} },
+      Request: class {}, Response: { error: () => ({}) }, URL, fetch: async () => ({ ok: true }),
+    };
+    vm.runInNewContext(builtSw, sandbox);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log('Service worker precache checks passed.');
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});

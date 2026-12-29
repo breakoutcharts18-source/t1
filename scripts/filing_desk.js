@@ -5,7 +5,7 @@ const reports=(()=>{
   const quarters=new Map();
   const memo=new Map(),owners=new Map(),profiles=new Map(),updates=new Map();
   const now=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
-  const exportQuarters=new Map([...qRecords].filter(([,q])=>q.mc));
+  const exportQuarters=typeof baselineQuarters!=='undefined'?baselineQuarters:new Map([...qRecords].filter(([,q])=>q.mc));
   let scanning=null,lastScan=0,loaded=0,scheduled=0,marketRows,marketBySymbol=new Map();
   const selectedFilters=()=>$('fundamentalFilter').value!=='all'||instPick.value||Object.values(mcInputs).some(el=>el.value!=='');
   function revised(){
@@ -170,6 +170,7 @@ const reports=(()=>{
   }
   return {load,ownership,comparison,price,coverage,diagnostics,owners,profiles,exportQuarters,runScan};
 })();
+window.__t1FilingReports=reports;
 window.filingDesk={comparison:reports.comparison,diagnostics:reports.diagnostics,scan:()=>reports.runScan(true),
   // Read only the public initial-letter groups already used by the company
   // view. Share its one-hour cache and limit concurrent background requests.

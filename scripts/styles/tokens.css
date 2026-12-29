@@ -1,0 +1,100 @@
+/* Breakout Charts T1 — Unified Design Tokens (Slate Signal Dark Default + Warm Chalk Light) */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surface & Border Hierarchy */
+  --bc-bg: #0b0f17;
+  --bc-surface: #111622;
+  --bc-surface-1: #111622;
+  --bc-surface-2: #171e2d;
+  --bc-surface-3: #1f2738;
+  --bc-hover: rgba(148, 163, 184, 0.08);
+  --bc-line: rgba(148, 163, 184, 0.14);
+  --bc-line-strong: rgba(148, 163, 184, 0.25);
+
+  /* Ink & Typography */
+  --bc-ink: #e8eef7;
+  --bc-ink-2: #b6c2d4;
+  --bc-muted: #8492a8;
+
+  /* Accent & Signal Palette */
+  --bc-accent: #38bdf8;
+  --bc-accent-ink: #07131d;
+  --bc-accent-hover: #5ccbff;
+  --bc-accent-soft: rgba(56, 189, 248, 0.15);
+
+  --bc-pos: #22c55e;
+  --bc-pos-bg: rgba(34, 197, 94, 0.14);
+  --bc-neg: #ef4444;
+  --bc-neg-bg: rgba(239, 68, 68, 0.14);
+  --bc-warn: #f59e0b;
+  --bc-warn-bg: rgba(245, 158, 11, 0.14);
+
+  /* Geometry, Type, Elevation */
+  --bc-radius: 10px;
+  --bc-radius-sm: 6px;
+  --bc-radius-lg: 14px;
+  --bc-ease: 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --bc-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --bc-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --bc-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --bc-shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.62);
+
+  /* Legacy Chart & Study Token Aliases */
+  --bg: var(--bc-bg);
+  --pane: var(--bc-surface);
+  --pad: var(--bc-surface-2);
+  --sheet: var(--bc-surface);
+  --soft: var(--bc-surface-3);
+  --ink: var(--bc-ink);
+  --fg: var(--bc-ink);
+  --muted: var(--bc-muted);
+  --faint: var(--bc-muted);
+  --hint: var(--bc-muted);
+  --line: var(--bc-line);
+  --border: var(--bc-line-strong);
+  --edge: var(--bc-line);
+  --accent: var(--bc-accent);
+  --key: var(--bc-accent);
+  --tint: var(--bc-accent-soft);
+  --green: var(--bc-pos);
+  --red: var(--bc-neg);
+  --alert: var(--bc-warn);
+  --coral: #fb7185;
+}
+
+:root[data-theme="light"],
+html.light {
+  color-scheme: light;
+
+  --bc-bg: #f6f5f1;
+  --bc-surface: #ffffff;
+  --bc-surface-1: #ffffff;
+  --bc-surface-2: #efede7;
+  --bc-surface-3: #e5e2d9;
+  --bc-hover: rgba(15, 23, 42, 0.045);
+  --bc-line: rgba(15, 23, 42, 0.11);
+  --bc-line-strong: rgba(15, 23, 42, 0.21);
+
+  --bc-ink: #111827;
+  --bc-ink-2: #374151;
+  --bc-muted: #6b7280;
+
+  --bc-accent: #0284c7;
+  --bc-accent-ink: #ffffff;
+  --bc-accent-hover: #0369a1;
+  --bc-accent-soft: rgba(2, 132, 199, 0.11);
+
+  --bc-pos: #15803d;
+  --bc-pos-bg: rgba(21, 128, 61, 0.10);
+  --bc-neg: #dc2626;
+  --bc-neg-bg: rgba(220, 38, 38, 0.10);
+  --bc-warn: #b45309;
+  --bc-warn-bg: rgba(180, 83, 9, 0.10);
+
+  --bc-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --bc-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.10);
+  --bc-shadow-lg: 0 18px 44px rgba(15, 23, 42, 0.16);
+}

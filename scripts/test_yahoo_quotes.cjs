@@ -3,15 +3,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { parseQuote, yahooSymbol } = require('./yahoo_quotes.js');
 
-const html = fs.readFileSync('index.html', 'utf8');
-const inline = html.match(/<script id="yahooQuoteClient">([\s\S]*?)<\/script>/);
-assert(inline, 'Yahoo quote client must be embedded in the deployed page');
+const bundler = fs.readFileSync('scripts/build_app.mjs', 'utf8');
 const source = fs.readFileSync('scripts/yahoo_quotes.js', 'utf8');
-assert.equal(
-  inline[1].replace(/\s+/g, ''),
-  source.replace(/\s+/g, ''),
-  'Embedded client must match its tested source',
-);
+assert(bundler.includes("mode === 'personal' ? ['scripts/yahoo_quotes.js'] : []"), 'EOD builds must omit polling Yahoo quote client');
+assert(bundler.includes('window.__BC_DISABLE_YAHOO_QUOTES=true;'), 'EOD builds must set __BC_DISABLE_YAHOO_QUOTES defense-in-depth flag');
+assert(source.includes('__BC_DISABLE_YAHOO_QUOTES'), 'Yahoo quote client must respect __BC_DISABLE_YAHOO_QUOTES');
 
 assert.equal(yahooSymbol('reliance'), 'RELIANCE.NS');
 assert.equal(yahooSymbol('TCS.NS'), 'TCS.NS');
@@ -129,7 +125,7 @@ async function testSelectedQuoteRefresh() {
       };
     },
   };
-  vm.runInNewContext(inline[1], context);
+  vm.runInNewContext(source, context);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests[0].searchParams.get('symbol'), 'RELIANCE.NS');
   assert.match(changeNode.afterNode.textContent, /Yahoo ₹1,250\.50/);

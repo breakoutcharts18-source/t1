@@ -456,8 +456,8 @@
       .sort((a, b) => b.blockBuyCr - a.blockBuyCr)
       .slice(0, 8);
     const mcForBulk = BC.getMcSnapshot?.() || null;
-    const evForBulk = BC.getModule('hub')?.loadEvents?.()?.events || [];
-    const dealsRawForBulk = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+    const evForBulk = (BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || [];
+    const dealsRawForBulk = BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.() || new Map();
 
     BC.loadExtraCharts?.();
     const renderBulkMeta = s => {
@@ -789,8 +789,8 @@
             ${(() => {
               if (!watchRows.length || !window.BCRedFlags?.analyze) return '';
               const mcSnap = BC.getMcSnapshot();
-              const evAll = BC.getModule('hub')?.loadEvents?.()?.events || [];
-              const dMap = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+              const evAll = (BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || [];
+              const dMap = BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.() || new Map();
               const flagged = watchRows.map(w => {
                 const rf = window.BCRedFlags.analyze(w.symbol, { mc: mcSnap, tech: w, events: evAll.filter(e => e.symbol === w.symbol), deals: dMap.get(w.symbol) || [] });
                 return { symbol: w.symbol, rf };

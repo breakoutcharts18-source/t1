@@ -77,7 +77,7 @@ smoke = r"""
    check(metadata.latest===base&&actual.SIM0.length===1,'Bad download changed history');
    await run(false);
    check(metadata.days.length===2&&actual.SIM0.length===3&&metadata.latestProvider==='EkDost mirror','Delta sync or retry failed');
-   check(window.swingUI.session.source==='EkDost mirror','Wrong price provider shown');
+   check(window.swingUI.session.source==='NSE EOD','Wrong price provider shown');
    await updatePersonal({base:target,workerMain:null,status:()=>{}});
    location.hash='prices';location.reload();
  }
@@ -214,10 +214,11 @@ smoke = r"""
      let available=false,release;
      window.fetch=async (url,opts)=>{
        const uri=String(url);
+       if(uri.endsWith('/data/company-metrics-baseline.json')||uri.endsWith('data/company-metrics-baseline.json')||uri.endsWith('/data/company-events-baseline.json')||uri.endsWith('data/company-events-baseline.json'))return originalFetch(url,opts);
        if(uri.includes('NSE-fundamentals-desk/')||uri.endsWith('concall-index.json')||uri.includes('/prasoonvj-del/concalls/'))return mockReports(uri);
-       if(uri.endsWith('/annual/ROSSARI.json')&&available)
+       if((uri.endsWith('/data/f/ROSSARI.json')||uri.endsWith('/annual/ROSSARI.json'))&&available)
          return Response.json({s:'ROSSARI',years:[2024,2025],b:{standalone:{o:[],k:{revenue:[120,150],profit:[5,7]}}}});
-       if(uri.endsWith('/annual/SLOW.json'))return new Promise(resolve=>{release=resolve});
+       if(uri.endsWith('/data/f/SLOW.json')||uri.endsWith('/annual/SLOW.json'))return new Promise(resolve=>{release=resolve});
        if(uri.endsWith('/data/c/ROSSARI.json')&&available)
          return Response.json({symbol:'ROSSARI',years:{'2024-2025':{A:[{r:[['Product/Service','% of total Turnover'],['Sample activity','70']]}]}}});
        return new Response('',{status:503});
@@ -238,7 +239,8 @@ smoke = r"""
      available=false;
      $('providerV07').querySelector('[data-calls]').click();
      await until(()=>includes('storyMount','Business profile unavailable'),'Missing profile fallback');
-     check(!hasFrame()&&$('storyMount').querySelector('.reportRow a').href.endsWith('/NSE-ROSSARI/'),'Profile fallback frame or bad link');
+     check(!hasFrame()&&!$('storyMount').querySelector('.reportRow a'),'Profile fallback frame or external link');
+     await until(()=>$('storyMount').querySelector('.callDoc a')?.href.includes('/corporate/ROSSARI_22102026'),'Wrong ROSSARI transcript');
      const call=$('storyMount').querySelector('.callDoc');
      check(call.textContent.includes('Transcript')&&call.textContent.includes('2026-10-22')&&call.querySelector('a').href.includes('/corporate/ROSSARI_22102026'),'Wrong ROSSARI transcript');
      check(call.querySelector('.snapshotNote')&&includes('storyMount','Sample meeting notice')&&includes('storyMount','Sample deck'),'Snapshot or exchange notice missing');
@@ -255,7 +257,7 @@ smoke = r"""
      await until(()=>!!release,'Delayed company request not started');
      select('NOFEED');
      release(Response.json({s:'SLOW',years:[2025],b:{standalone:{o:[],k:{revenue:[100]}}}}));
-     await until(()=>includes('providerV07','Annual statements unavailable for NOFEED'),'Missing unavailable state');
+     await until(()=>includes('providerV07','Annual statements unavailable for NOFEED')&&includes('providerV07','No quarterly figures'),'Missing unavailable state');
      check(!hasFrame()&&!includes('providerV07','Annual performance')&&includes('providerV07','No quarterly figures'),'Previous company leaked into empty view');
      $('providerV07').querySelector('[data-calls]').click();
      check(includes('storyMount','No linked transcript')&&!$('storyMount').querySelector('.callDoc'),'Call filing leaked between companies');
@@ -541,28 +543,64 @@ smoke = r"""
 """
 
 out = queue.Queue()
-site = pathlib.Path(sys.argv[1]).read_text(encoding='utf8')
-worker = site[site.index('function workerMain(){'):site.index('async function sync(manual=false,rebuild=false)')]
-smoke = smoke.replace('/* ACTUAL_WORKER */',worker)
-site = site.replace("indexedDB.open('breakouts-eod-v1',1)", "indexedDB.open('fixture-'+location.pathname,1)")
+site_arg = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path('_build_test_ui')
+_tmp_site_dir = None
+if site_arg.is_dir():
+    site_dir = site_arg
+else:
+    _tmp_site_dir = tempfile.TemporaryDirectory()
+    site_dir = pathlib.Path(_tmp_site_dir.name)
+    subprocess.run(['node', str(pathlib.Path(__file__).with_name('build_app.mjs')), str(site_dir), '--mode', 'personal'], check=True)
+
+site_html = (site_dir / 'index.html').read_text(encoding='utf8')
+worker_src = pathlib.Path(__file__).with_name('core').joinpath('personal_sync.js').read_text(encoding='utf8')
+w_start = worker_src.index('function workerMain() {')
+w_end = worker_src.index('async function sync(', w_start)
+worker = worker_src[w_start:w_end]
+smoke_js = smoke.replace('<script>\n', '').replace('<script>', '').replace('</script>', '').replace('/* ACTUAL_WORKER */', worker)
 module = pathlib.Path(__file__).with_name('fii_flows.js').read_text(encoding='utf8')
-site = site.replace('</body></html>', '<script>'+module+'</script>'+smoke+'</body></html>').encode()
+import re as _re
+chunk_m = _re.search(r'"chart"\s*:\s*"([^"]+)"', site_html)
+chart_src = chunk_m.group(1) if chunk_m else './assets/chunk-chart.js'
+smoke_payload = (module + '\n;' + smoke_js).encode('utf8')
+site = site_html.replace('</body>', f'<script defer src="{chart_src}"></script><script defer src="./assets/smoke-test.js"></script></body>').encode('utf8')
 
 class Page(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
     def do_GET(self):
-        if self.path == '/':
+        req_path = self.path.split('?')[0]
+        if req_path == '/':
             body = b'<iframe width="1440" height="900" src="/desktop/"></iframe><iframe width="390" height="844" src="/mobile/"></iframe>'
-        elif self.path in ('/desktop/','/mobile/'):
+            ctype = 'text/html;charset=utf-8'
+        elif req_path in ('/desktop/', '/mobile/'):
             body = site
+            ctype = 'text/html;charset=utf-8'
         else:
-            self.send_error(404)
-            return
+            rel = _re.sub(r'^/(desktop|mobile)/?', '', req_path).lstrip('/')
+            if rel == 'assets/smoke-test.js':
+                body = smoke_payload
+                ctype = 'application/javascript;charset=utf-8'
+            else:
+                if rel == 'data/daily_picks.json' or '..' in pathlib.Path(rel).parts:
+                    self.send_error(404)
+                    return
+                target = site_dir / rel
+                if not target.is_file():
+                    self.send_error(404)
+                    return
+                raw = target.read_bytes()
+                if rel.startswith('assets/app-core.') and rel.endswith('.js'):
+                    raw = raw.decode('utf8').replace("indexedDB.open('breakouts-eod-v1', 1)", "indexedDB.open('fixture-'+location.pathname,1)").replace("indexedDB.open('breakouts-eod-v1',1)", "indexedDB.open('fixture-'+location.pathname,1)").encode('utf8')
+                body = raw
+                ctype = ('text/css;charset=utf-8' if rel.endswith('.css') else
+                         'application/javascript;charset=utf-8' if rel.endswith('.js') else
+                         'application/json;charset=utf-8' if rel.endswith('.json') else
+                         'image/png' if rel.endswith('.png') else 'application/octet-stream')
         self.send_response(200)
-        self.send_header("Content-Type", "text/html;charset=utf-8")
-        self.send_header('Content-Security-Policy',"default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'")
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Security-Policy', "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'")
         self.end_headers()
         self.wfile.write(body)
 

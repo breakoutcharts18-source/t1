@@ -171,4 +171,5 @@ const Lab=(()=>{
   }
   return {fold,average,signals,extra,rules,run,curve,composite,setBenchmark,setAutoBenchmark,decorate,get hasCustom(){return !!custom},get reference(){return reference},get label(){return label}};
 })();
+if(typeof window!=='undefined')window.Lab=Lab;
 if(typeof module!=='undefined')module.exports=Lab;

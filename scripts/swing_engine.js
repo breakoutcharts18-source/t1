@@ -218,4 +218,5 @@ const Swing = (() => {
   }
   return {setups,definitions,enrich,setupsAt,attach,breadth,expected,session,fresh,covered,setCalendar,size,opening,summary,replay};
 })();
+if(typeof window!=='undefined')window.Swing=Swing;
 if(typeof module!=='undefined'&&module.exports)module.exports=Swing;

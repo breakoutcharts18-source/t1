@@ -1,5 +1,5 @@
 /* Native high-DPI OHLC renderer. Time and price anchors keep annotations aligned on zoom. */
-const ChartDesk=(()=>{
+var ChartDesk=(()=>{
   'use strict';
   const canvas=$('chart'),wrap=$('chartwrap'),tools=document.querySelector('.charttools');
   const prefs='breakouts-chart-v2:'+location.pathname, defaults={tf:'D',ma:'SMA',lens:[20,50,200],rs:false,volume:true,volColor:false,equivol:false,marks:false,events:true,shade:true,bb:false,kc:false,vwap:false,osc:'off',smc:{ob:false,fvg:false,swings:false,bos:false,choch:false,liq:false}};
@@ -668,5 +668,8 @@ const ChartDesk=(()=>{
     count=Math.max(65,j-i+31);offset=clamp(a.length-j-16,0,Math.max(0,a.length-count));paintControls();draw();
   }
   monochrome=!!cfg.mono;reset();new ResizeObserver(draw).observe(wrap);
+  if(typeof document!=='undefined')document.addEventListener('breakouts-theme-change',()=>draw());
+  else if(typeof window!=='undefined')window.addEventListener('breakouts-theme-change',()=>draw());
   return {draw,snapshot,position,setTrades(v){trades=v;draw()},plan(entry,stop){planning={id:id(),entry,stop};draw()}};
 })();
+if(typeof window!=='undefined')window.proChart=ChartDesk;

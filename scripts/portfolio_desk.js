@@ -311,9 +311,9 @@
   function renderRiskXRay(store, snap) {
     BC.ensureLiveOverlays?.();
     const mc = BC.getMcSnapshot();
-    const eventsData = BC.getModule('hub')?.loadEvents?.()?.events || [];
-    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || new Map();
-    const allDeals = BC.getModule('flows')?.getAllDeals?.() || [];
+    const eventsData = (BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || [];
+    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.() || new Map();
+    const allDeals = BC.getModule('flows')?.getAllDeals?.() || BC.getAllDeals?.() || [];
     const posBySym = new Map();
     let totalVal = 0;
     for (const pos of store.positions) {

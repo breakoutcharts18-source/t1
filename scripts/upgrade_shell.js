@@ -81,6 +81,22 @@
       searchBtn.addEventListener('click', () => openCmd());
     }
     const themeBtn = document.getElementById('themeToggle');
+    if (themeBtn && !themeBtn.dataset.wired) {
+      themeBtn.dataset.wired = '1';
+      const applyThemeMode = next => {
+        const mode = next === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = mode;
+        document.documentElement.classList.toggle('light', mode === 'light');
+        themeBtn.textContent = mode === 'dark' ? '☀' : '◐';
+        themeBtn.title = mode === 'dark' ? 'Switch to light theme (Warm Chalk)' : 'Switch to dark theme (Slate Signal)';
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', mode === 'dark' ? '#0b0f17' : '#f6f5f1');
+        try { localStorage.setItem('breakouts-theme-v1', mode); } catch {}
+        document.dispatchEvent(new CustomEvent('breakouts-theme-change', { detail: { theme: mode }, bubbles: true }));
+      };
+      applyThemeMode(document.documentElement.dataset.theme || 'dark');
+      themeBtn.addEventListener('click', () => applyThemeMode(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+    }
     if (themeBtn && !document.getElementById('bcWatchQuick')) {
       const wBtn = document.createElement('button');
       wBtn.type = 'button';
@@ -262,12 +278,20 @@
       syncPanelButtons();
     }
 
-    // 5. Full-workspace Hub View Pane
-    const view = document.createElement('section');
-    view.id = 'hubView';
-    view.hidden = true;
-    view.setAttribute('aria-label', 'Analytics workspace');
-    document.body.append(view);
+    // 5. Full-workspace Hub View Pane (in-flow inside #bcStageWrap when unified grid shell is present)
+    const stageWrap = document.getElementById('bcStageWrap');
+    let view = document.getElementById('hubView');
+    if (!view) {
+      view = document.createElement('section');
+      view.id = 'hubView';
+      view.hidden = true;
+      view.setAttribute('aria-label', 'Analytics workspace');
+      if (stageWrap) stageWrap.prepend(view);
+      else document.body.append(view);
+    } else {
+      view.hidden = true;
+      if (!view.getAttribute('aria-label')) view.setAttribute('aria-label', 'Analytics workspace');
+    }
 
     // 6. Command Palette Dialog
     const cmd = document.createElement('dialog');
@@ -370,7 +394,13 @@
       ctxBar.querySelector('#ctxNext')?.addEventListener('click', () => BC.ctx.step(1, activeRoute === 'hub' ? 'hub' : 'scan'));
       ctxBar.querySelector('#ctxChart')?.addEventListener('click', () => BC.openStock(c.symbol, { keepCtx: true, forceChart: true, targetRoute: 'scan' }));
       ctxBar.querySelector('#ctxHub')?.addEventListener('click', () => BC.openStock(c.symbol, { keepCtx: true, targetRoute: 'hub' }));
-      ctxBar.querySelector('#ctxCmp')?.addEventListener('click', () => { BC.getModule('compare')?.addSymbol?.(c.symbol); BC.toast(c.symbol + ' added to Compare'); });
+      ctxBar.querySelector('#ctxCmp')?.addEventListener('click', () => {
+        const sym = c.symbol;
+        (BC.ensureRoute?.('compare') || Promise.resolve()).then(() => {
+          BC.getModule('compare')?.addSymbol?.(sym);
+          BC.toast(sym + ' added to Compare');
+        });
+      });
       ctxBar.querySelector('#ctxStar')?.addEventListener('click', () => {
         const next = !BC.snapshot().watchlist.has(c.symbol);
         BC.addToWatchlist(c.symbol, next);
@@ -404,6 +434,11 @@
     };
 
     function syncHubTop() {
+      if (document.getElementById('bcAppShell')) {
+        ctxBar.style.top = '';
+        view.style.top = '';
+        return;
+      }
       const mobile = matchMedia('(max-width:760px)').matches;
       const top = Math.max(0, Math.round(header.getBoundingClientRect().bottom));
       const ctxH = !ctxBar.hidden ? Math.max(36, Math.round(ctxBar.getBoundingClientRect().height || 36)) : 0;
@@ -428,51 +463,160 @@
     function closeOpenDialogs() {
       document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch {} });
     }
+    const ROUTE_CHUNKS = {
+      today: 'core',
+      portfolio: 'core',
+      scan: 'chart',
+      radar: 'discovery',
+      alerts: 'discovery',
+      briefing: 'discovery',
+      genesis: 'discovery',
+      compare: 'discovery',
+      sectors: 'markets',
+      groups: 'markets',
+      smartmoney: 'markets',
+      flows: 'markets',
+      events: 'markets',
+      hub: 'research',
+      assistant: 'research',
+      datahealth: 'research',
+      swinglab: 'quant',
+      alpha: 'quant',
+      brokers: 'quant',
+    };
+    const loadedChunks = new Set(['core']);
+    const chunkPromises = new Map();
+    let _openEpoch = 0;
+
+    function isV3Shell() {
+      return !!document.getElementById('bcAppShell');
+    }
+
+    function renderChunkSkeleton(target, label) {
+      if (!target) return;
+      target.innerHTML = `<div class="bc-chunk-skeleton" aria-busy="true" aria-label="Loading ${BC.esc(label || 'module')}">
+        <div class="bc-chunk-skeleton__bar" style="width:220px;height:20px"></div>
+        <div class="bc-chunk-skeleton__bar" style="width:360px"></div>
+        <div class="bc-chunk-skeleton__grid">
+          <div class="bc-chunk-skeleton__card"></div>
+          <div class="bc-chunk-skeleton__card"></div>
+          <div class="bc-chunk-skeleton__card"></div>
+        </div>
+      </div>`;
+    }
+
+    function ensureChunk(chunkName) {
+      if (!chunkName || chunkName === 'core' || loadedChunks.has(chunkName)) return Promise.resolve(true);
+      if (chunkPromises.has(chunkName)) return chunkPromises.get(chunkName);
+      const manifest = typeof window !== 'undefined' ? window.__BC_CHUNKS : null;
+      const src = manifest && manifest[chunkName];
+      if (!src) {
+        loadedChunks.add(chunkName);
+        return Promise.resolve(true);
+      }
+      const existing = [...document.scripts].find(s => (s.getAttribute('src') || '') === src);
+      if (existing) {
+        loadedChunks.add(chunkName);
+        return Promise.resolve(true);
+      }
+      const p = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.async = false;
+        s.onload = () => { loadedChunks.add(chunkName); resolve(true); };
+        s.onerror = () => { chunkPromises.delete(chunkName); reject(new Error('Could not load bundle chunk: ' + src)); };
+        document.head.appendChild(s);
+      });
+      chunkPromises.set(chunkName, p);
+      return p;
+    }
+
+    function ensureRoute(route) {
+      return ensureChunk(ROUTE_CHUNKS[route] || 'core');
+    }
+
+    if (typeof BC?.setChunkLoaders === 'function') {
+      BC.setChunkLoaders(ensureChunk, ensureRoute);
+    }
+    if (typeof window !== 'undefined') {
+      window.__t1EnsureChart = () => ensureChunk('chart').then(() => {
+        if (window.proChart?.draw) window.proChart.draw();
+      });
+    }
+
+    let _prefetchScheduled = false;
+    function scheduleChunkPrefetch() {
+      if (_prefetchScheduled || typeof window === 'undefined' || !window.__BC_CHUNKS) return;
+      _prefetchScheduled = true;
+      const conn = navigator?.connection;
+      if (conn?.saveData || /(^|-)2g$/.test(String(conn?.effectiveType || ''))) return;
+      const queue = ['chart', 'discovery', 'markets', 'research', 'quant'];
+      const step = () => {
+        const next = queue.find(name => !loadedChunks.has(name) && window.__BC_CHUNKS?.[name]);
+        if (!next) return;
+        ensureChunk(next).catch(() => {}).finally(() => {
+          setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(step, { timeout: 2500 }) : step()), 180);
+        });
+      };
+      const trigger = () => ('requestIdleCallback' in window ? requestIdleCallback(step, { timeout: 3000 }) : setTimeout(step, 900));
+      setTimeout(trigger, 900);
+    }
+
     function open(route, pushHash = true) {
+      const epoch = ++_openEpoch;
       closeOpenDialogs();
       if (!route || route === 'scan') { close(pushHash); return; }
-      let mod = BC.getModule(route);
-      if (!mod && route === 'hub') {
-        activeRoute = route;
-        view.hidden = false;
-        view.innerHTML = '<div class="bc-panel" style="margin:24px;padding:24px"><strong>Loading Companies workspace…</strong><p class="bc-muted">Recovering the research module.</p></div>';
-        document.body.style.overflow = 'hidden';
-        const retry = document.createElement('script');
-        retry.src = './scripts/research_hub.js?recovery=' + Date.now();
-        retry.onload = () => {
-          const recovered = BC.getModule('hub');
-          if (recovered) {
-            try { recovered.render(view); updateActiveButtons(); }
-            catch (err) { showRouteError(route, err); }
-          } else showRouteError(route, new Error('Research module loaded but did not register BC hub.'));
-        };
-        retry.onerror = () => showRouteError(route, new Error('Could not load scripts/research_hub.js'));
-        document.head.append(retry);
-        renderCtxBar(); syncHubTop(); updateActiveButtons();
-        if (pushHash && location.hash !== '#hub') history.pushState({ bcRoute: route }, '', '#hub');
-        return;
-      }
-      if (!mod) {
-        activeRoute = route;
-        view.hidden = false;
-        document.body.style.overflow = 'hidden';
-        showRouteError(route, new Error('Workspace module is not registered: ' + route));
-        renderCtxBar(); syncHubTop(); updateActiveButtons();
-        return;
-      }
+      const scanView = document.getElementById('scanView');
+      if (scanView) scanView.hidden = true;
       activeRoute = route;
       renderCtxBar();
       syncHubTop();
       view.hidden = false;
       view.scrollTop = 0;
-      document.body.style.overflow = 'hidden';
-      try { mod.render(view); }
-      catch (err) { showRouteError(route, err); }
+      if (!isV3Shell()) document.body.style.overflow = 'hidden';
+      else {
+        view.style.top = '';
+        document.body.style.overflow = '';
+        if (window.scrollY > 0) window.scrollTo(0, 0);
+      }
       updateActiveButtons();
       if (pushHash && location.hash !== '#' + route) {
         try { history.pushState({ bcRoute: route }, '', '#' + route); } catch { location.hash = route; }
       }
+
+      let mod = BC.getModule(route);
+      if (!mod) {
+        const label = CRUMBS[route]?.[1] || route;
+        renderChunkSkeleton(view, label);
+        const recovery = (window.__BC_CHUNKS?.[ROUTE_CHUNKS[route]] ? ensureRoute(route) : (route === 'hub' ? new Promise((resolve, reject) => {
+          const retry = document.createElement('script');
+          retry.src = './scripts/research_hub.js?recovery=' + Date.now();
+          retry.onload = () => resolve(true);
+          retry.onerror = () => reject(new Error('Could not load scripts/research_hub.js'));
+          document.head.append(retry);
+        }) : Promise.resolve(true)));
+        recovery.then(() => {
+          if (epoch !== _openEpoch || activeRoute !== route) return;
+          const recovered = BC.getModule(route);
+          if (recovered) {
+            try { recovered.render(view); updateActiveButtons(); updateBadge(); }
+            catch (err) { showRouteError(route, err); }
+          } else {
+            showRouteError(route, new Error('Workspace module is not registered: ' + route));
+          }
+        }).catch(err => {
+          if (epoch !== _openEpoch || activeRoute !== route) return;
+          showRouteError(route, err);
+        });
+        updateBadge();
+        return;
+      }
+
+      try { mod.render(view); }
+      catch (err) { showRouteError(route, err); }
+      updateActiveButtons();
       updateBadge();
+      scheduleChunkPrefetch();
     }
 
     function showRouteError(route, err) {
@@ -488,6 +632,8 @@
 
     function close(clearHash = true) {
       closeOpenDialogs();
+      const scanView = document.getElementById('scanView');
+      if (scanView) scanView.hidden = false;
       if (!activeRoute && view.hidden) { renderCtxBar(); return; }
       activeRoute = '';
       view.hidden = true;
@@ -497,7 +643,15 @@
       if (clearHash && ROUTES.includes(location.hash.slice(1))) {
         try { history.pushState({ bcRoute: 'scan' }, '', location.pathname + location.search); } catch {}
       }
-      if (typeof draw === 'function') setTimeout(() => draw(), 20);
+      ensureChunk('chart').then(() => {
+        if (typeof renderStock === 'function' && (!scanView || !scanView.hidden)) {
+          try { renderStock(); } catch {}
+        }
+        if (typeof draw === 'function') setTimeout(() => draw(), 20);
+        scheduleChunkPrefetch();
+      }).catch(() => {
+        if (typeof draw === 'function') setTimeout(() => draw(), 20);
+      });
     }
 
     function updateBadge() {
@@ -527,7 +681,7 @@
         { group: 'Research', label: 'Multi-Stock Comparison (up to 5)', meta: '#compare', run: () => open('compare') },
         { group: 'Research', label: 'Corporate Events & Earnings Calendar', meta: '#events', run: () => open('events') },
         { group: 'Quant', label: 'Swing Lab — 23 Strategies, VCP Radar & Portfolio Sim', meta: '#swinglab', run: () => open('swinglab') },
-        { group: 'Quant', label: 'Edge Lab — Strategy Backtester', meta: 'Quant', run: () => { close(); document.getElementById('labBtn')?.click(); } },
+        { group: 'Quant', label: 'Edge Lab — Strategy Backtester', meta: 'Quant', run: () => { close(); (BC.ensureChunk?.('quant') || Promise.resolve()).then(() => document.getElementById('labBtn')?.click()); } },
         { group: 'Quant', label: 'Portfolio Intelligence & Risk Desk', meta: '#portfolio', run: () => open('portfolio') },
         { group: 'Quant', label: 'Daily Market Briefing', meta: '#briefing', run: () => open('briefing') },
         { group: 'Quant', label: 'Project ALPHA Research Lab', meta: '#alpha', run: () => open('alpha') },
@@ -536,8 +690,8 @@
         { group: 'System', label: 'Data Integrity & System Health Centre', meta: '#datahealth', run: () => open('datahealth') },
         { group: 'Action', label: 'Toggle Light / Dark Theme', meta: 'Theme', run: () => document.getElementById('themeToggle')?.click() },
         { group: 'Action', label: 'Open Trade Journal', meta: 'Journal', run: () => { close(); document.getElementById('journalBtn')?.click(); } },
-        { group: 'Action', label: 'Open Legacy Data Health Dialog', meta: 'Tools', run: () => { close(); document.getElementById('healthOpen')?.click(); } },
-        { group: 'Action', label: 'Open Markets Tape', meta: 'Markets', run: () => { close(); document.getElementById('insights')?.click(); } },
+        { group: 'Action', label: 'Open Legacy Data Health Dialog', meta: 'Tools', run: () => { close(); (BC.ensureChunk?.('chart') || Promise.resolve()).then(() => document.getElementById('healthOpen')?.click()); } },
+        { group: 'Action', label: 'Open Markets Tape', meta: 'Markets', run: () => { close(); (BC.ensureChunk?.('chart') || Promise.resolve()).then(() => document.getElementById('insights')?.click()); } },
         { group: 'Action', label: 'Sync EOD Prices', meta: 'Data', run: () => { close(); document.getElementById('syncEod')?.click(); } },
         { group: 'Action', label: 'Export Workspace Backup (JSON)', meta: 'Backup', run: () => exportWorkspaceBackup() },
         { group: 'Action', label: 'Import Workspace Backup (JSON)', meta: 'Restore', run: () => importWorkspaceBackup() },
@@ -573,7 +727,7 @@
             label: `${s.name} (${s.n} stocks)`,
             meta: s.quadrant || 'Rotation',
             run: () => {
-              BC.getModule('sectors')?.selectSector?.(s.name);
+              (BC.ensureRoute?.('sectors') || Promise.resolve()).then(() => { BC.getModule('sectors')?.selectSector?.(s.name); });
               open('sectors');
             },
           });
@@ -720,7 +874,7 @@
       e.stopImmediatePropagation();
       open(b.dataset.hub);
     }, true);
-    bar.querySelector('[data-action="edgelab"]')?.addEventListener('click', () => { close(true); document.getElementById('labBtn')?.click(); });
+    bar.querySelector('[data-action="edgelab"]')?.addEventListener('click', () => { close(true); (BC.ensureChunk?.('quant') || Promise.resolve()).then(() => document.getElementById('labBtn')?.click()); });
     bar.querySelector('[data-action="journal"]')?.addEventListener('click', () => { close(true); document.getElementById('journalBtn')?.click(); });
     bar.querySelector('#hubMoreBtn').onclick = () => { if (!more.open) more.showModal(); };
     bar.querySelector('#bcCmdOpen')?.addEventListener('click', openCmd);
@@ -733,7 +887,7 @@
 
     more.querySelector('#bcMoreClose').onclick = () => more.close();
     more.querySelectorAll('[data-mhub]').forEach(b => b.onclick = () => { more.close(); open(b.dataset.mhub); });
-    more.querySelector('#bcMoreEdgeLab')?.addEventListener('click', () => { more.close(); close(true); document.getElementById('labBtn')?.click(); });
+    more.querySelector('#bcMoreEdgeLab')?.addEventListener('click', () => { more.close(); close(true); (BC.ensureChunk?.('quant') || Promise.resolve()).then(() => document.getElementById('labBtn')?.click()); });
     more.querySelector('#bcMoreJournal')?.addEventListener('click', () => { more.close(); close(true); document.getElementById('journalBtn')?.click(); });
     more.querySelector('#bcMoreCmd').onclick = () => { more.close(); openCmd(); };
     more.querySelector('#bcMoreTheme').onclick = () => { more.close(); document.getElementById('themeToggle')?.click(); };
@@ -748,7 +902,7 @@
     };
     cmd.onclick = e => { if (e.target === cmd) cmd.close(); };
 
-    document.querySelectorAll('#deskNav button').forEach(b => b.addEventListener('click', () => close(true)));
+    document.querySelectorAll('#deskNav button').forEach(b => b.addEventListener('click', () => close(true), { capture: true }));
 
     const isEditable = el => !!(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)));
     // Bug B Fix: unify Chart #prev/#next and ArrowLeft/ArrowRight with originating BC.ctx list
@@ -983,9 +1137,12 @@
       if ((route === 'hub' || route === 'genesis') && !Object.keys(window.__bcMc?.mc?.m || {}).length) {
         ensureBaselineMetrics();
       }
+      if (route === 'hub' && !BC.getModule('hub')) {
+        ensureRoute('hub').catch(() => {});
+      }
       return rawOpen(route, pushHash);
     };
-    window.BCHub = { open: wrappedOpen, close, openCmd, updateBadge, current: () => activeRoute };
+    window.BCHub = { open: wrappedOpen, close, openCmd, updateBadge, ensureChunk, ensureRoute, current: () => activeRoute };
     updateBadge();
     renderCtxBar();
     updateActiveButtons();
@@ -993,14 +1150,19 @@
     // Respect deep link or land on Overview (#today) when daily_picks.json is available.
     const initHash = resolveHash(location.hash.slice(1));
     if (ROUTES.includes(initHash)) {
-      setTimeout(() => wrappedOpen(initHash, false), 60);
+      setTimeout(() => wrappedOpen(initHash, false), 20);
+    } else if (initHash === 'scan') {
+      ensureChunk('chart').then(() => { if (typeof draw === 'function') draw(); });
     } else if (!initHash) {
       fetch('./data/daily_picks.json', { cache: 'no-store' })
         .then(r => (r.ok ? r.json() : null))
         .then(d => {
           if (d && d.schema === 2 && !activeRoute && !location.hash) wrappedOpen('today', false);
+          else { ensureChunk('chart').then(() => { if (typeof draw === 'function') draw(); }); scheduleChunkPrefetch(); }
         })
-        .catch(() => {});
+        .catch(() => { ensureChunk('chart').then(() => { if (typeof draw === 'function') draw(); }); scheduleChunkPrefetch(); });
+    } else {
+      ensureChunk('chart');
     }
   }
 

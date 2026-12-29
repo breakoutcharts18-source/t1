@@ -2,6 +2,8 @@ __pycache__/
 *.py[cod]
 *$py.class
 _site/
+_build_local/
+_build_personal/
 .trial/
 public-market/
 .DS_Store

@@ -1102,9 +1102,11 @@
 
     body.querySelectorAll('[data-rd-dossier]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const hub = window.BC?.getModule?.('hub');
-        if (hub?.openCompany) hub.openCompany(sym);
-        else window.BCHub?.open?.('hub');
+        (window.BC?.ensureRoute?.('hub') || Promise.resolve()).then(() => {
+          const hub = window.BC?.getModule?.('hub');
+          if (hub?.openCompany) hub.openCompany(sym);
+          else window.BCHub?.open?.('hub');
+        });
       });
     });
 

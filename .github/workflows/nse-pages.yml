@@ -62,10 +62,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install -r alpha/requirements.txt
-      - name: Test cached EOD startup and local backup fallback
-        run: python3 scripts/test_apply_eod.py
-      - name: Test versioned external application assets
-        run: python3 scripts/test_apply_upgrade_assets.py
+      - name: Test modular bundler, lazy chunks, and EOD/personal mode isolation
+        run: python3 scripts/test_build_app.py
       - run: |
           python3 scripts/test_concalls.py
           python3 alpha/test_alpha.py
@@ -74,9 +72,15 @@ jobs:
           python3 alpha/test_daily_picker.py
           python3 alpha/test_three_patti.py
           python3 alpha/test_smc.py
-      - name: Test sync progress and GitHub-only EOD pricing
+      - name: Test sync progress, modular core, and GitHub-only EOD pricing
         run: |
           node --check sw.js
+          node --check scripts/build_app.mjs
+          node --check scripts/core/indicators.js
+          node --check scripts/core/storage.js
+          node --check scripts/core/nse_diag.js
+          node --check scripts/core/chart_host.js
+          node --check scripts/core/fundamentals_runtime.js
           node --check scripts/eod_client.js
           node --check scripts/company_encyclopedia.js
           node --check scripts/research_deck.js
@@ -96,7 +100,6 @@ jobs:
           node scripts/test_research_deck.cjs
           node scripts/test_chart_snapshot.cjs
           node scripts/test_fii_flows.cjs
-          node scripts/test_apply_insights_sync_anchor.cjs
           node scripts/test_market_live_quotes.cjs
           node scripts/test_fundamentals_sources.cjs
           node scripts/test_external_concall_links.cjs
@@ -106,8 +109,8 @@ jobs:
           node scripts/test_eod_adjustment_guard.cjs
           node validation/test_build.cjs
           node validation/test_prices.cjs
-          node validation/test_performance.cjs index.html
-      - run: python3 -m py_compile validation/sources.py scripts/sync_stock_screener_company_master.py scripts/export_adjusted_eod.py scripts/production_data_audit.py scripts/import_published_market_feeds.py scripts/import_published_listing_dates.py scripts/import_published_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_ownership_history.py scripts/apply_live_fundamentals.py scripts/audit_production_html.py scripts/prepare_eod.py scripts/adjust_eod.py && python3 scripts/test_adjust_eod.py && python3 scripts/test_prepare_eod.py && python3 scripts/test_prepare_eod_picker_bridge.py && python3 scripts/test_import_published_market_feeds.py && python3 scripts/test_production_data_audit.py && python3 scripts/test_nse_health.py && python3 scripts/test_import_published_security_master.py && python3 scripts/test_stock_screener_company_master.py && python3 scripts/test_export_adjusted_eod.py && python3 validation/test_sources.py
+          node validation/test_performance.cjs
+      - run: python3 -m py_compile validation/sources.py scripts/sync_stock_screener_company_master.py scripts/export_adjusted_eod.py scripts/production_data_audit.py scripts/import_published_market_feeds.py scripts/import_published_listing_dates.py scripts/import_published_security_master.py alpha/daily_picker.py alpha/three_patti.py scripts/refresh_live_data.py scripts/refresh_ownership_history.py scripts/audit_production_html.py scripts/prepare_eod.py scripts/adjust_eod.py scripts/test_build_app.py && python3 scripts/test_adjust_eod.py && python3 scripts/test_prepare_eod.py && python3 scripts/test_prepare_eod_picker_bridge.py && python3 scripts/test_import_published_market_feeds.py && python3 scripts/test_production_data_audit.py && python3 scripts/test_nse_health.py && python3 scripts/test_import_published_security_master.py && python3 scripts/test_stock_screener_company_master.py && python3 scripts/test_export_adjusted_eod.py && python3 validation/test_sources.py
       - run: python3 -m py_compile scripts/import_published_listing_dates.py && python3 scripts/test_import_published_listing_dates.py && python3 -m py_compile scripts/import_nse_symbol_history.py && python3 scripts/test_import_nse_symbol_history.py
       - run: python3 -m py_compile scripts/import_nse_symbol_spans.py && python3 scripts/test_import_nse_symbol_spans.py
       - run: python3 -m py_compile scripts/import_pit_index_universe.py && python3 scripts/test_import_pit_index_universe.py
@@ -286,31 +289,10 @@ jobs:
           cp _sources/india-index-pit-universe/LICENSE _site/third-party-licenses/marketcalls-india-index-pit-universe/LICENSE
           test -s _site/third-party-licenses/marketcalls-india-index-pit-universe/LICENSE
           test -s _site/data/index-membership-history.json
-          cp index.html _site/v1.html
-          # Install the complete application shell and register its route modules.
-          python3 - <<'PY'
-          import sys
-          from pathlib import Path
-          sys.path.insert(0, "scripts")
-          import apply_upgrade
-          page = Path("_site/v1.html")
-          html = apply_upgrade.install(page.read_text(encoding="utf-8"), asset_dir=Path("_site/scripts"))
-          required = ('data-bc-mod="upgrade_core.js"', 'data-bc-mod="research_hub.js"', 'data-bc-mod="upgrade_shell.js"')
-          missing = [marker for marker in required if marker not in html]
-          if missing:
-              raise SystemExit("Upgrade shell installation incomplete: " + ", ".join(missing))
-          page.write_text(html, encoding="utf-8")
-          print("Installed and verified application shell and Companies route modules.")
-          PY
-          mkdir -p _site/scripts
-          cp scripts/company_encyclopedia.js _site/scripts/company_encyclopedia.js
-          # Publish one terminal only. The upgraded legacy shell below is the
-          # consolidated application; V2 source modules remain in Git for
-          # controlled feature migration, but no second app is exposed in Pages.
-          if [ -d data ]; then cp -a data/. _site/data/; fi
-          if [ -f manifest.webmanifest ]; then cp manifest.webmanifest _site/manifest.webmanifest; fi
-          if [ -f sw.js ]; then cp sw.js _site/sw.js; fi
-          if [ -d icons ]; then cp -a icons _site/icons; fi
+          node scripts/build_app.mjs _site --mode eod
+          test -s _site/index.html
+          test -s _site/sw.js
+          test -s _site/data/company-metrics-baseline.json
           mkdir -p _site/alpha/reports
           for f in discovery_summary.json data_health.json analogues_index.json; do
             if [ -f "alpha/reports/$f" ]; then cp "alpha/reports/$f" "_site/alpha/reports/$f"; fi
@@ -451,10 +433,8 @@ jobs:
           else
             echo "::warning::No live fundamentals snapshot available; ownership archive enrichment skipped."
           fi
-      - name: Replace embedded snapshots with GitHub-published XBRL data
-        run: |
-          python3 scripts/apply_live_fundamentals.py _site/v1.html
-          test -s _site/data/company-metrics-baseline.json
+      - name: Verify externalized XBRL baseline data
+        run: test -s _site/data/company-metrics-baseline.json
       - name: Evaluate dated entries and preserve the last verified study
         id: trial
         shell: bash
@@ -640,14 +620,9 @@ jobs:
           path: _review/corporate-action-review.json
           if-no-files-found: error
           retention-days: 30
-      - name: Activate server sync only after validated EOD publication is built
+      - name: Verify validated EOD publication & export FII ownership archive
         run: |
           test -s _site/eod/radar.json
-          python3 scripts/apply_eod.py _site/v1.html
-      - name: Preserve theme patch
-        run: python3 scripts/apply_theme.py _site/v1.html
-      - name: Add independent FII flows module
-        run: |
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -664,27 +639,15 @@ jobs:
           test -s _site/data/fii-ownership.json
           python3 scripts/build_extra_charts.py public-market _site/eod/radar.json _site/eod --deals _site/data/live-deals.json --ownership _site/data/fii-ownership.json
           test -s _site/eod/extra-index.json
-          cp scripts/fii_flows.js _site/fii_flows.js
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          p = Path("_site/v1.html")
-          html = p.read_text()
-          assert html.count("</body></html>") == 1
-          version = os.environ.get("GITHUB_SHA", "dev")[:12]
-          tag = f'<script defer src="./fii_flows.js?v={version}"></script></body></html>'
-          p.write_text(html.replace("</body></html>", tag))
-          PY
       - name: Build compact search index over filings, concalls, deals & companies
         run: python3 scripts/build_search_index.py _site
       - name: Publish production data-quality manifest
         run: python3 scripts/production_data_audit.py _site
-      - name: Publish one consolidated terminal at the root
+      - name: Verify single modular terminal at root
         run: |
           set -euo pipefail
-          cp _site/v1.html _site/index.html
-          rm -f _site/v1.html _site/v2.html
           test -s _site/index.html
+          test -s _site/sw.js
           test ! -e _site/v1.html
           test ! -e _site/v2.html
           if grep -Eqi 'Open v2 Terminal|Open v1' _site/index.html; then

@@ -190,30 +190,30 @@
       }, fmt: v => BC.fmt(v, 2) + '%', best: 'min' },
       { label: 'Red-Flag Risk Score', fn: s => {
         if (!window.BCRedFlags?.analyze) return NaN;
-        const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s);
-        const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(s) || [];
+        const evs = ((BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || []).filter(e => e.symbol === s);
+        const deals = (BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.())?.get(s) || [];
         return window.BCRedFlags.analyze(s, { mc, tech: snap.metricsMap.get(s), events: evs, deals }).score;
       }, fmt: (v, s) => {
         if (!BC.finite(v) || !window.BCRedFlags?.analyze) return '—';
-        const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s);
-        const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(s) || [];
+        const evs = ((BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || []).filter(e => e.symbol === s);
+        const deals = (BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.())?.get(s) || [];
         const rf = window.BCRedFlags.analyze(s, { mc, tech: snap.metricsMap.get(s), events: evs, deals });
         const cls = rf.level === 'CRITICAL' ? 'neg' : rf.level === 'ELEVATED' ? 'warn' : rf.level === 'WATCH' ? 'info' : 'pos';
         return `<span class="bc-pill ${cls}">${BC.esc(rf.level)} ${rf.score}</span>`;
       }, best: 'min' },
       { label: 'Risk Flag Triggers', fn: s => {
         if (!window.BCRedFlags?.analyze) return NaN;
-        const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s);
-        const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(s) || [];
+        const evs = ((BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || []).filter(e => e.symbol === s);
+        const deals = (BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.())?.get(s) || [];
         return window.BCRedFlags.analyze(s, { mc, tech: snap.metricsMap.get(s), events: evs, deals }).flags.length;
       }, fmt: v => BC.fmt(v, 0), best: 'min' },
       { label: 'Filings / Deals Count', fn: s => {
-        const evC = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s).length;
-        const dC = (BC.getModule('hub')?.getDealsBySym?.()?.get(s) || []).length;
+        const evC = ((BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || []).filter(e => e.symbol === s).length;
+        const dC = ((BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.())?.get(s) || []).length;
         return evC + dC;
       }, fmt: (_, s) => {
-        const evC = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === s).length;
-        const dC = (BC.getModule('hub')?.getDealsBySym?.()?.get(s) || []).length;
+        const evC = ((BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || []).filter(e => e.symbol === s).length;
+        const dC = ((BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.())?.get(s) || []).length;
         return `${evC} / ${dC}`;
       }, best: null },
     ];

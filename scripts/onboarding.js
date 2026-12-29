@@ -2,7 +2,7 @@
 (()=>{
   'use strict';
   const menu=$('utilityMenu'),sync=$('syncEod'),info=$('syncInfo'),desk=document.querySelector('.workspace');
-  $('healthOpen').onclick=()=>window.marketStudies.open('feed');
+  $('healthOpen').onclick=()=>window.marketStudies?.open?window.marketStudies.open('feed'):(window.BC?.ensureChunk?.('chart')||Promise.resolve()).then(()=>window.marketStudies?.open?.('feed'));
   const storage=$('dataDialog'),tools=storage.querySelector('.toolbar');
   const terms=menu.querySelector('a'),rebuild=$('rebuildHistory');
   if(terms)tools.before(terms);
@@ -67,7 +67,7 @@
     $('tourNext').textContent=index===steps.length-1?'Finish':'Next →';
     guide.querySelectorAll('i').forEach((el,n)=>el.classList.toggle('seen',n<=index));
     highlight?.classList.remove('tourHighlight');
-    window.studio.view(index===2?'research':'scan');
+    window.studio?.view?.(index===2?'research':'scan');
     if(mobile())document.querySelector('.mobiletabs [data-mobile="'+panel+'"]').click();
     highlight=document.querySelector(selector);highlight.classList.add('tourHighlight');
     if(mobile())highlight.scrollIntoView({block:'nearest'});
@@ -79,7 +79,7 @@
     guide.hidden=true;highlight?.classList.remove('tourHighlight');
     try{localStorage.setItem(key,'done')}catch{}
     if(restore&&original){
-      window.studio.view(original.view);
+      window.studio?.view?.(original.view);
       if(mobile())document.querySelector('.mobiletabs [data-mobile="'+original.panel+'"]')?.click();
       if(original.focus&&!document.body.classList.contains('focusChart'))$('xFocus').click();
       if(mobile())window.scrollTo(0,original.y);
@@ -88,6 +88,7 @@
   }
   function start(manual){
     if(document.querySelector('dialog[open]'))return;
+    if(!window.studio&&window.BC?.ensureChunk)window.BC.ensureChunk('chart').catch(()=>{});
     if(guide.hidden)original={manual,view:document.body.dataset.view||'scan',panel:desk.dataset.mobile,
       y:scrollY,focus:document.body.classList.contains('focusChart')};
     index=0;guide.hidden=false;drawStep();

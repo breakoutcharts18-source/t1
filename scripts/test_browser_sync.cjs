@@ -2,15 +2,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const html = fs.readFileSync('index.html', 'utf8');
-const start = html.indexOf('function archiveFreshEnough(');
-const end = html.indexOf('\n self.onmessage=async e=>', start);
+const src = fs.readFileSync('scripts/core/personal_sync.js', 'utf8');
+const start = src.indexOf('function archiveFreshEnough(');
+const end = src.indexOf('\n    self.onmessage = async e =>', start);
 assert(start >= 0 && end > start, 'Sync archive fallback anchors changed');
 
 const messages = [];
 const context = { self: { postMessage: message => messages.push(message) } };
 vm.runInNewContext(
-  html.slice(start, end) +
+  src.slice(start, end) +
     '\nglobalThis.archiveFreshEnough=archiveFreshEnough;globalThis.useFreshArchive=useFreshArchive;',
   context,
 );

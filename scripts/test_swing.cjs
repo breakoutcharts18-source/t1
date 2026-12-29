@@ -2,8 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const Swing=require('./swing_engine.js'),T=require('./tradebook.js');
-const html=fs.readFileSync('index.html','utf8');
-const csvRows=vm.runInNewContext(html.split('\n').find(l=>l.startsWith('function csvRows('))+';csvRows');
+const { csvRows } = require('./core/indicators.js');
 const day=iso=>Swing.expected(new Date(iso));
 assert.equal(day('2026-12-17T09:59Z'),'2026-12-16');
 assert.equal(day('2026-12-17T10:29Z'),'2026-12-16');

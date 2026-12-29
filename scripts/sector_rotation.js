@@ -419,8 +419,11 @@
     });
     host.querySelectorAll('[data-cmp]').forEach(b => b.onclick = e => {
       e.stopPropagation();
-      BC.getModule('compare')?.addSymbol(b.dataset.cmp);
-      BC.toast(b.dataset.cmp + ' added to Compare');
+      const sym = b.dataset.cmp;
+      (BC.ensureRoute?.('compare') || Promise.resolve()).then(() => {
+        BC.getModule('compare')?.addSymbol(sym);
+        BC.toast(sym + ' added to Compare');
+      });
     });
     const csvBtn = host.querySelector('#bcSecCsv');
     if (csvBtn) csvBtn.onclick = () => {
@@ -434,14 +437,14 @@
     const cmpTop = host.querySelector('#bcSecCompareTop');
     if (cmpTop) cmpTop.onclick = () => {
       const picks = [...new Set(allSectors.flatMap(g => g.leaders.slice(0, 1).map(m => m.symbol)))].slice(0, 4);
-      if (picks.length) { BC.getModule('compare')?.setSymbols(picks); window.BCHub?.open('compare'); }
+      if (picks.length) (BC.ensureRoute?.('compare') || Promise.resolve()).then(() => { BC.getModule('compare')?.setSymbols(picks); window.BCHub?.open('compare'); });
     };
     const openGrpBtn = host.querySelector('#bcSecOpenGroups');
     if (openGrpBtn) openGrpBtn.onclick = () => window.BCHub?.open('groups');
     const cmpGrp = host.querySelector('#bcSecCompareGroup');
     if (cmpGrp && activeSector) cmpGrp.onclick = () => {
       const picks = activeSector.members.slice(0, 4).map(m => m.symbol);
-      if (picks.length) { BC.getModule('compare')?.setSymbols(picks); window.BCHub?.open('compare'); }
+      if (picks.length) (BC.ensureRoute?.('compare') || Promise.resolve()).then(() => { BC.getModule('compare')?.setSymbols(picks); window.BCHub?.open('compare'); });
     };
   }
 

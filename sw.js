@@ -1,129 +1,104 @@
-/* Breakout Charts — Offline-resilient, version-aware application shell. */
-const CACHE = 'bc-shell-v38';
-const STATIC_ASSETS = ['./index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
+/* Service Worker for Breakout Charts T1.
+   Caches the static app shell and content-hashed asset bundles for instant loads & offline fallback.
+   NEVER caches financial/market feeds, prices, or live EOD shards across updates; live data is always fresh. */
+
+const CACHE_NAME = '__BC_CACHE_VERSION__';
+
+const SHELL_ASSETS = __BC_PRECACHE_LIST__;
+
+const DYNAMIC_PREFIXES = [
+  '/eod/',
+  '/data/',
+  '/nse-health.json',
+];
+
+function isAssetFile(pathname) {
+  return /\/assets\/(?:app\.[a-f0-9]+\.css|(?:app-core|chunk-[a-z0-9-]+)\.[a-f0-9]+\.js)$/i.test(pathname);
+}
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    await Promise.allSettled(STATIC_ASSETS.map(url => cache.add(url)));
-    // The app shell references versioned modules. Cache those during install so
-    // a first successful visit also becomes a complete offline-ready visit.
-    try {
-      const shell = await cache.match(new URL('index.html', self.registration.scope).href);
-      if (shell) {
-        const html = await shell.clone().text();
-        const modules = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+\?v=[^"']+)["']/g)].map(match => match[1]);
-        const version = (html.match(/__bcBuildVersion=["']([a-f0-9]{12})["']/) || [])[1];
-        if (version) modules.push('./scripts/company_encyclopedia.js?v=' + version);
-        await Promise.allSettled([...new Set(modules)].map(url => cache.add(url)));
-      }
-    } catch {}
+    const cache = await caches.open(CACHE_NAME);
+    const urls = [...new Set(SHELL_ASSETS.filter(u => !/^\.\/$/.test(u)))];
+    await Promise.allSettled(
+      urls.map(async url => {
+        try {
+          const req = new Request(url, { cache: 'no-cache' });
+          const res = await fetch(req);
+          if (res.ok) await cache.put(url, res);
+        } catch {}
+      })
+    );
     await self.skipWaiting();
   })());
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key.startsWith('bc-shell-') && key !== CACHE).map(key => caches.delete(key))))
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(
+      keys
+        .filter(k => k.startsWith('bc-shell-') && k !== CACHE_NAME)
+        .map(k => caches.delete(k))
+    );
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
-  const url = new URL(req.url);
+
+  let url;
+  try { url = new URL(req.url); } catch { return; }
   if (url.origin !== self.location.origin) return;
 
-  const isHtmlOrNav = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html');
-  const isData = url.pathname.endsWith('.json') || url.pathname.includes('/data/');
-  const isAppCode = /\.(?:js|mjs|css)$/.test(url.pathname);
+  // Never intercept or cache dynamic EOD shards, market feeds, or diagnostics.
+  if (DYNAMIC_PREFIXES.some(p => url.pathname.includes(p))) return;
 
-  // The build SHA is part of every app-code URL. A cached version is therefore
-  // immutable for this deployment and can be served immediately.
-  if (isAppCode && url.searchParams.has('v')) {
+  // Navigation requests: network-first so a fresh deploy updates index.html immediately, fallback to cached shell.
+  if (req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/')) {
     event.respondWith((async () => {
-      const cached = await caches.match(req);
-      if (cached) return cached;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 9000);
       try {
-        const response = await fetch(req, { cache: 'no-cache', signal: controller.signal });
-        if (response.ok) {
-          const cache = await caches.open(CACHE);
-          const keys = await cache.keys();
-          await Promise.all(keys.filter(key => {
-            const old = new URL(key.url);
-            return old.pathname === url.pathname && old.searchParams.has('v') && old.searchParams.get('v') !== url.searchParams.get('v');
-          }).map(key => cache.delete(key)));
-          await cache.put(req, response.clone());
+        const res = await fetch(req, { cache: 'no-cache' });
+        if (res.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          cache.put('./index.html', res.clone()).catch(() => {});
         }
-        return response;
-      } finally {
-        clearTimeout(timer);
-      }
-    })());
-    return;
-  }
-
-  // Serve the last verified shell immediately on repeat visits and refresh in
-  // the background. Only root / index.html falls back to the cached index file.
-  if (isHtmlOrNav) {
-    const scopePath = new URL(self.registration.scope).pathname;
-    const isRootShell = url.pathname === scopePath || url.pathname === scopePath + 'index.html' || url.pathname.endsWith('/');
-    const update = fetch(req, { cache: 'no-cache' }).then(res => {
-      if (res.ok) {
-        const copy = res.clone();
-        caches.open(CACHE).then(cache => cache.put(req, copy)).catch(() => {});
-      }
-      return res;
-    });
-    event.waitUntil(update.catch(() => {}));
-    event.respondWith((async () => {
-      const cached = await caches.match(req, { ignoreSearch: true });
-      if (cached) return cached;
-      const shell = isRootShell ? await caches.match(new URL('index.html', self.registration.scope).href) : null;
-      return shell || update;
-    })());
-    return;
-  }
-
-  // Network-first for mutable market data and unversioned app assets, with a
-  // bounded wait and a last verified offline copy.
-  if (isData || isAppCode) {
-    event.respondWith((async () => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 9000);
-      try {
-        const response = await fetch(req, { cache: 'no-cache', signal: controller.signal });
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then(cache => cache.put(req, copy)).catch(() => {});
-        }
-        return response;
+        return res;
       } catch {
-        return await caches.match(req) || Response.error();
-      } finally {
-        clearTimeout(timer);
+        const cache = await caches.open(CACHE_NAME);
+        return (await cache.match('./index.html')) || Response.error();
       }
     })());
     return;
   }
 
-  // Stale-while-revalidate for icons, manifest, and immutable static assets.
-  event.respondWith(
-    caches.match(req).then(cached => {
-      const network = fetch(req)
-        .then(res => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then(cache => cache.put(req, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
-  );
+  // Immutable content-hashed assets: cache-first, background revalidate / populate on miss.
+  if (isAssetFile(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(req, { ignoreSearch: false });
+      if (cached) return cached;
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone()).catch(() => {});
+      return res;
+    })());
+    return;
+  }
+
+  // Other shell assets (manifest, icons, encyclopaedia fallback): stale-while-revalidate.
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(req, { ignoreSearch: true });
+    const fetchPromise = fetch(req).then(res => {
+      if (res.ok) cache.put(req, res.clone()).catch(() => {});
+      return res;
+    }).catch(() => null);
+    return cached || (await fetchPromise) || Response.error();
+  })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });

@@ -152,47 +152,35 @@ class TestRefreshLiveData(unittest.TestCase):
         self.assertIsNone(h["ABC"][0][4])
 
     def test_hydrator_accepts_ownership_when_quarterly_results_are_unavailable(self):
-        source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
-        self.assertIn("!companies&&!Object.keys(qMerged).length&&!Object.keys(h).length", source)
+        source = (Path(__file__).resolve().parent / "core" / "fundamentals_runtime.js").read_text(encoding="utf-8")
+        self.assertIn("!companies && !Object.keys(qMerged).length && !Object.keys(h).length", source)
         core = (Path(__file__).resolve().parent / "upgrade_core.js").read_text(encoding="utf-8")
         self.assertIn("const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };", core)
         self.assertIn("...(liveMc?.h || {})", core)
 
     def test_live_hydrator_refreshes_shared_snapshot_reference(self):
-        source = (Path(__file__).resolve().parent / "apply_live_fundamentals.py").read_text(encoding="utf-8")
-        self.assertIn('baseline_path = p.parent / "data" / "company-metrics-baseline.json"', source)
-        self.assertIn('const qMerged={...(baseMc.q||{})}', source)
-        self.assertIn('byPeriod.set(String(row[0]),row)', source)
-        self.assertIn('h:{...(baseMc.h||{}),...h}', source)
-        self.assertIn('p:baseMc.p||{}', source)
-        self.assertIn('s:baseMc.s||{}', source)
-        self.assertIn("fundamentalsDate,baselineSource", source)
-        self.assertNotIn("mcDate=d.holdings_qe", source)
+        source = (Path(__file__).resolve().parent / "core" / "fundamentals_runtime.js").read_text(encoding="utf-8")
+        self.assertIn("fetch('./data/company-metrics-baseline.json'", source)
+        self.assertIn("const qMerged = { ...(baseMc.q || {}) };", source)
+        self.assertIn("byPeriod.set(String(row[0]), row);", source)
+        self.assertIn("h: { ...(baseMc.h || {}), ...h }", source)
+        self.assertIn("p: baseMc.p || {}", source)
+        self.assertIn("s: baseMc.s || {}", source)
+        self.assertIn("fundamentalsDate, baselineSource", source)
+        self.assertNotIn("mcDate = d.holdings_qe", source)
 
-    def test_apply_script_exports_provider_baseline_without_losing_metrics(self):
-        script = Path(__file__).resolve().parent / "apply_live_fundamentals.py"
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            page = root / "index.html"
-            page.write_text("""<script type="application/json" id="mcapitalData">{}</script>
-const qSeed={schema:"quarterly-v1",asOf:"2026-12-13",records:{}};
-const qRecords=new Map();
-const mcFull={"q":{"360ONE":[["2026-09-30",1144,300,7.36,677,59]]},"m":{"360ONE":["360 One Wam",51353.17,43.9,5.22,1.07,14,12,1.67,6.2,"mid"]},"p":{},"s":{},"i":[]};
-const mcURL='https://mcapital.in/tools/financial-market-data-downloader', mcDate='2026-12-13';
-const mcapitalData=JSON.parse(document.getElementById('mcapitalData').textContent);
-const a=e('a','MCapital');a.href=mcURL;
-const storySeed={};
-const storyRecords=new Map();
-</body></html>""", encoding="utf-8")
-            subprocess.run([sys.executable, str(script), str(page)], check=True, capture_output=True, text=True)
-            baseline = json.loads((root / "data" / "company-metrics-baseline.json").read_text(encoding="utf-8"))
-            self.assertEqual(baseline["asOf"], "2026-12-13")
-            self.assertEqual(baseline["m"]["360ONE"][1], 51353.17)
-            self.assertEqual(baseline["m"]["360ONE"][2], 43.9)
-            output = page.read_text(encoding="utf-8")
-            self.assertIn("let mcFull={q:{},h:{},m:{},p:{},s:{},i:[]};", output)
-            self.assertIn("company-metrics-baseline.json", output)
-            self.assertNotIn("MCapital", output)
+    def test_baseline_metrics_file_exports_provider_metrics_cleanly(self):
+        baseline_path = Path(__file__).resolve().parent.parent / "data" / "company-metrics-baseline.json"
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        mc = baseline.get("mc") or baseline
+        self.assertEqual(baseline.get("asOf"), "2026-12-13")
+        self.assertGreaterEqual(len(mc.get("m") or {}), 3000)
+        self.assertIn("360ONE", mc["m"])
+        self.assertEqual(mc["m"]["360ONE"][1], 51353.17)
+        self.assertEqual(mc["m"]["360ONE"][2], 43.9)
+        runtime_src = (Path(__file__).resolve().parent / "core" / "fundamentals_runtime.js").read_text(encoding="utf-8")
+        self.assertIn("var mcFull = { q: {}, h: {}, m: {}, p: {}, s: {}, i: [] };", runtime_src)
+        self.assertIn("company-metrics-baseline.json", runtime_src)
 
     def test_refresh_fundamentals_merges_five_quarter_histories(self):
         qes = ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30", "2025-06-30", "2025-03-31", "2024-12-31", "2024-09-30", "2024-06-30", "2024-03-31", "2023-12-31"]

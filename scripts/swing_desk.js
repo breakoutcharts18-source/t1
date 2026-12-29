@@ -422,7 +422,7 @@
         if(a?.length&&a[0][0]<=t.start.slice(0,10)&&a.at(-1)[0]>=t.exit.slice(0,10)){
           $('jHide').insertAdjacentHTML('beforebegin','<button id="jChart">Review on chart</button>');
           $('jChart').onclick=()=>{
-            dialog.close();window.studio.view('scan');select(t.symbol);
+            dialog.close();window.studio?.view?.('scan');select(t.symbol);
             window.proChart.position(t.start.slice(0,10),t.exit.slice(0,10));
           };
         }
@@ -473,6 +473,7 @@
   }
   $('journalBtn').onclick=journal;
   window.swingUI={market,stock,readFills:async()=> (await bookTransaction()).fills,marketLabel,
+    get session(){return{view,latest,stale,source}},
     readPlans:planList,
     appendPlan(plan){
       if(mode!=='actual')throw Error('Sync NSE prices first.');

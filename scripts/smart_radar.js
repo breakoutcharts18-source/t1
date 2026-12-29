@@ -120,7 +120,7 @@
     const liveEvRaw = BC.getLiveEvents?.();
     const liveEv = Array.isArray(liveEvRaw) ? liveEvRaw : (Array.isArray(liveEvRaw?.events) ? liveEvRaw.events : []);
     const ownDeltaMap = BC.getOwnershipDeltaMap?.() || new Map();
-    const dealRawMap = BC.getModule?.('hub')?.getDealsBySym?.() || new Map();
+    const dealRawMap = BC.getModule?.('hub')?.getDealsBySym?.() || BC.getDealsBySym?.() || new Map();
     const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${requireScan}|${scan ? scanVersion : ''}|${ds.loaded ? ds.windowEnd + ':' + ds.count : '0'}|${liveEv.length}|${ownDeltaMap.size}|${dealRawMap.size}|${(snap.sectors || []).length}|${Object.keys(mc?.m || {}).length}`;
     // The ownership overlay can finish after the events file with no change
     // in row counts. Invalidate on the data object, not just the count.
@@ -1055,9 +1055,12 @@
     });
     host.querySelector('#smrResBtn')?.addEventListener('click', () => {
       if (!selectedRow) return;
-      const hub = BC.getModule('hub');
-      if (hub?.openCompany) hub.openCompany(selectedRow.symbol);
-      else window.BCHub?.open('hub');
+      const sym = selectedRow.symbol;
+      (BC.ensureRoute?.('hub') || Promise.resolve()).then(() => {
+        const hub = BC.getModule('hub');
+        if (hub?.openCompany) hub.openCompany(sym);
+        else window.BCHub?.open('hub');
+      });
     });
     const sr = host.querySelector('#smrSearch');
     if (sr) sr.oninput = () => { state.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#smrSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };

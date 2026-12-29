@@ -1,7 +1,7 @@
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  if (root.document) api.start(root);
+  if (root.document && !root.__BC_DISABLE_YAHOO_QUOTES) api.start(root);
 })(globalThis, function () {
   'use strict';
 

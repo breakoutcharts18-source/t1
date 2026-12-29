@@ -158,7 +158,7 @@ assert.equal(BC.toCSV(['A', 'B'], [['x,y', 'he "said"']]), 'A,B\n"x,y","he ""sai
 // 9. Manifest & icons exist and manifest parses
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 assert(!sw.includes("'./v2.html'"), 'Retired second terminal must not be cached');
-assert(sw.includes('bc-shell-v38'), 'Single-terminal shell cache must be versioned');
+assert(sw.includes('bc-shell-v39') || sw.includes('__BC_CACHE_VERSION__'), 'Single-terminal shell cache must be versioned');
 const groupsSuiteSrc = fs.readFileSync(path.join(root, 'scripts/groups_suite.js'), 'utf8');
 assert(groupsSuiteSrc.includes('p.benchmarkContext') && groupsSuiteSrc.includes('Benchmark Trend'), 'Market Health view must display joined benchmarkContext');
 assert(briefSrc.includes("a.type === 'matched_block'") && briefSrc.includes('value="matched_block">Matched Block Transfer'), 'Alerts must support matched_block rule and dropdown option');
@@ -212,16 +212,17 @@ assert(Math.abs(syrmaAlphaPins[0].valueCr - 120.5) < 1e-6, 'Collapsed mirror pin
 const astecPins = cleanPins.filter(r => r.symbol === 'ASTEC');
 assert(astecPins.length === 1 && astecPins[0].nettedFlip === true && astecPins[0].side === 'sell', 'Netted flip residual must flag nettedFlip');
 
-// 10. Verify apply_upgrade.py idempotency
-const pyOut = execFileSync('python3', ['-c', `
-import sys; sys.path.insert(0, 'scripts'); import apply_upgrade
-src = '<!doctype html><html><head></head><body></body></html>'
-once = apply_upgrade.install(src)
-twice = apply_upgrade.install(once)
-assert once == twice, 'Not idempotent'
-assert 'id="bcUpgradeCss"' in once and 'upgrade_shell.js' in once
-print('OK')
-`], { cwd: root, encoding: 'utf8' });
-assert.equal(pyOut.trim(), 'OK');
+// 10. Verify build_app.mjs determinism
+const os = require('node:os');
+const b1 = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-t1-'));
+const b2 = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-t2-'));
+try {
+  execFileSync('node', [path.join(root, 'scripts/build_app.mjs'), b1, '--mode', 'eod'], { cwd: root });
+  execFileSync('node', [path.join(root, 'scripts/build_app.mjs'), b2, '--mode', 'eod'], { cwd: root });
+  assert.equal(fs.readFileSync(path.join(b1, 'index.html'), 'utf8'), fs.readFileSync(path.join(b2, 'index.html'), 'utf8'), 'build_app.mjs must be deterministic');
+} finally {
+  fs.rmSync(b1, { recursive: true, force: true });
+  fs.rmSync(b2, { recursive: true, force: true });
+}
 
 console.log('All upgrade suite unit tests passed.');

@@ -84,8 +84,8 @@ assert.ok(builder.includes('excluded,adjustmentStatus'), 'EOD metrics must carry
 assert.ok(builder.includes("'adjustment-status.json'"), 'EOD builder must publish adjustment diagnostics');
 assert.ok(builder.includes('source_coverage_excluded_types'), 'EOD snapshots must expose partial source coverage');
 assert.ok(suiteBuilder.includes('!x.excluded'), 'suite snapshots must exclude unresolved corporate-action symbols');
-const browserAdapter = fs.readFileSync(path.join(__dirname, 'apply_eod.py'), 'utf8');
-const remoteStart = browserAdapter.indexOf('function remoteMetrics(){');
+const browserAdapter = fs.readFileSync(path.join(__dirname, 'core/chart_host.js'), 'utf8');
+const remoteStart = browserAdapter.indexOf('function remoteMetrics() {');
 const remoteEnd = browserAdapter.indexOf('async function remoteChart', remoteStart);
 assert.ok(remoteStart >= 0 && remoteEnd > remoteStart, 'Browser EOD adapter must expose remoteMetrics');
 const remoteContext = {

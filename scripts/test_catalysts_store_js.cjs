@@ -46,9 +46,9 @@ const grouped = cat.groupByQuarter(merged);
 assert.deepEqual(grouped.map(x => x[0]), ['Q3 FY27', 'Q1 FY27']);
 assert.equal(grouped[0][1].length, 2);
 
-// 5. Wiring checks (apply_upgrade.py, upgrade_shell.js backup keys, research_hub.js tab)
+// 5. Wiring checks (build_app.mjs, upgrade_shell.js backup keys, research_hub.js tab)
 const root = path.resolve(__dirname, '..');
-assert.match(fs.readFileSync(path.join(root, 'scripts/apply_upgrade.py'), 'utf8'), /'catalysts_store\.js'/);
+assert.match(fs.readFileSync(path.join(root, 'scripts/build_app.mjs'), 'utf8'), /'scripts\/catalysts_store\.js'/);
 const shell = fs.readFileSync(path.join(root, 'scripts/upgrade_shell.js'), 'utf8');
 for (const k of [cat.MANUAL_KEY, cat.NOTES_KEY, cat.LAST_VISIT_KEY]) {
   assert.ok(shell.includes(`'${k}'`), `BACKUP_KEYS missing ${k}`);

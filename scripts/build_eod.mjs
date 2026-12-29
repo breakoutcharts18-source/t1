@@ -8,16 +8,14 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import AdjustmentGuard from './eod_adjustment_guard.cjs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 
 const [htmlPath,inputPath,outPath]=process.argv.slice(2);
 function writeFileAtomic(target, content){const temporary=target+'.tmp';fs.writeFileSync(temporary,content);fs.renameSync(temporary,target);}
 if(!htmlPath||!inputPath||!outPath) throw Error('Usage: node scripts/build_eod.mjs index.html input.json output/eod');
-const html=fs.readFileSync(htmlPath,'utf8');
-const start=html.indexOf('function calc(symbol,a){'),end=html.indexOf('function eodAgeDays(',start);
-assert(start>=0&&end>start,'Indicator engine anchors changed');
-const sandbox={};
-vm.createContext(sandbox);
-vm.runInContext("const mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:NaN,last=a=>a[a.length-1],finite=Number.isFinite;let referenceMaster={},instrumentMaster={},mode='actual';"+html.slice(start,end)+";globalThis.compute=calc;",sandbox,{timeout:5000});
+const {calc:coreCalc}=require('./core/indicators.js');
+const compute=(symbol,rows)=>coreCalc(symbol,rows,{mode:'actual',referenceMaster:{},instrumentMaster:{}});
 const input=JSON.parse(fs.readFileSync(inputPath,'utf8'));
 assert(input.format==='breakouts-eod-v1'&&typeof input.adjusted==='boolean','Canonical format/adjustment required');
 let adjustmentGuard = null;
@@ -55,7 +53,7 @@ for(const [s,rows] of Object.entries(input.data).sort(([a],[b])=>a.localeCompare
   histories[s]=rows;
   latest=prev>latest?prev:latest;
   const excluded=unresolvedSymbols.has(s);
-  const computed=excluded?{symbol:s,date:prev,close:rows.at(-1)[4],n:rows.length,name:'',industry:''}:sandbox.compute(s,rows);
+  const computed=excluded?{symbol:s,date:prev,close:rows.at(-1)[4],n:rows.length,name:'',industry:''}:compute(s,rows);
   metrics.push({...computed,excluded,adjustmentStatus:excluded?'unresolved':'resolved',
     exclusionReason:excluded?'Unresolved corporate action; no derived indicators computed':null,
     swing:excluded?null:Swing.enrich(rows),study:excluded?null:Lab.signals(rows)});

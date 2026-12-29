@@ -98,7 +98,7 @@
     const th = hasNumeric(a.value) ? Number(a.value) : null;
     if (a.watchOnly && a.symbol && !snap.watchlist.has(a.symbol)) return { triggered: false, note: 'Not in watchlist' };
     if (a.type === 'risk_filing') {
-      const evs = (BC.getModule('hub')?.loadEvents?.()?.events || []).filter(e => e.symbol === a.symbol);
+      const evs = ((BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || []).filter(e => e.symbol === a.symbol);
       const hit = evs.find(e => window.BCRedFlags?.isRiskFiling?.(e));
       return { triggered: !!hit, note: hit ? `${hit.date || ''} ${(hit.summary || hit.title || '').slice(0, 72)}` : 'No risk filings found' };
     }
@@ -134,7 +134,7 @@
       };
     }
     if (a.type === 'bulk_deal') {
-      const deals = BC.getModule('hub')?.getDealsBySym?.()?.get(a.symbol) || (BC.getModule('flows')?.getAllDeals?.() || []).filter(d => d.symbol === a.symbol);
+      const deals = (BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.())?.get(a.symbol) || (BC.getModule('flows')?.getAllDeals?.() || BC.getAllDeals?.() || []).filter(d => d.symbol === a.symbol);
       const hit = deals.find(d => Number.isFinite(Number(d.valueCr)) && Number(d.valueCr) >= (th ?? 25));
       return { triggered: !!hit, note: hit ? `${hit.date || ''} ${String(hit.side || '').toUpperCase()} ₹${BC.fmt(hit.valueCr, 1)} cr (${hit.investor || ''})` : `No deal ≥ ₹${th ?? 25} cr` };
     }
@@ -248,17 +248,17 @@
       .filter(x => !x.stale && !x.excluded && x.failed)
       .sort((a, b) => sortNumber(b.rs) - sortNumber(a.rs))
       .slice(0, 6);
-    const eventsData = BC.getModule('hub')?.loadEvents?.().events || [];
+    const eventsData = (BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || [];
     const evBySym = new Map();
     for (const ev of eventsData) {
       if (!evBySym.has(ev.symbol)) evBySym.set(ev.symbol, []);
       evBySym.get(ev.symbol).push(ev);
     }
-    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.() || new Map();
     const notableEvents = eventsData
       .filter(e => (Array.isArray(e.tags) && (e.tags.includes('order_win') || e.tags.includes('capacity_expansion'))) || snap.watchlist.has(e.symbol))
       .slice(0, 6);
-    const deals = (BC.getModule('flows')?.getAllDeals?.() || []).slice(0, 5);
+    const deals = (BC.getModule('flows')?.getAllDeals?.() || BC.getAllDeals?.() || []).slice(0, 5);
     const regCls = snap.breadth.regime === 'Broad strength' ? 'pos' : snap.breadth.regime === 'Weak breadth' ? 'neg' : 'warn';
 
     // Phase 3: Market Red-Flag Pulse
@@ -436,13 +436,13 @@
     window.BCCatalysts?.ensureUnexplained?.(rerenderAlerts);
     const snap = BC.snapshot();
     const mc = BC.getMcSnapshot();
-    const eventsData = BC.getModule('hub')?.loadEvents?.()?.events || [];
+    const eventsData = (BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || [];
     const evBySym = new Map();
     for (const ev of eventsData) {
       if (!evBySym.has(ev.symbol)) evBySym.set(ev.symbol, []);
       evBySym.get(ev.symbol).push(ev);
     }
-    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+    const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.() || new Map();
     const dealsState = BC.getDealsState?.() || {};
     const screens = loadScreens();
     const ownMap = BC.getOwnershipDeltaMap();

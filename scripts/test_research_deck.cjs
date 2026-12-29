@@ -165,11 +165,11 @@ assert.equal(flatParsed.sections[0].label, 'Key points');
 assert.deepEqual(rd.parseConcallMarkdown(''), { summary: '', sections: [] });
 assert.deepEqual(rd.parseConcallMarkdown('---\na: 1\n---\n'), { summary: '', sections: [] });
 
-// 7. Installer registration check
-const upgradePy = fs.readFileSync(path.join(__dirname, 'apply_upgrade.py'), 'utf8');
-assert.equal(upgradePy.split("'research_deck.js'").length, 2, 'research_deck.js must appear once in ASSETS_JS');
+// 7. Bundler registration & execution order check
+const bundler = fs.readFileSync(path.join(__dirname, 'build_app.mjs'), 'utf8');
+assert.equal(bundler.split("'scripts/research_deck.js'").length, 2, 'research_deck.js must appear once in build_app.mjs');
 assert.ok(
-  upgradePy.indexOf("'smart_money.js'") < upgradePy.indexOf("'research_deck.js'"),
+  bundler.indexOf("'scripts/smart_money.js'") < bundler.indexOf("'scripts/research_deck.js'"),
   'research_deck.js must run after smart_money.js so it inserts above Smart Money Structure',
 );
 

@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const G = require('./groups_engine.js');
 const BR = require('./breadth_engine.js');
@@ -31,7 +33,15 @@ const sanitizeNum = (v, d = 2) => (finite(v) ? round(v, d) : null);
 function extractMcMap(html) {
   const anchor = 'const mcFull=';
   const idx = html.indexOf(anchor);
-  if (idx < 0) return {};
+  if (idx < 0) {
+    const baselinePath = path.resolve(__dirname, '../data/company-metrics-baseline.json');
+    if (fs.existsSync(baselinePath)) {
+      const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+      const m = parsed?.mc?.m || parsed?.m || parsed;
+      if (m && typeof m === 'object') return m;
+    }
+    return {};
+  }
   const start = html.indexOf('{', idx + anchor.length);
   if (start < 0) return {};
   let depth = 0, inStr = false, esc = false;

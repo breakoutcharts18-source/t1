@@ -510,13 +510,13 @@
       r._hasBulkBuy = !!(ds && ds.netCr >= 5 && ds.dirBuyCount > 0);
     }
     if (window.BCRedFlags?.analyze) {
-      const evAll = BC.getModule('hub')?.loadEvents?.()?.events || [];
+      const evAll = (BC.getModule('hub')?.loadEvents?.() || BC.getEventsSnapshot?.())?.events || [];
       const evBySym = new Map();
       for (const ev of evAll) {
         if (!evBySym.has(ev.symbol)) evBySym.set(ev.symbol, []);
         evBySym.get(ev.symbol).push(ev);
       }
-      const dMap = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+      const dMap = BC.getModule('hub')?.getDealsBySym?.() || BC.getDealsBySym?.() || new Map();
       for (const r of allRows) {
         r._rf = window.BCRedFlags.analyze(r.symbol, { mc, tech: snap.metricsMap.get(r.symbol), events: evBySym.get(r.symbol) || [], deals: dMap.get(r.symbol) || [] });
       }
@@ -748,9 +748,11 @@
     host.querySelector('#genCmpTop3')?.addEventListener('click', () => {
       const top = filtered.slice(0, 3).map(r => r.symbol);
       if (top.length < 2) return;
-      BC.getModule('compare')?.setSymbols?.(top);
-      BC.toast(`Loaded ${top.join(', ')} into Compare`);
-      window.BCHub?.open('compare');
+      (BC.ensureRoute?.('compare') || Promise.resolve()).then(() => {
+        BC.getModule('compare')?.setSymbols?.(top);
+        BC.toast(`Loaded ${top.join(', ')} into Compare`);
+        window.BCHub?.open('compare');
+      });
     });
     host.querySelector('#genWeightTog')?.addEventListener('click', () => { st.showWeights = !st.showWeights; render(host); });
     host.querySelectorAll('[data-gw]').forEach(rng => rng.onchange = () => {
@@ -787,8 +789,11 @@
     });
     host.querySelector('#genCmp')?.addEventListener('click', () => {
       if (!selectedRow) return;
-      BC.getModule('compare')?.addSymbol?.(selectedRow.symbol);
-      BC.toast(`${selectedRow.symbol} added to Compare`);
+      const sym = selectedRow.symbol;
+      (BC.ensureRoute?.('compare') || Promise.resolve()).then(() => {
+        BC.getModule('compare')?.addSymbol?.(sym);
+        BC.toast(`${sym} added to Compare`);
+      });
     });
     host.querySelector('#genCsv')?.addEventListener('click', () => {
       const csv = BC.toCSV(

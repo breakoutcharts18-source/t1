@@ -201,5 +201,6 @@ const callReview=(()=>{
   }
   return {view,health:()=>health,refresh:()=>catalog(false)};
 })();
+window.callReview=callReview;
 window.concallStatus=callReview.health;
 window.refreshCallIndex=callReview.refresh;

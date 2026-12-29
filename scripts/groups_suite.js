@@ -1560,7 +1560,8 @@
     });
     host.querySelectorAll('[data-openhub]').forEach(b => b.onclick = e => {
       e.stopPropagation();
-      BC.getModule('hub')?.openCompany?.(b.dataset.openhub);
+      const targetSym = b.dataset.openhub;
+      (BC.ensureRoute?.('hub') || Promise.resolve()).then(() => BC.getModule('hub')?.openCompany?.(targetSym));
     });
   }
 

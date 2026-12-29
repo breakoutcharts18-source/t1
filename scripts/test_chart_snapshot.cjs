@@ -42,11 +42,11 @@ const tallDigestL = snap.computeCardLayout({ mode: 'full', hasStats: true, hasRe
 assert.equal(tallDigestL.bottomRowH, 310, 'bottomRowH must expand to fit tall concall digest');
 assert.ok(tallDigestL.footerY >= tallDigestL.researchBottomY + tallDigestL.bottomRowH, 'footer must stay below expanded digest card');
 
-// 6. Asset registration & execution order (must load after research_deck.js)
-const upgradePy = fs.readFileSync(path.join(__dirname, 'apply_upgrade.py'), 'utf8');
-assert.equal(upgradePy.split("'chart_snapshot.js'").length, 2, 'chart_snapshot.js must appear once in ASSETS_JS');
+// 6. Bundler registration & execution order (must load after research_deck.js)
+const bundler = fs.readFileSync(path.join(__dirname, 'build_app.mjs'), 'utf8');
+assert.equal(bundler.split("'scripts/chart_snapshot.js'").length, 2, 'chart_snapshot.js must appear once in build_app.mjs');
 assert.ok(
-  upgradePy.indexOf("'research_deck.js'") < upgradePy.indexOf("'chart_snapshot.js'"),
+  bundler.indexOf("'scripts/research_deck.js'") < bundler.indexOf("'scripts/chart_snapshot.js'"),
   'chart_snapshot.js must load after research_deck.js',
 );
 

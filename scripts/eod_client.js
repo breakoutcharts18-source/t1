@@ -1,7 +1,7 @@
 /* Same-origin server EOD sync. Legacy browser history and research are never overwritten. */
 (function(){
 const wrap=document.createElement('div');wrap.id='syncControl';wrap.style.cssText='display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:118px;max-width:230px;vertical-align:middle';
-const button=document.createElement('button');button.id='syncEod';button.textContent='↻ Sync';button.className='primary';button.style.cssText='width:100%';wrap.append(button);$('importBtn').before(wrap);
+const button=document.createElement('button');button.id='syncEod';button.textContent='↻ Sync';button.className='primary';button.style.cssText='width:100%';wrap.append(button);($('importBtn')||$('syncAnchor')).before(wrap);
 const level=document.createElement('details');level.id='syncLevel';level.style.cssText='font-size:10px;color:var(--muted);';
 level.innerHTML='<summary id="syncLevelSummary" style="cursor:pointer;list-style:disclosure-closed;padding:2px 1px">Sync level · waiting</summary><div style="padding:3px 2px 5px"><progress id="syncLevelProgress" max="3" value="0" style="width:100%;height:5px"></progress><div id="syncLevelText" style="line-height:1.4">Market snapshot → validation → activation</div><div style="margin-top:3px">Scope: EOD radar. Fundamentals, events, deals and FII/DII refresh on their own schedules.</div><div style="margin-top:3px">Stock chart history: loaded on demand when a chart is opened.</div></div>';
 wrap.append(level);

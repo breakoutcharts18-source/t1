@@ -6,8 +6,11 @@
   document.title='Breakout Charts · Swing workspace';
   document.body.classList.add('desk');
   const header=query('header');
-  header.insertAdjacentHTML('afterbegin',`<div class="x-brand"><svg viewBox="0 0 32 32" width="29" height="29" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#14765e"/><path d="M7 23V14M13 26V10M19 20V13M25 16V5" stroke="#b0f8d6" stroke-width="1.5"/><path d="M7 21V16M13 22V12M19 18V15M25 13V7" stroke="white" stroke-width="3.6"/></svg><span>Breakout <b>Charts</b></span></div><nav id="deskNav" aria-label="Workspace"><button id="insights" aria-haspopup="dialog">Markets</button><button id="scanHome" data-view="scan">Screener</button><button data-view="research">Research</button></nav>`);
-  $('deskNav').append($('journalBtn'));
+  if(!document.getElementById('deskNav')&&header&&!document.getElementById('bcAppShell')){
+    header.insertAdjacentHTML('afterbegin',`<div class="x-brand"><svg viewBox="0 0 32 32" width="29" height="29" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#14765e"/><path d="M7 23V14M13 26V10M19 20V13M25 16V5" stroke="#b0f8d6" stroke-width="1.5"/><path d="M7 21V16M13 22V12M19 18V15M25 13V7" stroke="white" stroke-width="3.6"/></svg><span>Breakout <b>Charts</b></span></div><nav id="deskNav" aria-label="Workspace"><button id="insights" aria-haspopup="dialog">Markets</button><button id="scanHome" data-view="scan">Screener</button><button data-view="research">Research</button></nav>`);
+  }
+  const journalBtn=$('journalBtn'),deskNav=$('deskNav');
+  if(deskNav&&journalBtn&&!document.getElementById('bcAppShell'))deskNav.append(journalBtn);
   $('mode').title='Data mode · open Market breadth for coverage';
   const radar=query('.radarControls'),tune=document.createElement('details');
   tune.id='xFilters';tune.innerHTML='<summary>Filters &amp; sorting</summary>';
@@ -208,6 +211,7 @@
          <div class="sw-scroll"><table><thead><tr>${['Symbol','Signal','Entry day','Entry','Stop','Exit day','Exit','Reason','R'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead>
          <tbody>${logs.slice(-200).reverse().map(t=>`<tr><td>${esc(t.symbol)}</td><td>${t.signal}</td><td>${t.entry}</td><td>${fmt(t.price,2)}</td><td>${fmt(t.stop,2)}</td><td>${t.date}</td><td>${fmt(t.exit,2)}</td><td>${t.reason}</td><td class="${t.r>=0?'sw-up':'sw-down'}">${fmt(t.r,2)}</td></tr>`).join('')}</tbody></table></div>
          <p>${logs.length>200?'Most recent 200 closed trades shown. Export includes every completed trade.':''}</p>`;
+        results.insertAdjacentHTML('beforeend',window.marketStudies?.simulated(logs,data)||'');
         download.hidden=false;download.onclick=()=>{
           const fields=['symbol','signal','entry','price','stop','date','exit','reason','r'];
           const csv=[fields.join(','),...logs.map(t=>fields.map(k=>csvEscape(k==='symbol'&&/^[=+@-]/.test(t[k])?"'"+t[k]:t[k])).join(','))].join('\r\n');
