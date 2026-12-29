@@ -234,27 +234,36 @@
     const diiNet5d = fii5d.length ? round1(fii5d.reduce((s, r) => s + (num(r.dii_net_cr ?? r.diiNetCr ?? r.dii_net) || 0), 0)) : null;
 
     // Historical analogue base rates & best/worst setups for THIS exact regime (2013-2023)
+    // Apply empirical-Bayes shrinkage (n / (n + 120)), require n >= 50, and keep rejected lanes out of bestSetups.
+    const REJECTED_SETUPS = new Set(['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR', 'FAILED_BD_REVERSAL']);
     const baseRegime = analogues?.base_rate_by_regime?.[regimeLabel] || analogues?.base_rate_by_regime?.Mixed || null;
     const setupRanking = [];
     if (analogues?.by_setup_regime && baseRegime) {
       for (const [k, v] of Object.entries(analogues.by_setup_regime)) {
-        if (!k.endsWith('|' + regimeLabel) || !v) continue;
+        if (!k.endsWith('|' + regimeLabel) || !v || (v.n || 0) < 50) continue;
         const st = k.split('|')[0];
+        const nObs = v.n || 0;
         const lift = finite(v.hit_20_60d) && finite(baseRegime.hit_20_60d) ? round1(v.hit_20_60d - baseRegime.hit_20_60d) : null;
+        const fail5 = num(v.fail_5d_pct);
+        const failPenalty = fail5 !== null && fail5 >= 60 ? (fail5 - 55) * 0.25 : 0;
+        const score = lift !== null ? (lift * (nObs / (nObs + 120)) - failPenalty) : -999;
         setupRanking.push({
           setup: st,
-          n: v.n || 0,
+          rejected: REJECTED_SETUPS.has(st),
+          n: nObs,
           hit20: num(v.hit_20_60d),
           hit50: num(v.hit_50_120d),
           hit100: num(v.hit_100_252d),
           med60: num(v.med_ret_60d),
           mae60: num(v.med_mae_60d),
-          fail5: num(v.fail_5d_pct),
+          fail5,
           lift,
+          score: round1(score),
         });
       }
-      setupRanking.sort((a, b) => (b.lift ?? -999) - (a.lift ?? -999));
+      setupRanking.sort((a, b) => (b.score ?? -999) - (a.score ?? -999));
     }
+    const eligibleBestSetups = setupRanking.filter(s => !s.rejected && (s.lift ?? -999) >= -2);
 
     // India VIX caution check (never fabricates missing VIX)
     const vix = num(bench?.indiaVix?.last ?? bench?.indiaVix?.price ?? bench?.indiaVix?.close);
@@ -399,7 +408,7 @@
         med60: num(baseRegime.med_ret_60d),
         mae60: num(baseRegime.med_mae_60d),
       } : null,
-      bestSetups: setupRanking.slice(0, 3),
+      bestSetups: eligibleBestSetups.slice(0, 3),
       worstSetups: setupRanking.slice(-2).reverse(),
       fpiTop,
       fpiDate: fpi?.latest_period || fpi?.as_of || '',
@@ -471,17 +480,41 @@
 
     // Deterministic trap flags (rule-based false-breakout checklist)
     const trapFlags = [];
-    if (resultsBlackout) trapFlags.push(`Results in ${resultsSoon.days}d (${resultsSoon.date})`);
-    if (extAbovePivotPct !== null && extAbovePivotPct > 3.5) trapFlags.push(`Extended +${extAbovePivotPct}% past pivot`);
-    if (turnCr !== null && turnCr < 5) trapFlags.push(`Thin liquidity (₹${turnCr.toFixed(1)} cr/d)`);
-    if (riskPct !== null && riskPct > 10) trapFlags.push(`Wide stop risk (${riskPct.toFixed(1)}%)`);
+    const hardBlockFlags = [];
+    const setupKey = String(base.setup || '').toUpperCase();
+    const isRejectedLane = ['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR'].includes(setupKey);
+    if (resultsBlackout) {
+      const m = `Results in ${resultsSoon.days}d (${resultsSoon.date})`;
+      trapFlags.push(m); hardBlockFlags.push(m);
+    }
+    if (extAbovePivotPct !== null && extAbovePivotPct > 3.0) {
+      const m = `Extended +${extAbovePivotPct}% past pivot (max +3.0% chase)`;
+      trapFlags.push(m); hardBlockFlags.push(m);
+    }
+    if (turnCr !== null && turnCr < 5) {
+      const m = `Thin liquidity (₹${turnCr.toFixed(1)} cr/d)`;
+      trapFlags.push(m); hardBlockFlags.push(m);
+    }
+    if (riskPct !== null && riskPct > 10) {
+      const m = `Wide stop risk (${riskPct.toFixed(1)}%)`;
+      trapFlags.push(m); hardBlockFlags.push(m);
+    }
     if (delivDelta !== null && delivDelta <= -3) trapFlags.push(`Delivery cooling (${delivDelta.toFixed(1)} pp)`);
-    if (dealNetCr !== null && dealNetCr < -5) trapFlags.push(`Net bulk/block selling (${fmtCr(dealNetCr)})`);
-    if (weather && !weather.allowNewEntries) trapFlags.push(`Weak breadth regime (0% cap)`);
+    if (dealNetCr !== null && dealNetCr <= -5) {
+      const m = `Net bulk/block selling (${fmtCr(dealNetCr)})`;
+      trapFlags.push(m); hardBlockFlags.push(m);
+    }
+    if (weather && !weather.allowNewEntries) {
+      const m = `Weak breadth regime (0% cap)`;
+      trapFlags.push(m); hardBlockFlags.push(m);
+    }
     if (earningsSummary && earningsSummary.highSeverityCount > 0) trapFlags.push(`${earningsSummary.highSeverityCount} earnings red flag(s)`);
-    if (['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR'].includes(String(base.setup || ''))) trapFlags.push(`Research-only lane (${base.setup})`);
+    if (isRejectedLane) {
+      const m = `Research-only lane (${setupKey})`;
+      trapFlags.push(m); hardBlockFlags.push(m);
+    }
 
-    const trapLevel = (resultsBlackout || trapFlags.length >= 3) ? 'TRAP RISK' : (trapFlags.length >= 1 ? 'CAUTION' : 'CLEAN');
+    const trapLevel = (hardBlockFlags.length > 0 || trapFlags.length >= 3) ? 'TRAP RISK' : (trapFlags.length >= 1 ? 'CAUTION' : 'CLEAN');
 
     // Transparent Evidence Alignment checklist (NOT a probability!)
     const positives = [];
@@ -510,6 +543,7 @@
       earningsSummary,
       extAbovePivotPct,
       trapFlags,
+      hardBlockFlags,
       trapLevel,
       positives,
     };
@@ -525,7 +559,9 @@
     const slotsFree = opts.slotsFree;
     const maxPerSector = finite(opts.maxPerSector) ? Number(opts.maxPerSector) : 3;
     const sectorOpenCount = finite(opts.sectorOpenCount) ? Number(opts.sectorOpenCount) : 0;
+    const openExposureRs = finite(opts.openExposureRs) ? Number(opts.openExposureRs) : null;
     const riskPctBudget = weather ? weather.riskPerTradePct : 0.5;
+    const capRs = weather && finite(weather.exposureCapPct) ? (capital * weather.exposureCapPct) / 100 : capital;
 
     let decision = 'HOLD_WATCH';
     let tone = '';
@@ -535,6 +571,10 @@
       decision = 'ALREADY_OPEN';
       tone = 'info';
       blockReasons.push('Position already open (no duplicate add)');
+    } else if (candidate?.status === 'EXTENDED') {
+      decision = 'SKIP_BLOCKED';
+      tone = 'neg';
+      blockReasons.push('Extended >3% past pivot — skip chase');
     } else if (enriched?.resultsBlackout) {
       decision = 'SKIP_BLOCKED';
       tone = 'neg';
@@ -546,11 +586,20 @@
     } else if (enriched?.trapLevel === 'TRAP RISK') {
       decision = 'SKIP_BLOCKED';
       tone = 'neg';
-      blockReasons.push(`Trap Risk (${enriched.trapFlags.slice(0, 2).join('; ')})`);
+      const primaryBlocks = enriched.hardBlockFlags?.length ? enriched.hardBlockFlags : enriched.trapFlags;
+      blockReasons.push(`Trap Risk (${primaryBlocks.slice(0, 2).join('; ')})`);
+    } else if (weather && weather.exposureCapPct <= 25 && enriched?.trapLevel === 'CAUTION') {
+      decision = 'SKIP_BLOCKED';
+      tone = 'warn';
+      blockReasons.push(`Cautious regime (${weather.stance}) requires CLEAN setup (${enriched.trapFlags.slice(0, 2).join('; ')})`);
     } else if (slotsFree === 0) {
       decision = 'WAIT_SLOT';
       tone = 'warn';
       blockReasons.push(`All ${weather?.maxSlots ?? 10} slots occupied`);
+    } else if (openExposureRs !== null && openExposureRs >= capRs * 0.98) {
+      decision = 'WAIT_SLOT';
+      tone = 'warn';
+      blockReasons.push(`Exposure cap reached (${weather?.exposureCapPct ?? 100}%)`);
     } else if (enriched?.sector && sectorOpenCount >= maxPerSector) {
       decision = 'WAIT_SECTOR';
       tone = 'warn';
@@ -568,9 +617,10 @@
     if (entryPx > 0 && stopPx > 0 && stopPx < entryPx && riskPctBudget > 0 && decision !== 'SKIP_BLOCKED') {
       const riskRs = (capital * riskPctBudget) / 100;
       const rPerShare = entryPx - stopPx;
-      const capPerSlot = weather?.maxSlots > 0 ? (capital * (weather.exposureCapPct / 100)) / weather.maxSlots : capital * 0.1;
+      const capPerSlot = weather?.maxSlots > 0 ? capRs / weather.maxSlots : capital * 0.1;
+      const availCap = openExposureRs !== null ? Math.max(0, capRs - openExposureRs) : capPerSlot;
       const qtyByRisk = Math.floor(riskRs / rPerShare);
-      const qtyBySlot = Math.floor(capPerSlot / entryPx);
+      const qtyBySlot = Math.floor(Math.min(capPerSlot, availCap) / entryPx);
       const qty = Math.max(0, Math.min(qtyByRisk, qtyBySlot));
       const estCharges = qty > 0 && root.BCTradePlanner?.estimateDeliveryCharges
         ? root.BCTradePlanner.estimateDeliveryCharges({ buyVal: entryPx * qty, sellVal: entryPx * qty }).total
@@ -741,6 +791,7 @@
     let verdict = 'Monitor setup';
     let verdictTone = '';
     if (decision?.decision === 'ALREADY_OPEN') { verdict = 'Already held — manage stop, do not add'; verdictTone = 'info'; }
+    else if (candidate?.status === 'EXTENDED') { verdict = 'Skip / Extended — wait for pullback or retest'; verdictTone = 'warn'; }
     else if (decision?.decision === 'SKIP_BLOCKED') { verdict = `Skip / Blocked — ${decision.blockReasons[0] || 'risk gate triggered'}`; verdictTone = 'neg'; }
     else if (decision?.decision === 'WAIT_SECTOR' || decision?.decision === 'WAIT_SLOT') { verdict = `Wait — ${decision.blockReasons[0] || 'capacity cap'}`; verdictTone = 'warn'; }
     else if (decision?.decision === 'AUTO_ENTER' && (enriched?.positives?.length || 0) >= 2 && devilsAdvocate.length <= 1) {
@@ -1053,7 +1104,7 @@
   }
 
   return {
-    REVISION: 't1-lab-brain-r3',
+    REVISION: 't1-lab-brain-r4',
     sectorMatches,
     getDealsAgg,
     computeMarketWeather,

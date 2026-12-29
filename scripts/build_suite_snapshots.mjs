@@ -596,6 +596,7 @@ const slimPort = pf => ({
     sharpe: sanitizeNum(pf?.metrics?.sharpe, 2),
     trades: pf?.metrics?.trades ?? 0,
     skippedRegime: pf?.metrics?.skippedRegime ?? 0,
+    skippedSector: pf?.metrics?.skippedSector ?? 0,
     winPct: sanitizeNum(pf?.metrics?.winPct, 1),
     finalEq: sanitizeNum(pf?.metrics?.finalEq, 0),
   },
@@ -609,14 +610,15 @@ const slimPort = pf => ({
 
 // Precompute portfolio curves for every leaderboard row so switching rows in UI is instant!
 const comboCurves = {};
+const sectorLookup = sym => secBySym.get(sym) || '';
 for (const row of lab.leaderboard) {
   const ts = lab.tradesByCombo.get(row.key) || [];
   if (row.key === lab.simCombo) {
     comboCurves[row.key] = { f: slimPort(lab.portFiltered), u: slimPort(lab.portUnfiltered) };
   } else {
     comboCurves[row.key] = {
-      f: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: true })),
-      u: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: false })),
+      f: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: true, riskPct: 0.75, maxPerSector: 3, sectorOf: sectorLookup })),
+      u: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: false, riskPct: 0.75, maxPerSector: 3, sectorOf: sectorLookup })),
     };
   }
 }

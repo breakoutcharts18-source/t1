@@ -242,7 +242,7 @@
         <div>
           <div class="bc-eyebrow">ALPHA AUTO-PAPER TRADE BOOK · SIMULATED ONLY (NO REAL ORDERS)</div>
           <h2>Trades Entered &amp; Tracked</h2>
-          <p class="bc-sub">Only <strong>Breakout/Retest</strong> closes or live delayed <strong>≥ Pivot</strong> triggers that pass regime, results-blackout, trap &amp; sector-cap checks enter Open Trades. Un-triggered or research-only snapshots sit separately below.</p>
+          <p class="bc-sub">Only confirmed <strong>Breakout/Retest</strong> closes (≥ pivot) or live delayed triggers within <strong>+3% chase</strong> that pass regime, results-blackout, bulk-selling, liquidity, trap &amp; sector-cap checks enter Open Trades. Open trades trail to breakeven at <strong>+1.5R</strong>, exit on SMA20 trend break (≥7d) / 20D time, and deduct ~0.34% delivery costs. Rejected lanes stay out.</p>
         </div>
         <button type="button" class="bc-btn sm" id="bcAlphaOpenPortfolio">Open in Portfolio ↗</button>
       </div>

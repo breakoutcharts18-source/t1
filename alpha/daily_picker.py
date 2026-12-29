@@ -27,7 +27,7 @@ from three_patti import scan_market as scan_three_patti
 
 MONTHS = {m: i + 1 for i, m in enumerate(['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'])}
 HORIZONS = (5, 10, 20, 40, 60, 120, 252)
-MODEL_VERSION = 'ALPHA-PICKER-v2.3'
+MODEL_VERSION = 'ALPHA-PICKER-v2.4'
 BAD_SYMS = {'__PROTO__', 'CONSTRUCTOR', 'PROTOTYPE', '.', '..'}
 SYM_RE = re.compile(r'^[A-Z0-9&_.-]{1,40}$')
 # Verified 0/2622 false positives on active NSE_EQUITY_L ordinary equities; excludes ETF/liquid funds.
@@ -455,10 +455,11 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         # Check recent continuity anomaly in last 10 sessions
         has_recent_jump = any(abs(closes[i] / closes[i - 1] - 1.0) > 0.25 for i in range(max(1, n - 10), n))
 
-        # Distance from 20d pivot & 52W high
+        # Distance from 20d pivot & 52W high + close-location value (rejects shooting-star wicks)
         off_hi252 = (cl / hi252 - 1.0) * 100.0
         ext_piv = (cl / piv20 - 1.0) * 100.0 if piv20 > 0 else 0.0
         ext_sma50 = (cl / sma50 - 1.0) * 100.0 if sma50 > 0 else 0.0
+        clv = round((cl - l) / (h - l), 3) if h > l else 0.5
 
         # Snapshot breadth history tags (5d & 10d ago for EarlyRecovery regime check)
         abv20_5 = (closes[-6] > statistics.mean(closes[-26:-6])) if n >= 26 else False
@@ -472,7 +473,7 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             'sma50': round(sma50, 2), 'sma200': round(sma200, 2) if sma200 else None,
             'rising200': bool(sma200 and sma200_p and sma200 > sma200_p),
             'hi252': round(hi252, 2), 'piv20': round(piv20, 2), 'prev_piv20': round(prev_piv20, 2),
-            'low20_prev': round(low20_prev, 2), 'low': round(l, 2), 'high': round(h, 2),
+            'low20_prev': round(low20_prev, 2), 'low': round(l, 2), 'high': round(h, 2), 'clv': clv,
             'rng10': round(rng10 * 100.0, 2), 'rng10_b': rng10_b, 'rng10_a': rng10_a,
             'atr14': round(atr14, 2), 'atr_pct': round(atr_pct, 2),
             'rvol': round(rvol, 2), 'vol_dry': round(vol_dry, 2),
@@ -651,9 +652,9 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             setups.append('VCP')
         if trend and r['ret63'] > 10.0 and rng10_f <= 0.06 and cl >= r['piv20'] * 0.94:
             setups.append('TIGHT10')
-        if r['n_bars'] >= 252 and trend and r['off_hi252'] >= -2.0 and r['prev_close'] < r['hi252'] * 0.98 and r['rvol'] >= 1.2:
+        if r['n_bars'] >= 252 and trend and r['off_hi252'] >= -1.0 and r['prev_close'] < r['hi252'] * 0.985 and r['rvol'] >= 1.2 and r['clv'] >= 0.55:
             setups.append('52WH_BREAKOUT')
-        if trend and r['low'] <= r['piv20'] * 1.015 and cl >= r['piv20'] and r['prev_close_ge_piv'] and r['ret5'] < 6.0:
+        if trend and r['low'] <= r['piv20'] * 1.015 and cl >= r['piv20'] and r['prev_close_ge_piv'] and r['ret5'] < 6.0 and r['clv'] >= 0.45:
             setups.append('RETEST')
         if trend and r['inside_bar'] and rng10_f <= 0.08:
             setups.append('INSIDE_BAR')
@@ -664,16 +665,16 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         if trend and r['ret63'] > 12.0 and r['low'] <= sma20 * 1.01 and cl >= sma20 and r['rvol'] <= 1.2:
             setups.append('PULLBACK20')
 
-        # Lifecycle classification (strict!)
+        # Lifecycle classification (strict: Breakout requires close >= pivot, no shooting-star close, not extended!)
         if r['failed_bo']:
             lifecycle = 'Failed'
         elif not trend and r['sma200'] and cl < sma50 and cl < r['sma200']:
             lifecycle = 'Invalidated'
         elif r['ext_piv'] > 12.0 or r['ext_sma50'] > 25.0:
             lifecycle = 'Extended'
-        elif '52WH_BREAKOUT' in setups:
+        elif '52WH_BREAKOUT' in setups and cl >= r['piv20'] and r['clv'] >= 0.50 and r['ext_piv'] <= 4.0:
             lifecycle = 'Breakout'
-        elif 'RETEST' in setups:
+        elif 'RETEST' in setups and cl >= r['piv20'] and r['clv'] >= 0.45:
             lifecycle = 'Retest'
         elif 'VCP' in setups or 'TIGHT10' in setups:
             lifecycle = 'Pre-breakout' if cl >= r['piv20'] * 0.96 else 'Contracting'
@@ -728,7 +729,7 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         analogue = best_choice[2]
 
         # Canonical entry-based risk calculations (denominator = execution / planned entry price!)
-        struct_stop = round(max(cl * 0.93, min(r['low20_prev'], cl - 1.5 * r['atr14'])), 2)
+        struct_stop = round(max(cl * 0.91, min(r['low20_prev'], cl - 1.5 * r['atr14'])), 2)
         if struct_stop >= cl * 0.99:
             struct_stop = round(cl * 0.94, 2)
         risk_from_close_pct = calc_risk_pct(cl, struct_stop)
@@ -745,11 +746,11 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         below_base_flag = bool(analogue and analogue.get('match_level') != 'setup_all' and n_an >= 80 and lift_pp is not None and lift_pp < -5.0)
         high_fail_flag = bool(analogue and analogue.get('fail_5d_pct') is not None and (analogue.get('fail_5d_n') or 0) >= 30 and analogue['fail_5d_pct'] >= 50.0)
 
-        # Transparent score combining price/volume quality with empirical-Bayes pre-2024 evidence adjustment
-        setup_tier = 3 if (lift_pp is not None and lift_pp >= 5.0 and n_an >= 50) else (2 if (lift_pp is None and primary in ('VCP', 'DELIV_ACCUM', 'PULLBACK20', '52WH_BREAKOUT')) or (lift_pp is not None and lift_pp >= 0.0) else 1)
-        setup_score = {'DELIV_ACCUM': 88, 'PULLBACK20': 86, 'EARLY_LEADER': 84,
-                       '52WH_BREAKOUT': 82, 'VCP': 80, 'RETEST': 74,
-                       'INSIDE_BAR': 70, 'TIGHT10': 68}.get(primary, 65)
+        # Transparent score aligned to 2013-23 validated portfolio results (no boosting REJECTED lanes)
+        setup_tier = 3 if (lift_pp is not None and lift_pp >= 5.0 and n_an >= 50) else (2 if (lift_pp is None and primary in ('VCP', 'DELIV_ACCUM', '52WH_BREAKOUT')) or (lift_pp is not None and lift_pp >= 0.0) else 1)
+        setup_score = {'DELIV_ACCUM': 92, '52WH_BREAKOUT': 86, 'VCP': 80,
+                       'TIGHT10': 76, 'RETEST': 74, 'INSIDE_BAR': 66,
+                       'PULLBACK20': 62, 'EARLY_LEADER': 60}.get(primary, 65)
         trend_score = (45 if cl > sma50 else 0) + (30 if sma200 and sma50 > sma200 else 12) + (25 if r['rising200'] else 0)
         momentum_score = max(0.0, min(100.0, 0.50 * rs
             + 0.25 * max(0.0, min(100.0, 50.0 + r['ret21'] * 2.0))
@@ -900,15 +901,19 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             })
 
         inst_liquid = r['aturn20_cr'] >= 5.0 and r['close'] >= 50.0
-        near_pivot = -5.5 <= r['ext_piv'] <= 4.0
-        if any(s in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'INSIDE_BAR') for s in setups) and rs >= 75.0 and inst_liquid and near_pivot and not below_base_flag:
+        near_pivot = -5.5 <= r['ext_piv'] <= 3.5
+        poor_deliv = r['deliv_delta'] is not None and r['deliv_delta'] <= -5.0
+        wide_risk = (risk_from_pivot_pct is not None and risk_from_pivot_pct > 10.0) or (risk_from_close_pct is not None and risk_from_close_pct > 9.5)
+        weak_close = r['clv'] < 0.40 and lifecycle in ('Breakout', 'Retest')
+        if any(s in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'INSIDE_BAR') for s in setups) and rs >= 75.0 and inst_liquid and near_pivot and not below_base_flag and not poor_deliv and not wide_risk and not weak_close:
             breakout_ready.append(card)
         if ('EARLY_LEADER' in setups or ('DELIV_ACCUM' in setups and rs >= 75.0)) and r['off_hi252'] >= -10.0 and inst_liquid and rs >= 80.0 and not below_base_flag:
             early_leaders.append(card)
-        if lift_pp is not None and lift_pp >= 3.0 and n_an >= 50 and not below_base_flag and inst_liquid and r['ext_piv'] >= -5.5:
+        if lift_pp is not None and lift_pp >= 3.0 and n_an >= 50 and not below_base_flag and inst_liquid and r['ext_piv'] >= -5.5 and not poor_deliv and not wide_risk:
             exceptional_winners.append(card)
 
-        if primary in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'DELIV_ACCUM', 'PULLBACK20', 'EARLY_LEADER') and rs >= 75.0 and inst_liquid:
+        # Exclude empirically REJECTED lanes (PULLBACK20, EARLY_LEADER) from actionable tech_candidates
+        if primary in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'DELIV_ACCUM') and rs >= 75.0 and inst_liquid and not poor_deliv and not wide_risk and not weak_close:
             if not below_base_flag:
                 tech_candidates.append(card)
         elif lifecycle in ('Emerging', 'Contracting', 'Forming') and rs >= 80.0 and inst_liquid and r['off_hi252'] >= -10.0 and r['rng10'] <= 12.0 and not below_base_flag:
@@ -1001,11 +1006,17 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
     }
 
 
-def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
+def _compute_fundamentals(emb: dict, sym_tech_map: dict, ref_date: str = '') -> dict:
     """Fundamental discovery from automatically refreshed NSE XBRL filings only."""
     empty = {'ok': False, 'as_of': '', 'picks': [], 'pool': {}, 'sectors_improving': [], 'sectors_weakening': []}
     if not emb.get('ok'):
         return empty
+    ref_d = None
+    if ref_date and re.match(r'^\d{4}-\d{2}-\d{2}$', ref_date):
+        try:
+            ref_d = date.fromisoformat(ref_date)
+        except ValueError:
+            ref_d = None
     q_map, meta_map = emb.get('q', {}), emb.get('meta', {})
     h_map, events_map, pledge_map = emb.get('h', {}), emb.get('events', {}), emb.get('pledge', {})
     candidates, fund_pool = [], {}
@@ -1018,6 +1029,12 @@ def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
             continue
         cur = rows[0]
         cur_end = str(cur[0])
+        if ref_d and re.match(r'^\d{4}-\d{2}-\d{2}$', cur_end[:10]):
+            try:
+                if (ref_d - date.fromisoformat(cur_end[:10])).days > 210:
+                    continue
+            except ValueError:
+                pass
         yoy_target = _shift_quarter(cur_end, -12)
         yoy = next((r for r in rows[1:] if str(r[0])[:7] == yoy_target[:7]), None)
         if not yoy:
@@ -1025,6 +1042,9 @@ def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
         rev_cur, pat_cur, eps_cur, op_cur, opm_cur = cur[1:6]
         rev_yoy, pat_yoy, eps_yoy, op_yoy, opm_yoy = yoy[1:6]
         rev_g, pat_g = _safe_yoy(rev_cur, rev_yoy), _safe_yoy(pat_cur, pat_yoy)
+        low_base_rev = rev_yoy is not None and rev_yoy > 0 and rev_yoy < 20
+        low_base_pat = pat_yoy is not None and pat_yoy > 0 and pat_yoy < 5
+        pat_spike_no_sales = pat_g is not None and pat_g >= 60 and rev_g is not None and rev_g < 5
         turnaround = pat_cur is not None and pat_yoy is not None and pat_cur > 0 and pat_yoy <= 0 and (rev_g or 0) >= 10
         opm_delta = round(opm_cur-opm_yoy, 1) if opm_cur is not None and opm_yoy is not None else None
         t = sym_tech_map.get(sym)
@@ -1032,6 +1052,8 @@ def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
             continue
         shares = meta.get('shares')
         market_cap = (t.get('close') * shares / 1e7) if isinstance(shares, (int,float)) and shares > 0 else None
+        if market_cap is not None and market_cap < 500:
+            continue
         ttm_eps = meta.get('ttm_eps')
         pe = (t['close'] / ttm_eps) if isinstance(ttm_eps, (int,float)) and ttm_eps > 0 else None
         hrows = sorted([r for r in (h_map.get(sym) or []) if isinstance(r, list) and len(r) >= 5], key=lambda r: str(r[0]), reverse=True)
@@ -1054,25 +1076,29 @@ def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
         ev_rows = sorted(events_map.get(sym, []), key=lambda e: e.get('date',''), reverse=True)
         catalysts = [e for e in ev_rows if any(tag in ('order_win','capacity_expansion','guidance_raise','acquisition') for tag in e.get('tags', []))][:3]
         pillars = []
-        if rev_g is not None and rev_g >= 15: pillars.append(f'Sales +{rev_g:.1f}% YoY')
-        if pat_g is not None and pat_g >= 20: pillars.append(f'PAT +{pat_g:.1f}% YoY')
+        if rev_g is not None and rev_g >= 15 and not low_base_rev: pillars.append(f'Sales +{rev_g:.1f}% YoY')
+        if pat_g is not None and pat_g >= 20 and not low_base_pat: pillars.append(f'PAT +{pat_g:.1f}% YoY')
         elif turnaround: pillars.append('Loss-to-profit turnaround')
         if opm_delta is not None and opm_delta >= 1.5: pillars.append(f'Operating margin +{opm_delta:.1f} pp')
         if inst_delta is not None and inst_delta >= .5: pillars.append(f'FII+DII holding +{inst_delta:.2f} pp QoQ')
         if catalysts: pillars.append(f'{len(catalysts)} recent material catalyst(s)')
         risks = []
+        if low_base_rev: risks.append(f'Low revenue base (₹{rev_yoy:.1f} cr yr ago)')
+        if low_base_pat: risks.append(f'Low PAT base (₹{pat_yoy:.1f} cr yr ago)')
         if pe is not None and pe > 65: risks.append(f'High trailing P/E ({pe:.1f}×)')
         if isinstance(ttm_eps, (int, float)) and not isinstance(ttm_eps, bool) and math.isfinite(ttm_eps) and ttm_eps <= 0:
             risks.append('TTM EPS is not positive; P/E unavailable')
         if opm_delta is not None and opm_delta <= -3: risks.append(f'Operating margin contracted {opm_delta:.1f} pp')
         if prom_chg is not None and prom_chg <= -2: risks.append(f'Promoter holding declined {prom_chg:.2f} pp QoQ')
         pledge = pledge_map.get(sym)
-        if isinstance(pledge, list) and len(pledge) > 1 and pledge[1] is not None and pledge[1] > 25:
-            risks.append(f'Promoter pledge elevated ({pledge[1]:.1f}% of promoter holding)')
+        pledge_pct = pledge[1] if isinstance(pledge, list) and len(pledge) > 1 and isinstance(pledge[1], (int, float)) and not isinstance(pledge[1], bool) else None
+        if pledge_pct is not None and pledge_pct > 25:
+            risks.append(f'Promoter pledge elevated ({pledge_pct:.1f}% of promoter holding)')
         if not risks: risks.append('ROCE, debt/equity and cash-flow conversion are not supplied by this XBRL feed; inspect company filings.')
-        qualifies = rev_g is not None and rev_g >= 10 and ((pat_g is not None and pat_g >= 15) or turnaround) and (pe is None or pe <= 100)
+        hard_excl = (pledge_pct is not None and pledge_pct > 35) or (prom_chg is not None and prom_chg <= -5.0) or pat_spike_no_sales
+        qualifies = (not hard_excl) and rev_g is not None and rev_g >= 10 and ((pat_g is not None and pat_g >= 15) or turnaround) and (pe is None or pe <= 100)
         if not qualifies: continue
-        rank_key = (len(pillars), min(pat_g if pat_g is not None else 0, 200), min(rev_g, 150), opm_delta or -99, t.get('rs_pct',0))
+        rank_key = (0 if (low_base_rev or low_base_pat) else 1, len(pillars), min(pat_g if pat_g is not None else 0, 200), min(rev_g, 150), opm_delta or -99, t.get('rs_pct',0))
         rec = {
             'symbol': sym, 'name': meta.get('name') or sym, 'mcap_cr': round(market_cap,1) if market_cap is not None else None,
             'pe': round(pe,1) if pe is not None else None, 'roe_pct': None, 'roce_pct': None, 'de': None,
@@ -1262,7 +1288,7 @@ def generate_daily_picks(
     if is_stale:
         three_patti = {**three_patti, 'status': 'STALE', 'base_matches': 0, 'pro_matches': 0, 'candidates': [],
                        'reason': 'Scanner paused because the latest NSE session is stale.'}
-    fund = _compute_fundamentals(emb, tech['sym_tech_map']) if tech['ok'] else {'ok': False, 'as_of': '', 'source': 'NSE XBRL', 'picks': [], 'pool': {}, 'sectors_improving': [], 'sectors_weakening': []}
+    fund = _compute_fundamentals(emb, tech['sym_tech_map'], latest) if tech['ok'] else {'ok': False, 'as_of': '', 'source': 'NSE XBRL', 'picks': [], 'pool': {}, 'sectors_improving': [], 'sectors_weakening': []}
 
     # Suppress fresh technical picks only if coverage critically failed (still show dated read if weekend/holiday lag)
     if not tech['ok']:

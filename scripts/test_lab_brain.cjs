@@ -285,7 +285,25 @@ for (const rel of cleanFiles) {
   assert.ok(!txt.includes('GitHub Actions concall index'), `${rel} must not leak workflow label`);
 }
 
-// 8. Real repo data smoke check
+// 7c. Verify new hard blocks: >+3% chase, <=-5 cr bulk selling, rejected lanes, wide risk, cautious regime CLEAN requirement, exposure heat cap
+const chaseEnr = LB.enrichStock('CHASE', { pivot: 100, stop: 95, close: 104, turnCr: 25 }, ctx);
+assert.equal(chaseEnr.trapLevel, 'TRAP RISK');
+assert.equal(LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', pivot: 100, stop: 95 }, chaseEnr, wStrong, { slotsFree: 5 }).decision, 'SKIP_BLOCKED');
+
+const sellEnr = LB.enrichStock('BETA', { pivot: 400, stop: 380, close: 402, turnCr: 25 }, ctx);
+assert.equal(sellEnr.trapLevel, 'TRAP RISK', 'Net bulk/block selling <= -5 cr must hard-block');
+assert.equal(LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', pivot: 400, stop: 380 }, sellEnr, wStrong, { slotsFree: 5 }).decision, 'SKIP_BLOCKED');
+
+const rejEnr = LB.enrichStock('ALPHA', { setup: 'PULLBACK20', pivot: 500, stop: 472.5, close: 502, turnCr: 25 }, ctx);
+assert.equal(rejEnr.trapLevel, 'TRAP RISK', 'Rejected lane PULLBACK20 must hard-block');
+assert.equal(LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', pivot: 500, stop: 472.5 }, rejEnr, wStrong, { slotsFree: 5 }).decision, 'SKIP_BLOCKED');
+
+const cautionEnr = LB.enrichStock('ALPHA', { deliv20: 50, delivDelta: -4.0, turnCr: 25, riskPct: 5, pivot: 500, stop: 475, close: 502 }, ctx);
+assert.equal(cautionEnr.trapLevel, 'CAUTION');
+assert.equal(LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', pivot: 500, stop: 475 }, cautionEnr, wVix, { slotsFree: 2 }).decision, 'SKIP_BLOCKED', 'VIX caution regime must require CLEAN setup');
+assert.equal(LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', pivot: 500, stop: 475 }, cleanEnr, wStrong, { capital: 1000000, slotsFree: 5, openExposureRs: 990000 }).decision, 'WAIT_SLOT', 'Must respect 100% exposureCapPct heat cap');
+
+// 8. Real repo data smoke check (verify bestSetups excludes empirically REJECTED lanes like EARLY_LEADER)
 const realPicks = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/daily_picks.json'), 'utf8'));
 const realAnalogues = JSON.parse(fs.readFileSync(path.join(ROOT, 'alpha/reports/analogues_index.json'), 'utf8'));
 const realTax = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/india-taxonomy.json'), 'utf8'));
@@ -293,5 +311,7 @@ const wReal = LB.computeMarketWeather({ picks: realPicks, analogues: realAnalogu
 assert.ok(wReal.stance && wReal.regimeLabel);
 assert.ok(wReal.baseRegime && wReal.baseRegime.n > 0);
 assert.ok(wReal.bestSetups.length > 0);
+assert.ok(!wReal.bestSetups.some(s => ['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR', 'FAILED_BD_REVERSAL'].includes(s.setup)), `bestSetups must exclude rejected lanes; got ${wReal.bestSetups.map(s => s.setup).join(',')}`);
+assert.equal(wReal.bestSetups[0].setup, 'DELIV_ACCUM', 'In Strong regime, DELIV_ACCUM must rank #1 among validated setups');
 assert.ok(LB.synthesizeMarketBrief(wReal).headline.length > 20);
 console.log(`test_lab_brain.cjs: OK (${wReal.regimeLabel} -> ${wReal.stance}, ${wReal.exposureCapPct}% cap, base n=${wReal.baseRegime.n}, top setup=${wReal.bestSetups[0].setup})`);

@@ -2,9 +2,18 @@
 const assert = require('node:assert/strict');
 const EM = require('./entry_monitor.js');
 
-// 1. ALPHA classification: EOD Breakout vs Ready vs Watch vs Live delayed trigger
-const eodBreak = EM.classifyAlphaPick(
+// 1. ALPHA classification: unconfirmed close<pivot demoted to READY, confirmed close>=pivot ENTERED_EOD, >+3% chase EXTENDED
+const unconfBreak = EM.classifyAlphaPick(
   { symbol: 'MOCAPITAL', primary_setup: 'TIGHT10', lifecycle: 'Breakout', close: 62.64, pivot: 63.08, stop_ref: 58.26, risk_pct: 7.5 },
+  '2026-12-18',
+  null
+);
+assert.equal(unconfBreak.status, 'READY', 'Close below pivot must NOT enter even if lifecycle says Breakout');
+assert.equal(unconfBreak.entered, false);
+assert.match(unconfBreak.triggerNote, /Unconfirmed/i);
+
+const eodBreak = EM.classifyAlphaPick(
+  { symbol: 'CONFIRMED', primary_setup: '52WH_BREAKOUT', lifecycle: 'Breakout', close: 63.80, pivot: 63.08, stop_ref: 58.26, risk_pct: 7.5 },
   '2026-12-18',
   null
 );
@@ -13,6 +22,14 @@ assert.equal(eodBreak.entered, true);
 assert.equal(eodBreak.freshEntry, true);
 assert.ok(eodBreak.maxChasePx > 63.08 && eodBreak.maxChasePx < 65.5);
 assert.match(eodBreak.entryRule, /next-day open/i);
+
+const extBreak = EM.classifyAlphaPick(
+  { symbol: 'CHASE', primary_setup: '52WH_BREAKOUT', lifecycle: 'Breakout', close: 67.50, pivot: 63.08, stop_ref: 58.26 },
+  '2026-12-18',
+  null
+);
+assert.equal(extBreak.status, 'EXTENDED', 'Extended >+3% close past pivot must skip chase');
+assert.equal(extBreak.entered, false);
 
 const watchPick = EM.classifyAlphaPick(
   { symbol: 'KDDL', primary_setup: 'VCP', lifecycle: 'Contracting', close: 4432.3, pivot: 4895.5, stop_ref: 4195.77, risk_pct: 5.6 },
@@ -33,7 +50,15 @@ assert.equal(liveTrig.entered, true);
 assert.equal(liveTrig.freshEntry, true);
 assert.match(liveTrig.triggerNote, /4,910/);
 
-// 2. Swing Lab classification: Signal / Open / Forming / Live trigger
+const liveChase = EM.classifyAlphaPick(
+  { symbol: 'KDDL', primary_setup: 'VCP', lifecycle: 'Contracting', close: 4432.3, pivot: 4895.5, stop_ref: 4195.77, risk_pct: 5.6 },
+  '2026-12-18',
+  { price: 5150, changePct: 16.2, timestamp: new Date('2026-12-29T05:30:00Z') }
+);
+assert.equal(liveChase.status, 'EXTENDED', 'Live quote >+3% past pivot must skip chase');
+assert.equal(liveChase.entered, false);
+
+// 2. Swing Lab classification: Signal / Open / Forming / Live trigger / Extended chase
 const swSig = EM.classifySwingItem({ sym: 'ABC', trigger: 100, stop: 94, target: 118, vol_need: 450000, rs63: 24 }, 'signal', '2026-12-28', null);
 assert.equal(swSig.status, 'ENTERED_NEW');
 assert.equal(swSig.entered, true);
@@ -48,6 +73,10 @@ assert.equal(swOpen.freshEntry, false);
 const swFormLive = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 4910, changePct: 3.1, timestamp: new Date('2026-12-29T05:30:00Z') });
 assert.equal(swFormLive.status, 'LIVE_TRIGGER');
 assert.equal(swFormLive.entered, true);
+
+const swChase = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 5200, changePct: 9.0, timestamp: new Date('2026-12-29T05:30:00Z') });
+assert.equal(swChase.status, 'EXTENDED', 'Swing quote >+3% past trigger must skip chase');
+assert.equal(swChase.entered, false);
 
 // Stale and undated quotes must NEVER trigger LIVE_TRIGGER
 const swStale = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 4950, changePct: 3.1, timestamp: new Date('2026-12-24T05:30:00Z') });
@@ -118,13 +147,16 @@ const realPicks = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/daily
 const realSnap = EM.buildMonitorSnapshot(realPicks, { lastDate: '', signals: [], openTrades: [], forming: [] }, () => null);
 assert.ok(realSnap.alphaItems.length >= 5, 'Should parse real daily_picks.json');
 assert.ok(realSnap.alphaMap.get('KDDL')?.pivot > 0, 'KDDL pivot should be preserved');
-assert.ok(realSnap.alphaEntered.some(x => x.symbol === 'MOCAPITAL'), 'MOCAPITAL Breakout should classify as entered');
+assert.equal(realSnap.alphaMap.get('MOCAPITAL')?.status, 'READY', 'MOCAPITAL close<pivot must stay READY, not falsely entered');
 
-// 6. ALPHA forward paper ledger & Lab Books (open + closed)
+// 6. ALPHA forward paper ledger & Lab Books (open + closed + rejected-lane block + BE trail + SMA20 + costs)
 const seedPicks = {
   schema: 2,
   session_date: '2026-12-18',
-  high_confluence: { picks: [{ symbol: 'AAA', primary_setup: 'VCP', lifecycle: 'Breakout', close: 100, pivot: 99, stop_ref: 92, risk_pct: 7 }] },
+  high_confluence: { picks: [
+    { symbol: 'AAA', primary_setup: 'VCP', lifecycle: 'Breakout', close: 100, pivot: 99, stop_ref: 92, risk_pct: 7 },
+    { symbol: 'REJ', primary_setup: 'PULLBACK20', lifecycle: 'Breakout', close: 100, pivot: 99, stop_ref: 92, risk_pct: 7 },
+  ] },
   technical_alpha: { picks: [] },
   emerging_before_breakout: [],
   selection_history: { recent: [{ date: '2026-12-18', bucket: 'confluence', symbol: 'BBB', entry_ref_close: 200, setup: 'TIGHT10' }] },
@@ -133,15 +165,16 @@ const seedPicks = {
 const s1 = EM.buildMonitorSnapshot(seedPicks, null, () => null);
 const synced1 = EM.syncAlphaPaperLedger(seedPicks, s1.alphaItems, { open: [], closed: [] }, () => null, () => null);
 assert.equal(synced1.changed, true);
-assert.equal(synced1.ledger.open.length, 1, 'Should open AAA (Breakout) only');
+assert.equal(synced1.ledger.open.length, 1, 'Should open AAA (VCP Breakout) only, rejecting PULLBACK20');
 assert.equal(synced1.ledger.open[0].symbol, 'AAA');
+assert.equal(synced1.ledger.skipped.length, 1);
+assert.equal(synced1.ledger.skipped[0].symbol, 'REJ');
 assert.equal(synced1.ledger.watchlist.length, 1, 'selection_history snapshot BBB belongs in watchlist, not open');
 assert.equal(synced1.ledger.watchlist[0].symbol, 'BBB');
 
-// Duplicate sync makes zero extra entries
-const syncedDup = EM.syncAlphaPaperLedger(seedPicks, s1.alphaItems, synced1.ledger, () => null, () => null);
-assert.equal(syncedDup.changed, false);
-assert.equal(syncedDup.ledger.open.length, 1);
+// Duplicate sync makes zero extra entries (even on a later session date)
+const syncedDup = EM.syncAlphaPaperLedger({ ...seedPicks, session_date: '2026-12-19' }, s1.alphaItems, synced1.ledger, () => null, () => null);
+assert.equal(syncedDup.ledger.open.length, 1, 'Must never double-open the same symbol across dates');
 assert.equal(syncedDup.ledger.watchlist.length, 1);
 
 // Legacy Recorded Confluence/Technical entries migrate cleanly out of open into watchlist
@@ -154,19 +187,34 @@ assert.equal(migrated.changed, true);
 assert.equal(migrated.ledger.open.length, 0, 'Legacy Recorded Confluence must migrate out of open');
 assert.ok(migrated.ledger.watchlist.some(w => w.symbol === 'OLD'), 'Legacy entry preserved in watchlist');
 
-// Failed breakout invalidation closes AAA
+// Failed breakout invalidation closes AAA and deducts costPct when specified
 const nextPicks = {
   ...seedPicks,
   session_date: '2026-12-21',
   high_confluence: { picks: [] },
   recently_invalidated: [{ symbol: 'AAA', close: 90, reason: 'Closed below pivot' }],
 };
-const synced2 = EM.syncAlphaPaperLedger(nextPicks, [], synced1.ledger, () => null, sym => (sym === 'BBB' ? { close: 210, date: '2026-12-21' } : null));
+const synced2 = EM.syncAlphaPaperLedger(nextPicks, [], synced1.ledger, () => null, sym => (sym === 'BBB' ? { close: 210, date: '2026-12-21' } : null), { costPct: 0.34 });
 assert.equal(synced2.ledger.open.length, 0);
 assert.equal(synced2.ledger.closed.length, 1);
 assert.equal(synced2.ledger.closed[0].symbol, 'AAA');
 assert.equal(synced2.ledger.closed[0].reason, 'Failed BO / Invalidated');
-assert.equal(synced2.ledger.closed[0].netPct, -10);
+assert.equal(synced2.ledger.closed[0].grossPct, -10);
+assert.equal(synced2.ledger.closed[0].netPct, -10.34);
+
+// +1.5R breakeven stop trail & SMA20 trend exit (>=7d)
+const trailOpen = { open: [{ key: 'TRL|2026-12-01', symbol: 'TRL', setup: 'DELIV_ACCUM', source: 'ALPHA EOD', entryDate: '2026-12-01', entry: 100, stop: 92, initStop: 92, peakPx: 100 }], closed: [] };
+const armed = EM.syncAlphaPaperLedger({ session_date: '2026-12-05' }, [], trailOpen, () => null, () => ({ close: 113, date: '2026-12-05' }), { costPct: 0.34 });
+assert.equal(armed.ledger.open[0].beArmed, true, 'Hitting +1.5R (112) must arm breakeven stop');
+assert.equal(armed.ledger.open[0].stop, 100.4);
+const beExit = EM.syncAlphaPaperLedger({ session_date: '2026-12-09' }, [], armed.ledger, () => null, () => ({ close: 100.1, date: '2026-12-09' }), { costPct: 0.34 });
+assert.equal(beExit.ledger.open.length, 0);
+assert.match(beExit.ledger.closed[0].reason, /BE Trail/);
+
+const smaOpen = { open: [{ key: 'SMA|2026-12-01', symbol: 'SMA', setup: 'VCP', source: 'ALPHA EOD', entryDate: '2026-12-01', entry: 100, stop: 92, initStop: 92, peakPx: 106 }], closed: [] };
+const smaExit = EM.syncAlphaPaperLedger({ session_date: '2026-12-10' }, [], smaOpen, () => null, () => ({ close: 103, sma20: 105, date: '2026-12-10' }), { costPct: 0.34 });
+assert.equal(smaExit.ledger.open.length, 0);
+assert.equal(smaExit.ledger.closed[0].reason, 'SMA20 Trend Exit');
 
 const books = EM.buildLabBooks(
   nextPicks,
@@ -210,7 +258,7 @@ const queues = EM.buildPreTradeQueues(
   },
   sym => (sym === 'KDDL' ? { price: 4790, changePct: 1.2, timestamp: new Date('2026-12-29T09:15:00Z') } : null)
 );
-assert.ok(queues.alpha.nextOpen.some(x => x.symbol === 'MOCAPITAL'), 'ALPHA nextOpen should list MOCAPITAL Breakout');
+assert.ok(queues.alpha.onTrigger.some(x => x.symbol === 'MOCAPITAL' && x.status === 'READY'), 'Unconfirmed MOCAPITAL sits in onTrigger READY');
 assert.ok(queues.alpha.onTrigger.length >= 4, 'ALPHA onTrigger should list pre-breakout/watch candidates');
 assert.ok(queues.alpha.onTrigger.find(x => x.symbol === 'KDDL')?.inOtherLab, 'KDDL should flag overlap in Swing Lab');
 assert.ok(queues.alpha.onTrigger.find(x => x.symbol === 'KDDL')?.reasons.length >= 2, 'KDDL should explain why');

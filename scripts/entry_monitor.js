@@ -152,6 +152,7 @@
       case 'ENTERED_EOD': return { label: 'Entered (EOD)', cls: 'pos' };
       case 'ENTERED_NEW': return { label: 'New Signal', cls: 'pos' };
       case 'LIVE_TRIGGER': return { label: 'Live ≥ Trigger', cls: 'pos' };
+      case 'EXTENDED': return { label: 'Skip · Extended', cls: 'warn' };
       case 'OPEN': return { label: 'Open Trade', cls: 'info' };
       case 'READY': return { label: 'Ready', cls: 'warn' };
       case 'WATCH': return { label: 'Watch', cls: '' };
@@ -182,13 +183,26 @@
     let status = 'WATCH';
     let triggerNote = '';
     const lcLow = lifecycle.toLowerCase();
-    if (lcLow === 'breakout' || lcLow === 'retest') {
-      status = 'ENTERED_EOD';
-      triggerNote = `${lifecycle} close on ${sessionDate || 'latest EOD'} · backtest fills next-day open`;
+    const closeClearedPivot = pivot === null || close === null || close >= pivot * 0.995;
+    if ((lcLow === 'breakout' || lcLow === 'retest') && closeClearedPivot) {
+      if (maxChasePx !== null && close !== null && close > maxChasePx) {
+        status = 'EXTENDED';
+        triggerNote = `${lifecycle} extended +${eodGapPct}% past pivot ${fmtPx(pivot)} — skip chase, wait for pullback`;
+      } else {
+        status = 'ENTERED_EOD';
+        triggerNote = `${lifecycle} close on ${sessionDate || 'latest EOD'} · backtest fills next-day open`;
+      }
     } else if (isQuoteEligibleForTrigger(quote, sessionDate) && pivot !== null && pivot > 0 && quote.price >= pivot) {
-      status = 'LIVE_TRIGGER';
-      const chaseWarn = maxChasePx !== null && quote.price > maxChasePx ? ` · extended past ${fmtPx(maxChasePx)}` : '';
-      triggerNote = `Delayed quote ${fmtPx(quote.price)} ≥ pivot ${fmtPx(pivot)}${chaseWarn}`;
+      if (maxChasePx !== null && quote.price > maxChasePx) {
+        status = 'EXTENDED';
+        triggerNote = `Delayed quote ${fmtPx(quote.price)} extended +${liveGapPct}% past max chase ${fmtPx(maxChasePx)} — skip chase`;
+      } else {
+        status = 'LIVE_TRIGGER';
+        triggerNote = `Delayed quote ${fmtPx(quote.price)} ≥ pivot ${fmtPx(pivot)} (within ${DEFAULT_MAX_CHASE_PCT}% chase cap)`;
+      }
+    } else if (lcLow === 'breakout' || lcLow === 'retest') {
+      status = 'READY';
+      triggerNote = `Unconfirmed ${lifecycle}: close ${fmtPx(close)} still below pivot ${fmtPx(pivot)}`;
     } else if (lcLow === 'pre-breakout' || (pivot !== null && close !== null && close < pivot && distToPivotPct <= READY_DIST_PCT)) {
       status = 'READY';
       triggerNote = pivot !== null && close !== null ? `${fmtPct(distToPivotPct)} below pivot ${fmtPx(pivot)}` : 'Near breakout pivot';
@@ -234,6 +248,9 @@
       pillars: Array.isArray(pick?.pillars) ? pick.pillars : [],
       risks: Array.isArray(pick?.risks) ? pick.risks : [],
       rs: num(pick?.rs_pct),
+      deliv20: num(pick?.deliv20_pct),
+      delivDelta: num(pick?.deliv_delta_pp),
+      turnCr: num(pick?.aturn20_cr),
       evidence: pick?.historical_evidence || null,
     };
   }
@@ -266,9 +283,13 @@
       status = 'OPEN';
       triggerNote = dIn ? `Opened ${dIn}${finite(item?.days) ? ` · ${item.days}d held` : ''}` : 'Active simulated VCP trade';
     } else if (isQuoteEligibleForTrigger(quote, lastDate) && trigger !== null && trigger > 0 && quote.price >= trigger) {
-      status = 'LIVE_TRIGGER';
-      const chaseWarn = maxChasePx !== null && quote.price > maxChasePx ? ` · extended past ${fmtPx(maxChasePx)}` : '';
-      triggerNote = `Delayed quote ${fmtPx(quote.price)} ≥ trigger ${fmtPx(trigger)}${chaseWarn}`;
+      if (maxChasePx !== null && quote.price > maxChasePx) {
+        status = 'EXTENDED';
+        triggerNote = `Delayed quote ${fmtPx(quote.price)} extended +${liveGapPct}% past max chase ${fmtPx(maxChasePx)} — skip chase`;
+      } else {
+        status = 'LIVE_TRIGGER';
+        triggerNote = `Delayed quote ${fmtPx(quote.price)} ≥ trigger ${fmtPx(trigger)} (within ${DEFAULT_MAX_CHASE_PCT}% chase cap)`;
+      }
     } else if (distPct !== null && distPct <= READY_DIST_PCT) {
       status = 'READY';
       triggerNote = `${fmtPct(distPct)} below trigger ${fmtPx(trigger)}`;
@@ -534,7 +555,8 @@
     try {
       const m = root.BC?.snapshot?.()?.metricsMap?.get?.(String(sym || '').toUpperCase());
       if (!m || !finite(m.close) || m.close <= 0) return null;
-      return { close: Number(m.close), date: String(m.date || root.BC?.snapshot?.()?.latest || '') };
+      const sma20 = num(m.s20 ?? m.sma20);
+      return { close: Number(m.close), date: String(m.date || root.BC?.snapshot?.()?.latest || ''), ...(sma20 > 0 ? { sma20 } : {}) };
     } catch {
       return null;
     }
@@ -611,14 +633,29 @@
       changed = true;
     };
 
+    const ALPHA_REJECTED_LANES = new Set(['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR']);
     const brainCtx = opts.brainCtx || null;
     const decisionFn = typeof opts.decisionFn === 'function' ? opts.decisionFn : null;
     const brainLoaded = !brainCtx || brainCtx.loaded !== false;
     const LB = root.BCLabBrain;
+    const roundTripCostPct = finite(opts.costPct) ? Number(opts.costPct) : 0;
 
     // 1. Live/EOD triggered entries from current ALPHA snapshot (gated by situational brain when active)
     for (const a of (alphaItems || [])) {
       if (!a.entered) continue;
+      if (ALPHA_REJECTED_LANES.has(String(a.setup || '').toUpperCase())) {
+        addSkipped({
+          symbol: a.symbol,
+          setup: a.setup || 'ALPHA',
+          entryDate: a.sessionDate || sessionDate,
+          decision: 'SKIP_BLOCKED',
+          reason: `Rejected/research-only lane (${a.setup})`,
+          trapLevel: 'TRAP RISK',
+          stance: brainCtx?.weather?.stance || '',
+        });
+        continue;
+      }
+      if (ledger.open.some(o => o.symbol === a.symbol)) continue;
       if (!brainLoaded && !decisionFn) continue;
       const entryPx = a.status === 'LIVE_TRIGGER' && a.liveQuote?.price > 0
         ? a.liveQuote.price
@@ -632,6 +669,9 @@
         const enriched = LB.enrichStock(a.symbol, {
           sector: a.sector || '',
           setup: a.setup || '',
+          deliv20: a.deliv20 ?? undefined,
+          delivDelta: a.delivDelta ?? undefined,
+          turnCr: a.turnCr ?? undefined,
           riskPct: a.riskPct,
           pivot: a.pivot,
           stop: a.stop,
@@ -639,12 +679,10 @@
           livePx: a.liveQuote?.price ?? null,
           asOf: sessionDate,
         }, brainCtx);
-        const sectorOpenCount = enriched?.sector && LB?.enrichStock
-          ? ledger.open.filter(o => {
-            if (!o.sector) return false;
-            return o.sector === enriched.sector;
-          }).length
+        const sectorOpenCount = enriched?.sector
+          ? ledger.open.filter(o => o.sector && o.sector === enriched.sector).length
           : 0;
+        const openExposureRs = ledger.open.reduce((sum, o) => sum + (finite(o.positionVal) ? Number(o.positionVal) : 0), 0);
         const decision = LB.evaluateAutoTradeDecision(
           { ...a, pivot: entryPx, stop: a.stop, alreadyOpen: ledger.open.some(o => o.symbol === a.symbol) },
           enriched,
@@ -652,6 +690,7 @@
           {
             slotsFree: brainCtx.weather?.maxSlots > 0 ? Math.max(0, brainCtx.weather.maxSlots - ledger.open.length) : 0,
             sectorOpenCount,
+            openExposureRs: ledger.open.some(o => finite(o.positionVal)) ? openExposureRs : undefined,
           }
         );
         evalRes = { enriched, decision };
@@ -691,6 +730,9 @@
         entryDate,
         entry: round2(entryPx),
         stop: a.stop,
+        initStop: a.stop,
+        peakPx: round2(entryPx),
+        beArmed: false,
         target: null,
         riskPct: a.riskPct,
         ...brainMeta,
@@ -716,7 +758,7 @@
       });
     }
 
-    // 3. Auto-close open forward trades on failure/invalidation, stop breach, or 28-calendar-day (~20 session) horizon
+    // 3. Auto-close open forward trades on failure/invalidation, trailing breakeven (+1.5R), stop breach, SMA20 break, or 20-session horizon
     const invalidMap = new Map();
     for (const inv of (picksPayload.recently_invalidated || [])) {
       const sym = String(inv?.symbol || '').trim().toUpperCase();
@@ -731,6 +773,26 @@
       const curDate = (isQuoteEligibleForTrigger(q, pos.entryDate) ? quoteIstDate(q) : '') || String(eod?.date || sessionDate || pos.entryDate);
       const daysHeld = pos.entryDate && curDate ? Math.max(0, Math.round((Date.parse(curDate + 'T00:00:00Z') - Date.parse(pos.entryDate + 'T00:00:00Z')) / 86400000)) : 0;
 
+      // Track peak & trail stop to breakeven (+0.4% cost buffer) once +1.5R is reached
+      const initStop = num(pos.initStop ?? pos.stop);
+      let activeStop = num(pos.stop);
+      let peakPx = Math.max(num(pos.peakPx) ?? pos.entry, curPx ?? pos.entry);
+      let beArmed = !!pos.beArmed;
+      if (initStop > 0 && initStop < pos.entry && peakPx >= pos.entry + 1.5 * (pos.entry - initStop)) {
+        const beStop = round2(pos.entry * 1.004);
+        if (!activeStop || beStop > activeStop) {
+          activeStop = beStop;
+          beArmed = true;
+          pos.stop = activeStop;
+          pos.beArmed = true;
+          changed = true;
+        }
+      }
+      if (peakPx > (num(pos.peakPx) ?? 0)) {
+        pos.peakPx = round2(peakPx);
+        changed = true;
+      }
+
       let exitReason = '';
       let exitPx = null;
       let exitDate = curDate || sessionDate;
@@ -738,8 +800,11 @@
         exitReason = 'Failed BO / Invalidated';
         exitPx = num(inv.close) ?? curPx ?? pos.entry;
         exitDate = sessionDate;
-      } else if (pos.stop > 0 && curPx !== null && curPx <= pos.stop) {
-        exitReason = 'Stop Hit';
+      } else if (activeStop > 0 && curPx !== null && curPx <= activeStop) {
+        exitReason = beArmed ? 'BE Trail Stop (+1.5R)' : 'Stop Hit';
+        exitPx = curPx;
+      } else if (daysHeld >= 7 && finite(eod?.sma20) && curPx !== null && eod.sma20 > 0 && curPx < eod.sma20) {
+        exitReason = 'SMA20 Trend Exit';
         exitPx = curPx;
       } else if (daysHeld >= 28 && curPx !== null) {
         exitReason = '20D Time Exit';
@@ -747,7 +812,11 @@
       }
 
       if (exitReason && exitPx > 0) {
-        const { netPct, r } = calcNetAndR(pos.entry, exitPx, pos.stop);
+        const gross = calcNetAndR(pos.entry, exitPx, initStop);
+        const netPct = gross.netPct !== null ? round2(gross.netPct - roundTripCostPct) : null;
+        const r = finite(initStop) && initStop > 0 && initStop < pos.entry
+          ? round2((((exitPx / pos.entry) - 1) - (roundTripCostPct / 100)) * pos.entry / (pos.entry - initStop))
+          : null;
         ledger.closed.unshift({
           key: pos.key,
           symbol: pos.symbol,
@@ -757,10 +826,14 @@
           exitDate,
           entry: pos.entry,
           exit: round2(exitPx),
-          stop: pos.stop,
+          stop: initStop,
+          finalStop: activeStop,
+          peakPx: round2(peakPx),
           target: null,
           days: Math.max(1, daysHeld),
           reason: exitReason,
+          grossPct: gross.netPct,
+          costPct: roundTripCostPct,
           netPct,
           r,
           qty: pos.qty ?? null,
@@ -967,16 +1040,20 @@
       if (alphaBlocked) cautions.unshift('Market regime is Weak (0% cap) — lab pauses new breakout buys');
       const action = a.status === 'ENTERED_EOD'
         ? 'Buy next open'
-        : a.status === 'LIVE_TRIGGER'
-          ? 'Live ≥ Pivot'
-          : a.status === 'READY'
-            ? 'Buy if ≥ Pivot'
-            : 'Watch';
+        : a.status === 'EXTENDED'
+          ? 'Skip · Extended'
+          : a.status === 'LIVE_TRIGGER'
+            ? 'Live ≥ Pivot'
+            : a.status === 'READY'
+              ? 'Buy if ≥ Pivot'
+              : 'Watch';
       const condition = a.status === 'ENTERED_EOD'
         ? `${a.lifecycle} fired on ${snap.alphaDate || 'prior close'} · backtest fills next-day open`
-        : a.pivot !== null
-          ? `Trigger ≥ ${fmtPx(a.pivot)}${a.maxChasePx !== null ? ` (max chase ${fmtPx(a.maxChasePx)})` : ''}${a.distToPivotPct !== null && a.close !== null && a.close < a.pivot ? ` · ${fmtPct(a.distToPivotPct)} away` : ''}`
-          : 'Waiting for breakout pivot level';
+        : a.status === 'EXTENDED'
+          ? a.triggerNote
+          : a.pivot !== null
+            ? `Trigger ≥ ${fmtPx(a.pivot)}${a.maxChasePx !== null ? ` (max chase ${fmtPx(a.maxChasePx)})` : ''}${a.distToPivotPct !== null && a.close !== null && a.close < a.pivot ? ` · ${fmtPct(a.distToPivotPct)} away` : ''}`
+            : 'Waiting for breakout pivot level';
       return {
         symbol: a.symbol,
         setup: a.setup,
@@ -1054,19 +1131,23 @@
         ? 'Buy next open'
         : alreadyOpen
           ? 'Already Open'
-          : s.status === 'LIVE_TRIGGER'
-            ? 'Live ≥ Trigger'
-            : s.status === 'READY'
-              ? 'Buy if ≥ Trigger'
-              : 'Watch';
+          : s.status === 'EXTENDED'
+            ? 'Skip · Extended'
+            : s.status === 'LIVE_TRIGGER'
+              ? 'Live ≥ Trigger'
+              : s.status === 'READY'
+                ? 'Buy if ≥ Trigger'
+                : 'Watch';
       const eodAway = s.distToPivotPct !== null ? ` · ${fmtPct(s.distToPivotPct)} below (EOD)` : '';
       const condition = s.status === 'ENTERED_NEW'
         ? `VCP signal fired on ${snap.swingDate || 'prior close'} (${volStr}) · fills next-day open`
-        : alreadyOpen
-          ? `Active VCP trade already open — new base trigger ${s.pivot !== null ? fmtPx(s.pivot) : '—'} is for reference only`
-          : s.pivot !== null
-            ? `Break ${fmtPx(s.pivot)} on ${volStr}${s.maxChasePx !== null ? ` (max chase ${fmtPx(s.maxChasePx)})` : ''}${eodAway}`
-            : `Wait for 10D high break on ${volStr}`;
+        : s.status === 'EXTENDED'
+          ? s.triggerNote
+          : alreadyOpen
+            ? `Active VCP trade already open — new base trigger ${s.pivot !== null ? fmtPx(s.pivot) : '—'} is for reference only`
+            : s.pivot !== null
+              ? `Break ${fmtPx(s.pivot)} on ${volStr}${s.maxChasePx !== null ? ` (max chase ${fmtPx(s.maxChasePx)})` : ''}${eodAway}`
+              : `Wait for 10D high break on ${volStr}`;
       return {
         symbol: s.symbol,
         setup: s.setup || 'VCP',
@@ -1237,7 +1318,7 @@
     lastSnap = buildMonitorSnapshot(cachedPicks, swingIsDemo ? null : cachedSwing, defaultQuoteLookup);
     if (cachedPicks) {
       const brainCtx = root.BCLabBrain?.getContext ? root.BCLabBrain.getContext(cachedPicks) : null;
-      const synced = syncAlphaPaperLedger(cachedPicks, lastSnap.alphaItems, alphaPaper, defaultQuoteLookup, defaultEodLookup, { brainCtx });
+      const synced = syncAlphaPaperLedger(cachedPicks, lastSnap.alphaItems, alphaPaper, defaultQuoteLookup, defaultEodLookup, { brainCtx, costPct: 0.34 });
       if (synced.changed) {
         alphaPaper = synced.ledger;
         saveAlphaPaper();

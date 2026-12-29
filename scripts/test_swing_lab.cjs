@@ -81,4 +81,58 @@ assert(note.swot.strengths.length >= 3, 'Should populate SWOT strengths');
 const html = RN.renderNoteHTML(note);
 assert(html.includes('In simple words') && html.includes('Strengths') && html.includes('Weaknesses'));
 
+// 6. Verify v2 Swing Lab safety upgrades: rr3_be40, gap-chase skip, 12% risk cap, and sector cap
+assert.ok(SW.EXITS.rr3_be40 && SW.EXITS.rr3_be40.beAtR === 1.5, 'Expected rr3_be40 breakeven exit');
+const beBars = [];
+for (let i = 0; i < 80; i++) {
+  const px = i < 60 ? 100 : (i === 60 ? 100 : i <= 65 ? 100 + (i - 60) * 3 : 98);
+  beBars.push([`2025-01-${String(Math.min(28, 1 + (i % 28))).padStart(2, '0')}_${i}`, px, px + 1, px - 1, px, 100000]);
+}
+const beRes = SW.followExit({
+  n: 6,
+  o: Float64Array.from([100, 105, 113, 112, 100.1, 95]),
+  h: Float64Array.from([106, 114, 115, 113, 102, 96]),
+  l: Float64Array.from([99, 104, 110, 101, 99.5, 92]),
+  c: Float64Array.from([105, 113, 112, 102, 100, 93]),
+  atr: Float64Array.from([3, 3, 3, 3, 3, 3]),
+  sma5: Float64Array.from([100, 102, 105, 106, 105, 102]),
+  ema20: Float64Array.from([98, 99, 100, 101, 100, 99]),
+}, 0, 92, 'rr3_be40');
+assert.equal(beRes.reason, 'BE/Trail', 'Once +1.5R (112) is touched, reversal must stop out at breakeven instead of -1R');
+assert.ok(beRes.px >= 100, `BE stop must protect entry cost; got ${beRes.px}`);
+
+// Gap-chase skip (>+3.5% above pivot) & 12% max risk cap
+const fakeFeat = {
+  n: 65,
+  d: Array.from({ length: 65 }, (_, i) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)),
+  o: Float64Array.from({ length: 65 }, (_, i) => (i === 61 ? 108 : 100)),
+  h: Float64Array.from({ length: 65 }, () => 109),
+  l: Float64Array.from({ length: 65 }, () => 99),
+  c: Float64Array.from({ length: 65 }, () => 101),
+  vavg: Float64Array.from({ length: 65 }, () => 100000),
+  chg: Float64Array.from({ length: 65 }, () => 1),
+  atr: Float64Array.from({ length: 65 }, () => 2),
+  sma5: Float64Array.from({ length: 65 }, () => 100),
+  ema20: Float64Array.from({ length: 65 }, () => 99),
+  mktUp: new Uint8Array(65).fill(1),
+  rs63: Float64Array.from({ length: 65 }, () => 20),
+  roc126: Float64Array.from({ length: 65 }, () => 30),
+};
+const gapTrades = SW.runSymbolStrategy('GAP', fakeFeat, { key: 't', name: 'T', fn: (f, i) => ({ ok: i === 60, stop: 95, pivot: 100 }) }, 'rr3_40', 60);
+assert.equal(gapTrades.length, 0, 'Open > +3.5% past pivot must be skipped (no chasing gap-ups)');
+const wideTrades = SW.runSymbolStrategy('WIDE', fakeFeat, { key: 'w', name: 'W', fn: (f, i) => ({ ok: i === 60, stop: 80 }) }, 'rr3_40', 60);
+assert.equal(wideTrades.length, 0, 'Stop risk >12% must be skipped');
+
+// Sector concentration cap in simulatePortfolio (max 3 open per sector)
+const d0 = mkt.dates[20];
+const d1 = mkt.dates[30];
+const sameSecTrades = ['SYN1', 'SYN2', 'SYN3', 'SYN4'].map((sym, idx) => ({
+  sym, d_in: d0, d_out: d1, entry: 100, risk: 6, rs63: 30 - idx, gross: 5, net: 4.6,
+}));
+const pfSec = SW.simulatePortfolio(sameSecTrades, new Map([
+  ['SYN1', f1], ['SYN2', f1], ['SYN3', f1], ['SYN4', f1],
+]), mkt, { k: 10, useRegime: false, maxPerSector: 3, sectorOf: () => 'IT' });
+assert.equal(pfSec.metrics.trades, 3, 'Same-sector cap must block 4th IT position');
+assert.equal(pfSec.metrics.skippedSector, 1);
+
 console.log('All Market Lab Swing Lab (23 strategies), Portfolio Sim & Research Note tests passed.');
