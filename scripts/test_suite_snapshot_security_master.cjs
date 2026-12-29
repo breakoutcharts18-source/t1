@@ -25,14 +25,16 @@ let x = snapshots('2026-12-24', 0, 'current');
 assert.equal(validate(x.groups, x.breadth, x.scan, '2026-12-24').status, 'current');
 x = snapshots('2026-12-23', 1, 'previous_session_fallback');
 assert.equal(validate(x.groups, x.breadth, x.scan, '2026-12-24').ageDays, 1);
+x = snapshots('2026-12-17', 7, 'previous_session_fallback');
+assert.equal(validate(x.groups, x.breadth, x.scan, '2026-12-24').ageDays, 7);
 assert.throws(() => {
-  const old = snapshots('2026-12-19', 5, 'previous_session_fallback');
+  const old = snapshots('2026-12-16', 8, 'previous_session_fallback');
   validate(old.groups, old.breadth, old.scan, '2026-12-24');
-}, /between zero and four days/);
+}, /between zero and seven days/);
 assert.throws(() => {
   const future = snapshots('2026-12-25', -1, 'previous_session_fallback');
   validate(future.groups, future.breadth, future.scan, '2026-12-24');
-}, /between zero and four days/);
+}, /between zero and seven days/);
 assert.throws(() => {
   const mismatch = snapshots('2026-12-23', 0, 'current');
   validate(mismatch.groups, mismatch.breadth, mismatch.scan, '2026-12-24');

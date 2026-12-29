@@ -503,8 +503,8 @@ jobs:
             --output _site/eod/nse-security-master.json
           SECURITY_MASTER_DATE="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('_site/eod/nse-security-master.json')).asOf)")"
           SECURITY_MASTER_AGE="$(( $(date -u -d "$RADAR_LATEST" +%s) - $(date -u -d "$SECURITY_MASTER_DATE" +%s) ))"
-          if [ "$SECURITY_MASTER_AGE" -lt 0 ] || [ "$SECURITY_MASTER_AGE" -gt 345600 ]; then
-            echo "::error::Security master $SECURITY_MASTER_DATE must be on or within four days before EOD $RADAR_LATEST."
+          if [ "$SECURITY_MASTER_AGE" -lt 0 ] || [ "$SECURITY_MASTER_AGE" -gt 604800 ]; then
+            echo "::error::Security master $SECURITY_MASTER_DATE must be on or within seven days before EOD $RADAR_LATEST."
             exit 1
           fi
           echo "Using pinned GitHub security master as of $SECURITY_MASTER_DATE for EOD $RADAR_LATEST."

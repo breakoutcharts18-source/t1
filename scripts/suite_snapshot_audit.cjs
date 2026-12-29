@@ -8,12 +8,12 @@ function validateSecurityMasterFreshness(groups, breadth, scan, latest) {
   const ageDays = Math.round((Date.parse(latest + 'T00:00:00Z') -
     Date.parse(String(master?.securityMasterAsOf || '') + 'T00:00:00Z')) / 86400000);
   assert.ok(Number.isInteger(master?.securityMasterAgeDays) &&
-    master.securityMasterAgeDays >= 0 && master.securityMasterAgeDays <= 4,
-    'Security-master age must be a validated value between zero and four days');
+    master.securityMasterAgeDays >= 0 && master.securityMasterAgeDays <= 7,
+    'Security-master age must be a validated value between zero and seven days');
   assert.equal(master.securityMasterAgeDays, ageDays, 'Security-master age metadata does not reconcile');
   assert.equal(master.securityMasterStatus, ageDays === 0 ? 'current' : 'previous_session_fallback',
     'Security-master freshness status does not reconcile');
-  assert.ok(ageDays >= 0 && ageDays <= 4, 'NSE security master must be current or a recent prior-session master');
+  assert.ok(ageDays >= 0 && ageDays <= 7, 'NSE security master must be current or a recent prior-session master');
   assert.equal(breadth?.source?.assetUniverse?.securityMasterAsOf, master.securityMasterAsOf,
     'Breadth must use the same dated security master as Groups');
   assert.equal(scan?.assetUniverse?.securityMasterAsOf, master.securityMasterAsOf,

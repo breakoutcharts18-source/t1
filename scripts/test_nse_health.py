@@ -89,7 +89,7 @@ class PublishedCloseTests(unittest.TestCase):
                         self.data.replace(b"T0001", b"T0000"),
                         b"\n".join(self.data.splitlines()[:1030])):
             with self.assertRaises(ValueError):
-                self.supplement(self.root, self.after, lambda *_: ("a" * 40, damaged))
+                self.supplement(self.root, self.after, lambda *_, damaged=damaged: ("a" * 40, damaged))
         copies = iter([self.data, self.data + b"\n", self.data + b"\r\n"])
         with self.assertRaisesRegex(ValueError, "disagree"):
             self.supplement(self.root, self.after, lambda *_: ("b" * 40, next(copies)))

@@ -356,13 +356,13 @@ def build_quarter_checklists(
         qe_iso = due.get("quarter_end") or ""
         pre_listing = bool(listing_date and qe_iso and qe_iso < listing_date)
 
-        def first_of(types: tuple[str, ...]) -> dict[str, Any] | None:
+        def first_of(types: tuple[str, ...], real_evs: list[dict[str, Any]] = real_evs) -> dict[str, Any] | None:
             hits = [e for e in real_evs if e.get("type") in types and e.get("status") == "confirmed"]
             if not hits:
                 hits = [e for e in real_evs if e.get("type") in types]
             return sorted(hits, key=lambda x: x["date_ist"])[0] if hits else None
 
-        def est_id_for(ev_type: str) -> str | None:
+        def est_id_for(ev_type: str, est_evs: list[dict[str, Any]] = est_evs) -> str | None:
             hit = next((e for e in est_evs if e.get("type") == ev_type), None)
             return hit.get("event_id") if hit else None
 
@@ -373,7 +373,7 @@ def build_quarter_checklists(
         aud = first_of(("concall_audio",))
         tr = first_of(("transcript",))
 
-        def step_entry(ev: dict[str, Any] | None, *, due_date: str | None = None, not_app: str = "", fallback_id: str | None = None) -> dict[str, Any]:
+        def step_entry(ev: dict[str, Any] | None, *, due_date: str | None = None, not_app: str = "", fallback_id: str | None = None, pre_listing: bool = pre_listing, qe_iso: str = qe_iso) -> dict[str, Any]:
             if ev:
                 return {
                     "state": "present",

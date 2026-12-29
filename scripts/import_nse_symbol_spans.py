@@ -31,7 +31,7 @@ def import_csv(path:Path,*,commit:str,as_of_date:str):
   missing=sorted(REQUIRED-set(cols))
   if missing:raise ValueError("Symbol-span CSV missing columns: "+", ".join(missing))
   for line,row in enumerate(reader,start=2):
-   v=lambda key:str(row.get(cols[key]) or "").strip()
+   v=lambda key, row=row:str(row.get(cols[key]) or "").strip()
    isin=v("isin").upper();symbol=v("symbol").upper()
    if not isin:unlinked+=1;continue
    if not ISIN_RE.fullmatch(isin):raise ValueError(f"Invalid ISIN at CSV line {line}: {isin!r}")

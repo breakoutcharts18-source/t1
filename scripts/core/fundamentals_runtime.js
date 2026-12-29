@@ -339,7 +339,7 @@ function mcOwnership(parent, sym) {
   const a = mcFull.h[sym];
   if (!a?.length) return;
   const n = mcPanel(parent, 'Shareholding');
-  const cur = a[0], prev = a.find(r => r[0] === qShift(cur[0], -3));
+  const cur = a[0], prev = Array.isArray(cur) && qDate(cur[0]) ? a.find(r => Array.isArray(r) && r[0] === qShift(cur[0], -3)) : null;
   n.append(e('p', cur[0] + ' · ' + (prev ? 'vs ' + prev[0] : 'No exact preceding quarter'), 'qMeta'));
   const delta = (v, b) => (qNum(v) && qNum(b) ? (v - b > 0 ? '+' : '') + fmt(v - b, 2) + ' pp' : '—');
   n.append(mcTable(['Holder', 'Latest', 'QoQ Δ'], [['Promoters', 1], ['FII', 2], ['DII', 3], ['Public', 4], ['Government', 5], ['Others', 6]].filter(([, i]) => qNum(cur[i]) || qNum(prev?.[i])).map(([k, i]) => [k, mcVal(cur[i], 2, '%'), delta(cur[i], prev?.[i])])));
@@ -555,7 +555,7 @@ async function getLiveEvents() {
       }
       const payload = await lr.json(), map = {};
       for (const x of payload.events || []) {
-        if (x?.symbol) (map[x.symbol] ??= []).push([x.date, x.tags || [], x.summary || x.title || '', x.url || '']);
+        if (x?.symbol) (map[x.symbol] ??= []).push([x.date, x.tags || [], x.summary || x.title || '', x.url || '', x.source || x.title || '']);
       }
       mcapitalData = Object.keys(map).length ? { ...base, ...map } : base;
       eventsReady = true;
@@ -574,7 +574,8 @@ async function loadLegacyMetrics() {
         fetch('./data/company-metrics-baseline.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(12000) }).catch(() => null),
         getLiveFundamentals(),
       ]);
-      const baseline = br?.ok ? await br.json() : {};
+      const parsedBaseline = br?.ok ? await br.json().catch(() => ({})) : {};
+      const baseline = parsedBaseline && typeof parsedBaseline === 'object' && !Array.isArray(parsedBaseline) ? parsedBaseline : {};
       const baseMc = {
         q: baseline.q || {}, h: baseline.h || {}, m: baseline.m || {},
         p: baseline.p || {}, s: baseline.s || {}, i: Array.isArray(baseline.i) ? baseline.i : [],
@@ -591,23 +592,26 @@ async function loadLegacyMetrics() {
       const meta = d?.meta && typeof d.meta === 'object' && !Array.isArray(d.meta) ? d.meta : {};
       const q = d?.q && typeof d.q === 'object' && !Array.isArray(d.q) ? d.q : {};
       const m = { ...(baseMc.m || {}) }, qOut = {};
-      const symbols = new Set([...Object.keys(meta), ...Object.keys(h)]);
+      const symbols = new Set([...Object.keys(meta), ...Object.keys(h), ...Object.keys(q)]);
       for (const sym of symbols) {
         const v = meta[sym] || {};
-        const rows = (Array.isArray(q[sym]) ? q[sym] : []).filter(x => Array.isArray(x) && x.length >= 6);
+        const rows = (Array.isArray(q[sym]) ? q[sym] : [])
+          .filter(x => Array.isArray(x) && x.length >= 6 && x[0])
+          .slice()
+          .sort((a, b) => String(b[0]).localeCompare(String(a[0])));
         if (rows.length) {
           qOut[sym] = rows;
           qRecords.set(sym, {
             mc: false, basis: v.basis || 'As filed', filed: v.filed || '',
             note: 'Automatically refreshed NSE XBRL filing. ' + (v.url || ''),
-            rows: rows.map(x => ({ end: x[0], revenue: x[1], pat: x[2], eps: x[3], operatingProfit: x[4], operatingMargin: x[5], source: v.url || '' })),
+            rows: rows.map(x => ({ end: x[0], revenue: x[1], pat: x[2], eps: x[3], opProfit: x[4], opMargin: x[5], source: v.url || '' })),
           });
         }
         const price = window.BC?.snapshot?.()?.metricsMap?.get?.(sym)?.close;
         const shares = Number(v.shares), eps = Number(v.ttm_eps);
         const marketCap = Number.isFinite(price) && price > 0 && Number.isFinite(shares) && shares > 0 ? (price * shares) / 1e7 : null;
         const pe = Number.isFinite(price) && price > 0 && Number.isFinite(eps) && eps > 0 ? price / eps : null;
-        const holding = (Array.isArray(h[sym]) ? h[sym] : []).slice().sort((a, b) => String(b[0]).localeCompare(String(a[0])))[0];
+        const holding = (Array.isArray(h[sym]) ? h[sym] : []).filter(Array.isArray).slice().sort((a, b) => String(b[0]).localeCompare(String(a[0])))[0];
         const row = Array.isArray(m[sym]) ? [...m[sym]] : [v.name || sym, null, null, null, null, null, null, null, null, null];
         if (v.name) row[0] = v.name;
         if (Number.isFinite(marketCap)) row[1] = marketCap;
@@ -711,7 +715,7 @@ function initFundamentalsPanel() {
       const rpt = window.__t1FilingReports;
       const lastPrice = rpt?.price?.(sym);
       const holding = rpt?.owners?.get?.(sym);
-      const a = mcFull.m[sym], q = qStats(qRecords.get(sym)), h = mcFull.h[sym], cur = h?.[0], prev = cur && h.find(x => x[0] === qShift(cur[0], -3));
+      const a = mcFull.m[sym], q = qStats(qRecords.get(sym)), h = mcFull.h[sym], cur = h?.[0], prev = Array.isArray(cur) && qDate(cur[0]) ? h.find(x => Array.isArray(x) && x[0] === qShift(cur[0], -3)) : null;
       const vals = {
         sales: q && !q.stale ? q.sales : null,
         eps: q && !q.stale ? q.eps : null,

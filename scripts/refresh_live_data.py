@@ -294,7 +294,7 @@ def parse_fund_shard(doc: Any, today: str) -> tuple[dict[str, list[list[Any]]], 
         finco = bool(r.get("finco"))
         by_qe: dict[str, list[Any]] = {}
 
-        def add_period(v: Any, pe: Any) -> None:
+        def add_period(v: Any, pe: Any, qe: str = qe, finco: bool = finco, by_qe: dict[str, list[Any]] = by_qe) -> None:
             if not isinstance(v, dict) or not isinstance(pe, str) or not QE_RE.match(pe) or pe > qe:
                 return
             rev, pat = v.get("rev"), v.get("pat")

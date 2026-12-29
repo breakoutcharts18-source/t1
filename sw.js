@@ -25,7 +25,7 @@ self.addEventListener('install', event => {
         try {
           const req = new Request(url, { cache: 'no-cache' });
           const res = await fetch(req);
-          if (res.ok) await cache.put(url, res);
+          if (res.ok && !res.redirected) await cache.put(url, res);
         } catch {}
       })
     );
@@ -56,12 +56,15 @@ self.addEventListener('fetch', event => {
   // Never intercept or cache dynamic EOD shards, market feeds, or diagnostics.
   if (DYNAMIC_PREFIXES.some(p => url.pathname.includes(p))) return;
 
-  // Navigation requests: network-first so a fresh deploy updates index.html immediately, fallback to cached shell.
+  // Navigation requests: network-first with timeout so a fresh deploy updates index.html immediately, fallback to cached shell.
   if (req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/')) {
     event.respondWith((async () => {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
       try {
-        const res = await fetch(req, { cache: 'no-cache' });
-        if (res.ok) {
+        const opts = controller ? { cache: 'no-cache', signal: controller.signal } : { cache: 'no-cache' };
+        const res = await fetch(req, opts);
+        if (res.ok && !res.redirected) {
           const cache = await caches.open(CACHE_NAME);
           cache.put('./index.html', res.clone()).catch(() => {});
         }
@@ -69,6 +72,8 @@ self.addEventListener('fetch', event => {
       } catch {
         const cache = await caches.open(CACHE_NAME);
         return (await cache.match('./index.html')) || Response.error();
+      } finally {
+        if (timer !== null) clearTimeout(timer);
       }
     })());
     return;
@@ -81,7 +86,7 @@ self.addEventListener('fetch', event => {
       const cached = await cache.match(req, { ignoreSearch: false });
       if (cached) return cached;
       const res = await fetch(req);
-      if (res.ok) cache.put(req, res.clone()).catch(() => {});
+      if (res.ok && !res.redirected) cache.put(req, res.clone()).catch(() => {});
       return res;
     })());
     return;
@@ -92,7 +97,7 @@ self.addEventListener('fetch', event => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(req, { ignoreSearch: true });
     const fetchPromise = fetch(req).then(res => {
-      if (res.ok) cache.put(req, res.clone()).catch(() => {});
+      if (res.ok && !res.redirected) cache.put(req, res.clone()).catch(() => {});
       return res;
     }).catch(() => null);
     return cached || (await fetchPromise) || Response.error();

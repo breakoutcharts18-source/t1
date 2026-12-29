@@ -170,7 +170,9 @@
       const t = db.transaction('meta', 'readonly');
       const r = t.objectStore('meta').get('config');
       r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
+      r.onerror = () => reject(r.error || Error('Storage read failed'));
+      t.onerror = () => reject(t.error || Error('Storage read failed'));
+      t.onabort = () => reject(t.error || Error('Storage transaction aborted'));
     });
   }
 

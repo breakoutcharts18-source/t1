@@ -66,7 +66,8 @@ function loadDB(includeRows = true) {
       metadata = m.result || { adjusted: null };
       resolve();
     };
-    t.onerror = () => reject(t.error);
+    t.onerror = () => reject(t.error || Error('Storage read failed'));
+    t.onabort = () => reject(t.error || Error('Storage transaction aborted'));
   });
 }
 

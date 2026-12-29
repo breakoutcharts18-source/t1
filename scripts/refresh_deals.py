@@ -121,7 +121,7 @@ def parse_bse_rows(records, kind, trade_date, floor=None, ceiling=None, require_
  for row in records:
   if not isinstance(row,dict):continue
   cols={_key(k):v for k,v in row.items()}
-  def pick(*names):
+  def pick(*names, cols=cols):
    for n in names:
     if _key(n) in cols:return cols[_key(n)]
    return None

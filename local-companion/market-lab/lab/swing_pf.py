@@ -38,7 +38,7 @@ def simulate(trades, O, C, k=10, capital=1_000_000, start=None, mkt=None):
             cash += p["sh"] * px - p["sh"] * p["entry"] * S.COST
             log.append({**p, "pnl": p["sh"] * (px - p["entry"]) - p["sh"] * p["entry"] * S.COST})
         if d in by_day and (mkt is None or mkt.get(d, True)):
-            def _open_px(s, fallback):
+            def _open_px(s, fallback, d=d):
                 if s not in O.columns:
                     return fallback
                 v = O.at[d, s]

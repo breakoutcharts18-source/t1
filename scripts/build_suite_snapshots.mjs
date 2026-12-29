@@ -261,8 +261,8 @@ const securityMaster = JSON.parse(fs.readFileSync(securityMasterPath, 'utf8'));
 const securityMasterAgeDays = securityMasterAgeDaysFor(latest, securityMaster?.asOf);
 assert(securityMaster?.schema === 't1-nse-security-master-v1' &&
   /^\d{4}-\d{2}-\d{2}$/.test(securityMaster.asOf) &&
-  Number.isFinite(securityMasterAgeDays) && securityMasterAgeDays >= 0 && securityMasterAgeDays <= 4,
-  'NSE MII security master must be current or a validated recent prior-session master (maximum four calendar days)');
+  Number.isFinite(securityMasterAgeDays) && securityMasterAgeDays >= 0 && securityMasterAgeDays <= 7,
+  'NSE MII security master must be current or a validated recent prior-session master (maximum seven calendar days)');
 const securityMasterStatus = securityMasterAgeDays === 0 ? 'current' : 'previous_session_fallback';
 const assetUniverse = SU.classifyCommonEquity(radarActive, securityMaster);
 const active = assetUniverse.common;

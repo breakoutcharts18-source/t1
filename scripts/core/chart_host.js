@@ -233,7 +233,7 @@ function scan() {
       ['RS eligible', rankUniverse],
       ['Ready · RS ≥ 80', good.filter(x => x.ready && x.rs >= 80).length],
       ['Above SMA 50', breadth.length ? fmt(100 * breadth.filter(x => x.close > x.s50).length / breadth.length, 0) + '%' : '—'],
-    ].map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
+    ].map(([a, b]) => `<div class="stat"><small>${esc(String(a))}</small><b>${esc(String(b))}</b></div>`).join('');
     if (mode === 'actual' && latest && eodFreshness(latest)) {
       const first = summaryEl.firstElementChild;
       if (first) {
@@ -321,7 +321,7 @@ function renderList() {
     const stageLbl = window.swingPanel?.label?.(x) || (stage(x) + (x.vcp ? ' · VCP' : x.tight ? ' · Tight' : ''));
     return `<div class="stock ${x.symbol === selected ? 'selected' : ''}" data-symbol="${esc(x.symbol)}" tabindex="0" role="button"><b>${esc(x.symbol)} ${research[mode + ':' + x.symbol]?.star ? '★' : ''}</b>${window.studio?.spark?.(data[x.symbol]) || ''}<b class="num">${fmt(x.close, 2)}</b><small class="${x.failed ? 'riskFlag' : ''}">RS ${x.rs ?? '—'} · ${esc(stageLbl)}</small><small class="num ${x.change >= 0 ? 'up' : 'down'}">${fmt(x.change, 2)}%</small></div>`;
   }).join('');
-  const extraHtml = extraHits.map(([sym, em]) => `<div class="stock ${sym === selected ? 'selected' : ''}" data-symbol="${esc(sym)}" tabindex="0" role="button"><b>${esc(sym)} ${research[mode + ':' + sym]?.star ? '★' : ''}</b><b class="num">${fmt(em.close, 2)}</b><small>${esc(em.newListing ? 'New' : em.series)} · ${em.n}D${em.last !== extraIndex.latest ? ' · ' + esc(em.last) : ''}</small><small class="num ${finite(em.chg) && em.chg >= 0 ? 'up' : 'down'}">${finite(em.chg) ? fmt(em.chg, 2) + '%' : '—'}</small></div>`).join('');
+  const extraHtml = extraHits.map(([sym, em]) => `<div class="stock ${sym === selected ? 'selected' : ''}" data-symbol="${esc(sym)}" tabindex="0" role="button"><b>${esc(sym)} ${research[mode + ':' + sym]?.star ? '★' : ''}</b><b class="num">${fmt(em.close, 2)}</b><small>${esc(em.newListing ? 'New' : em.series)} · ${esc(String(em.n))}D${em.last !== extraIndex.latest ? ' · ' + esc(em.last) : ''}</small><small class="num ${finite(em.chg) && em.chg >= 0 ? 'up' : 'down'}">${finite(em.chg) ? fmt(em.chg, 2) + '%' : '—'}</small></div>`).join('');
   const listEl = $('list');
   if (listEl) listEl.innerHTML = (mainHtml + extraHtml) || '<div class="empty">No matching stocks</div>';
   if ($('more')) $('more').hidden = limit >= filtered.length;
@@ -369,7 +369,7 @@ function renderEarnings() {
   if ($('earnings')) {
     $('earnings').innerHTML = rows.length
       ? '<table><thead><tr><th>Quarter</th><th>Sales YoY</th><th>EPS YoY</th><th>OPM</th><th>Source</th></tr></thead><tbody>' +
-        rows.map(x => `<tr><td>${esc(x.quarter)}</td><td>${fmt(x.salesYoY)}%</td><td>${fmt(x.epsYoY)}%</td><td>${fmt(x.opm)}%</td><td>${/^https?:\/\//i.test(x.source || '') ? `<a href="${esc(x.source)}" target="_blank" rel="noopener">Filing</a>` : esc(x.source || '—')}</td></tr>`).join('') +
+        rows.map(x => `<tr><td>${esc(x.quarter)}</td><td>${fmt(x.salesYoY)}%</td><td>${fmt(x.epsYoY)}%</td><td>${fmt(x.opm)}%</td><td>${/^https?:\/\//i.test(x.source || '') ? `<a href="${esc(x.source)}" target="_blank" rel="noopener noreferrer">Filing</a>` : esc(x.source || '—')}</td></tr>`).join('') +
         '</tbody></table>'
       : '<div class="muted">No local records. Check Financials for automatic coverage.</div>';
   }
@@ -393,8 +393,8 @@ function renderStock() {
     }
     if ($('star')) $('star').textContent = r.star ? '★' : '☆';
     if ($('rightSub')) $('rightSub').textContent = nm;
-    if ($('chips')) $('chips').innerHTML = `<span class="chip stageChip">${em.newListing ? 'New listing' : 'Chart'} · ${em.n}D</span><span class="instrumentNote">${esc(em.series)} · ${em.adjusted ? 'Split/bonus adj.' : 'Raw OHLCV'}</span>`;
-    if ($('checks')) $('checks').innerHTML = `<div class="check"><span class="dot"></span>Chart history active (${em.first} → ${em.last}, ${em.n} session${em.n === 1 ? '' : 's'}). RS and setup scans require 274 qualifying EQ sessions and a current, validated close.</div>`;
+    if ($('chips')) $('chips').innerHTML = `<span class="chip stageChip">${em.newListing ? 'New listing' : 'Chart'} · ${esc(String(em.n))}D</span><span class="instrumentNote">${esc(em.series)} · ${em.adjusted ? 'Split/bonus adj.' : 'Raw OHLCV'}</span>`;
+    if ($('checks')) $('checks').innerHTML = `<div class="check"><span class="dot"></span>Chart history active (${esc(em.first)} → ${esc(em.last)}, ${esc(String(em.n))} session${em.n === 1 ? '' : 's'}). RS and setup scans require 274 qualifying EQ sessions and a current, validated close.</div>`;
     if ($('scoreExplain')) $('scoreExplain').textContent = em.excluded ? 'Unresolved corporate action. Screening disabled.' : `Chart only · ${em.eqSessions ?? '—'} EQ sessions · Last traded ${em.last}`;
     if ($('metrics')) $('metrics').innerHTML = [['Close', '₹' + fmt(em.close, 2)], ['Day change', finite(em.chg) ? fmt(em.chg, 2) + '%' : '—'], ['Sessions', String(em.n)], ['Series', em.series], ['First bar', em.first], ['Latest bar', em.last]].map(([k, v]) => `<div class="metric"><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('');
     renderEarnings();
@@ -513,7 +513,11 @@ function bindChartHostEvents() {
       period = Math.max(20, Math.min(3000, Math.round((period === 99999 ? (data[selected]?.length || 252) : period) * (e.deltaY > 0 ? 1.15 : 0.85))));
       draw();
     }, { passive: false });
-    cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, offset }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      drag = { x: e.clientX, offset };
+      try { cv.setPointerCapture(e.pointerId); } catch {}
+    });
     cv.addEventListener('pointermove', e => {
       const rect = cv.getBoundingClientRect();
       hover = { x: e.clientX - rect.left, y: e.clientY - rect.top };

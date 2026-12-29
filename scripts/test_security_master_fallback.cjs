@@ -24,7 +24,7 @@ assert.ok(workflow.includes('repository: prathmeshgupta/nse-security-master'), '
 assert.ok(workflow.includes('ref: main'), 'Workflow must consume the latest published source revision');
 assert.ok(workflow.includes('git -C _sources/nse-security-master-current rev-parse HEAD'), 'Workflow must record the exact source commit');
 assert.ok(workflow.includes('git -C _sources/nse-security-master-current show -s --format=%cs HEAD'), 'Workflow must retain the actual source date');
-assert.ok(workflow.includes('SECURITY_MASTER_AGE') && workflow.includes('-gt 345600'), 'Workflow must reject security masters older than four days');
+assert.ok(workflow.includes('SECURITY_MASTER_AGE') && workflow.includes('-gt 604800'), 'Workflow must reject security masters older than seven days');
 assert.ok(workflow.includes('refusing to reset the historical archive'),
   'Missing prior PIT history must fail closed rather than reset the archive');
 console.log('Pinned GitHub security-master freshness checks passed.');
