@@ -477,7 +477,7 @@
   let cachedPicks = null;
   let cachedSwing = null;
   const ALPHA_PAPER_KEY = 'bc-alpha-paper-v1';
-  let alphaPaper = { open: [], closed: [] };
+  let alphaPaper = { open: [], closed: [], skipped: [] };
   let lastSnap = null;
   let lastFetchMs = 0;
   let fetching = false;
@@ -507,7 +507,11 @@
       if (aRaw) {
         const parsed = JSON.parse(aRaw);
         if (parsed && Array.isArray(parsed.open) && Array.isArray(parsed.closed)) {
-          alphaPaper = { open: parsed.open.slice(0, 120), closed: parsed.closed.slice(0, 300) };
+          alphaPaper = {
+            open: parsed.open.slice(0, 120),
+            closed: parsed.closed.slice(0, 300),
+            skipped: Array.isArray(parsed.skipped) ? parsed.skipped.slice(0, 40) : [],
+          };
         }
       }
     } catch {}
@@ -542,10 +546,11 @@
     return { netPct, r };
   }
 
-  function syncAlphaPaperLedger(picksPayload, alphaItems, prevLedger, quoteLookup = () => null, eodLookup = () => null) {
+  function syncAlphaPaperLedger(picksPayload, alphaItems, prevLedger, quoteLookup = () => null, eodLookup = () => null, opts = {}) {
     const ledger = {
       open: Array.isArray(prevLedger?.open) ? prevLedger.open.map(x => ({ ...x })) : [],
       closed: Array.isArray(prevLedger?.closed) ? prevLedger.closed.map(x => ({ ...x })) : [],
+      skipped: Array.isArray(prevLedger?.skipped) ? prevLedger.skipped.map(x => ({ ...x })) : [],
     };
     if (!picksPayload || typeof picksPayload !== 'object') return { ledger, changed: false };
     let changed = false;
@@ -554,6 +559,7 @@
       ...ledger.open.map(x => x.key),
       ...ledger.closed.map(x => x.key),
     ]);
+    const seenSkipped = new Set(ledger.skipped.map(x => x.key));
 
     const addOpen = row => {
       if (!row.symbol || !(row.entry > 0) || !row.entryDate) return;
@@ -564,13 +570,77 @@
       changed = true;
     };
 
-    // 1. Live/EOD triggered entries from current ALPHA snapshot
+    const addSkipped = row => {
+      const key = `${row.symbol}|${row.entryDate}`;
+      if (!row.symbol || !row.entryDate || seenSkipped.has(key) || seenKeys.has(key)) return;
+      seenSkipped.add(key);
+      ledger.skipped.unshift({ ...row, key });
+      changed = true;
+    };
+
+    const brainCtx = opts.brainCtx || null;
+    const decisionFn = typeof opts.decisionFn === 'function' ? opts.decisionFn : null;
+    const brainLoaded = !brainCtx || brainCtx.loaded !== false;
+    const LB = root.BCLabBrain;
+
+    // 1. Live/EOD triggered entries from current ALPHA snapshot (gated by situational brain when active)
     for (const a of (alphaItems || [])) {
       if (!a.entered) continue;
+      if (!brainLoaded && !decisionFn) continue;
       const entryPx = a.status === 'LIVE_TRIGGER' && a.liveQuote?.price > 0
         ? a.liveQuote.price
         : (a.close ?? a.pivot);
       const entryDate = a.status === 'LIVE_TRIGGER' ? (quoteIstDate(a.liveQuote) || sessionDate) : sessionDate;
+      let brainMeta = {};
+      let evalRes = null;
+      if (decisionFn) {
+        evalRes = decisionFn(a, entryPx, entryDate);
+      } else if (brainCtx && LB?.enrichStock && LB?.evaluateAutoTradeDecision) {
+        const enriched = LB.enrichStock(a.symbol, {
+          sector: a.sector || '',
+          setup: a.setup || '',
+          riskPct: a.riskPct,
+          pivot: a.pivot,
+          stop: a.stop,
+          close: a.close,
+          livePx: a.liveQuote?.price ?? null,
+          asOf: sessionDate,
+        }, brainCtx);
+        const decision = LB.evaluateAutoTradeDecision(
+          { ...a, pivot: entryPx, stop: a.stop, alreadyOpen: ledger.open.some(o => o.symbol === a.symbol) },
+          enriched,
+          brainCtx.weather,
+          { slotsFree: brainCtx.weather?.maxSlots > 0 ? Math.max(0, brainCtx.weather.maxSlots - ledger.open.length) : 0 }
+        );
+        evalRes = { enriched, decision };
+      }
+      if (evalRes?.decision?.decision === 'SKIP_BLOCKED' || evalRes?.decision?.decision === 'WAIT_SLOT') {
+        addSkipped({
+          symbol: a.symbol,
+          setup: a.setup || 'ALPHA',
+          entryDate,
+          decision: evalRes.decision.decision,
+          reason: (evalRes.decision.blockReasons || []).join('; ') || 'Blocked by situational check',
+          trapLevel: evalRes.enriched?.trapLevel || '',
+          stance: brainCtx?.weather?.stance || '',
+        });
+        continue;
+      }
+      if (evalRes?.decision?.decision === 'ALREADY_OPEN') continue;
+      if (evalRes) {
+        const sz = evalRes.decision?.sizing;
+        brainMeta = {
+          qty: sz?.qty ?? null,
+          positionVal: sz?.positionVal ?? null,
+          riskRs: sz?.riskRs ?? null,
+          estCharges: sz?.estCharges ?? null,
+          riskPctBudget: sz?.riskPctBudget ?? null,
+          trapLevel: evalRes.enriched?.trapLevel || '',
+          dealNetCr: evalRes.enriched?.dealNetCr ?? null,
+          deliv20: evalRes.enriched?.deliv20 ?? null,
+          stance: brainCtx?.weather?.stance || '',
+        };
+      }
       addOpen({
         symbol: a.symbol,
         setup: a.setup || 'ALPHA',
@@ -580,6 +650,7 @@
         stop: a.stop,
         target: null,
         riskPct: a.riskPct,
+        ...brainMeta,
       });
     }
 
@@ -650,6 +721,11 @@
           reason: exitReason,
           netPct,
           r,
+          qty: pos.qty ?? null,
+          riskRs: pos.riskRs ?? null,
+          estCharges: pos.estCharges ?? null,
+          trapLevel: pos.trapLevel || '',
+          stance: pos.stance || '',
         });
         changed = true;
       } else {
@@ -658,6 +734,7 @@
     }
     ledger.open = stillOpen.slice(0, 120);
     ledger.closed = ledger.closed.slice(0, 300);
+    ledger.skipped = ledger.skipped.slice(0, 40);
     return { ledger, changed };
   }
 
@@ -700,9 +777,17 @@
         netPct,
         r,
         status: p.source?.includes('Live') ? 'Live ≥ Pivot' : 'Open',
+        qty: p.qty ?? null,
+        riskRs: p.riskRs ?? null,
+        estCharges: p.estCharges ?? null,
+        trapLevel: p.trapLevel || '',
+        dealNetCr: p.dealNetCr ?? null,
+        deliv20: p.deliv20 ?? null,
+        stance: p.stance || '',
       };
     });
     const alphaClosed = (paperLedger?.closed || []).map(c => ({ ...c }));
+    const alphaSkipped = Array.isArray(paperLedger?.skipped) ? paperLedger.skipped.map(s => ({ ...s })) : [];
 
     // Also surface any recently_invalidated ALPHA setups not yet in closed as informational? No — keep closed strictly to tracked trades.
 
@@ -791,7 +876,7 @@
     };
 
     return {
-      alpha: { id: '__lab_alpha__', name: 'ALPHA Lab — Auto Book', asOf: alphaDate, open: alphaOpen, closed: alphaClosed, stats: summarize(alphaOpen, alphaClosed) },
+      alpha: { id: '__lab_alpha__', name: 'ALPHA Lab — Auto Book', asOf: alphaDate, open: alphaOpen, closed: alphaClosed, skipped: alphaSkipped, stats: summarize(alphaOpen, alphaClosed) },
       swing: { id: '__lab_swing__', name: 'Swing Lab — Auto Book', asOf: swingDate, costPct: num(swingPayload?.costPct), open: swingOpen, closed: swingClosed, stats: summarize(swingOpen, swingClosed) },
     };
   }
@@ -1006,11 +1091,22 @@
       const vsPiv = finite(r.liveQuote.vsPivotPct) ? ` (${r.liveQuote.vsPivotPct >= 0 ? '+' : ''}${Number(r.liveQuote.vsPivotPct).toFixed(1)}% vs ${isAlpha ? 'piv' : 'trig'})` : '';
       return `<span class="em-live-span" title="Delayed Yahoo quote${t ? ' at ' + t : ''}${vsPiv}">Live <b>${fmtPx(r.liveQuote.price)}</b>${t ? ` <small>${esc(t)}</small>` : ''}</span>`;
     };
+    const enrichRow = typeof opts.enrichRow === 'function' ? opts.enrichRow : null;
     const renderGroup = (title, emptyText, rows, badgeCls) => `
       <div class="em-pt-group">
         <div class="em-pt-head"><h3>${esc(title)} <span class="bc-pill ${badgeCls}">${rows.length}</span></h3></div>
-        ${rows.length ? `<div class="em-pt-list">${rows.map(r => `
-          <button type="button" class="em-pt-card" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
+        ${rows.length ? `<div class="em-pt-list">${rows.map(r => {
+          const info = enrichRow ? enrichRow(r) : null;
+          const badgesHtml = info?.badgesHtml || '';
+          const blockWarn = info?.decision?.blockReasons?.length ? info.decision.blockReasons.join(' · ') : '';
+          const allWarns = [
+            ...(blockWarn ? [blockWarn] : []),
+            ...(r.cautions || []),
+            ...(info?.enriched?.trapFlags || []),
+          ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+          const extraWhy = info?.enriched?.earningsSummary?.driver || (info?.enriched?.positives?.slice(0, 2).join(' · ') || '');
+          return `
+          <button type="button" class="em-pt-card${info?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
             <div class="em-pt-top">
               <strong>${esc(r.symbol)}</strong>
               <span class="em-card-pills">
@@ -1019,6 +1115,7 @@
                 <span class="bc-pill">${esc(r.setup)}</span>
               </span>
             </div>
+            ${badgesHtml}
             <div class="em-pt-cond"><strong>Plan:</strong> ${esc(r.condition)}</div>
             <div class="em-pt-lvls">
               <span>${isAlpha ? 'Pivot' : 'Trigger'} <b>${r.pivot !== null ? fmtPx(r.pivot) : '—'}</b></span>
@@ -1026,9 +1123,10 @@
               ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : `<span>Chase ≤ <b>${r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—'}</b></span>`}
               ${renderLiveSpan(r)}
             </div>
-            <div class="em-pt-why"><strong>Why:</strong> ${esc(r.reasons.join(' · ') || 'Qualified by latest close screen.')}</div>
-            ${r.cautions.length ? `<div class="em-pt-warn"><strong>Watch out:</strong> ${esc(r.cautions.slice(0, 2).join(' · '))}</div>` : ''}
-          </button>`).join('')}</div>` : `<div class="td-meta" style="padding:6px 0">${esc(emptyText)}</div>`}
+            <div class="em-pt-why"><strong>Why:</strong> ${esc(r.reasons.join(' · ') || 'Qualified by latest close screen.')}${extraWhy ? ` · ${esc(extraWhy)}` : ''}</div>
+            ${allWarns.length ? `<div class="em-pt-warn"><strong>Watch out:</strong> ${esc(allWarns.slice(0, 3).join(' · '))}</div>` : ''}
+          </button>`;
+        }).join('')}</div>` : `<div class="td-meta" style="padding:6px 0">${esc(emptyText)}</div>`}
       </div>`;
 
     const slotMeta = queue.slotsFree !== null
@@ -1079,7 +1177,8 @@
     if (!cachedPicks && !cachedSwing) return null;
     lastSnap = buildMonitorSnapshot(cachedPicks, swingIsDemo ? null : cachedSwing, defaultQuoteLookup);
     if (cachedPicks) {
-      const synced = syncAlphaPaperLedger(cachedPicks, lastSnap.alphaItems, alphaPaper, defaultQuoteLookup, defaultEodLookup);
+      const brainCtx = root.BCLabBrain?.getContext ? root.BCLabBrain.getContext(cachedPicks) : null;
+      const synced = syncAlphaPaperLedger(cachedPicks, lastSnap.alphaItems, alphaPaper, defaultQuoteLookup, defaultEodLookup, { brainCtx });
       if (synced.changed) {
         alphaPaper = synced.ledger;
         saveAlphaPaper();
@@ -1153,11 +1252,16 @@
     started = true;
     loadStorage();
     root.addEventListener?.('bc-live-quotes', () => { recompute(); });
+    root.addEventListener?.('bc-lab-brain-ready', () => { recompute(); });
     root.addEventListener?.('prices-active', () => { refresh(true); });
     root.document.addEventListener('visibilitychange', () => {
       if (!root.document.hidden) refresh(false);
     });
-    setTimeout(() => { refresh(true); schedulePoll(); }, 2500);
+    setTimeout(() => {
+      root.BCLabBrain?.ensureLoaded?.();
+      refresh(true);
+      schedulePoll();
+    }, 2500);
   }
 
   /* ---------- Shared Monitor Panel UI (reused by ALPHA Lab & Swing Lab) ---------- */
@@ -1354,6 +1458,7 @@
     getSnapshot: () => lastSnap,
     getPrefs: () => ({ ...prefs }),
     getAlertLog: () => [...alertLog],
+    getAlphaPaper: () => ({ open: [...alphaPaper.open], closed: [...alphaPaper.closed], skipped: [...(alphaPaper.skipped || [])] }),
     renderMonitorPanel,
     bindMonitorPanel,
   };

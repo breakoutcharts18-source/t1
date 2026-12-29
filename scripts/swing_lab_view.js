@@ -28,9 +28,11 @@
   function ensureMonitorListener() {
     if (listenerBound || typeof window === 'undefined') return;
     listenerBound = true;
-    window.addEventListener('bc-entry-monitor-updated', () => {
+    const rerender = () => {
       if (!isRendering && activeHost && window.BCHub?.current?.() === 'swinglab') render(activeHost);
-    });
+    };
+    window.addEventListener('bc-entry-monitor-updated', rerender);
+    window.addEventListener('bc-lab-brain-ready', rerender);
   }
 
   function remoteVer() {
@@ -226,11 +228,51 @@
       const snap = BC.snapshot();
       const res = runLab(snap);
       const EM = window.BCEntryMonitor;
+      const LB = window.BCLabBrain;
+      LB?.ensureLoaded?.();
       if (EM?.setSwingPayload) {
         EM.setSwingPayload(res, { silent: snap.isDemo });
         if (!EM.getSnapshot()?.alphaDate) EM.refresh?.(false);
       }
       const monSnap = EM?.getSnapshot?.() || null;
+      const brainCtx = LB?.getContext ? LB.getContext(null) : null;
+      const rawWeather = brainCtx?.weather || null;
+      const tacWeather = rawWeather && res.mktUpNow === false
+        ? { ...rawWeather, allowNewEntries: false, exposureCapPct: 0, maxSlots: 0, riskPerTradePct: 0, stance: 'CASH · ≤200 DMA', tone: 'neg' }
+        : rawWeather;
+      const swingSlotsFree = Number.isFinite(res.simOpenCount)
+        ? Math.max(0, (tacWeather?.maxSlots > 0 ? Math.min(10, tacWeather.maxSlots) : 10) - res.simOpenCount)
+        : null;
+      const openSymSet = new Set([
+        ...((Array.isArray(res.allOpenSyms) ? res.allOpenSyms : []).map(x => String(x || '').toUpperCase())),
+        ...((Array.isArray(res.simOpenSyms) ? res.simOpenSyms : []).map(x => String(x || '').toUpperCase())),
+        ...((Array.isArray(res.openTrades) ? res.openTrades : []).map(t => String(t?.sym || '').toUpperCase())),
+      ].filter(Boolean));
+      const enrichSwingRow = (sym, item, status, pivot, stop, riskPct, livePx) => {
+        if (!LB?.enrichStock || !LB?.evaluateAutoTradeDecision || !brainCtx) return null;
+        const enriched = LB.enrichStock(sym, {
+          sector: item?.sector || '',
+          setup: item?.setup || 'VCP',
+          riskPct,
+          pivot,
+          stop,
+          close: item?.close,
+          livePx,
+          asOf: res.lastDate || '',
+        }, brainCtx);
+        const alreadyOpen = openSymSet.has(String(sym || '').toUpperCase()) && status !== 'ENTERED_NEW';
+        const decision = LB.evaluateAutoTradeDecision(
+          { status, pivot, trigger: pivot, stop, close: item?.close, alreadyOpen },
+          enriched,
+          tacWeather,
+          { slotsFree: swingSlotsFree }
+        );
+        return {
+          enriched,
+          decision,
+          badgesHtml: LB.renderBrainBadgesHTML(enriched, decision),
+        };
+      };
       const getLiveQ = sym => (window.BCLive?.getConfig?.()?.enabled !== false ? window.BCLive?.getQuote?.(sym) : null);
       const stratMetaByKey = new Map(SW.STRATS.map(s => [s.key, s]));
 
@@ -271,6 +313,45 @@
         const { svg, trades } = built;
         const modalStratMeta = stratMetaByKey.get(state.modalStrat);
         const openModalTrade = trades.find(t => t.open);
+        const modalBrain = enrichSwingRow(
+          state.modalSym,
+          upcomingPlan || { close: bars?.at(-1)?.[4] },
+          upcomingPlan ? (res.signals.some(x => x.sym === state.modalSym) ? 'ENTERED_NEW' : 'READY') : 'WATCH',
+          upcomingPlan?.trigger ?? bars?.at(-1)?.[4],
+          upcomingPlan?.stop ?? null,
+          upcomingPlan?.risk_pct ?? upcomingPlan?.risk ?? null,
+          getLiveQ(state.modalSym)?.price ?? null
+        );
+        let modalPlanHTML = '';
+        if (Array.isArray(bars) && bars.length >= 20 && window.BCTradePlanner?.buildTradePlan) {
+          const tp = window.BCTradePlanner.buildTradePlan({
+            symbol: state.modalSym,
+            bars,
+            stockMeta: { pivot: upcomingPlan?.trigger, close: bars.at(-1)?.[4], vcp: !!upcomingPlan },
+            customStop: upcomingPlan?.stop ?? null,
+            stopMethod: upcomingPlan?.stop ? 'custom' : 'base_low',
+            events: brainCtx?.events || [],
+            capital: 1000000,
+            riskBudgetPct: tacWeather?.riskPerTradePct > 0 ? tacWeather.riskPerTradePct : 0.5,
+            marketRegimeLabel: tacWeather?.stance || (res.mktUpNow ? 'ON' : 'CASH'),
+          });
+          if (tp?.ok) {
+            const costTot = (tp.estChargesAndSlippage?.statutoryCharges || 0) + (tp.estChargesAndSlippage?.roundTripSlippageRs || 0);
+            modalPlanHTML = `<div class="lb-modal-plan">
+              <div class="lb-mp-grid">
+                <div><small>Paper Qty (₹10L · ${BC.fmt(tp.portfolioRiskPct, 2)}% risk)</small><strong>${tp.positionSize.toLocaleString('en-IN')} sh</strong><span>Cap ₹${tp.capitalRequired.toLocaleString('en-IN')}</span></div>
+                <div><small>Actual Risk</small><strong>₹${tp.actualRiskRupees.toLocaleString('en-IN')}</strong><span>Stop ${BC.fmt(tp.distanceToStopPct, 1)}% (${BC.esc(tp.stopMethodLabel)})</span></div>
+                <div><small>Max Chase Entry</small><strong>₹${BC.fmt(tp.maxPermittedEntry, 2)}</strong><span>Pivot ₹${BC.fmt(tp.pivot, 2)}</span></div>
+                <div><small>Est. Costs + Slip</small><strong>₹${Math.round(costTot).toLocaleString('en-IN')}</strong><span>Stat ₹${Math.round(tp.estChargesAndSlippage?.statutoryCharges || 0)} · Slip ₹${Math.round(tp.estChargesAndSlippage?.roundTripSlippageRs || 0)}</span></div>
+              </div>
+              ${modalBrain?.badgesHtml || ''}
+              ${modalBrain?.enriched?.earningsSummary?.driver ? `<div class="em-pt-why" style="margin-top:4px"><strong>Earnings driver:</strong> ${BC.esc(modalBrain.enriched.earningsSummary.driver)}</div>` : ''}
+              ${(modalBrain?.enriched?.trapFlags?.length || tp.reasonsToAvoid?.length) ? `<div class="em-pt-warn" style="margin-top:4px"><strong>Checks:</strong> ${BC.esc([...(modalBrain?.enriched?.trapFlags || []), ...(tp.reasonsToAvoid || [])].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 4).join(' · '))}</div>` : ''}
+            </div>`;
+          }
+        } else if (modalBrain?.badgesHtml) {
+          modalPlanHTML = `<div class="lb-modal-plan">${modalBrain.badgesHtml}</div>`;
+        }
         const planBanner = upcomingPlan
           ? `<div class="bc-note warn" style="margin-bottom:8px"><strong>Upcoming VCP Plan (dashed lines on right):</strong> Trigger <strong>₹${BC.fmt(upcomingPlan.trigger, 2)}</strong> · Stop <strong>₹${BC.fmt(upcomingPlan.stop, 2)}</strong> · 3R Target <strong>₹${BC.fmt(upcomingPlan.target, 2)}</strong>${openModalTrade ? ` · <strong>Note:</strong> An earlier unfiltered trade is already <strong>OPEN since ${BC.esc(openModalTrade.d_in)}</strong> (blue/red/green box).` : ' · Boxes labeled <strong>PAST</strong> are older closed trades.'}</div>`
           : '';
@@ -287,6 +368,7 @@
           <div class="ss-modal-body" style="margin-top:10px">
             <div class="bc-note info" style="margin-bottom:8px"><strong>Entry rule:</strong> ${BC.esc(modalStratMeta?.desc || 'See strategy rules.')} · <strong>Execution:</strong> backtest enters at <strong>next-day open</strong> after signal close.</div>
             ${planBanner}
+            ${modalPlanHTML}
             ${svg}
             <div class="bc-panel-meta" style="margin:8px 0">Dashed lines = <strong>upcoming VCP plan</strong> (TRIG / STOP / 3R) · Solid boxes = <strong>PAST / OPEN historical trades</strong> (unfiltered per-symbol run; ignores 200-DMA market gate) · Shaded bands = FVG &amp; Order Blocks.</div>
             <div class="bc-table-wrap"><table class="bc-table compact">
@@ -316,11 +398,13 @@
         const stMeta = cls && EM?.statusBadgeMeta ? EM.statusBadgeMeta(cls.status) : { label: 'Watch', cls: '' };
         const maxChase = BC.finite(x.trigger) ? x.trigger * 1.03 : NaN;
         const volTxt = BC.finite(x.vol_need) && x.vol_need > 0 ? (EM?.fmtVol ? EM.fmtVol(x.vol_need) : x.vol_need.toLocaleString('en-IN')) : '—';
-        return `<button type="button" class="smr-wf-row em-swing-row" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
+        const bInfo = enrichSwingRow(x.sym, x, cls?.status || 'WATCH', x.trigger, x.stop, cls?.riskPct ?? x.risk_pct, cls?.liveQuote?.price ?? null);
+        return `<button type="button" class="smr-wf-row em-swing-row${bInfo?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
           <span class="smr-wf-sym">
             <div>${alphaBadgeFor(x.sym, !!cls?.entered)}<strong>${BC.esc(x.sym)}</strong> <span class="bc-pill ${stMeta.cls}">${BC.esc(stMeta.label)}</span></div>
             <div class="muted" style="font-size:9.8px">Trig ₹${BC.fmt(x.trigger, 1)} · Stop ₹${BC.fmt(x.stop, 1)} (${fmtRisk(x, x.trigger)}) · Chase ≤₹${BC.finite(maxChase) ? BC.fmt(maxChase, 1) : '—'}</div>
             <div class="muted" style="font-size:9.6px">Vol need &gt;1.3× (≈ ${BC.esc(volTxt)})${q ? ` · Live ₹${BC.fmt(q.price, 1)}` : ''} · 3R ₹${BC.fmt(x.target, 0)}</div>
+            ${bInfo?.badgesHtml || ''}
           </span>
           <span class="num ${cls?.status === 'LIVE_TRIGGER' ? 'bc-pos' : 'muted'}">${cls?.status === 'LIVE_TRIGGER' ? '≥ Trig' : x.dist_pct.toFixed(1) + '%'}</span>
         </button>`;
@@ -329,11 +413,13 @@
       const signalRows = res.signals.slice(0, 8).map(x => {
         const q = getLiveQ(x.sym);
         const volTxt = BC.finite(x.vol_need) && x.vol_need > 0 ? (EM?.fmtVol ? EM.fmtVol(x.vol_need) : x.vol_need.toLocaleString('en-IN')) : '—';
-        return `<button type="button" class="smr-wf-row em-swing-row" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
+        const bInfo = enrichSwingRow(x.sym, x, 'ENTERED_NEW', x.trigger, x.stop, x.risk_pct ?? x.risk, q?.price ?? null);
+        return `<button type="button" class="smr-wf-row em-swing-row${bInfo?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
           <span class="smr-wf-sym">
             <div>${alphaBadgeFor(x.sym, true)}<span class="bc-pill pos">NEW</span> <strong>${BC.esc(x.sym)}</strong> <span class="muted">RS63 ${BC.fmtSigned(x.rs63, 0, '')}</span></div>
             <div class="muted" style="font-size:9.8px">Fill next open · Trig ₹${BC.fmt(x.trigger, 1)} · Stop ₹${BC.fmt(x.stop, 1)} (${fmtRisk(x, x.trigger)}) · 3R ₹${BC.fmt(x.target, 0)}</div>
             <div class="muted" style="font-size:9.6px">VCP breakout &gt;1.3× vol (≈ ${BC.esc(volTxt)})${q ? ` · Live ₹${BC.fmt(q.price, 1)}` : ''}</div>
+            ${bInfo?.badgesHtml || ''}
           </span>
           <span class="num">₹${BC.fmt(x.trigger, 1)}</span>
         </button>`;
@@ -347,21 +433,28 @@
         <span class="num ${BC.clsSign(t.net)}">${BC.fmtSigned(t.net, 1, '%')}</span>
       </button>`).join('');
 
+      const tacGateHTML = LB?.renderTacticalGateHTML && tacWeather ? LB.renderTacticalGateHTML(tacWeather, { id: 'swingTacGate', mktUpNow: res.mktUpNow }) : '';
       const monitorHTML = EM?.renderMonitorPanel ? EM.renderMonitorPanel({ id: 'swingEntryMonitor' }) : '';
-      const swingPreTrade = EM?.renderPreTradePanel && EM?.getPreTradeQueues ? EM.renderPreTradePanel('SWING', EM.getPreTradeQueues(res).swing, { id: 'swingPreTrade' }) : '';
+      const swingPreTrade = EM?.renderPreTradePanel && EM?.getPreTradeQueues
+        ? EM.renderPreTradePanel('SWING', EM.getPreTradeQueues(res).swing, {
+          id: 'swingPreTrade',
+          enrichRow: r => enrichSwingRow(r.symbol, r, r.status, r.pivot, r.stop, r.riskPct, r.liveQuote?.price ?? null),
+        })
+        : '';
 
       host.innerHTML = `<div class="bc-page">
         <div class="bc-page-head">
           <div>
-            <div class="bc-eyebrow">Swing Lab · ${snap.isDemo ? 'Sample Universe' : BC.esc(res.lastDate || 'EOD')}</div>
-            <h1>23-Strategy Swing Backtester &amp; VCP Radar</h1>
-            <p class="bc-sub">Long-only CNC delivery backtest across ${res.symbolsScanned} stocks (${res.totalTrades.toLocaleString('en-IN')} simulated trades, ~${res.costPct.toFixed(2)}% round-trip Indian delivery costs including STT, stamp, GST, DP ₹15.93 &amp; slippage). All backtest entries fill at <strong>next-day open</strong> after signal close.</p>
+            <div class="bc-eyebrow">Swing Lab · Tactical 2–6W Execution Brain · ${snap.isDemo ? 'Sample Universe' : BC.esc(res.lastDate || 'EOD')}</div>
+            <h1>Swing Execution &amp; VCP Radar</h1>
+            <p class="bc-sub">Long-only CNC delivery backtest across ${res.symbolsScanned} stocks (${res.totalTrades.toLocaleString('en-IN')} simulated trades, ~${res.costPct.toFixed(2)}% round-trip Indian delivery costs including STT, stamp, GST, DP ₹15.93 &amp; slippage) with live bulk/block, delivery, results-blackout &amp; trap checks. <strong>Simulated paper decisions only — no real broker orders.</strong></p>
           </div>
           <div class="bc-head-actions">
             <span class="bc-pill ${res.mktUpNow ? 'pos' : 'warn'}">Market Filter: ${res.mktUpNow ? 'ON (> 200 DMA proxy)' : 'CASH (≤ 200 DMA proxy)'}</span>
           </div>
         </div>
 
+        ${tacGateHTML}
         <div class="bc-note warn" style="margin-bottom:12px">
           <strong>Survivorship &amp; honesty notice:</strong> Running on today's loaded stock universe creates survivorship bias. Historical backtests are not promises. Uses equal-weight active universe &gt; 200-DMA as market regime proxy when official Nifty 50 daily bars are absent.
         </div>

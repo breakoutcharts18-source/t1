@@ -15,14 +15,17 @@
   function ensureMonitorListener() {
     if (listenerBound || typeof window === 'undefined') return;
     listenerBound = true;
-    window.addEventListener('bc-entry-monitor-updated', () => {
+    const rerender = () => {
       if (activeHost && window.BCHub?.current?.() === 'alpha') render(activeHost);
-    });
+    };
+    window.addEventListener('bc-entry-monitor-updated', rerender);
+    window.addEventListener('bc-lab-brain-ready', rerender);
   }
 
   async function ensureReport(host) {
     activeHost = host;
     ensureMonitorListener();
+    window.BCLabBrain?.ensureLoaded?.();
     if (cachedReport || loading) return;
     loading = true;
     try {
@@ -94,6 +97,40 @@
     const h = cachedHealth;
     const p = cachedPicks;
     const EM = window.BCEntryMonitor;
+    const LB = window.BCLabBrain;
+    LB?.ensureLoaded?.();
+    const brainCtx = LB?.getContext ? LB.getContext(p) : null;
+    const weather = brainCtx?.weather || null;
+    const alphaPaperState = EM?.getAlphaPaper ? EM.getAlphaPaper() : { open: [], skipped: [] };
+    const alphaSlotsFree = weather?.maxSlots > 0 ? Math.max(0, weather.maxSlots - (alphaPaperState.open?.length || 0)) : 0;
+    const enrichAlphaRow = (sym, rawPick, status, pivot, stop, riskPct, livePx) => {
+      if (!LB?.enrichStock || !LB?.evaluateAutoTradeDecision || !brainCtx) return null;
+      const enriched = LB.enrichStock(sym, {
+        sector: rawPick?.sector || '',
+        setup: rawPick?.primary_setup || rawPick?.setup || '',
+        deliv20: rawPick?.deliv20_pct,
+        delivDelta: rawPick?.deliv_delta_pp,
+        turnCr: rawPick?.aturn20_cr,
+        riskPct,
+        pivot,
+        stop,
+        close: rawPick?.close,
+        livePx,
+        asOf: p?.session_date || '',
+      }, brainCtx);
+      const alreadyOpen = (alphaPaperState.open || []).some(o => o.symbol === sym);
+      const decision = LB.evaluateAutoTradeDecision(
+        { status, pivot, stop, close: rawPick?.close, alreadyOpen },
+        enriched,
+        weather,
+        { slotsFree: alphaSlotsFree }
+      );
+      return {
+        enriched,
+        decision,
+        badgesHtml: LB.renderBrainBadgesHTML(enriched, decision),
+      };
+    };
     const monSnap = EM?.getSnapshot?.() || null;
     const confluence = p?.high_confluence?.picks || [];
     const emerging = p?.emerging_before_breakout || [];
@@ -143,6 +180,7 @@
       const sym = String(x.symbol || '').toUpperCase();
       const q = getLiveQ(sym);
       const plan = EM?.classifyAlphaPick ? EM.classifyAlphaPick(x, asOf, q) : null;
+      const brainInfo = enrichAlphaRow(sym, x, plan?.status || 'WATCH', plan?.pivot ?? x.pivot, plan?.stop ?? x.stop_ref, plan?.riskPct ?? x.risk_pct, plan?.liveQuote?.price ?? null);
       const stMeta = plan && EM?.statusBadgeMeta ? EM.statusBadgeMeta(plan.status) : { label: x.lifecycle || 'Watch', cls: '' };
       const swingMatch = monSnap?.swingMap?.get?.(sym) || null;
       const bothBadge = plan?.entered && swingMatch?.entered
@@ -159,8 +197,11 @@
       const liveTxt = plan?.liveQuote
         ? `${EM.fmtPx(plan.liveQuote.price)} (${plan.liveQuote.vsPivotPct != null ? (plan.liveQuote.vsPivotPct >= 0 ? '+' : '') + BC.fmt(plan.liveQuote.vsPivotPct, 1) + '% vs piv' : EM.fmtPct(plan.liveQuote.changePct, true, 1)})`
         : '—';
-      return `<button type="button" class="alpha-candidate em-card" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
+      const blockNote = brainInfo?.decision?.blockReasons?.length ? brainInfo.decision.blockReasons.join(' · ') : '';
+      const driverNote = brainInfo?.enriched?.earningsSummary?.driver || (brainInfo?.enriched?.positives?.slice(0, 2).join(' · ') || '');
+      return `<button type="button" class="alpha-candidate em-card${brainInfo?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
         <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="em-card-pills">${bothBadge}<span class="bc-pill ${stMeta.cls}">${BC.esc(stMeta.label)}</span><span class="bc-pill">${BC.esc(x.primary_setup || x.lifecycle || 'Candidate')}</span></span></span>
+        ${brainInfo?.badgesHtml || ''}
         <span class="alpha-candidate-name">${BC.esc(x.name || x.symbol)} · ${BC.esc(x.lifecycle || '—')}${plan?.liveQuote ? ` · Live ${BC.esc(liveTxt)}` : ''}</span>
         <span class="em-levels">
           <span><small>EOD Close</small><b>${BC.fmtINR(x.close, 2)}</b></span>
@@ -170,13 +211,24 @@
         </span>
         <span class="em-rule"><strong>Entry:</strong> ${BC.esc(plan?.entryRule || 'Backtest fills next-day open after signal close.')}</span>
         <span class="em-rule"><strong>Exit:</strong> ${BC.esc(plan?.exitRule || 'Hold ~20D or close < SMA20; avoid tight 2R caps.')}</span>
-        <span class="alpha-candidate-why">${BC.esc(x.why_now || x.why || 'Qualified by the current ALPHA research filters.')}</span>
+        <span class="alpha-candidate-why">${BC.esc(x.why_now || x.why || 'Qualified by the current ALPHA research filters.')}${driverNote ? ` · ${BC.esc(driverNote)}` : ''}</span>
         <span class="alpha-candidate-evidence">${evidence}${n}</span>
+        ${blockNote ? `<span class="alpha-candidate-risk">Auto-Paper gate: ${BC.esc(blockNote)}</span>` : ''}
         <span class="alpha-candidate-risk">Invalidation: ${BC.esc(x.invalidation || 'Review chart structure and latest filings.')}</span>
       </button>`;
     }).join('');
+    const weatherHTML = LB?.renderMarketWeatherHTML && weather ? LB.renderMarketWeatherHTML(weather, { id: 'alphaWeather' }) : '';
     const asOfLine = EM?.renderMonitorPanel ? EM.renderMonitorPanel({ id: 'alphaEntryMonitor' }) : '';
-    const alphaPreTrade = EM?.renderPreTradePanel && EM?.getPreTradeQueues ? EM.renderPreTradePanel('ALPHA', EM.getPreTradeQueues().alpha, { id: 'alphaPreTrade' }) : '';
+    const alphaPreTrade = EM?.renderPreTradePanel && EM?.getPreTradeQueues
+      ? EM.renderPreTradePanel('ALPHA', EM.getPreTradeQueues().alpha, {
+        id: 'alphaPreTrade',
+        enrichRow: r => enrichAlphaRow(r.symbol, brainCtx?.picksMetaMap?.get(r.symbol) || r, r.status, r.pivot, r.stop, r.riskPct, r.liveQuote?.price ?? null),
+      })
+      : '';
+    const skippedList = Array.isArray(alphaPaperState.skipped) ? alphaPaperState.skipped : [];
+    const skippedHTML = skippedList.length
+      ? `<details class="alpha-failures lb-skipped-drawer"><summary>Auto-Paper Guard · ${skippedList.length} entry(s) blocked by situational checks</summary><div class="alpha-failure-list">${skippedList.slice(0, 10).map(s => `<button type="button" data-alpha-stock="${BC.esc(s.symbol)}"><strong>${BC.esc(s.symbol)}</strong><span>${BC.esc(s.entryDate)} · ${BC.esc(s.reason)}</span></button>`).join('')}</div></details>`
+      : '';
     const rb = d.random_baseline_val_30_runs || {};
     const fb = d.false_breakout_model || {};
     const pillCls = s => s === 'PROMISING' ? 'pos' : s === 'REJECTED' ? 'neg' : s === 'WEAK_OR_NOISE' ? 'warn' : '';
@@ -190,15 +242,17 @@
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Project ALPHA · Holdout 2024+ Sealed · Rev ${BC.esc(String(d.source_revision || '').slice(0, 10))}</div>
-          <h1>Quantitative Research Lab</h1>
-          <p class="bc-sub">Aggregate-only evidence from the 2013–2023 NSE liquid-500 cash-equity archive (EQ+BE+BZ continuity, anomaly quarantine, official delivery-%, statutory Indian delivery costs, circuit locks, BH-FDR, and Deflated Sharpe Ratio). Zero raw prices or personal records published.</p>
+          <div class="bc-eyebrow">Project ALPHA · Zero-AI Macro &amp; Big-Winner Brain · Holdout 2024+ Sealed · Rev ${BC.esc(String(d.source_revision || '').slice(0, 10))}</div>
+          <h1>ALPHA · Regime &amp; Multibagger Lab</h1>
+          <p class="bc-sub">Multi-week big-winner intelligence combining live situational weather (NSDL FPI rotation, FII/DII cash flows, RRG groups, deduplicated bulk/block deals &amp; results blackout checks) with the 2013–2023 survivorship-free NSE liquid-500 archive. <strong>Simulated paper-trade decisions only — no real broker orders.</strong></p>
         </div>
         ${headerActions}
       </div>
 
-      <div class="bc-note info"><strong>Research integrity:</strong> ${BC.esc(d.holdout_status)}. Historical research is evidence, not a forecast or a promise of multibagger returns.</div>
+      ${weatherHTML}
       ${asOfLine}
+      ${skippedHTML}
+      <div class="bc-note info"><strong>Research integrity:</strong> ${BC.esc(d.holdout_status)}. Historical research is evidence, not a forecast or a promise of multibagger returns.</div>
       ${alphaPreTrade}
       <section class="bc-panel alpha-live">
         <div class="alpha-live-head">
@@ -405,6 +459,11 @@
     host.querySelector('#bcAlphaOpenScanner')?.addEventListener('click', () => window.BCHub?.open('genesis'));
     host.querySelector('#bcAlphaOpen3BO')?.addEventListener('click', () => (BC.ensureRoute?.('radar') || Promise.resolve()).then(() => BC.getModule('radar')?.open3BO()));
     if (boData.error) window.BCThreeBO.bind(host, {}, [], () => render(host));
+    host.querySelectorAll('[data-lb-stock]').forEach(b => b.addEventListener('click', () => {
+      const symbol = b.dataset.lbStock;
+      if (!symbol) return;
+      BC.openStock(symbol, { list: [symbol], label: 'ALPHA · Bulk/Block Flow', originRoute: 'alpha', originTitle: 'ALPHA Discovery', targetRoute: 'hub' });
+    }));
     host.querySelectorAll('[data-alpha-stock]').forEach(b => b.addEventListener('click', () => {
       const symbol = b.dataset.alphaStock;
       if (!symbol) return;

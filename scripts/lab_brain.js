@@ -1,0 +1,791 @@
+/* T1 Zero-AI Situational Lab Brain (ALPHA Lab + Swing Lab Intelligence Fusion)
+ * Dual-exported UMD module (window.BCLabBrain & module.exports) for deterministic Node unit testing.
+ * Strictly zero AI/LLM, zero fabricated probabilities, zero real broker orders (paper/simulated execution only).
+ * Fuses existing repo feeds & Phase 1-17 engines:
+ *   - Market Weather: BCRegime + analogues_index.json + fii-dii-activity.json + BCLive (Nifty 500 / India VIX)
+ *   - Theme Rotation: fpi-sectors.json (NSDL 24 fortnights) + groups.json (RRG/RS) + live-deals.json (BCInstitutional)
+ *   - Stock Intelligence: deliv20/delta + BCEarnings + BCRedFlags + live-events results blackout + rule-based trap check
+ *   - Auto-Trade Decisions: regime-aware exposure caps, slot/risk sizing, and transparent PASS/BLOCK reason codes
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.BCLabBrain = api;
+})(globalThis, function (root) {
+  'use strict';
+
+  const finite = v => v !== null && v !== undefined && typeof v !== 'boolean' && String(v).trim() !== '' && Number.isFinite(Number(v));
+  const num = v => (finite(v) ? Number(v) : null);
+  const round1 = v => (finite(v) ? Math.round(Number(v) * 10) / 10 : null);
+  const round2 = v => (finite(v) ? Math.round(Number(v) * 100) / 100 : null);
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, ch =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])
+    );
+  }
+
+  function fmtCr(v, signed = true) {
+    if (!finite(v)) return '—';
+    const n = Number(v);
+    const sign = signed ? (n > 0 ? '+' : n < 0 ? '−' : '') : (n < 0 ? '−' : '');
+    return sign + '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: Math.abs(n) >= 100 ? 0 : 1 }) + ' cr';
+  }
+
+  function fmtPx(v) {
+    if (!finite(v)) return '—';
+    return '₹' + Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  /* Simple mapping from NSDL FPI sector strings to common T1 taxonomy keywords */
+  const FPI_KEY_TOKENS = [
+    [/financial|bank/i, /bank|financ|nbfc|insurance/i],
+    [/information technology|\bit\b|software/i, /it|software|tech/i],
+    [/oil|gas|fuel|energy/i, /oil|gas|energy|refin|petro/i],
+    [/auto/i, /auto/i],
+    [/health|pharma/i, /pharma|health|hospital|diag/i],
+    [/capital goods|engineer/i, /capital|engineer|indus|defen|aerospace|electr/i],
+    [/metal|mining/i, /metal|steel|min/i],
+    [/fast moving|fmcg|consumer staples/i, /fmcg|staples|consumer/i],
+    [/consumer durables|retail/i, /durable|retail|lifestyle|jewel|apparel/i],
+    [/power|utilit/i, /power|utilit|renew/i],
+    [/realty|real estate/i, /real|hous/i],
+    [/telecom/i, /telecom/i],
+    [/chemical/i, /chem|fert/i],
+    [/construction|infra/i, /infra|constr|cement/i],
+  ];
+
+  function sectorMatches(a, b) {
+    const sa = String(a || '').toLowerCase();
+    const sb = String(b || '').toLowerCase();
+    if (!sa || !sb) return false;
+    if (sa === sb || sa.includes(sb) || sb.includes(sa)) return true;
+    for (const [re1, re2] of FPI_KEY_TOKENS) {
+      if ((re1.test(sa) && re2.test(sb)) || (re2.test(sa) && re1.test(sb))) return true;
+    }
+    return false;
+  }
+
+  /* ---------- Cached Live Feeds ---------- */
+  const state = {
+    loaded: false,
+    loading: false,
+    lastFetchMs: 0,
+    fpiSectors: null,
+    fiiDii: null,
+    groups: null,
+    analogues: null,
+    taxonomy: null,
+    deals: null,
+    events: null,
+    picks: null,
+    liveFund: null,
+    dealsAggCacheKey: '',
+    dealsAgg: null,
+  };
+
+  function getDealsAgg(dealsRows, lookbackDays = 30, refDate = '') {
+    const rows = Array.isArray(dealsRows) ? dealsRows : [];
+    const Inst = root.BCInstitutional;
+    if (!rows.length || !Inst?.computeNetDirectionalDeals) {
+      return { bySymbol: new Map(), topBuys: [], topSells: [], mirroredRemoved: 0, latestDealDate: '' };
+    }
+    const agg = Inst.computeNetDirectionalDeals(rows, {
+      windowDays: lookbackDays,
+      refDate: refDate && /^\d{4}-\d{2}-\d{2}$/.test(refDate) ? refDate : undefined,
+    });
+    const allSyms = [...(agg.bySymbol?.values?.() || [])];
+    const topBuys = allSyms
+      .filter(x => x.netDirectionalCr > 0)
+      .sort((a, b) => b.netDirectionalCr - a.netDirectionalCr)
+      .slice(0, 8);
+    const topSells = allSyms
+      .filter(x => x.netDirectionalCr < 0)
+      .sort((a, b) => a.netDirectionalCr - b.netDirectionalCr)
+      .slice(0, 6);
+    return {
+      bySymbol: agg.bySymbol || new Map(),
+      topBuys,
+      topSells,
+      mirroredRemoved: agg.mirroredRemoved || 0,
+      latestDealDate: agg.latestDealDate || '',
+    };
+  }
+
+  function resolveSector(sym, taxonomy) {
+    const clean = String(sym || '').trim().toUpperCase();
+    const map = taxonomy?.map;
+    const secs = taxonomy?.sectors;
+    if (map && clean && map[clean]) {
+      const info = map[clean];
+      if (Array.isArray(info) && Array.isArray(secs)) return secs[info[0]] || '';
+      if (info?.sector) return String(info.sector);
+    }
+    try {
+      const m = root.BC?.snapshot?.()?.metricsMap?.get?.(clean);
+      return m?.sector || m?.industry || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function eventsForSymbol(sym, events) {
+    const clean = String(sym || '').trim().toUpperCase();
+    if (!clean || !events) return [];
+    if (Array.isArray(events)) {
+      return events.filter(ev => String(ev?.symbol || '').trim().toUpperCase() === clean);
+    }
+    if (typeof events === 'object' && Array.isArray(events[clean])) {
+      return events[clean].map(row => Array.isArray(row)
+        ? { symbol: clean, date: row[0], tags: row[1], summary: row[2], url: row[3], title: row[4] }
+        : row);
+    }
+    return [];
+  }
+
+  function findUpcomingResultsDays(sym, events, refDate) {
+    const list = eventsForSymbol(sym, events);
+    if (!list.length) return null;
+    const baseMs = refDate && /^\d{4}-\d{2}-\d{2}$/.test(refDate)
+      ? Date.parse(refDate + 'T00:00:00Z')
+      : Date.now();
+    let soonest = null;
+    for (const ev of list) {
+      const tagsTxt = Array.isArray(ev?.tags) ? ev.tags.join(' ') : String(ev?.tags || '');
+      const txt = `${tagsTxt} ${ev?.category || ''} ${ev?.type || ''} ${ev?.title || ''} ${ev?.summary || ''}`.toLowerCase();
+      if (!/result|financial|earning|quarterly|audited|unaudited/i.test(txt)) continue;
+      const dtStr = String(ev.event_date || ev.date || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dtStr)) continue;
+      const diffDays = Math.round((Date.parse(dtStr + 'T00:00:00Z') - baseMs) / 86400000);
+      if (diffDays >= 0 && diffDays <= 14) {
+        if (soonest === null || diffDays < soonest.days) {
+          soonest = { days: diffDays, date: dtStr, title: String(ev.summary || ev.title || ev.category || 'Results').slice(0, 80) };
+        }
+      }
+    }
+    return soonest;
+  }
+
+  /* ---------- 1. Market Weather & Theme Rotation ---------- */
+  function computeMarketWeather(inputs = {}) {
+    const picks = inputs.picks || state.picks;
+    const analogues = inputs.analogues || state.analogues;
+    const fpi = inputs.fpiSectors || state.fpiSectors;
+    const fiiDii = inputs.fiiDii || state.fiiDii;
+    const groups = inputs.groups || state.groups;
+    const taxonomy = inputs.taxonomy || state.taxonomy;
+    const dealsRows = inputs.dealsRows || state.deals?.rows || [];
+    const bench = inputs.benchmark
+      || root.BCLive?.getRegimeContext?.()
+      || root.BCRegime?.getPrimary?.()?.supporting?.benchmark
+      || null;
+
+    const regimeObj = picks?.market_regime || {};
+    const regimeLabel = String(regimeObj.label || 'Mixed');
+    const abv20 = num(regimeObj.pct_abv20);
+    const abv50 = num(regimeObj.pct_abv50);
+    const abv200 = num(regimeObj.pct_abv200);
+    const chg20_5d = num(regimeObj.chg_abv20_5d_pp);
+    const medRet21 = num(regimeObj.med_ret21_pct);
+    const medRet5 = num(regimeObj.med_ret5_pct);
+    const asOf = String(picks?.session_date || '');
+
+    // Situational stance & dynamic auto-trading parameters
+    let stance = 'SELECTIVE';
+    let tone = 'warn';
+    let exposureCapPct = 50;
+    let maxSlots = 6;
+    let riskPerTradePct = 0.5;
+    let allowNewEntries = true;
+    if (regimeLabel === 'Strong') {
+      stance = abv200 !== null && abv200 >= 55 && (chg20_5d === null || chg20_5d > -8) ? 'FULL OFFENSE' : 'SELECTIVE BULLISH';
+      tone = 'pos';
+      exposureCapPct = stance === 'FULL OFFENSE' ? 100 : 75;
+      maxSlots = stance === 'FULL OFFENSE' ? 10 : 8;
+      riskPerTradePct = stance === 'FULL OFFENSE' ? 1.0 : 0.75;
+    } else if (regimeLabel === 'EarlyRecovery') {
+      stance = 'EARLY RECOVERY';
+      tone = 'info';
+      exposureCapPct = 75;
+      maxSlots = 7;
+      riskPerTradePct = 0.75;
+    } else if (regimeLabel === 'Weak') {
+      stance = 'DEFENSIVE · CASH';
+      tone = 'neg';
+      exposureCapPct = 0;
+      maxSlots = 0;
+      riskPerTradePct = 0;
+      allowNewEntries = false;
+    } else if (chg20_5d !== null && chg20_5d <= -8) {
+      stance = 'DETERIORATING · CAUTION';
+      tone = 'warn';
+      exposureCapPct = 25;
+      maxSlots = 3;
+      riskPerTradePct = 0.35;
+    }
+
+    // FII/DII recent net cash flow (last 1 & 5 sessions)
+    const fiiRows = Array.isArray(fiiDii?.rows) ? [...fiiDii.rows].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))) : [];
+    const fiiLatest = fiiRows[0] || null;
+    const fii5d = fiiRows.slice(0, 5);
+    const fiiNet1d = num(fiiLatest?.fii_net_cr ?? fiiLatest?.fiiNetCr ?? fiiLatest?.fii_net);
+    const diiNet1d = num(fiiLatest?.dii_net_cr ?? fiiLatest?.diiNetCr ?? fiiLatest?.dii_net);
+    const fiiNet5d = fii5d.length ? round1(fii5d.reduce((s, r) => s + (num(r.fii_net_cr ?? r.fiiNetCr ?? r.fii_net) || 0), 0)) : null;
+    const diiNet5d = fii5d.length ? round1(fii5d.reduce((s, r) => s + (num(r.dii_net_cr ?? r.diiNetCr ?? r.dii_net) || 0), 0)) : null;
+
+    // Historical analogue base rates & best/worst setups for THIS exact regime (2013-2023)
+    const baseRegime = analogues?.base_rate_by_regime?.[regimeLabel] || analogues?.base_rate_by_regime?.Mixed || null;
+    const setupRanking = [];
+    if (analogues?.by_setup_regime && baseRegime) {
+      for (const [k, v] of Object.entries(analogues.by_setup_regime)) {
+        if (!k.endsWith('|' + regimeLabel) || !v) continue;
+        const st = k.split('|')[0];
+        const lift = finite(v.hit_20_60d) && finite(baseRegime.hit_20_60d) ? round1(v.hit_20_60d - baseRegime.hit_20_60d) : null;
+        setupRanking.push({
+          setup: st,
+          n: v.n || 0,
+          hit20: num(v.hit_20_60d),
+          hit50: num(v.hit_50_120d),
+          hit100: num(v.hit_100_252d),
+          med60: num(v.med_ret_60d),
+          mae60: num(v.med_mae_60d),
+          fail5: num(v.fail_5d_pct),
+          lift,
+        });
+      }
+      setupRanking.sort((a, b) => (b.lift ?? -999) - (a.lift ?? -999));
+    }
+
+    // India VIX caution check (never fabricates missing VIX)
+    const vix = num(bench?.indiaVix?.last ?? bench?.indiaVix?.price ?? bench?.indiaVix?.close);
+    const vixBand = String(bench?.indiaVix?.band || '');
+    const vixWarning = vix !== null && vix >= 22;
+    if (vixWarning && exposureCapPct > 25) {
+      exposureCapPct = 25;
+      maxSlots = Math.min(maxSlots, 3);
+      riskPerTradePct = Math.min(riskPerTradePct, 0.35);
+      stance = 'ELEVATED VIX · CAUTION';
+      tone = 'warn';
+    }
+
+    // Deals aggregation & sector deal flow
+    const dealsAgg = getDealsAgg(dealsRows, 30, asOf);
+    const secDeals = new Map();
+    for (const d of (dealsAgg.bySymbol?.values?.() || [])) {
+      const sec = resolveSector(d.symbol, taxonomy);
+      if (!sec) continue;
+      secDeals.set(sec, round1((secDeals.get(sec) || 0) + (d.netDirectionalCr || 0)));
+    }
+
+    // FPI Sector Rotation (fortnight + 3m)
+    const fpi3m = Array.isArray(fpi?.rollups?.['3m']?.rows) ? fpi.rollups['3m'].rows : [];
+    const fpiFn = Array.isArray(fpi?.rollups?.fortnight?.rows) ? fpi.rollups.fortnight.rows : [];
+    const fpiByName = new Map();
+    for (const r of fpi3m) fpiByName.set(r.sector, { sector: r.sector, net3m: num(r.net_cr), netFn: null, sharePct: num(r.share_pct) });
+    for (const r of fpiFn) {
+      const prev = fpiByName.get(r.sector) || { sector: r.sector, net3m: null, netFn: null, sharePct: num(r.share_pct) };
+      prev.netFn = num(r.net_cr);
+      fpiByName.set(r.sector, prev);
+    }
+    const fpiTop = [...fpiByName.values()]
+      .filter(x => (x.net3m ?? 0) > 0 || (x.netFn ?? 0) > 0)
+      .sort((a, b) => ((b.netFn ?? b.net3m ?? 0) - (a.netFn ?? a.net3m ?? 0)))
+      .slice(0, 6);
+
+    // Groups RRG Leaders (groups.json stores quadrants in rrgGroups/rrgSectors)
+    const rrgRows = [
+      ...(Array.isArray(groups?.rrgGroups) ? groups.rrgGroups : []),
+      ...(Array.isArray(groups?.rrgSectors) ? groups.rrgSectors : []),
+    ];
+    const fallbackGrpRows = Array.isArray(groups?.groups) ? groups.groups : (Array.isArray(groups?.rows) ? groups.rows : []);
+    const grpLeaders = rrgRows.length
+      ? rrgRows
+        .filter(g => g && /leading|improving/i.test(String(g.quadrant || '')))
+        .sort((a, b) => (num(b.avgRs ?? b.rs ?? b.rsScore) ?? 0) - (num(a.avgRs ?? a.rs ?? a.rsScore) ?? 0))
+        .slice(0, 8)
+        .map(g => ({ name: g.name || g.group || '', sector: g.sector || '', quadrant: g.quadrant || '', rs: num(g.avgRs ?? g.rs ?? g.rsScore), r1m: null, r3m: null }))
+      : fallbackGrpRows
+        .filter(g => g && (/leading|improving/i.test(String(g.quadrant || '')) || (num(g.avgRs ?? g.rsRank ?? g.rs_pct ?? g.rank) ?? 0) >= 75))
+        .sort((a, b) => (num(b.avgRs ?? b.rs ?? b.rsScore ?? b.r63) ?? 0) - (num(a.avgRs ?? a.rs ?? a.rsScore ?? a.r63) ?? 0))
+        .slice(0, 8)
+        .map(g => ({ name: g.name || g.group || '', sector: g.sector || '', quadrant: g.quadrant || (finite(g.avgRs) ? `RS ${g.avgRs}` : ''), rs: num(g.avgRs ?? g.rs ?? g.rsScore), r1m: num(g.r21 ?? g.r1m ?? g.ret1m), r3m: num(g.r63 ?? g.r3m ?? g.ret3m) }));
+
+    // Triple-checked themes (FPI inflows + Improving sector fundamentals + Bulk/Block flow)
+    const secImp = Array.isArray(picks?.sectors?.improving) ? picks.sectors.improving : [];
+    const themeCandidates = new Map();
+    const touchTheme = name => {
+      if (!name) return null;
+      if (!themeCandidates.has(name)) themeCandidates.set(name, { name, signals: [], score: 0, fpiFn: null, fpi3m: null, dealNetCr: null, salesGrowth: null, rrg: '' });
+      return themeCandidates.get(name);
+    };
+    for (const s of fpiTop) {
+      const t = touchTheme(s.sector);
+      t.fpiFn = s.netFn; t.fpi3m = s.net3m;
+      t.signals.push(s.netFn > 0 ? `FPI fortnight ${fmtCr(s.netFn)}` : `FPI 3M ${fmtCr(s.net3m)}`);
+      t.score += (s.netFn > 0 ? 2 : 0) + (s.net3m > 0 ? 1 : 0);
+    }
+    for (const imp of secImp.slice(0, 8)) {
+      const t = touchTheme(imp.name);
+      t.salesGrowth = num(imp.medianSalesGrowth);
+      t.signals.push(`Sales med +${imp.medianSalesGrowth ?? '—'}%`);
+      t.score += 1;
+      for (const ft of fpiTop) if (sectorMatches(ft.sector, imp.name)) { t.fpiFn ??= ft.netFn; t.fpi3m ??= ft.net3m; t.score += 1; }
+    }
+    for (const [sec, cr] of secDeals.entries()) {
+      if (cr <= 0) continue;
+      for (const t of themeCandidates.values()) {
+        if (sectorMatches(t.name, sec)) {
+          t.dealNetCr = round1((t.dealNetCr || 0) + cr);
+          if (!t.signals.some(x => x.includes('Deals'))) t.signals.push(`Deals ${fmtCr(t.dealNetCr)}`);
+          t.score += 2;
+        }
+      }
+      if (![...themeCandidates.values()].some(t => sectorMatches(t.name, sec)) && cr >= 10) {
+        const t = touchTheme(sec);
+        t.dealNetCr = cr;
+        t.signals.push(`Deals ${fmtCr(cr)}`);
+        t.score += 2;
+      }
+    }
+    for (const gl of grpLeaders) {
+      for (const t of themeCandidates.values()) {
+        if (sectorMatches(t.name, gl.name)) {
+          t.rrg = gl.quadrant || 'RS Leader';
+          if (!t.signals.some(x => x.includes('RRG'))) t.signals.push(`RRG ${t.rrg}`);
+          t.score += 1;
+        }
+      }
+    }
+    const topThemes = [...themeCandidates.values()]
+      .sort((a, b) => b.score - a.score || ((b.dealNetCr || 0) - (a.dealNetCr || 0)))
+      .slice(0, 6);
+
+    const reasons = [];
+    if (abv50 !== null) reasons.push(`${abv50.toFixed(1)}% above 50-DMA`);
+    if (abv200 !== null) reasons.push(`${abv200.toFixed(1)}% above 200-DMA`);
+    if (chg20_5d !== null) reasons.push(`20-DMA breadth 5D Δ ${chg20_5d >= 0 ? '+' : ''}${chg20_5d.toFixed(1)} pp`);
+    if (fiiNet5d !== null) reasons.push(`FII 5D cash ${fmtCr(fiiNet5d)}`);
+    if (diiNet5d !== null) reasons.push(`DII 5D cash ${fmtCr(diiNet5d)}`);
+    if (vix !== null) reasons.push(`India VIX ${vix.toFixed(1)}${vixBand ? ` (${vixBand})` : ''}`);
+
+    return {
+      asOf,
+      regimeLabel,
+      stance,
+      tone,
+      exposureCapPct,
+      maxSlots,
+      riskPerTradePct,
+      allowNewEntries,
+      abv20,
+      abv50,
+      abv200,
+      chg20_5d,
+      medRet5,
+      medRet21,
+      vix,
+      vixBand,
+      vixWarning,
+      fiiLatestDate: fiiLatest?.date || '',
+      fiiNet1d,
+      diiNet1d,
+      fiiNet5d,
+      diiNet5d,
+      baseRegime: baseRegime ? {
+        n: baseRegime.n || 0,
+        hit20: num(baseRegime.hit_20_60d),
+        hit50: num(baseRegime.hit_50_120d),
+        hit100: num(baseRegime.hit_100_252d),
+        med60: num(baseRegime.med_ret_60d),
+        mae60: num(baseRegime.med_mae_60d),
+      } : null,
+      bestSetups: setupRanking.slice(0, 3),
+      worstSetups: setupRanking.slice(-2).reverse(),
+      fpiTop,
+      fpiDate: fpi?.latest_period || fpi?.as_of || '',
+      grpLeaders,
+      topThemes,
+      dealsAgg,
+      reasons,
+    };
+  }
+
+  /* ---------- 2. Per-Stock Intelligence Enrichment & Trap Check ---------- */
+  function enrichStock(sym, base = {}, ctx = {}) {
+    const clean = String(sym || '').trim().toUpperCase();
+    const weather = ctx.weather || null;
+    const dealsAgg = ctx.dealsAgg || weather?.dealsAgg || { bySymbol: new Map() };
+    const taxonomy = ctx.taxonomy || state.taxonomy;
+    const events = ctx.events || state.events?.events || [];
+    const picksMap = ctx.picksMetaMap || new Map();
+    const techPick = picksMap.get(clean) || {};
+
+    const sector = base.sector || resolveSector(clean, taxonomy);
+    const deal = dealsAgg.bySymbol?.get?.(clean) || null;
+    const dealNetCr = deal ? round1(deal.netDirectionalCr) : null;
+    const blockBuyCr = deal ? round1(deal.blockBuyCr) : null;
+    const repeatedBuyers = deal?.repeatedBuyers || [];
+
+    const deliv20 = num(base.deliv20 ?? techPick.deliv20_pct);
+    const delivDelta = num(base.delivDelta ?? techPick.deliv_delta_pp);
+    const turnCr = num(base.turnCr ?? techPick.aturn20_cr);
+    const riskPct = num(base.riskPct ?? techPick.risk_pct);
+    const distPct = num(base.distPct);
+    const pivot = num(base.pivot ?? techPick.pivot);
+    const stop = num(base.stop ?? techPick.stop_ref);
+    const close = num(base.close ?? techPick.close);
+    const livePx = num(base.livePx);
+    const extAbovePivotPct = (livePx ?? close) !== null && pivot > 0 ? round1((((livePx ?? close) / pivot) - 1) * 100) : null;
+
+    // Theme / FPI tailwind match
+    let fpiMatch = null;
+    for (const f of (weather?.fpiTop || [])) {
+      if (sectorMatches(f.sector, sector)) { fpiMatch = f; break; }
+    }
+    let grpMatch = null;
+    for (const g of (weather?.grpLeaders || [])) {
+      if (sectorMatches(g.name, sector) || sectorMatches(g.sector, sector)) { grpMatch = g; break; }
+    }
+
+    // Upcoming results blackout check (≤7 calendar days)
+    const resultsSoon = findUpcomingResultsDays(clean, events, weather?.asOf || base.asOf || '');
+    const resultsBlackout = !!(resultsSoon && resultsSoon.days <= 7);
+
+    // Earnings summary (if BCEarnings loaded)
+    let earningsSummary = null;
+    if (root.BCEarnings?.analyzeCompany && (ctx.mc || ctx.liveFund)) {
+      try {
+        const ea = root.BCEarnings.analyzeCompany(clean, { mc: ctx.mc, liveFundamentals: ctx.liveFund });
+        const driver = ea?.driverBridge?.bullets?.[0] || '';
+        if (ea && (finite(ea.growth?.revYoy) || finite(ea.growth?.epsYoy) || ea.acceleration?.earningsTurnaround || ea.highSeverityCount > 0 || driver)) {
+          earningsSummary = {
+            revYoy: num(ea.growth?.revYoy),
+            epsYoy: num(ea.growth?.epsYoy),
+            turnaround: !!ea.acceleration?.earningsTurnaround,
+            highSeverityCount: ea.highSeverityCount || 0,
+            driver,
+          };
+        }
+      } catch {}
+    }
+
+    // Deterministic trap flags (rule-based false-breakout checklist)
+    const trapFlags = [];
+    if (resultsBlackout) trapFlags.push(`Results in ${resultsSoon.days}d (${resultsSoon.date})`);
+    if (extAbovePivotPct !== null && extAbovePivotPct > 3.5) trapFlags.push(`Extended +${extAbovePivotPct}% past pivot`);
+    if (turnCr !== null && turnCr < 5) trapFlags.push(`Thin liquidity (₹${turnCr.toFixed(1)} cr/d)`);
+    if (riskPct !== null && riskPct > 10) trapFlags.push(`Wide stop risk (${riskPct.toFixed(1)}%)`);
+    if (delivDelta !== null && delivDelta <= -3) trapFlags.push(`Delivery cooling (${delivDelta.toFixed(1)} pp)`);
+    if (dealNetCr !== null && dealNetCr < -5) trapFlags.push(`Net bulk/block selling (${fmtCr(dealNetCr)})`);
+    if (weather && !weather.allowNewEntries) trapFlags.push(`Weak breadth regime (0% cap)`);
+    if (earningsSummary && earningsSummary.highSeverityCount > 0) trapFlags.push(`${earningsSummary.highSeverityCount} earnings red flag(s)`);
+    if (['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR'].includes(String(base.setup || ''))) trapFlags.push(`Research-only lane (${base.setup})`);
+
+    const trapLevel = (resultsBlackout || trapFlags.length >= 3) ? 'TRAP RISK' : (trapFlags.length >= 1 ? 'CAUTION' : 'CLEAN');
+
+    // Transparent Evidence Alignment checklist (NOT a probability!)
+    const positives = [];
+    if (dealNetCr !== null && dealNetCr > 0) positives.push(`Bulk/Block net buy ${fmtCr(dealNetCr)}${repeatedBuyers.length ? ` (${repeatedBuyers.length} repeat)` : ''}`);
+    if (deliv20 !== null && deliv20 >= 45) positives.push(`Strong delivery ${deliv20.toFixed(1)}%${delivDelta !== null ? ` (${delivDelta >= 0 ? '+' : ''}${delivDelta.toFixed(1)} pp)` : ''}`);
+    if (fpiMatch) positives.push(`FPI tailwind: ${fpiMatch.sector} ${fmtCr(fpiMatch.netFn ?? fpiMatch.net3m)}`);
+    if (grpMatch) positives.push(`Group RRG: ${grpMatch.quadrant || 'RS Leader'}`);
+    if (earningsSummary && (earningsSummary.revYoy >= 12 || earningsSummary.epsYoy >= 15 || earningsSummary.turnaround)) {
+      positives.push(`Earnings: ${earningsSummary.turnaround ? 'Turnaround' : `Rev ${earningsSummary.revYoy ?? '—'}% / EPS ${earningsSummary.epsYoy ?? '—'}%`}`);
+    }
+    if (turnCr !== null && turnCr >= 10) positives.push(`Liquid (₹${turnCr.toFixed(0)} cr/d)`);
+
+    return {
+      symbol: clean,
+      sector,
+      dealNetCr,
+      blockBuyCr,
+      sameDayFlipCr: deal ? round1(deal.sameDayFlipVolumeCr) : 0,
+      deliv20,
+      delivDelta,
+      turnCr,
+      fpiMatch,
+      grpMatch,
+      resultsSoon,
+      resultsBlackout,
+      earningsSummary,
+      extAbovePivotPct,
+      trapFlags,
+      trapLevel,
+      positives,
+    };
+  }
+
+  /* ---------- 3. Situational Auto-Paper-Trade Decision ---------- */
+  function evaluateAutoTradeDecision(candidate, enriched, weather, opts = {}) {
+    const capital = finite(opts.capital) ? Number(opts.capital) : 1000000;
+    const entryPx = num(candidate?.pivot ?? candidate?.trigger ?? candidate?.close);
+    const stopPx = num(candidate?.stop);
+    const alreadyOpen = !!candidate?.alreadyOpen;
+    const isFreshSignal = candidate?.status === 'ENTERED_EOD' || candidate?.status === 'ENTERED_NEW' || candidate?.status === 'LIVE_TRIGGER';
+    const slotsFree = opts.slotsFree;
+    const riskPctBudget = weather ? weather.riskPerTradePct : 0.5;
+
+    let decision = 'HOLD_WATCH';
+    let tone = '';
+    const blockReasons = [];
+
+    if (alreadyOpen) {
+      decision = 'ALREADY_OPEN';
+      tone = 'info';
+      blockReasons.push('Position already open (no duplicate add)');
+    } else if (enriched?.resultsBlackout) {
+      decision = 'SKIP_BLOCKED';
+      tone = 'neg';
+      blockReasons.push(`Results blackout (${enriched.resultsSoon.days}d away)`);
+    } else if (weather && !weather.allowNewEntries) {
+      decision = 'SKIP_BLOCKED';
+      tone = 'neg';
+      blockReasons.push(`Regime ${weather.regimeLabel} (0% cap — cash preservation)`);
+    } else if (enriched?.trapLevel === 'TRAP RISK') {
+      decision = 'SKIP_BLOCKED';
+      tone = 'neg';
+      blockReasons.push(`Trap Risk (${enriched.trapFlags.slice(0, 2).join('; ')})`);
+    } else if (slotsFree === 0) {
+      decision = 'WAIT_SLOT';
+      tone = 'warn';
+      blockReasons.push(`All ${weather?.maxSlots ?? 10} slots occupied`);
+    } else if (isFreshSignal) {
+      decision = 'AUTO_ENTER';
+      tone = 'pos';
+    } else if (candidate?.status === 'READY') {
+      decision = 'ARMED_TRIGGER';
+      tone = 'warn';
+    }
+
+    // Situation-aware sizing (simulated paper trade shares & risk ₹)
+    let sizing = null;
+    if (entryPx > 0 && stopPx > 0 && stopPx < entryPx && riskPctBudget > 0 && decision !== 'SKIP_BLOCKED') {
+      const riskRs = (capital * riskPctBudget) / 100;
+      const rPerShare = entryPx - stopPx;
+      const capPerSlot = weather?.maxSlots > 0 ? (capital * (weather.exposureCapPct / 100)) / weather.maxSlots : capital * 0.1;
+      const qtyByRisk = Math.floor(riskRs / rPerShare);
+      const qtyBySlot = Math.floor(capPerSlot / entryPx);
+      const qty = Math.max(0, Math.min(qtyByRisk, qtyBySlot));
+      const estCharges = qty > 0 && root.BCTradePlanner?.estimateDeliveryCharges
+        ? root.BCTradePlanner.estimateDeliveryCharges({ buyVal: entryPx * qty, sellVal: entryPx * qty }).total
+        : 0;
+      sizing = { qty, positionVal: Math.round(qty * entryPx), riskRs: Math.round(qty * rPerShare), riskPctBudget, estCharges };
+    }
+
+    const label = decision === 'AUTO_ENTER' ? 'AUTO ENTER (Paper)'
+      : decision === 'ARMED_TRIGGER' ? 'ARMED IF TRIGGER'
+        : decision === 'ALREADY_OPEN' ? 'ALREADY OPEN'
+          : decision === 'WAIT_SLOT' ? 'WAIT SLOT'
+            : decision === 'SKIP_BLOCKED' ? 'BLOCKED'
+              : 'WATCH';
+
+    return {
+      decision,
+      label,
+      tone,
+      blockReasons,
+      sizing,
+    };
+  }
+
+  /* ---------- Async Loader ---------- */
+  async function ensureLoaded(force = false) {
+    if (state.loading || typeof root.fetch !== 'function') return state;
+    if (!force && state.loaded && (Date.now() - state.lastFetchMs) < 10 * 60 * 1000) return state;
+    state.loading = true;
+    state.lastFetchMs = Date.now();
+    const getJson = url => root.fetch(url, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    try {
+      const [fpi, fii, grp, an, tax, deals, ev, picks, lf] = await Promise.all([
+        getJson('./data/fpi-sectors.json'),
+        getJson('./data/fii-dii-activity.json'),
+        getJson('./eod/groups.json'),
+        getJson('./alpha/reports/analogues_index.json'),
+        getJson('./data/india-taxonomy.json'),
+        getJson('./data/live-deals.json'),
+        getJson('./data/live-events.json'),
+        getJson('./data/daily_picks.json'),
+        getJson('./data/live-fundamentals.json'),
+      ]);
+      if (fpi?.rollups) state.fpiSectors = fpi;
+      if (Array.isArray(fii?.rows)) state.fiiDii = fii;
+      if (grp) state.groups = grp;
+      if (an?.by_setup_regime) state.analogues = an;
+      if (tax?.map) state.taxonomy = tax;
+      if (Array.isArray(deals?.rows)) { state.deals = deals; state.dealsAggCacheKey = ''; }
+      if (Array.isArray(ev?.events)) state.events = ev;
+      if (picks?.schema === 2) state.picks = picks;
+      if (lf && (lf.q || lf.h)) state.liveFund = lf;
+      state.loaded = true;
+      try { root.dispatchEvent?.(new CustomEvent('bc-lab-brain-ready')); } catch {}
+    } finally {
+      state.loading = false;
+    }
+    return state;
+  }
+
+  function buildPicksMetaMap(picks) {
+    const map = new Map();
+    const add = list => {
+      const arr = Array.isArray(list) ? list : (Array.isArray(list?.picks) ? list.picks : []);
+      for (const r of arr) {
+        const s = String(r?.symbol || '').toUpperCase();
+        if (!s) continue;
+        map.set(s, { ...(map.get(s) || {}), ...r });
+      }
+    };
+    if (picks) {
+      add(picks.emerging_before_breakout);
+      add(picks.technical_alpha);
+      add(picks.high_confluence);
+    }
+    return map;
+  }
+
+  function getContext(picksOverride = null) {
+    const picks = picksOverride || state.picks;
+    const dealsRows = state.deals?.rows || root.BC?.getAllDeals?.() || [];
+    const weather = computeMarketWeather({
+      picks,
+      analogues: state.analogues,
+      fpiSectors: state.fpiSectors,
+      fiiDii: state.fiiDii,
+      groups: state.groups,
+      taxonomy: state.taxonomy,
+      dealsRows,
+    });
+    const events = state.events?.events || root.BC?.getEventsSnapshot?.()?.events || [];
+    const mc = root.BC?.getMcSnapshot?.() || null;
+    return {
+      loaded: state.loaded,
+      weather,
+      dealsAgg: weather.dealsAgg,
+      taxonomy: state.taxonomy,
+      events,
+      mc,
+      liveFund: state.liveFund,
+      picksMetaMap: buildPicksMetaMap(picks),
+    };
+  }
+
+  /* ---------- Reusable HTML Widgets ---------- */
+  function renderBrainBadgesHTML(enriched, decision, opts = {}) {
+    const bits = [];
+    if (decision && opts.showDecision !== false) {
+      const cls = decision.tone || '';
+      const title = decision.blockReasons?.length ? ` title="${esc(decision.blockReasons.join(' · '))}"` : '';
+      bits.push(`<span class="bc-pill ${cls}"${title}>${esc(decision.label)}</span>`);
+    }
+    if (enriched) {
+      const tCls = enriched.trapLevel === 'CLEAN' ? 'pos' : (enriched.trapLevel === 'CAUTION' ? 'warn' : 'neg');
+      const tTitle = enriched.trapFlags?.length ? ` title="${esc(enriched.trapFlags.join(' · '))}"` : ' title="No active rule-based trap flags"';
+      bits.push(`<span class="bc-pill ${tCls}"${tTitle}>${esc(enriched.trapLevel)}</span>`);
+      if (enriched.dealNetCr !== null && Math.abs(enriched.dealNetCr) >= 1) {
+        bits.push(`<span class="bc-pill ${enriched.dealNetCr > 0 ? 'pos' : 'neg'}">Deals ${esc(fmtCr(enriched.dealNetCr))}</span>`);
+      }
+      if (enriched.deliv20 !== null) {
+        const dStr = enriched.delivDelta !== null ? ` (${enriched.delivDelta >= 0 ? '+' : ''}${enriched.delivDelta.toFixed(1)}pp)` : '';
+        bits.push(`<span class="bc-pill ${enriched.deliv20 >= 45 && (enriched.delivDelta ?? 0) > -3 ? 'info' : ''}">Deliv ${enriched.deliv20.toFixed(0)}%${esc(dStr)}</span>`);
+      }
+      if (enriched.resultsSoon) {
+        bits.push(`<span class="bc-pill ${enriched.resultsBlackout ? 'neg' : 'warn'}">Results ${enriched.resultsSoon.days}d</span>`);
+      }
+      if (enriched.fpiMatch) {
+        bits.push(`<span class="bc-pill info">FPI+ ${esc(enriched.fpiMatch.sector.split(/[\s-]+/)[0])}</span>`);
+      } else if (enriched.grpMatch) {
+        bits.push(`<span class="bc-pill info">RRG ${esc(enriched.grpMatch.quadrant || 'RS')}</span>`);
+      }
+    }
+    if (decision?.sizing?.qty > 0 && opts.showSizing !== false) {
+      bits.push(`<span class="lb-size-chip">Size: <b>${decision.sizing.qty.toLocaleString('en-IN')} sh</b> · Risk ₹${decision.sizing.riskRs.toLocaleString('en-IN')}</span>`);
+    }
+    return bits.length ? `<div class="lb-badge-row">${bits.join('')}</div>` : '';
+  }
+
+  function renderTacticalGateHTML(weather, opts = {}) {
+    if (!weather) return '';
+    const fiiStr = weather.fiiNet5d !== null ? `FII 5D ${fmtCr(weather.fiiNet5d)}` : 'FII 5D —';
+    const diiStr = weather.diiNet5d !== null ? `DII 5D ${fmtCr(weather.diiNet5d)}` : 'DII 5D —';
+    const vixStr = weather.vix !== null ? `VIX ${weather.vix.toFixed(1)}${weather.vixBand ? ` (${weather.vixBand})` : ''}` : 'VIX —';
+    const topSetup = weather.bestSetups?.[0];
+    const topTheme = weather.topThemes?.[0];
+    const mktNote = opts.mktUpNow === false ? ' · Swing 200-DMA proxy: CASH' : (opts.mktUpNow === true ? ' · Swing 200-DMA proxy: ON' : '');
+    return `<section class="bc-panel lb-tac-gate" id="${esc(opts.id || 'swingTacGate')}">
+      <div class="lb-tac-row">
+        <div class="lb-tac-main">
+          <span class="lb-tac-eyebrow">TACTICAL REGIME GATE</span>
+          <span class="bc-pill ${weather.tone}">${esc(weather.stance)}</span>
+          <span class="lb-tac-stat"><b>${weather.exposureCapPct}%</b> cap · Max <b>${weather.maxSlots}</b> slots · <b>${weather.riskPerTradePct}%</b> risk/trade</span>
+        </div>
+        <div class="lb-tac-meta">
+          <span>${esc(fiiStr)}</span>
+          <span>${esc(diiStr)}</span>
+          <span class="${weather.vixWarning ? 'bc-neg' : ''}">${esc(vixStr)}</span>
+          ${topTheme ? `<span>Leader: <b>${esc(topTheme.name)}</b></span>` : ''}
+          ${topSetup ? `<span>Best fit: <b>${esc(topSetup.setup.replace(/_/g, ' '))}</b></span>` : ''}
+          <span class="muted">${esc(weather.asOf || '—')}${esc(mktNote)}</span>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  function renderMarketWeatherHTML(weather, opts = {}) {
+    if (!weather) return '';
+    const base = weather.baseRegime;
+    const fiiTxt = weather.fiiNet5d !== null ? `FII 5D ${fmtCr(weather.fiiNet5d)} · DII 5D ${fmtCr(weather.diiNet5d)}` : 'FII/DII daily cash flow pending';
+    const bestHtml = (weather.bestSetups || []).map(s => `<span class="bc-pill pos">${esc(s.setup.replace(/_/g, ' '))} ${s.lift !== null ? (s.lift >= 0 ? '+' : '') + s.lift + ' pp' : ''}</span>`).join(' ');
+    const worstHtml = (weather.worstSetups || []).map(s => `<span class="bc-pill neg">${esc(s.setup.replace(/_/g, ' '))} ${s.lift !== null ? (s.lift >= 0 ? '+' : '') + s.lift + ' pp' : ''}</span>`).join(' ');
+    const dealsChips = (weather.dealsAgg?.topBuys || []).slice(0, 5).map(d => `<button type="button" class="lb-deal-chip" data-lb-stock="${esc(d.symbol)}"><strong>${esc(d.symbol)}</strong> <span class="bc-pos">${fmtCr(d.netDirectionalCr)}</span></button>`).join('');
+    const themeRows = (weather.topThemes || []).slice(0, 5).map(t => `<div class="lb-theme-row">
+      <strong>${esc(t.name)}</strong>
+      <span class="lb-theme-sigs">${t.signals.map(s => `<span class="bc-pill">${esc(s)}</span>`).join(' ')}</span>
+    </div>`).join('');
+
+    return `<section class="bc-panel lb-weather" id="${esc(opts.id || 'lbMarketWeather')}">
+      <div class="bc-panel-head">
+        <div>
+          <div class="bc-eyebrow">ZERO-AI SITUATIONAL WEATHER · ${esc(weather.asOf || '—')} · SIMULATED PAPER ENGINE</div>
+          <h2>${esc(weather.stance)} <span class="bc-pill ${weather.tone}">${weather.exposureCapPct}% Cap · Max ${weather.maxSlots} Slots · ${weather.riskPerTradePct}% Risk/Trade</span></h2>
+          <p class="bc-sub">${esc(weather.reasons.join(' · ') || 'Evaluating breadth & institutional context…')}</p>
+        </div>
+        <span class="bc-pill info">Auto-Paper: ${weather.allowNewEntries ? 'ACTIVE' : 'CASH PAUSE'}</span>
+      </div>
+      <div class="lb-weather-grid">
+        <div class="lb-w-card">
+          <h3>Analogue Outlook (${esc(weather.regimeLabel)} Regime)</h3>
+          ${base ? `<div class="lb-w-kpi"><strong>${base.hit20 ?? '—'}%</strong><span>hit +20% / 60d (n=${base.n.toLocaleString('en-IN')})</span></div>
+          <small class="muted">Med 60D ${base.med60 >= 0 ? '+' : ''}${base.med60 ?? '—'}% · Med MAE ${base.mae60 ?? '—'}% · +100%/252d ${base.hit100 ?? '—'}%</small>` : '<small class="muted">Loading 2013–2023 regime analogue matrix…</small>'}
+          <div class="lb-setup-pills"><small>Best:</small> ${bestHtml || '<span class="muted">—</span>'}</div>
+          <div class="lb-setup-pills"><small>Avoid:</small> ${worstHtml || '<span class="muted">—</span>'}</div>
+        </div>
+        <div class="lb-w-card">
+          <h3>Triple-Check Theme Rotation</h3>
+          ${themeRows || '<small class="muted">Loading NSDL FPI sectors, RRG groups &amp; sector block deals…</small>'}
+          <small class="muted" style="display:block;margin-top:4px">${esc(fiiTxt)}${weather.fpiDate ? ` · NSDL ${esc(weather.fpiDate)}` : ''}</small>
+        </div>
+        <div class="lb-w-card">
+          <h3>Live Bulk &amp; Block Accumulation (30D)</h3>
+          <small class="muted">Cross-exchange dupes &amp; intraday flips stripped (${weather.dealsAgg?.mirroredRemoved || 0} dupes removed)</small>
+          <div class="lb-deal-grid">${dealsChips || '<small class="muted">No net directional bulk/block buys loaded yet.</small>'}</div>
+          ${weather.dealsAgg?.latestDealDate ? `<small class="muted">Latest deal feed: ${esc(weather.dealsAgg.latestDealDate)}</small>` : ''}
+        </div>
+      </div>
+    </section>`;
+  }
+
+  return {
+    REVISION: 't1-lab-brain-r2',
+    sectorMatches,
+    getDealsAgg,
+    computeMarketWeather,
+    enrichStock,
+    evaluateAutoTradeDecision,
+    ensureLoaded,
+    getContext,
+    renderBrainBadgesHTML,
+    renderTacticalGateHTML,
+    renderMarketWeatherHTML,
+    fmtCr,
+    fmtPx,
+  };
+});

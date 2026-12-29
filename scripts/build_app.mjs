@@ -182,6 +182,7 @@ function buildSite({ outDir, mode }) {
     'scripts/intelligent_alerts.js',
     'scripts/live_overlay.js',
     'scripts/entry_monitor.js',
+    'scripts/lab_brain.js',
     'scripts/core/chart_host.js',
     'scripts/core/fundamentals_runtime.js',
     ...syncScripts,
