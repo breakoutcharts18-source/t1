@@ -156,9 +156,18 @@ def main(argv: list[str]) -> int:
             page.goto(f"{base_url}/#alpha", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(1500)
             alpha_text = page.inner_text("#hubView")
-            assert "Quantitative Research Lab" in alpha_text, "ALPHA Lab did not render"
+            assert "ALPHA · Regime & Multibagger Lab" in alpha_text, "ALPHA Lab did not render"
+            assert page.locator("#alphaWeather").count() == 1, "ALPHA Market Weather panel missing"
             assert page.locator("#bcAlphaOpen3BO").count() == 1, "3BO shortcut missing from Alpha"
             assert "alpha-lab.html" not in page.locator("#hubView").inner_html(), "Legacy alpha-lab.html link still present"
+
+            # 3a. Swing Lab (#swinglab)
+            page.goto(f"{base_url}/#swinglab", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1500)
+            swing_text = page.inner_text("#hubView")
+            assert "Swing Execution & VCP Radar" in swing_text, "Swing Lab did not render"
+            assert page.locator("#swingTacGate").count() == 1, "Swing Tactical Regime Gate missing"
+            assert page.locator("#swingPreTrade").count() == 1, "Swing Before-Trade queue missing"
 
             # 4. 2X Winner Engine (#genesis)
             page.goto(f"{base_url}/#genesis", wait_until="domcontentloaded", timeout=30000)
