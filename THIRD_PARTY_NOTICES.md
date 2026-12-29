@@ -40,3 +40,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   - `scripts/groups_engine.js` & `scripts/groups_suite.js` — JavaScript port of the `balanced-horizon-percentile-v2` RS rating model, group rankings & movers (`1W/1M/3M/6M`), Temporal Double Z-Score RRG (Catmull-Rom splines, directional arrowheads, drag-to-zoom, hover dimming, label collision avoidance, `Groups`/`Sectors` scopes), Stock Matrix (`Grid` & circle-packed `Clusters` layouts, 7-bin return & RS color ramps, metadata drawer), inverted log-scale Rank History chart, Breadth `±4%` Group Attribution, and Group Detail Modal (`Overview` + `Charts` grid).
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use these files except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0.
+
+## 3. Carbon typefaces
+
+The app serves Latin WOFF2 subsets from Google Fonts locally. Both typefaces are distributed under the SIL Open Font License 1.1.
+
+- [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) — [copyright and license](fonts/dmsans-OFL.txt)
+- [IBM Plex Mono](https://github.com/google/fonts/tree/main/ofl/ibmplexmono) — [copyright and license](fonts/ibmplexmono-OFL.txt)

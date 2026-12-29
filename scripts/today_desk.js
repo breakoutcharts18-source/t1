@@ -196,6 +196,7 @@
   }
 
   let lastMh = null;
+  let indexArchive = null;
   async function loadAll(host) {
     if (loading) return;
     loading = true;
@@ -204,10 +205,13 @@
         fetch('./data/daily_picks.json', { cache: 'no-store' }),
         fetch('./alpha/reports/data_health.json', { cache: 'no-store' }),
         fetch('./eod/market-health.json', { cache: 'no-store' }),
+        fetch('./eod/nifty500.json', { cache: 'no-cache', signal: AbortSignal.timeout?.(6500) }),
       ];
       const needGroups = !window.BCGroupsServer;
       if (needGroups) reqs.push(fetch('./eod/groups.json', { cache: 'no-store' }));
-      const [pRes, hRes, mhRes, gRes] = await Promise.allSettled(reqs);
+      const [pRes, hRes, mhRes, indexRes, gRes] = await Promise.allSettled(reqs);
+      indexArchive = indexRes.status === 'fulfilled' && indexRes.value.ok
+        ? await indexRes.value.json().catch(() => null) : null;
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
         try {
           picksData = await pRes.value.json();
@@ -393,11 +397,10 @@
     BC.loadLiveDeals?.();
     if (!picksData && !loadErr) {
       host.innerHTML = `<div class="bc-page">
-        <div class="bc-page-head"><div><div class="bc-eyebrow">Overview · Project ALPHA</div><h1>Market Overview</h1></div></div>
-        <div class="bc-panel" style="display:grid;gap:10px">
-          <div class="bc-skel" style="width:42%"></div>
-          <div class="bc-skel" style="width:100%;height:54px"></div>
-          <div class="bc-skel" style="width:88%;height:34px"></div>
+        <div class="bc-page-head co-header"><h1>Market overview</h1></div>
+        <div class="co-market" role="status" aria-label="Loading market overview">
+          <section class="bc-skel" style="height:340px"></section>
+          <section class="bc-skel" style="height:340px"></section>
         </div>
       </div>`;
       loadAll(host);
@@ -405,15 +408,20 @@
     }
 
     const actions = `<div class="bc-head-actions">
-      <button type="button" class="bc-btn" id="tdRefreshBtn">Refresh</button>
-      <button type="button" class="bc-btn" id="tdOpenRadar">Open Radar</button>
+      <button type="button" class="bc-btn" id="tdRefreshBtn" aria-label="Refresh overview" title="Refresh overview">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1.4 7M20 4v6h-6"/></svg>
+      </button>
       <button type="button" class="bc-btn" id="tdOpenBriefing">Daily Briefing</button>
-      <button type="button" class="bc-btn primary" id="tdOpenChart">Chart Terminal</button>
+      <button type="button" class="bc-btn" id="tdOpenChart">Chart</button>
+      <button type="button" class="bc-btn primary" id="tdOpenRadar">Open radar
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+      </button>
     </div>`;
 
     if (!picksData) {
-      host.innerHTML = `<div class="bc-page">
-        <div class="bc-page-head"><div><div class="bc-eyebrow">Overview · Project ALPHA</div><h1>Market Overview</h1></div>${actions}</div>
+      host.innerHTML = `<div class="bc-page td-page">
+        <div class="bc-page-head co-header"><h1>Market overview</h1>${actions}</div>
+        <div class="co-market"></div>
         <div id="t1SwingBoard"></div>
         <div class="bc-note warn"><strong>Automated daily picks unavailable (${BC.esc(loadErr)}).</strong> Zero synthetic placeholder picks are shown. Daily selections refresh automatically after market hours. Browse Chart, Radar, Markets, or Research using loaded data.</div>
       </div>`;
@@ -606,24 +614,24 @@
     const regHistory = Array.isArray(reg.history_30d) ? reg.history_30d : [];
     const setupFit = Array.isArray(reg.setup_regime_fit) ? reg.setup_regime_fit : [];
 
+    const regimeTitle = primaryReg?.displayTitle || reg.adaptive_state || reg.label || 'Unknown';
     host.innerHTML = `<div class="bc-page td-page">
-      <div class="bc-page-head">
-        <div>
-          <div class="bc-eyebrow">NSE Cash Equities · Session ${BC.esc(d.session_date || '—')} · ${BC.esc(d.model_version || '')}</div>
-          <h1>Market Overview <span class="bc-pill info" style="vertical-align:middle;font-size:11px">Swing Trading Command Centre</span></h1>
-          <p class="bc-sub">Review open risk, prepare the next session and follow saved plans.</p>
-        </div>
-        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
-          ${actions}
-          <div class="bc-tabs" role="group" aria-label="Trading Workflow Mode" style="margin:0">
-            ${[['morning', 'Morning Review'], ['market', 'Market Hours'], ['evening', 'Evening Research']].map(([k, lbl]) => `<button type="button" class="${(ui.workflow || 'evening') === k ? 'active' : ''}" data-tdwf="${k}">${lbl}</button>`).join('')}
-          </div>
-        </div>
+      <div class="bc-page-head co-header">
+        <div class="co-heading"><h1>Market overview</h1><span class="bc-pill ${regCls}">${BC.esc(regimeTitle)}</span></div>
+        ${actions}
       </div>
 
       ${isStale ? `<div class="bc-note warn"><strong>DATA STATUS — ${BC.esc(dataStatus)}:</strong> ${BC.esc(dataNote)}</div>` : ''}
 
-      <!-- Hero Regime Card (Single Primary Regime + Breadth Zone Gauge + Expandable History) -->
+      <div class="co-market"></div>
+      <div class="co-toolbar">
+        <div class="bc-tabs" role="group" aria-label="Trading Workflow Mode">
+          ${[['morning', 'Morning review'], ['market', 'Market hours'], ['evening', 'Evening research']].map(([k, lbl]) => `<button type="button" class="${(ui.workflow || 'evening') === k ? 'active' : ''}" data-tdwf="${k}">${lbl}</button>`).join('')}
+        </div>
+        <div id="tdLiveIndicesMount">${window.BCLive?.renderIndicesHtml?.() || ''}</div>
+      </div>
+
+      <!-- The Liquid-500 model and the full loaded universe have distinct denominators. -->
       ${(() => {
         const abv20 = toNum(reg.pct_abv20);
         const abv50 = toNum(reg.pct_abv50);
@@ -666,7 +674,11 @@
           benchParts ? `${settled ? 'EOD benchmark' : 'Benchmark 2Y daily'}: ${benchParts}` : '',
         ].filter(Boolean).join(' · ');
         const summary = `${abv20 !== null ? `Liquid-500 above-20 DMA breadth sits at ${BC.fmt(abv20, 1)}%` : 'Above-20 DMA breadth unavailable'}${abv50 !== null ? ` with ${BC.fmt(abv50, 1)}% above 50 DMA` : ''}${dd30 !== null && near52 !== null ? `; ${BC.fmt(near52, 1)}% near 52W highs vs ${BC.fmt(dd30, 1)}% ≥30% off highs.` : '.'}`;
-        return `<div id="tdLiveIndicesMount">${window.BCLive?.renderIndicesHtml?.() || ''}</div>
+        return `<details class="co-regime" ${ui.regimeOpen ? 'open' : ''}>
+        <summary><strong>Regime &amp; risk</strong><span>Liquid-500 · ${BC.esc(d.session_date || '—')}</span>
+          <b class="bc-${regCls}">${BC.esc(adaptiveTxt)}${BC.esc(capTxt)}</b>
+          <span class="co-guidance">${BC.esc(reg.guidance || '')}</span>
+        </summary>
         <section class="td-regime-hero" data-tone="${regCls}" aria-label="Current market regime">
           <div class="td-traffic" aria-hidden="true">
             <span class="td-lamp ${regCls === 'neg' ? 'on-neg' : ''}"></span>
@@ -674,7 +686,7 @@
             <span class="td-lamp ${regCls === 'pos' ? 'on-pos' : ''}"></span>
           </div>
           <div class="td-regime-copy">
-            <div class="td-regime-kicker">PRIMARY REGIME · LIQUID-500 · ${BC.esc(d.session_date || '—')} · EOD</div>
+            <div class="td-regime-kicker">Primary regime · Liquid-500 · ${BC.esc(d.session_date || '—')} · EOD · ${BC.esc(d.model_version || '')}</div>
             <h2 class="td-regime-title">${BC.esc(title)}</h2>
             <div class="td-regime-sub">${BC.esc(adaptiveTxt)}${BC.esc(capTxt)} · ${BC.esc(reg.guidance || '—')}</div>
             <p class="td-regime-desc">${BC.esc(summary)}</p>
@@ -745,7 +757,7 @@
               </tr>`).join('')}</tbody>
             </table></div>` : ''}
           </div>
-        </details>` : ''}`;
+        </details>` : ''}</details>`;
       })()}
 
       <div id="t1SwingBoard"></div>
@@ -1097,6 +1109,9 @@
   }
 
   function bindNav(host) {
+    const market = host.querySelector('.co-market');
+    if (market) window.BCOverviewMarket?.mount(market, indexArchive, BC.snapshot());
+    host.querySelector('.co-regime')?.addEventListener('toggle', e => { ui.regimeOpen = e.target.open; });
     window.T1Desk?.mount(host.querySelector('#t1SwingBoard'), picksData);
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
       const sym = b.dataset.open;

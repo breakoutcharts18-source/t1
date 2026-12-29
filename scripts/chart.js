@@ -257,19 +257,20 @@ var ChartDesk=(()=>{
     const ctx=target.getContext('2d');
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
     const dark=ink(),narrow=w<580,printDark=exporting&&dark;
-    const bg=printDark?'#101721':dark?'#0f131a':'#fafafa';
-    const grid=printDark?'rgba(167,185,208,0.14)':dark?'rgba(148,163,184,0.09)':'#e4e4e7';
-    const muted=printDark?'#a7b8ce':dark?'#8391a6':'#52525b';
-    const up=monochrome?(dark?'#eef2f6':'#18181b'):printDark?'#34d79b':dark?'#38d388':'#059669';
-    const down=monochrome?up:printDark?'#ff6d70':dark?'#ef6461':'#e11d48';
+    const bg=dark?'#101315':'#fafafa';
+    const grid=printDark?'rgba(179,192,197,0.14)':dark?'rgba(179,192,197,0.09)':'#e4e4e7';
+    const muted=dark?'#9ba5a9':'#52525b';
+    const up=monochrome?(dark?'#f3f5f4':'#18181b'):dark?'#53deae':'#059669';
+    const down=monochrome?up:dark?'#ff807f':'#e11d48';
     const palette=dark?['#eef2f6',printDark?'#ffab56':'#f59042',muted]:['#18181b','#b45309','#71717a'];
-    const note=printDark?'#b6c4d5':dark?'#a9b4c4':'#3f3f46';
+    const pivotColor=dark?'#cefe69':palette[1];
+    const note=dark?'#b6bec0':'#3f3f46';
     function rect(x,y,width,height,col,alpha=1){ctx.globalAlpha=alpha;ctx.fillStyle=col;ctx.fillRect(x,y,width,height);ctx.globalAlpha=1}
     function line(x,y,x2,y2,col,width=1,dash=[]){
       ctx.beginPath();ctx.strokeStyle=col;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([]);
     }
     function label(text,x,y,col=muted,align='left',size=exporting?13:11,bold=500){
-      ctx.fillStyle=col;ctx.textBaseline='middle';ctx.textAlign=align;ctx.font=bold+' '+size+"px 'Inter',system-ui,sans-serif";ctx.fillText(text,x,y);
+      ctx.fillStyle=col;ctx.textBaseline='middle';ctx.textAlign=align;ctx.font=bold+' '+size+"px 'DM Sans',system-ui,sans-serif";ctx.fillText(text,x,y);
     }
     const a=data[selected];
     rect(0,0,w,h,bg);
@@ -370,7 +371,7 @@ var ChartDesk=(()=>{
     if(showPivot&&pivot){
       const first=Math.max(l,x(lookup(past[0][0]))-step/2);
       rect(first,y(pivot),r-first,y(floor)-y(pivot),note,.048);
-      line(first,y(floor),r,y(floor),muted,1,[3,4]);line(l,y(pivot),r,y(pivot),palette[1],exporting?1.35:1.15,[5,4]);
+      line(first,y(floor),r,y(floor),muted,1,[3,4]);line(l,y(pivot),r,y(pivot),pivotColor,exporting?1.35:1.15,[5,4]);
       if(cfg.tf==='D'&&typeof window!=='undefined'&&window.BCAplus?.analyzeBase&&bars.length>=30){
         item.baseCache??=window.BCAplus.analyzeBase(bars);
         const bcCol=item.baseCache?.isGenuineVcp?(dark?'#20c997':'#0d9488'):(dark?'#eab96b':'#b45309');
@@ -442,7 +443,7 @@ var ChartDesk=(()=>{
     if(showPivot&&pivot&&y(pivot)>top+13&&y(pivot)<bottom){
       const t='Pivot  '+prices(pivot);
       rect(l,y(pivot)-(exporting?23:17),Math.max(96,t.length*(exporting?8.5:7)),exporting?21:16,bg,.94);
-      label(t,l+3,y(pivot)-(exporting?12:9),palette[1],'left',exporting?13:11,exporting?700:620);
+      label(t,l+3,y(pivot)-(exporting?12:9),pivotColor,'left',exporting?13:11,exporting?700:620);
     }
     const lastCol=lastBar[4]>=lastBar[1]?up:down;
     line(l,y(lastBar[4]),r,y(lastBar[4]),lastCol,exporting?1.1:.9,[2,4]);

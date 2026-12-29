@@ -1,0 +1,342 @@
+/* Carbon. Keep the same shell geometry in chart focus and in the mobile tab bar. */
+body.desk, body.desk :is(button, input, select, textarea, summary) {
+  font-family: var(--bc-font);
+  font-variant-numeric: tabular-nums;
+}
+body.desk :is(button, a, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--bc-accent);
+  outline-offset: 2px;
+}
+#bcAppShell #appHeader {
+  background: var(--bc-bg) !important;
+  border-bottom-color: var(--bc-line) !important;
+  box-shadow: none !important;
+}
+#appHeader .x-brand { font: 750 15px/1 var(--bc-font); letter-spacing: -.04em; gap: 9px; }
+#appHeader .x-brand svg { color: var(--bc-accent); flex: none; }
+#appHeader .x-brand b { font-weight: inherit; color: inherit; }
+#appHeader .x-brand::after { display: none; }
+#appHeader #bcHdrSearch {
+  border: 1px solid var(--bc-line) !important;
+  background: var(--bc-surface-2) !important;
+  color: var(--bc-muted) !important;
+  border-radius: 8px !important;
+}
+#appHeader #bcHdrSearch:hover { border-color: var(--bc-line-strong) !important; }
+#appHeader #themeToggle { color: var(--bc-ink-2); padding: 6px; }
+#appHeader #themeToggle svg { display: block; }
+#bcAppShell #hubBar {
+  background: var(--bc-workspace) !important;
+  border-color: var(--bc-line) !important;
+  box-shadow: none !important;
+}
+#bcAppShell #hubBar .hub-btn { font-family: var(--bc-font); color: var(--bc-ink-2); }
+#bcAppShell #hubBar .hub-btn:hover { background: var(--bc-hover) !important; color: var(--bc-ink) !important; }
+#bcAppShell #hubBar .hub-btn.active {
+  color: var(--bc-accent) !important;
+  background: var(--bc-accent-soft) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  font-weight: 650 !important;
+}
+#bcAppShell #hubBar .hub-btn.active::before { display:none; }
+#bcAppShell #hubBar .hub-btn.active svg { color: currentColor !important; }
+@media (min-width:761px) {
+  body.desk:not([data-sidebar="collapsed"]) { --bc-sidebar-w: 178px; }
+  #bcAppShell #hubBar .hub-group-label {
+    font: 650 9.5px/1.4 var(--bc-font) !important;
+    letter-spacing: .12em !important;
+    color: var(--bc-muted) !important;
+    padding: 2px 10px 4px !important;
+  }
+  #bcAppShell #hubBar .hub-btn {
+    font-size: 12.5px !important;
+    gap: 10px !important;
+    min-height: 25px !important;
+    height: clamp(25px, calc(4.1vh - 11px), 36px) !important;
+  }
+  #bcAppShell #hubBar .hub-btn svg { width: 16px; height: 16px; }
+}
+#hubView .bc-page { gap: 16px; }
+#hubView .bc-page-head h1 {
+  font: 700 27px/1.18 var(--bc-font);
+  letter-spacing: -.045em;
+  color: var(--bc-ink);
+  margin: 0;
+}
+#hubView .bc-page-head .bc-eyebrow { letter-spacing: .11em; color: var(--bc-muted); }
+#bcAppShell .bc-btn, #bcAppShell .bc-tabs button { font-family: var(--bc-font); font-weight: 580; }
+#bcAppShell .bc-btn { border-radius: var(--bc-radius-sm); }
+#bcAppShell .bc-btn:not(.sm) { min-height: 34px; }
+#bcAppShell .bc-tabs { padding: 3px; background: var(--bc-well); border-color: var(--bc-line); border-radius: 8px; }
+#bcAppShell .bc-tabs button { border: 0; border-radius: 5px; color: var(--bc-muted); }
+#bcAppShell .bc-tabs button:hover, #bcAppShell .bc-tabs button.active,
+#bcAppShell .bc-tabs button[aria-pressed=true] { color: var(--bc-ink); background: var(--bc-surface-3); box-shadow: none; }
+html[data-theme] body.desk :is(.bc-btn.primary,button.primary) {
+  color: var(--bc-accent-ink) !important;
+  background: var(--bc-accent) !important;
+  border-color: var(--bc-accent) !important;
+  font-weight: 680;
+  box-shadow: none !important;
+}
+html[data-theme] body.desk :is(.bc-btn.primary,button.primary):hover { background: var(--bc-accent-hover) !important; }
+#bcAppShell :is(.bc-card,.bc-panel,.bc-table-wrap,.sd-panel,.co-index,.co-breadth) {
+  background: var(--bc-surface);
+  border-color: var(--bc-line);
+  border-radius: var(--bc-radius);
+  box-shadow: none;
+}
+#bcAppShell :is(.bc-table, .sd-row) { font-variant-numeric: tabular-nums; }
+#bcAppShell :is(.bc-table,.sd-row) :is(.num,.bc-num),
+#bcAppShell .sd-row:not(.sd-cols) > div:nth-child(n+3):nth-child(-n+6) { font-family: var(--bc-mono); }
+#bcAppShell .sd-spark { display: block; margin: 1px 0 -3px auto; }
+#bcAppShell .sd-spark svg { display: block; margin-left: auto; max-width: 100%; }
+#bcAppShell .sd-row:not(.sd-cols):hover { background: var(--bc-hover); }
+#bcAppShell .sd-switch button[aria-pressed=true] { background: var(--bc-surface-3); color: var(--bc-ink); }
+
+/* The benchmark, participation and risk model use separate data feeds. */
+#hubView .co-header, .co-heading, .co-pair, .co-quote, .co-toolbar, .co-stats, .co-regime > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#hubView .co-header { justify-content: space-between; flex-wrap: wrap; margin: 0; padding: 0; border: 0; }
+.co-heading { flex-wrap: wrap; }
+.co-heading .bc-pill { font: 600 11px/1.35 var(--bc-font); padding: 5px 8px; border-radius: 6px; letter-spacing: 0; }
+.co-header .bc-head-actions { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+.co-header .bc-btn { display: inline-flex; gap: 8px; align-items: center; justify-content: center; }
+.co-market {
+  display: grid;
+  grid-template-columns: minmax(0,1.75fr) minmax(265px,1fr);
+  gap: 16px;
+  color: var(--bc-ink-2);
+  font: 500 12px/1.4 var(--bc-font);
+  font-variant-numeric: tabular-nums;
+}
+.co-market > section {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--bc-line);
+  padding: 18px 20px 15px;
+}
+.co-market h2 { font: 680 16px/1.35 var(--bc-font); letter-spacing: -.023em; color: var(--bc-ink); margin: 0; }
+.co-pair, .co-stats, .co-toolbar { justify-content: space-between; }
+.co-index-label h2 { display: flex; align-items: center; gap: 7px; }
+.co-index-label svg, .co-open svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.co-index-label svg, .co-plot { color: var(--bc-accent); }
+.co-index-label > span { display: block; margin-top: 4px; font-size: 11px; color: var(--bc-muted); }
+.co-index-label .co-lag { color: var(--bc-warn); }
+.co-ranges { display: flex; gap: 1px; padding: 3px; background: var(--bc-well); border-radius: 8px; }
+#hubView :is(.co-open,.co-ranges button) {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  font: 600 11px/1 var(--bc-font);
+  color: var(--bc-muted);
+  border: none;
+  padding: 0 9px;
+  height: 28px;
+  min-height: 0;
+  border-radius: 5px;
+}
+#hubView .co-open { width: 30px; padding: 0; }
+#hubView :is(.co-open,.co-ranges button):hover, #hubView .co-ranges button[aria-pressed=true] {
+  background: var(--bc-surface-3);
+  color: var(--bc-ink);
+}
+.co-quote { align-items: baseline; margin: 10px 0; flex-wrap: wrap; gap: 3px 10px; font-size: 13px; }
+.co-quote strong { color: var(--bc-ink); font: 670 34px/1.1 var(--bc-font); letter-spacing: -.05em; }
+.co-graph { display: flex; flex: 1 0 auto; padding: 6px 56px 31px 0; }
+.co-plot { flex: 1; min-height: 146px; position: relative; cursor: crosshair; touch-action: pan-y; }
+.co-plot > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.co-axis, .co-dates { color: var(--bc-muted); font: 500 10.5px/1.2 var(--bc-mono); }
+.co-axis span { position: absolute; right: -54px; transform: translateY(-50%); }
+.co-dates { display: flex; justify-content: space-between; position: absolute; inset: calc(100% + 5px) 0 auto; }
+.co-point {
+  position: absolute; right: 0;
+  width: 8px; height: 8px;
+  border: 1px solid var(--bc-surface); border-radius: 50%;
+  transform: translate(50%,-50%);
+  background: var(--bc-accent);
+  box-shadow: 0 0 0 4px var(--bc-accent-soft);
+}
+.co-guide { pointer-events: none; position: absolute; inset-block: 0; border-left: 1px dashed var(--bc-muted); }
+.co-guide span {
+  position: absolute; top: 0; left: 0; padding: 6px 9px;
+  color: var(--bc-ink); background: var(--bc-surface-3); font: 500 11px/1.4 var(--bc-mono);
+  white-space: nowrap; border-radius: 5px; box-shadow: var(--bc-shadow-sm);
+}
+.co-stats { border-top: 1px solid var(--bc-line); padding-top: 13px; gap: 5px 8px; font-size: 11.5px; flex-wrap: wrap; }
+.co-stats b { color: var(--bc-ink); font-weight: 650; margin: 0 3px; }
+.co-stats:empty { display: none; }
+.co-breadth > .co-pair:not(:first-child), .co-caption { color: var(--bc-muted); font-size: 11.5px; }
+.co-totals { margin: 16px 0 10px; }
+.co-totals div:last-child { text-align: right; }
+.co-totals strong { display: block; margin-top: 4px; font: 650 27px/1.12 var(--bc-font); letter-spacing: -.045em; }
+.co-bar { display: flex; width: 100%; height: 5px; border-radius: 4px; background: var(--bc-line); margin-top: 6px; }
+.co-bar i { background: var(--bc-accent); border-radius: inherit; }
+.co-bar.co-ratio { margin: 0 0 7px; height: 7px; gap: 3px; background: none; border-radius: 2px; }
+.co-averages { margin: 18px 0 12px; border-top: 1px solid var(--bc-line); padding-top: 14px; display: grid; gap: 10px; }
+.co-averages b { color: var(--bc-ink); font: 500 11px/1.4 var(--bc-mono); }
+.co-caption { margin-top: auto; }
+.co-empty { display: grid; flex: 1; place-items: center; text-align: center; min-height: 100px; color: var(--bc-muted); }
+.co-toolbar { gap: 12px; flex-wrap: wrap; }
+.co-toolbar #tdLiveIndicesMount { min-width: 0; flex: 1 1 260px; margin: 0; }
+#hubView .co-toolbar #tdLiveIndicesMount > * { margin: 0; }
+.co-regime { background: var(--bc-surface); border: 1px solid var(--bc-line); border-radius: 9px; }
+.co-regime > summary { cursor: pointer; padding: 11px 14px; font-size: 12px; color: var(--bc-muted); flex-wrap: wrap; gap: 4px 12px; }
+.co-regime > summary::-webkit-details-marker { display: none; }
+.co-regime > summary::before {
+  content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.co-regime[open] > summary::before { transform: rotate(45deg); }
+.co-regime > summary strong { color: var(--bc-ink); }
+.co-regime[open] { display: grid; gap: 12px; padding: 0 12px 12px; }
+.co-regime[open] > summary { padding-inline: 2px; }
+@media (max-width:1150px) {
+  #hubView .bc-page-head h1 { font-size: 24px; }
+  .co-market > section { padding: 16px; }
+  .co-stats { font-size: 11px; }
+}
+@media (max-width:970px) {
+  .co-market { gap: 12px; grid-template-columns: minmax(0,1.6fr) minmax(226px,1fr); }
+  .co-market > section { padding: 14px; }
+  .co-quote strong { font-size: 29px; }
+  .co-stats { flex-direction: column; align-items: stretch; }
+  .co-stats > span { display: flex; justify-content: space-between; gap: 6px; }
+  .co-stats b { margin-left: auto; }
+  .co-dates span:nth-child(even) { display: none; }
+  .co-regime .co-guidance { display: none; }
+}
+@media (max-width:760px) {
+  #hubView .bc-page { gap: 12px; }
+  #hubView .bc-page-head h1 { font-size: 23px; }
+  #hubView .co-header { gap: 11px; }
+  .co-heading { gap: 6px; }
+  .co-heading .bc-pill { font-size: 10px; }
+  .co-header .bc-head-actions { display: flex; gap: 5px; flex: 1 1 auto; }
+  #hubView .co-header .bc-btn { padding: 0 8px; font-size: 11.5px; min-height: 35px; }
+  #hubView .co-header .bc-btn.primary { margin-left: auto; }
+  .co-toolbar { gap: 8px; }
+  .co-toolbar .bc-tabs { display: flex; width: 100%; }
+  #hubView .co-toolbar .bc-tabs button { flex: 1; white-space: normal; padding: 6px 2px; font-size: 10.5px; }
+  .co-regime > summary { font-size: 11px; }
+  .co-market h2 { font-size: 15px; }
+  .co-plot { min-height: 137px; }
+  .co-ranges button { min-width: 36px; }
+  #hubView .co-ranges button { height: 32px; padding: 0 7px; }
+  #bcAppShell .sd-spark { display: none; }
+}
+@media (max-width:810px) and (min-width:761px), (max-width:630px) {
+  .co-market { grid-template-columns: minmax(0,1fr); }
+}
+
+/* Header and navigation controls share the same affordances as the workspace. */
+#appHeader #bcSyncControl #syncEod, #bcMobileSyncDock #bcMobileSync {
+  background: var(--bc-accent-soft) !important;
+  border: 1px solid color-mix(in srgb, var(--bc-accent) 28%, var(--bc-line)) !important;
+  color: var(--bc-accent) !important;
+  box-shadow: none;
+}
+#bcMobileSyncDock { background: var(--bc-surface); border-color: var(--bc-line); }
+#appHeader #mode:not(.demo) { color: var(--bc-ink-2) !important; background: none !important; border-color: transparent !important; }
+#appHeader #bcLivePill { font-family: var(--bc-font); }
+#bcMoreDialog .bc-more-grid button.active { border-color: var(--bc-accent); background: var(--bc-accent-soft); }
+#hubView .bc-page > :is(.bc-tabs,.bc-kpis), #hubView .co-toolbar .bc-tabs { margin: 0; }
+#hubView .co-toolbar .bc-tabs button { min-height: 29px; }
+#hubView .co-regime .bc-warn { color: var(--bc-warn); }
+#hubView .bc-live-idx-strip { border-radius: 8px; }
+#hubView .bc-live-idx-tag { font-size: 10.5px; }
+#hubView .bc-table tbody td { font-size: 11.5px; padding-block: 8px; }
+#hubView .bc-table thead th { font-size: 9.5px; }
+#hubView .bc-kpi strong { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+#hubView .bc-kpi small, #hubView .smr-stat small { color: var(--bc-muted); letter-spacing: .06em; }
+#hubView .bc-kpi span, #hubView .bc-kpi small { white-space: normal; overflow-wrap: anywhere; }
+#hubView .bc-kpi::after, #hubView .smr-stat::before { display: none; }
+#hubView .bc-page .bc-note { font-size: 11.5px; }
+#hubView .sd-tabs button[aria-pressed=true] { border-color: var(--bc-accent); }
+#hubView .smr-presets button.active { color: var(--bc-accent); background: var(--bc-accent-soft); box-shadow: none; }
+#hubView .co-toolbar .bc-live-idx-scroll:empty { display: none; }
+#hubView .co-toolbar #tdLiveIndicesMount:has(.bc-live-idx-scroll:empty) { flex: 0 1 auto; }
+@media (min-width:761px) {
+  #appHeader #syncControl:has(#bcSyncControl) { min-width: 0 !important; }
+  #appHeader #bcHdrSearch span { display: block; text-align: left; }
+  #hubView :is(.bc-tabs button, .bc-btn.sm) { font-size: 11.5px; }
+  #hubView .bc-page .bc-sub { font-size: 12px; line-height: 1.45; }
+}
+@media (max-width:980px) and (min-width:761px) {
+  #bcAppShell #appHeader { gap: 6px !important; padding-inline: 8px !important; }
+  #appHeader #bcHdrSearch { min-width: 34px !important; max-width: 178px !important; }
+  #appHeader #bcHdrSearch kbd { display: none; }
+  #appHeader #mode { padding-inline: 2px !important; }
+}
+@media (max-width:855px) and (min-width:761px) {
+  #appHeader .x-brand span { display: none !important; }
+}
+@media (max-width:760px) {
+  #bcAppShell #appHeader { min-height: 52px !important; flex-wrap: nowrap !important; gap: 6px !important; }
+  #appHeader .x-brand { margin-right: auto; flex: none; gap: 6px; }
+  #appHeader .toolbar { flex: none; gap: 4px !important; }
+  #appHeader #syncControl:has(#bcSyncControl) { display: none !important; }
+  #appHeader #bcHdrSearch {
+    display: inline-flex !important;
+    flex: 0 0 30px !important;
+    min-width: 30px !important;
+    margin: 0;
+    justify-content: center;
+    padding: 0 !important;
+  }
+  #appHeader #bcHdrSearch svg { width: 16px; height: 16px; }
+  #appHeader #bcHdrSearch :is(span,kbd) { display: none; }
+  #appHeader #themeToggle { display: grid; place-items: center; width: 30px; }
+  #appHeader #bcLivePill { max-width: 110px; white-space: normal; line-height: 1.1; min-height: 29px; }
+  #bcAppShell #hubBar .hub-btn {
+    height: 47px !important;
+    gap: 3px !important;
+    padding: 4px 0 !important;
+    font-size: 10.5px !important;
+    line-height: 1.2;
+  }
+  #bcAppShell #hubBar .hub-btn svg { flex-shrink: 0; width: 18px; height: 18px; }
+  #hubView .co-header { justify-content: flex-start; }
+  .co-heading { justify-content: flex-start; width: 100%; }
+  #hubView .co-toolbar #tdLiveIndicesMount { flex: 1 1 100%; }
+}
+@media (max-width:389px) {
+  #appHeader .x-brand span { display: none !important; }
+  #hubView .co-header .bc-btn { padding-inline: 6px; }
+}
+@media (max-width:350px) {
+  #hubView .co-header .bc-btn.primary svg { display: none; }
+  #hubView .co-header .bc-btn { font-size: 11px; min-width: 0; }
+  #hubView .co-ranges button { min-width: 32px; padding: 0 5px; }
+}
+
+/* On wide screens, leave room for the first setups under the market panels. */
+@media (min-width:1120px) {
+  #t1SwingBoard .sd-panel { display: grid; grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); }
+  #t1SwingBoard .sd-panel > :not(.sd-head,.sd-metrics) { grid-column: 1 / -1; min-width: 0; }
+  #t1SwingBoard .sd-head { padding: 10px 16px; border-bottom: 1px solid var(--bc-line); }
+  #t1SwingBoard .sd-metrics {
+    grid-template-columns: 1.65fr 1fr 1fr 1fr;
+    border-top: 0;
+    border-left: 1px solid var(--bc-line);
+  }
+  #t1SwingBoard .sd-metrics > * { align-content: center; padding: 8px 12px; }
+  #t1SwingBoard .sd-metrics > :last-child { border-right: 0; }
+  #t1SwingBoard .sd-metrics b { font-size: 15px; }
+  #t1SwingBoard .sd-tabs button { padding-block: 9px; }
+  #t1SwingBoard .sd-section { padding: 11px 16px; }
+  #t1SwingBoard .sd-cols { padding-block: 5px; }
+  #t1SwingBoard .sd-rows { margin-block: 5px; }
+}

@@ -20,6 +20,7 @@ const files = [
   'scripts/swing_board.js',
   'scripts/swing_board_view.js',
   'scripts/intelligence_engine.js',
+  'scripts/overview_market.js',
   'scripts/today_desk.js',
   'scripts/sector_rotation.js',
   'scripts/compare_desk.js',
@@ -45,6 +46,7 @@ for (const f of files) {
   execFileSync('node', ['--check', path.join(root, f)]);
 }
 execFileSync(process.execPath, ['--test', path.join(root, 'scripts/test_swing_board.cjs'),
+  path.join(root, 'scripts/test_overview_market.cjs'),
   path.join(root, 'scripts/test_swing_evidence.cjs')], { stdio: 'inherit' });
 execFileSync(process.execPath, [path.join(root, 'scripts/test_entry_monitor.cjs')], { stdio: 'inherit' });
 execFileSync(process.execPath, [path.join(root, 'scripts/test_lab_brain.cjs')], { stdio: 'inherit' });

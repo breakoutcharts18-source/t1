@@ -1,44 +1,75 @@
-/* Breakout Charts T1 — Unified Design Tokens (Slate Signal Dark Default + Warm Chalk Light) */
+/* Breakout Charts T1 — Carbon and Warm Chalk. Local Latin fonts, OS fallback for other scripts. */
+@font-face {
+  font-family: 'DM Sans';
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('../fonts/dm-sans.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/plex-mono-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 500;
+  font-display: swap;
+  src: url('../fonts/plex-mono-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 600;
+  font-display: swap;
+  src: url('../fonts/plex-mono-600.woff2') format('woff2');
+}
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
 
   /* Surface & Border Hierarchy */
-  --bc-bg: #0b0f17;
-  --bc-surface: #111622;
-  --bc-surface-1: #111622;
-  --bc-surface-2: #171e2d;
-  --bc-surface-3: #1f2738;
-  --bc-hover: rgba(148, 163, 184, 0.08);
-  --bc-line: rgba(148, 163, 184, 0.14);
-  --bc-line-strong: rgba(148, 163, 184, 0.25);
+  --bc-bg: #101315;
+  --bc-workspace: #121618;
+  --bc-surface: #131719;
+  --bc-surface-1: #131719;
+  --bc-surface-2: #181c1f;
+  --bc-surface-3: #252a2d;
+  --bc-hover: #1e2427;
+  --bc-well: #101315;
+  --bc-line: #2a3033;
+  --bc-line-strong: #383f42;
 
   /* Ink & Typography */
-  --bc-ink: #e8eef7;
-  --bc-ink-2: #b6c2d4;
-  --bc-muted: #8492a8;
+  --bc-ink: #f3f5f4;
+  --bc-ink-2: #b6bec0;
+  --bc-muted: #9ba5a9;
 
   /* Accent & Signal Palette */
-  --bc-accent: #38bdf8;
-  --bc-accent-ink: #07131d;
-  --bc-accent-hover: #5ccbff;
-  --bc-accent-soft: rgba(56, 189, 248, 0.15);
+  --bc-accent: #cefe69;
+  --bc-accent-ink: #121809;
+  --bc-accent-hover: #dcff8e;
+  --bc-accent-soft: rgba(206, 254, 105, 0.095);
 
-  --bc-pos: #22c55e;
-  --bc-pos-bg: rgba(34, 197, 94, 0.14);
-  --bc-neg: #ef4444;
-  --bc-neg-bg: rgba(239, 68, 68, 0.14);
-  --bc-warn: #f59e0b;
-  --bc-warn-bg: rgba(245, 158, 11, 0.14);
+  --bc-pos: #53deae;
+  --bc-pos-bg: rgba(83, 222, 174, 0.11);
+  --bc-neg: #ff807f;
+  --bc-neg-bg: rgba(255, 128, 127, 0.11);
+  --bc-warn: #ffc373;
+  --bc-warn-bg: rgba(255, 195, 115, 0.10);
+  --bc-info: #a7c9ea;
+  --bc-info-bg: rgba(143, 191, 255, .09);
+  --bc-bar-red: var(--bc-neg);
+  --bc-bar-amber: var(--bc-warn);
+  --bc-bar-green: var(--bc-pos);
 
   /* Geometry, Type, Elevation */
-  --bc-radius: 10px;
-  --bc-radius-sm: 6px;
+  --bc-radius: 12px;
+  --bc-radius-sm: 7px;
   --bc-radius-lg: 14px;
   --bc-ease: 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  --bc-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --bc-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --bc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --bc-font: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'DejaVu Sans', Helvetica, Arial, sans-serif;
+  --bc-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bc-shadow-sm: none;
   --bc-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
   --bc-shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.62);
 
@@ -62,7 +93,7 @@
   --green: var(--bc-pos);
   --red: var(--bc-neg);
   --alert: var(--bc-warn);
-  --coral: #fb7185;
+  --coral: var(--bc-neg);
 }
 
 :root[data-theme="light"],
@@ -70,6 +101,10 @@ html.light {
   color-scheme: light;
 
   --bc-bg: #f6f5f1;
+  --bc-workspace: #ffffff;
+  --bc-well: #f6f5f1;
+  --bc-info: #28587d;
+  --bc-info-bg: rgba(2,132,199,.08);
   --bc-surface: #ffffff;
   --bc-surface-1: #ffffff;
   --bc-surface-2: #efede7;

@@ -65,6 +65,11 @@ def test_build_app_modes():
         assert "__BC_CACHE_VERSION__" not in sw_text and "__BC_PRECACHE_LIST__" not in sw_text
         for chunk_path in chunks.values():
             assert chunk_path in sw_text, f"{chunk_path} missing from sw.js precache"
+        for font in ("dm-sans", "plex-mono-400", "plex-mono-500", "plex-mono-600"):
+            asset = f"fonts/{font}.woff2"
+            assert f"../{asset}" in css_text and f"./{asset}" in sw_text
+            for site in (eod_dir, personal_dir):
+                assert (site / asset).read_bytes()[:4] == b"wOF2"
 
 
 if __name__ == "__main__":

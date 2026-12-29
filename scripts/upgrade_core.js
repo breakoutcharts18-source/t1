@@ -1203,7 +1203,8 @@
 
   function sparkSVG(bars, width = 76, height = 22) {
     if (!Array.isArray(bars) || bars.length < 5) return '';
-    const v = bars.slice(-26).map(r => r[4]).filter(finite);
+    // Both OHLCV bars and the compact groups feed's closing-price series.
+    const v = bars.slice(-26).map(r => Array.isArray(r) ? r[4] : r).filter(finite);
     if (v.length < 3) return '';
     const lo = Math.min(...v), hi = Math.max(...v);
     const span = hi - lo || 1;

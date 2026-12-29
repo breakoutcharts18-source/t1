@@ -101,6 +101,7 @@ function buildCssBundle() {
     'scripts/styles/tokens.css',
     'scripts/styles/chart.css',
     'scripts/styles/shell_v3.css',
+    'scripts/styles/carbon.css',
   ];
   return cssFiles.map(f => `/* === ${f} === */\n${read(f)}`).join('\n\n');
 }
@@ -195,6 +196,7 @@ function buildSite({ outDir, mode }) {
     'scripts/swing_board_view.js',
     'scripts/three_bo_view.js',
     'scripts/portfolio_desk.js',
+    'scripts/overview_market.js',
     'scripts/today_desk.js',
     'scripts/upgrade_shell.js',
     'scripts/onboarding.js',
@@ -297,6 +299,7 @@ function buildSite({ outDir, mode }) {
   }
   if (outDir !== ROOT) {
     copyIfExists('icons', path.join(outDir, 'icons'));
+    copyIfExists('fonts', path.join(outDir, 'fonts'));
     copyIfExists('data', path.join(outDir, 'data'), false);
     copyIfExists('eod', path.join(outDir, 'eod'), false);
     copyIfExists('scripts/company_encyclopedia.js', path.join(outDir, 'scripts/company_encyclopedia.js'));
@@ -311,6 +314,9 @@ function buildSite({ outDir, mode }) {
     './manifest.webmanifest',
     './icons/icon-192.png',
     './icons/icon-512.png',
+    './icons/icon.svg',
+    './fonts/dm-sans.woff2',
+    ...[400, 500, 600].map(weight => `./fonts/plex-mono-${weight}.woff2`),
     cssRel,
     coreRel,
     ...Object.values(chunkManifest),

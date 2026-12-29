@@ -87,10 +87,14 @@
         const mode = next === 'light' ? 'light' : 'dark';
         document.documentElement.dataset.theme = mode;
         document.documentElement.classList.toggle('light', mode === 'light');
-        themeBtn.textContent = mode === 'dark' ? '☀' : '◐';
-        themeBtn.title = mode === 'dark' ? 'Switch to light theme (Warm Chalk)' : 'Switch to dark theme (Slate Signal)';
+        const glyph = mode === 'dark'
+          ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>'
+          : '<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>';
+        themeBtn.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7">${glyph}</svg>`;
+        themeBtn.title = mode === 'dark' ? 'Switch to light theme (Warm Chalk)' : 'Switch to dark theme (Carbon)';
+        themeBtn.setAttribute('aria-label', themeBtn.title);
         const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', mode === 'dark' ? '#0b0f17' : '#f6f5f1');
+        if (meta) meta.setAttribute('content', mode === 'dark' ? '#101315' : '#f6f5f1');
         try { localStorage.setItem('breakouts-theme-v1', mode); } catch {}
         document.dispatchEvent(new CustomEvent('breakouts-theme-change', { detail: { theme: mode }, bubbles: true }));
       };

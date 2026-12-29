@@ -12,9 +12,9 @@
 .desk [data-condition=strong]{--signal:#09684a}
 .desk [data-condition=mixed]{--signal:#865000}
 .desk [data-condition=weak]{--signal:#af2c3f}
-html[data-theme=dark] .desk [data-condition=strong]{--signal:#38d388}
-html[data-theme=dark] .desk [data-condition=mixed]{--signal:#f59042}
-html[data-theme=dark] .desk [data-condition=weak]{--signal:#ef6461}
+html[data-theme=dark] .desk [data-condition=strong]{--signal:var(--bc-pos)}
+html[data-theme=dark] .desk [data-condition=mixed]{--signal:var(--bc-warn)}
+html[data-theme=dark] .desk [data-condition=weak]{--signal:var(--bc-neg)}
 .desk #summary #marketCondition,.desk #conditionReport{
  background:var(--sheet,var(--pane));background:color-mix(in srgb,var(--signal) 7%,var(--sheet,var(--pane)));
 }

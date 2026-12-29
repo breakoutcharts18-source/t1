@@ -125,12 +125,14 @@
   function table(rows) {
     if (!rows.length) return empty(list === 'watch' ? 'Star a stock in Radar or save a plan to track it here.' :
       'No matching setups in this view. Open Radar to review the full universe.');
+    const groups = window.BCGroupsServer;
+    const closes = groups?.latest === report.session ? groups?.sparks : null;
     return `<div class="sd-rows">
       <div class="sd-row sd-cols"><span>Stock / setup</span><span>Stage</span><span>Close</span><span>Entry</span><span>Stop</span><span>RS</span><span>Decision</span></div>
       ${rows.map(r => `<div class="sd-row">
         <div>${symbolLink(r.symbol)}<small>${esc(r.setup)}${r.held ? ' · Held' : ''}${r.planned ? ' · Plan' : ''}</small></div>
         <div>${pill(r)}<small>${r.results ? 'Event ' + esc(r.results) : r.planned ? 'Until ' + esc(r.until) : r.gap == null ? '—' : BC.fmtSigned(r.gap, 1, '%') + ' vs entry'}</small></div>
-        <div><i>Close</i>${money(r.close)}</div>
+        <div><i>Close</i>${money(r.close)}${closes?.[r.symbol] ? `<span class="sd-spark">${BC.sparkSVG(closes[r.symbol],66,19)}</span>` : ''}</div>
         <div><i>Entry</i>${money(r.pivot)}</div>
         <div><i>Stop</i>${money(r.stop)}</div>
         <div><i>RS</i>${esc(r.rs ?? '—')}</div>
