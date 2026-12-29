@@ -37,7 +37,8 @@ function updateHistory(radar,index){
   let prior=reconstruct(next);
   if(date===latestDate){
     if(next.sessions?.length){
-      next.sessions.pop();
+      const popped=next.sessions.pop();
+      if(popped?.date!==latestDate)throw new Error('Universe history latest session mismatch');
       prior=reconstruct(next);
     }else if(date!==next.firstDate){
       throw new Error('Universe history base date mismatch');
@@ -85,8 +86,11 @@ function main(){
   const staleRadar=selected.preserved;
   const index=selected.index;
   fs.mkdirSync(outDir,{recursive:true});
-  fs.writeFileSync(path.join(outDir,'index.json'),JSON.stringify(index));
-  if(path.resolve(indexPath)!==path.resolve(path.join(outDir,'index.json')))fs.rmSync(indexPath,{force:true});
+  const dest=path.join(outDir,'index.json');
+  const tmp=dest+'.tmp';
+  fs.writeFileSync(tmp,JSON.stringify(index));
+  fs.renameSync(tmp,dest);
+  if(path.resolve(indexPath)!==path.resolve(dest))fs.rmSync(indexPath,{force:true});
   console.log(staleRadar?'Preserved newer T1 point-in-time EOD universe; stale radar was not appended:':'Archived T1 point-in-time EOD universe:',JSON.stringify({radarDate:radar.latest,firstDate:index.firstDate,latest:index.latest,sessions:index.coverage.sessions,latestSymbols:index.coverage.latestSymbols,added:staleRadar?0:(index.sessions.at(-1)?.added.length||0),removed:staleRadar?0:(index.sessions.at(-1)?.removed.length||0)}));
 }
 module.exports={sortedSymbols,reconstruct,delta,updateHistory,chooseHistory,toUniverseMap};

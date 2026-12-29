@@ -98,6 +98,23 @@ def simulate_portfolio(
             if bar is None:
                 continue
             o, h, l, c, v, af, rc, atr, sma20, aturn = bar
+            if anomaly_quarantine and pos.last_close > 0:
+                ref_px = o if (math.isfinite(o) and o > 0) else c
+                gap_days = d_ord - date_ord.get(pos.last_date, d_ord)
+                if math.isfinite(ref_px) and ref_px > 0 and abs(ref_px / pos.last_close - 1.0) > max_jump_pct:
+                    exit_reason = 'anomaly_gap_quarantine' if gap_days > max_cal_gap_days else 'anomaly_action_quarantine'
+                    fill_px = pos.last_close
+                    anomaly_exits += 1
+                    gross = fill_px * pos.qty
+                    fee = cm.sell_cost(gross, aturn or pos.avg_turnover)
+                    cash += gross - fee
+                    total_sell_notional += gross
+                    net_pnl = (gross - fee) - (pos.entry_price * pos.qty + pos.entry_cost)
+                    ret = net_pnl / (pos.entry_price * pos.qty + pos.entry_cost)
+                    r_mult = net_pnl / (pos.initial_risk_per_share * pos.qty) if pos.initial_risk_per_share > 0 else None
+                    closed_trades.append({'symbol': sym, 'entry_date': pos.entry_date, 'exit_date': d, 'qty': pos.qty, 'entry_px': pos.entry_price, 'exit_px': fill_px, 'pnl': net_pnl, 'ret': ret, 'r_mult': r_mult, 'bars': pos.bars_held, 'reason': exit_reason})
+                    del positions[sym]
+                    continue
             if not is_tradable_bar(o, h, l, c, v):
                 if pos.pending_exit:
                     locked_exit_delays += 1
@@ -107,19 +124,14 @@ def simulate_portfolio(
             exit_reason = pos.pending_exit
             fill_px = o
             if anomaly_quarantine and pos.last_close > 0:
-                jump = abs(o / pos.last_close - 1.0)
                 gap_days = d_ord - date_ord.get(pos.last_date, d_ord)
-                if jump > max_jump_pct:
-                    exit_reason = 'anomaly_gap_quarantine' if gap_days > max_cal_gap_days else 'anomaly_action_quarantine'
-                    fill_px = pos.last_close
-                    anomaly_exits += 1
-                elif gap_days > max_cal_gap_days:
+                if gap_days > max_cal_gap_days:
                     exit_reason = 'series_gap_exit'
                     fill_px = o
                     anomaly_exits += 1
             if exit_reason:
                 gross = fill_px * pos.qty
-                fee = cm.sell_cost(gross, pos.avg_turnover)
+                fee = cm.sell_cost(gross, aturn or pos.avg_turnover)
                 cash += gross - fee
                 total_sell_notional += gross
                 net_pnl = (gross - fee) - (pos.entry_price * pos.qty + pos.entry_cost)
@@ -163,7 +175,7 @@ def simulate_portfolio(
 
                 # Compute initial stop
                 stop_px = None
-                sig_atr = sig.get('atr14') or atr
+                sig_atr = sig.get('atr14')
                 if stop_mode == 'fixed_pct':
                     stop_px = o * (1.0 - fixed_stop_pct)
                 elif stop_mode == 'atr' and sig_atr and math.isfinite(sig_atr) and sig_atr > 0:
@@ -224,9 +236,8 @@ def simulate_portfolio(
                 pos.last_date = d
                 if not is_entry_bar:
                     pos.bars_held += 1
-                if pos.bars_held >= pos.max_hold:
+                if pos.bars_held >= pos.max_hold and not pos.pending_exit:
                     pos.pending_exit = 'time_exit_delayed'
-                    locked_exit_delays += 1
                 continue
 
             if not is_entry_bar:
@@ -238,7 +249,7 @@ def simulate_portfolio(
             reason, fill_px = conservative_stop_target_fill(o, h, l, pos.stop_px, pos.target_px, is_entry_bar=is_entry_bar)
             if reason and fill_px is not None:
                 gross = fill_px * pos.qty
-                fee = cm.sell_cost(gross, pos.avg_turnover)
+                fee = cm.sell_cost(gross, aturn or pos.avg_turnover)
                 cash += gross - fee
                 total_sell_notional += gross
                 net_pnl = (gross - fee) - (pos.entry_price * pos.qty + pos.entry_cost)
@@ -320,7 +331,7 @@ def summarize_portfolio(
     max_rec_days = 0
     for i, (_, eq) in enumerate(equity_curve):
         if eq >= peak:
-            if peak_i < i:
+            if i - peak_i > 1:
                 max_rec_days = max(max_rec_days, i - peak_i)
             peak = eq
             peak_i = i

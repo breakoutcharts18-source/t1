@@ -63,7 +63,7 @@ def parse_day_doc(
 
         ev_type, ev_group = classify_event(subj, txt, url=url)
         status_hint = detect_status_hint(subj, txt)
-        src_id = str(item.get("seq_id") or item.get("id") or url or f"desk:{sym}:{date_ist}:{subj[:40]}")
+        src_id = str(item.get("seq_id") or item.get("id") or url or f"desk:{sym}:{date_ist}:{__import__('hashlib').sha1(f'{subj}|{txt}'.encode('utf-8')).hexdigest()[:16]}")
 
         out.append(
             make_filing(

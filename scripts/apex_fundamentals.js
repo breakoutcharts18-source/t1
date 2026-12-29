@@ -413,11 +413,11 @@
         const parts = [];
         if (Number.isFinite(s.cfo)) {
           const top = Math.min(y(s.cfo), y0), h = Math.max(2, Math.abs(y(s.cfo) - y0));
-          parts.push(`<rect x="${(cx - bw - 1.5).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="#10b981"><title>${s.label} CFO: ${fmtCr(s.cfo)}</title></rect>`);
+          parts.push(`<rect x="${(cx - bw - 1.5).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="#10b981"><title>${esc(s.label)} CFO: ${fmtCr(s.cfo)}</title></rect>`);
         }
         if (Number.isFinite(s.pat)) {
           const top = Math.min(y(s.pat), y0), h = Math.max(2, Math.abs(y(s.pat) - y0));
-          parts.push(`<rect x="${(cx + 1.5).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="#38bdf8"><title>${s.label} PAT: ${fmtCr(s.pat)}</title></rect>`);
+          parts.push(`<rect x="${(cx + 1.5).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="#38bdf8"><title>${esc(s.label)} PAT: ${fmtCr(s.pat)}</title></rect>`);
         }
         parts.push(`<text x="${cx.toFixed(1)}" y="${H - 9}" text-anchor="middle" font-size="10" fill="#94a3b8">${esc(s.label)}</text>`);
         return parts.join('');
@@ -425,7 +425,7 @@
       const v = s.rev;
       const top = Number.isFinite(v) ? Math.min(y(v), y0) : y0;
       const h = Number.isFinite(v) ? Math.max(2, Math.abs(y(v) - y0)) : 0;
-      return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="#10b981" fill-opacity="0.88"><title>${s.label} Revenue: ${fmtCr(v)}</title></rect>` +
+      return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="#10b981" fill-opacity="0.88"><title>${esc(s.label)} Revenue: ${fmtCr(v)}</title></rect>` +
         (Number.isFinite(v) ? `<text x="${cx.toFixed(1)}" y="${Math.max(pt + 8, top - 5).toFixed(1)}" text-anchor="middle" font-size="9" fill="#cbd5e1">${v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v)}</text>` : '') +
         `<text x="${cx.toFixed(1)}" y="${H - 9}" text-anchor="middle" font-size="10" fill="#94a3b8">${esc(s.label)}</text>`;
     }).join('');
@@ -439,7 +439,7 @@
         const my = v => pt + ih - ((v - mMin) / (mMax - mMin || 1)) * ih;
         const pts = series.map((s, i) => Number.isFinite(s.opm) ? `${(pl + (i + 0.5) * step).toFixed(1)},${my(s.opm).toFixed(1)}` : null).filter(Boolean);
         lineSvg = `<polyline fill="none" stroke="#f59e0b" stroke-width="2" points="${pts.join(' ')}"/>` +
-          series.map((s, i) => Number.isFinite(s.opm) ? `<circle cx="${(pl + (i + 0.5) * step).toFixed(1)}" cy="${my(s.opm).toFixed(1)}" r="3.2" fill="#f59e0b"><title>${s.label} ${isAnnual ? 'Net Margin' : 'OPM'}: ${fmt(s.opm, 1)}%</title></circle>` : '').join('') +
+          series.map((s, i) => Number.isFinite(s.opm) ? `<circle cx="${(pl + (i + 0.5) * step).toFixed(1)}" cy="${my(s.opm).toFixed(1)}" r="3.2" fill="#f59e0b"><title>${esc(s.label)} ${isAnnual ? 'Net Margin' : 'OPM'}: ${fmt(s.opm, 1)}%</title></circle>` : '').join('') +
           `<text x="${W - 4}" y="${pt + 5}" text-anchor="end" font-size="9" fill="#f59e0b">${Math.round(mMax)}%</text>` +
           `<text x="${W - 4}" y="${pt + ih}" text-anchor="end" font-size="9" fill="#f59e0b">${Math.round(mMin)}%</text>`;
       }
@@ -556,7 +556,8 @@
 
     const flow = buildPnLFlow(stmt, qRows);
     const annualLatest = annual?.rows?.at(-1) || null;
-    const annualPrev = annual?.rows?.length >= 2 ? annual.rows.at(-2) : null;
+    const annualCand = annual?.rows?.length >= 2 ? annual.rows.at(-2) : null;
+    const annualPrev = annualLatest && annualCand && annualCand.year === annualLatest.year - 1 ? annualCand : null;
     const annualRoe = annualLatest && annualPrev && Number.isFinite(annualLatest.profit) && Number.isFinite(annualLatest.equity) && Number.isFinite(annualPrev.equity) && (annualLatest.equity + annualPrev.equity) > 0
       ? (annualLatest.profit / ((annualLatest.equity + annualPrev.equity) / 2)) * 100 : NaN;
     const cfoPat = annualLatest && Number.isFinite(annualLatest.cfo) && Number.isFinite(annualLatest.profit) && annualLatest.profit > 0

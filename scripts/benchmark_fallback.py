@@ -25,7 +25,7 @@ def parse_indices(data):
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as source:
             raw = source.read(MAX_BYTES + 1)
-    except (EOFError, zlib.error) as exc:
+    except (EOFError, zlib.error, gzip.BadGzipFile, OSError) as exc:
         raise ValueError("Corrupt index archive") from exc
     if len(raw) > MAX_BYTES:
         raise ValueError("Oversized index archive")

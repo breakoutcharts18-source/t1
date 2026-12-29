@@ -431,9 +431,9 @@
     if (!finite(s50) || !finite(s200)) return null;
     let s50Prev = NaN;
     if (Array.isArray(bars) && bars.length >= 65) {
-      let sum = 0;
-      for (let i = bars.length - 65; i < bars.length - 15; i++) sum += bars[i][4];
-      s50Prev = sum / 50;
+      let sum = 0, ok = true;
+      for (let i = bars.length - 65; i < bars.length - 15; i++) { const c = bars[i]?.[4]; if (!finite(c)) { ok = false; break; } sum += c; }
+      if (ok) s50Prev = sum / 50;
     }
     const slope = finite(s50Prev) ? (s50 - s50Prev) : 0;
     if (m.close > s50 && s50 > s200 && slope >= 0) return 2; // Advancing
@@ -576,9 +576,10 @@
     }
 
     const assignRanks = arr => {
+      const useRs = arr.some(g => finite(g.avgRs));
       arr.sort((a, b) => {
-        const va = finite(a.avgRs) ? a.avgRs : (finite(a.r21) ? a.r21 : -1e9);
-        const vb = finite(b.avgRs) ? b.avgRs : (finite(b.r21) ? b.r21 : -1e9);
+        const va = useRs ? (finite(a.avgRs) ? a.avgRs : -1e9) : (finite(a.r21) ? a.r21 : -1e9);
+        const vb = useRs ? (finite(b.avgRs) ? b.avgRs : -1e9) : (finite(b.r21) ? b.r21 : -1e9);
         return (vb - va) || a.name.localeCompare(b.name);
       });
       arr.forEach((g, i) => { g.rank = i + 1; });
@@ -754,6 +755,12 @@
 
   /* ---------- Breadth ±4% Group Attribution ---------- */
   function computeBreadthAttribution(stockRecords, refBars) {
+    const idxBySym = new Map();
+    for (const s of stockRecords) {
+      const m = new Map();
+      if (Array.isArray(s.bars)) for (let i = 0; i < s.bars.length; i++) { const d = s.bars[i]?.[0]; if (d) m.set(d, i); }
+      idxBySym.set(s.symbol, m);
+    }
     const sessions = [];
     const maxHist = Math.min(10, Math.max(0, (refBars?.length || 0) - 2));
     for (let sh = 0; sh < maxHist; sh++) {
@@ -763,9 +770,10 @@
       let totalUp = 0, totalDown = 0;
       for (const s of stockRecords) {
         const bars = s.bars;
-        if (!Array.isArray(bars) || bars.length <= sh + 1) continue;
-        const c = bars[bars.length - 1 - sh]?.[4];
-        const p = bars[bars.length - 2 - sh]?.[4];
+        const idx = idxBySym.get(s.symbol)?.get(date);
+        if (!Array.isArray(bars) || idx === undefined || idx < 1) continue;
+        const c = bars[idx]?.[4];
+        const p = bars[idx - 1]?.[4];
         if (!finite(c) || !finite(p) || p <= 0) continue;
         const pct = (c / p - 1) * 100;
         if (Math.abs(pct) < 4) continue;
@@ -1068,6 +1076,7 @@
       ((i / (slice.length - 1)) * width).toFixed(1),
       (height - ((v - min) / span) * (height - 2) - 1).toFixed(1),
     ]);
+    if (!(slice[0] > 0)) return '';
     const pct = ((slice[slice.length - 1] / slice[0]) - 1) * 100;
     const col = pct > 0.2 ? 'var(--bc-pos)' : pct < -0.2 ? 'var(--bc-neg)' : 'var(--bc-muted)';
     const line = pts.map(p => p.join(',')).join(' ');

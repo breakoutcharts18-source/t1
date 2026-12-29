@@ -12,18 +12,35 @@ NSE_HOSTS={"www.nseindia.com","nseindia.com"}
 BSE_HOSTS={"api.bseindia.com","www.bseindia.com"}
 
 
+IST=dt.timezone(dt.timedelta(hours=5,minutes=30))
+def _today_ist():
+ return dt.datetime.now(IST).date()
 def _allowed_response_url(url, hosts):
  try:
   p=urllib.parse.urlparse(url)
   return p.scheme=="https" and p.hostname in hosts and not p.username and not p.password and not p.port and not p.fragment
  except (TypeError,ValueError):
   return False
+def _redirect_handler(hosts):
+ class _HostRedirect(urllib.request.HTTPRedirectHandler):
+  def redirect_request(self,req,fp,code,msg,headers,newurl):
+   target=urllib.parse.urljoin(req.full_url,newurl)
+   if not _allowed_response_url(target,hosts):
+    raise ValueError("Deal response redirected outside approved hosts")
+   return super().redirect_request(req,fp,code,msg,headers,target)
+ return _HostRedirect()
+def _dedupe_deals(rows):
+ unique={}
+ for r in rows:
+  key=tuple(r[k] for k in ("date","symbol","investor","side","exchange","dealType","quantity","price"));unique[key]=r
+ return sorted(unique.values(),key=lambda r:(r["date"],r["symbol"],r["investor"]))
 def _date(raw):
  value=str(raw or "").strip()
  if re.match(r"^20\d{2}-\d{2}-\d{2}T",value):
-  return value[:10]
+  try:return dt.date.fromisoformat(value[:10]).isoformat()
+  except ValueError:return ""
  for fmt in ("%d-%b-%Y","%d-%B-%Y","%d-%m-%Y","%d/%m/%Y","%Y-%m-%d","%Y%m%d"):
-  try:return dt.datetime.strptime(str(raw or "").strip(),fmt).date().isoformat()
+  try:return dt.datetime.strptime(value,fmt).date().isoformat()
   except ValueError:pass
  return ""
 def _num(raw):
@@ -56,7 +73,7 @@ def parse_csv(text,exchange,kind,floor,ceiling):
    "valueCr":round(qty*price/10000000,6),"exchange":exchange,"dealType":kind})
  return out
 def fetch_nse():
- jar=http.cookiejar.CookieJar();opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+ jar=http.cookiejar.CookieJar();opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar),_redirect_handler(NSE_HOSTS))
  def get(url,referer=None):
   req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"text/csv,application/json,text/plain,*/*","Referer":referer or BASE+"/"})
   with opener.open(req,timeout=35) as response:
@@ -65,25 +82,22 @@ def fetch_nse():
   if len(raw)>32000000:raise ValueError("NSE CSV exceeds 32MB")
   return raw.decode("utf-8-sig","replace")
  get(BASE+"/")
- today=dt.date.today();floor=(today-dt.timedelta(days=366)).isoformat();ceiling=today.isoformat();rows=[]
+ today=_today_ist();floor=(today-dt.timedelta(days=366)).isoformat();ceiling=today.isoformat();rows=[]
  for opt,kind in (("bulk_deals","BULK"),("block_deals","BLOCK")):
   q=urllib.parse.urlencode({"optionType":opt,"from":(today-dt.timedelta(days=366)).strftime("%d-%m-%Y"),"to":today.strftime("%d-%m-%Y"),"csv":"true"})
   rows.extend(parse_csv(get(API+"?"+q,SOURCE),"NSE",kind,floor,ceiling))
- unique={}
- for r in rows:
-  key=tuple(r[k] for k in ("date","symbol","investor","side","exchange","dealType","quantity","price"));unique[key]=r
- return floor,ceiling,sorted(unique.values(),key=lambda r:(r["date"],r["symbol"],r["investor"]))
+ return floor,ceiling,_dedupe_deals(rows)
 def fetch_nse_via_nselib():
  """Fallback adapter using the open-source nselib NSE public-data client."""
  from nselib import capital_market
- today=dt.date.today();floor=(today-dt.timedelta(days=366)).isoformat();ceiling=today.isoformat()
+ today=_today_ist();floor=(today-dt.timedelta(days=366)).isoformat();ceiling=today.isoformat()
  rows=[]
  for fn,kind in ((capital_market.bulk_deal_data,"BULK"),(capital_market.block_deals_data,"BLOCK")):
   frame=fn(from_date=(today-dt.timedelta(days=366)).strftime("%d-%m-%Y"),to_date=today.strftime("%d-%m-%Y"))
   if not hasattr(frame,"to_csv"):continue
   rows.extend(parse_csv(frame.to_csv(index=False),"NSE",kind,floor,ceiling))
  if not rows:raise ValueError("nselib returned no validated NSE deal rows")
- return floor,ceiling,rows
+ return floor,ceiling,_dedupe_deals(rows)
 
 def _key(s):
  return re.sub(r"[^a-z0-9]+","",str(s).lower())
@@ -123,7 +137,7 @@ def parse_bse_rows(records, kind, trade_date, floor=None, ceiling=None, require_
   if require_date and not parsed_date:continue
   date=parsed_date or trade_date
   if floor and date<floor or ceiling and date>ceiling:continue
-  if not re.fullmatch(r"(?:[A-Z][A-Z0-9&_.-]{0,39}|BSE:[0-9]{1,12})",symbol) or not investor or not side or not qty or not price:continue
+  if not re.fullmatch(r"(?:[A-Z0-9][A-Z0-9&_.-]{0,39}|BSE:[0-9]{1,12})",symbol) or not investor or not side or not qty or not price:continue
   item={"date":date,"symbol":symbol,"name":str(pick("Security Name","Company Name","Scrip Name","SCRIP_NAME","SC_NAME") or symbol).strip(),
    "investor":investor,"classification":"Unclassified disclosed client","side":side,
    "quantity":int(qty),"price":price,"valueCr":round(qty*price/10000000,6),
@@ -135,7 +149,7 @@ def parse_bse_rows(records, kind, trade_date, floor=None, ceiling=None, require_
 def _fetch_bse_api(kind, floor, ceiling):
  """Fetch official BSE bulk/block JSON with an exchange-origin session."""
  jar=http.cookiejar.CookieJar()
- opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+ opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar),_redirect_handler(BSE_HOSTS))
  headers={"User-Agent":"Mozilla/5.0 (Windows NT 11.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
   "Accept":"application/json, text/plain, */*","Accept-Language":"en-US,en;q=0.9",
   "Origin":"https://www.bseindia.com","Referer":"https://www.bseindia.com/",
@@ -156,7 +170,7 @@ def _fetch_bse_api(kind, floor, ceiling):
 
 def fetch_bse_today():
  """Use the official BSE API for a rolling seven-day bulk/block window."""
- today=dt.date.today()
+ today=_today_ist()
  floor=(today-dt.timedelta(days=7)).isoformat();ceiling=today.isoformat()
  rows=[];errors=[];verified=0
  for kind in ("BULK","BLOCK"):
@@ -184,7 +198,7 @@ def fetch_bse_today():
      try:
       frame=funcs[kind]()
       records=frame.to_dict(orient="records") if hasattr(frame,"to_dict") else []
-      parsed=parse_bse_rows(records,kind,ceiling)
+      parsed=parse_bse_rows(records,kind,ceiling,floor,ceiling,require_date=True)
       if records and not parsed:raise ValueError("BSE HTML table schema not recognised")
       rows.extend(parsed);verified+=1
       errors=[e for e in errors if not e.startswith(kind+" API:")]
@@ -192,11 +206,11 @@ def fetch_bse_today():
       errors.append(kind+" HTML fallback: "+type(exc).__name__+": "+str(exc)[:180])
   except Exception as exc:
    errors.append("HTML adapter import: "+type(exc).__name__+": "+str(exc)[:180])
- return ceiling,floor,rows,errors,verified
+ return ceiling,floor,_dedupe_deals(rows),errors,verified
 
 def main(argv):
  out=Path(argv[1] if len(argv)>1 else "_site/data")
- today=dt.date.today();floor=(today-dt.timedelta(days=366)).isoformat();ceiling=today.isoformat()
+ today=_today_ist();floor=(today-dt.timedelta(days=366)).isoformat();ceiling=today.isoformat()
  rows=[];nse_errors=[]
  try:
   floor,ceiling,rows=fetch_nse()

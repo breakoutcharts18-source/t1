@@ -54,11 +54,15 @@
     const recent = qs.slice(-8);
     const last4 = qs.slice(-4);
     const prev4 = qs.length >= 8 ? qs.slice(-8, -4) : [];
-    const ttmInc = last4.length >= 4 ? last4.reduce((s, r) => s + (finite(r[1]) ? r[1] : 0), 0) : NaN;
-    const ttmPat = last4.length >= 4 ? last4.reduce((s, r) => s + (finite(r[2]) ? r[2] : 0), 0) : NaN;
-    const prevInc = prev4.length >= 4 ? prev4.reduce((s, r) => s + (finite(r[1]) ? r[1] : 0), 0) : NaN;
-    const prevPat = prev4.length >= 4 ? prev4.reduce((s, r) => s + (finite(r[2]) ? r[2] : 0), 0) : NaN;
-    const margin = finite(ttmInc) && ttmInc > 0 && finite(ttmPat) ? (ttmPat / ttmInc) * 100 : (finite(recent.at(-1)?.[5]) ? recent.at(-1)[5] : NaN);
+    const sum4 = (arr, i) => arr.length === 4 && arr.every(r => finite(r[i])) ? arr.reduce((s, r) => s + r[i], 0) : NaN;
+    const ttmInc = sum4(last4, 1);
+    const ttmPat = sum4(last4, 2);
+    const prevInc = sum4(prev4, 1);
+    const prevPat = sum4(prev4, 2);
+    const netMargin = finite(ttmInc) && ttmInc > 0 && finite(ttmPat) ? (ttmPat / ttmInc) * 100 : NaN;
+    const opmFallback = !finite(netMargin) && finite(recent.at(-1)?.[5]) ? recent.at(-1)[5] : NaN;
+    const margin = finite(netMargin) ? netMargin : opmFallback;
+    const marginLabel = finite(netMargin) ? 'net margin' : 'operating margin (OPM)';
     const gInc = finite(ttmInc) && finite(prevInc) && prevInc > 0 ? ((ttmInc / prevInc) - 1) * 100 : NaN;
     const gPat = finite(ttmPat) && finite(prevPat) && prevPat > 0 ? ((ttmPat / prevPat) - 1) * 100 : NaN;
 
@@ -125,7 +129,7 @@
       sentences.push(`Market cap stands at ₹${Math.round(mcapCr).toLocaleString('en-IN')} cr (${sz} company in baseline data).`);
     }
     if (finite(ttmInc) && finite(ttmPat)) {
-      sentences.push(`Over the last 4 reported quarters it booked ₹${Math.round(ttmInc).toLocaleString('en-IN')} cr of revenue and ₹${Math.round(ttmPat).toLocaleString('en-IN')} cr of net profit (${finite(margin) ? margin.toFixed(1) + '% margin vs ' + marginNorm + '% typical for sector' : 'margin unavailable'}).`);
+      sentences.push(`Over the last 4 reported quarters it booked ₹${Math.round(ttmInc).toLocaleString('en-IN')} cr of revenue and ₹${Math.round(ttmPat).toLocaleString('en-IN')} cr of net profit (${finite(margin) ? margin.toFixed(1) + '% ' + marginLabel + ' vs ' + marginNorm + '% typical for sector' : 'margin unavailable'}).`);
     }
     if (finite(pe) && finite(sectorPe)) {
       const ratio = pe / sectorPe;
@@ -149,11 +153,12 @@
     const strengths = [], weaknesses = [], opportunities = [], threats = [];
     if (finite(gPat) && gPat > 20) strengths.push(`TTM profit grew +${gPat.toFixed(1)}% YoY.`);
     if (finite(gInc) && gInc > 15) strengths.push(`TTM sales grew +${gInc.toFixed(1)}% YoY.`);
-    if (finite(margin) && margin >= marginNorm) strengths.push(`Net margin ${margin.toFixed(1)}% meets or beats the ${marginNorm}% sector norm.`);
+    if (finite(margin) && margin >= marginNorm) strengths.push(`${finite(netMargin) ? 'Net margin' : 'Operating margin (OPM)'} ${margin.toFixed(1)}% meets or beats the ${marginNorm}% sector norm.`);
     if (profitQ === nQ && nQ >= 6) strengths.push(`Profitable in all ${nQ} recent quarters.`);
     if (!isFS && finite(de) && de < 0.3) strengths.push(`Very low leverage (D/E ${de.toFixed(2)}×).`);
     if (finite(roe) && roe >= 18) strengths.push(`Strong return on equity (${roe.toFixed(1)}%).`);
-    if (finite(mcapCr) && peers?.length && mcapCr >= Math.max(...peers.map(p => p.mcapCr || 0))) strengths.push('Largest company among loaded industry peers.');
+    const peerMcaps = (peers || []).map(p => p.mcapCr).filter(v => finite(v) && v > 0);
+    if (finite(mcapCr) && peerMcaps.length && mcapCr >= Math.max(...peerMcaps)) strengths.push('Largest company among loaded industry peers.');
     if (finite(rs63) && rs63 > 10) strengths.push(`Strong 3-month price momentum (+${rs63.toFixed(1)}%).`);
 
     if (finite(margin) && margin < marginNorm / 2) weaknesses.push(`Thin margin (${margin.toFixed(1)}% vs ${marginNorm}% typical).`);

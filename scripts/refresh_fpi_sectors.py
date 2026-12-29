@@ -53,7 +53,7 @@ _FORTNIGHT_RANGE_RE = re.compile(
 )
 _AUC_DATE_RE = re.compile(r"AUC\s+as\s+on\s+([A-Za-z]+\s+\d{1,2},?\s*\d{4})", re.I)
 _FULL_DATE_RE = re.compile(r"([A-Za-z]+)\s+(\d{1,2}),?\s*(\d{4})")
-_RANGE_END_RE = re.compile(r"([A-Za-z]+)\s+(\d{1,2})\s*[-–]\s*(?:([A-Za-z]+)\s+)?(\d{1,2}),?\s*(\d{4})")
+_RANGE_END_RE = re.compile(r"([A-Za-z]+)\s+(\d{1,2})\s*(?:[-–]|\bto\b)\s*(?:([A-Za-z]+)\s+)?(\d{1,2}),?\s*(\d{4})", re.I)
 
 
 def _norm_ws(text: str) -> str:
@@ -65,10 +65,15 @@ def _safe_nsdl_url(url: str, *, allow_selection: bool = False) -> bool:
         p = urllib.parse.urlparse(url)
     except ValueError:
         return False
-    if p.scheme != "https" or p.hostname != ALLOWED_HOST or p.username or p.password or p.port:
+    if p.scheme != "https" or p.hostname != ALLOWED_HOST or p.username or p.password or p.port or p.fragment:
+        return False
+    unq_path = urllib.parse.unquote(p.path)
+    if "\\" in unq_path or ".." in unq_path.split("/") or ".." in p.path:
         return False
     if allow_selection and p.path == "/web/Reports/FPI_Fortnightly_Selection.aspx":
         return True
+    if p.query:
+        return False
     return p.path.startswith(ALLOWED_REPORT_PREFIX) and p.path.lower().endswith((".html", ".htm"))
 
 
@@ -177,8 +182,20 @@ class _TableExtractor(HTMLParser):
             self._row_stack.append(None)
             self._cell_stack.append(None)
         elif t == "tr" and self._table_stack:
+            if self._cell_stack[-1] is not None:
+                cell = self._cell_stack[-1]
+                self._cell_stack[-1] = None
+                if self._row_stack[-1] is not None:
+                    self._row_stack[-1].append((_norm_ws("".join(cell["buf"])), cell["cs"], cell["rs"], cell["is_th"]))
+            if self._row_stack[-1]:
+                self._table_stack[-1].append(self._row_stack[-1])
             self._row_stack[-1] = []
         elif t in ("td", "th") and self._table_stack:
+            if self._cell_stack[-1] is not None:
+                cell = self._cell_stack[-1]
+                self._cell_stack[-1] = None
+                if self._row_stack[-1] is not None:
+                    self._row_stack[-1].append((_norm_ws("".join(cell["buf"])), cell["cs"], cell["rs"], cell["is_th"]))
             if self._row_stack[-1] is None:
                 self._row_stack[-1] = []
             try:
@@ -207,11 +224,20 @@ class _TableExtractor(HTMLParser):
             if self._row_stack[-1] is not None:
                 self._row_stack[-1].append((text, cell["cs"], cell["rs"], cell["is_th"]))
         elif t == "tr" and self._row_stack and self._row_stack[-1] is not None:
+            if self._cell_stack[-1] is not None:
+                cell = self._cell_stack[-1]
+                self._cell_stack[-1] = None
+                self._row_stack[-1].append((_norm_ws("".join(cell["buf"])), cell["cs"], cell["rs"], cell["is_th"]))
             row = self._row_stack[-1]
             self._row_stack[-1] = None
             if row:
                 self._table_stack[-1].append(row)
         elif t == "table" and self._table_stack:
+            if self._cell_stack[-1] is not None:
+                cell = self._cell_stack[-1]
+                self._cell_stack[-1] = None
+                if self._row_stack[-1] is not None:
+                    self._row_stack[-1].append((_norm_ws("".join(cell["buf"])), cell["cs"], cell["rs"], cell["is_th"]))
             if self._row_stack[-1]:
                 self._table_stack[-1].append(self._row_stack[-1])
             tbl = self._table_stack.pop()
@@ -509,8 +535,12 @@ def compute_rollups(periods: list[dict[str, Any]]) -> dict[str, Any]:
 def fetch_html(url: str, *, allow_selection: bool = False, timeout: int = 30) -> str:
     if not _safe_nsdl_url(url, allow_selection=allow_selection):
         raise ValueError(f"Disallowed NSDL URL: {url}")
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise ValueError(f"Unexpected redirect target: {newurl}")
+    opener = urllib.request.build_opener(_NoRedirect())
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,application/xhtml+xml"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with opener.open(req, timeout=timeout) as resp:
         final_url = resp.geturl() if hasattr(resp, "geturl") else url
         if not _safe_nsdl_url(final_url, allow_selection=allow_selection):
             raise ValueError(f"Unexpected redirect target: {final_url}")

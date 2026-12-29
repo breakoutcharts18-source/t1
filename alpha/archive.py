@@ -21,11 +21,18 @@ def digest(path):
 
 
 def atomic(path, obj):
-    with tempfile.NamedTemporaryFile(dir=path.parent,mode='w',delete=False) as f:
-        json.dump(obj,f,sort_keys=True,indent=2,allow_nan=False)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name,path)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent,mode='w',delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(obj,f,sort_keys=True,indent=2,allow_nan=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp,path)
+    except BaseException:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+        raise
 
 
 def fetch(root, revision, item):

@@ -199,9 +199,28 @@
     if (!s) return false;
     const rec = getResearchForSymbol(s);
     const next = !isStarred(s);
-    const ok = saveResearchForSymbol(s, { star: next }, rec.mode);
-    if (ok) emit('watchlist', { symbol: s, star: next });
-    return next;
+    if (!next) {
+      const store = getResearchStore();
+      let changed = false;
+      for (const mode of ['actual', 'demo']) {
+        const k = researchKey(s, mode);
+        if (Object.hasOwn(store, k) && store[k]?.star) {
+          store[k] = { ...store[k], star: false };
+          changed = true;
+        }
+      }
+      if (changed) {
+        const ok = safeWriteJSON(RESEARCH_KEY, store);
+        if (ok) {
+          emit('research', { symbol: s });
+          emit('watchlist', { symbol: s, star: false });
+        }
+      }
+      return false;
+    }
+    const ok = saveResearchForSymbol(s, { star: true }, rec.mode);
+    if (ok) emit('watchlist', { symbol: s, star: true });
+    return ok ? true : false;
   }
 
   // ---------- Portfolios / Trade Journal (breakouts-portfolios-v2 + v1) ----------
@@ -320,9 +339,9 @@
       return { kind: 'full', count: restored };
     }
     // Support legacy research export (raw map of mode:SYMBOL -> object)
-    if (!obj.format && Object.keys(obj).every(k => typeof obj[k] === 'object' && obj[k] !== null)) {
+    if (!obj.format && !Array.isArray(obj) && Object.keys(obj).every(k => typeof obj[k] === 'object' && obj[k] !== null && !Array.isArray(obj[k]))) {
       const merged = { ...getResearchStore(), ...obj };
-      safeWriteJSON(RESEARCH_KEY, merged);
+      if (!safeWriteJSON(RESEARCH_KEY, merged)) throw new Error('Failed to persist restored research entries (storage unavailable or full).');
       emit('restore', { count: Object.keys(obj).length });
       return { kind: 'research', count: Object.keys(obj).length };
     }

@@ -132,7 +132,7 @@
         rerenderIfActive(host);
       });
 
-    fetch('./data/company-master.json', { cache: 'force-cache' })
+    fetch('./data/company-master.json', { cache: 'no-cache' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
         if (j && Array.isArray(j.companies)) {
@@ -258,7 +258,7 @@
     for (const r of [...seed, ...live, ...(Array.isArray(saved) ? saved : [])]) {
       const x = cleanDeal(r);
       if (!x) continue;
-      map.set([x.date, x.symbol, x.investor.toLowerCase(), x.side, x.exchange, x.dealType].join('|'), x);
+      map.set([x.date, x.symbol, x.investor.toLowerCase(), x.side, x.exchange, x.dealType, x.quantity ?? '', x.price ?? '', x.valueCr].join('|'), x);
     }
     return [...map.values()].sort((a, b) => b.date.localeCompare(a.date) || b.valueCr - a.valueCr);
   }
@@ -600,14 +600,16 @@
       ${slice.map((r, i) => {
         const x = padL + i * step + step * 0.1;
         const fh = BC.finite(r.fii_net_cr) ? (Math.abs(r.fii_net_cr) / maxAbs) * half : 0;
-        const fy = r.fii_net_cr >= 0 ? mid - fh : mid;
-        const dh = BC.finite(r.dii_net_cr) ? (Math.abs(r.dii_net_cr) / maxAbs) * half : 0;
-        const dy = r.dii_net_cr >= 0 ? mid - dh : mid;
-        const tip = `${r.date} · FII ${fmtSignedCr(r.fii_net_cr)} · DII ${fmtSignedCr(r.dii_net_cr)}`;
+        const fOk = BC.finite(r.fii_net_cr), dOk = BC.finite(r.dii_net_cr);
+        const fy = fOk && r.fii_net_cr >= 0 ? mid - fh : mid;
+        const dh = dOk ? (Math.abs(r.dii_net_cr) / maxAbs) * half : 0;
+        const dy = dOk && r.dii_net_cr >= 0 ? mid - dh : mid;
+        const dStr = String(r.date || '');
+        const tip = `${dStr} · FII ${fmtSignedCr(r.fii_net_cr)} · DII ${fmtSignedCr(r.dii_net_cr)}`;
         return `<g><title>${BC.esc(tip)}</title>
-          <rect x="${x.toFixed(1)}" y="${fy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, fh).toFixed(1)}" rx="1.5" fill="${r.fii_net_cr >= 0 ? fiiPos : fiiNeg}" opacity="0.9"/>
-          <rect x="${(x + bw + 1.5).toFixed(1)}" y="${dy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, dh).toFixed(1)}" rx="1.5" fill="${diiColor}" opacity="0.82"/>
-          ${i % 4 === 0 || i === slice.length - 1 ? `<text x="${(x + bw).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="var(--bc-muted)">${BC.esc(r.date.slice(5))}</text>` : ''}
+          ${fOk ? `<rect x="${x.toFixed(1)}" y="${fy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, fh).toFixed(1)}" rx="1.5" fill="${r.fii_net_cr >= 0 ? fiiPos : fiiNeg}" opacity="0.9"/>` : ''}
+          ${dOk ? `<rect x="${(x + bw + 1.5).toFixed(1)}" y="${dy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, dh).toFixed(1)}" rx="1.5" fill="${diiColor}" opacity="0.82"/>` : ''}
+          ${i % 4 === 0 || i === slice.length - 1 ? `<text x="${(x + bw).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="var(--bc-muted)">${BC.esc(dStr.slice(5))}</text>` : ''}
         </g>`;
       }).join('')}
     </svg>`;
@@ -1108,7 +1110,7 @@
     const secSel = host.querySelector('#bcOwnSec');
     if (secSel) secSel.onchange = () => { ownState.sector = secSel.value; ownState.limit = 80; render(host); };
     const sr = host.querySelector('#bcOwnSearch');
-    if (sr) sr.oninput = () => { ownState.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#bcOwnSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
+    if (sr) sr.oninput = () => { ownState.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { if (window.BCHub?.current() !== 'flows') return; render(host); const n = host.querySelector('#bcOwnSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
     const more = host.querySelector('#bcOwnMore');
     if (more) more.onclick = () => { ownState.limit += 80; render(host); };
     const dMore = host.querySelector('#bcDailyMore');
@@ -1156,7 +1158,7 @@
       render(host);
     });
     const dLive = host.querySelector('#bcDealsLiveBtn'); if (dLive) dLive.onclick = () => fetchLiveDeals(host, true);
-    const dSr = host.querySelector('#bcDealSearch'); if (dSr) dSr.oninput = () => { dealState.search = dSr.value; clearTimeout(dSr._t); dSr._t = setTimeout(() => { render(host); const n = host.querySelector('#bcDealSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
+    const dSr = host.querySelector('#bcDealSearch'); if (dSr) dSr.oninput = () => { dealState.search = dSr.value; clearTimeout(dSr._t); dSr._t = setTimeout(() => { if (window.BCHub?.current() !== 'flows') return; render(host); const n = host.querySelector('#bcDealSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
     const dImp = host.querySelector('#bcDealsImport');
     if (dImp) dImp.onchange = async e => {
       const f = e.target.files?.[0];
@@ -1168,12 +1170,13 @@
           const parsed = JSON.parse(text);
           rows = Array.isArray(parsed) ? parsed : (parsed.rows || []);
         } else {
+          const parseCsvLine = l => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (ch === '"') { if (q && l[i + 1] === '"') { cur += '"'; i++; } else q = !q; } else if (ch === ',' && !q) { out.push(cur.trim()); cur = ''; } else cur += ch; } out.push(cur.trim()); return out; };
           const lines = text.split(/\r?\n/).filter(Boolean);
-          const head = lines[0].split(',').map(s => s.trim().toLowerCase());
+          const head = parseCsvLine(lines[0]).map(s => s.toLowerCase());
           for (const line of lines.slice(1)) {
-            const cols = line.split(',').map(s => s.trim().replace(/^"|"$/g, ''));
+            const cols = parseCsvLine(line);
             const obj = {};
-            head.forEach((h, i) => { obj[h === 'valuecr' ? 'valueCr' : h] = cols[i]; });
+            head.forEach((h, i) => { const k = h === 'valuecr' ? 'valueCr' : h === 'dealtype' ? 'dealType' : h; obj[k] = cols[i]; });
             rows.push(obj);
           }
         }

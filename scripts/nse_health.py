@@ -70,7 +70,7 @@ def build_report(repo: Path, source_commit: str, now: dt.datetime | None = None)
     if len(dates) < 405:
         raise ValueError(f"Published EOD archive has fewer than 405 sessions: {len(dates)}")
     latest = dates[-1]
-    current = now or dt.datetime.now(IST)
+    current = (now or dt.datetime.now(IST)).astimezone(IST)
     age = (current.date() - dt.date.fromisoformat(latest)).days
     recent = dates[-5:]
     digests, checks = {}, {}
@@ -133,10 +133,12 @@ def main(argv: list[str]) -> int:
     tmp.write_text(json.dumps(report, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     tmp.replace(output)
     research = output.with_name("research-health.json")
-    research.write_text(json.dumps({
+    rtmp = research.with_suffix(research.suffix + ".tmp")
+    rtmp.write_text(json.dumps({
         "schema": 1, "status": "not_run", "source": "offline GitHub data only",
         "note": "No external research-data APIs are called by the production workflow."
     }, separators=(",", ":")), encoding="utf-8")
+    rtmp.replace(research)
     print("GitHub EOD source health:", report["status"], report["latest_session"],
           "sessions:", report["available_sessions"], "commit:", commit)
     return 0

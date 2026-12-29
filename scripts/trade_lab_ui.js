@@ -156,7 +156,7 @@
   function renderBacktest(res,cfg,symList,btLib){
     const controls=`<div class="sw-fields bt-fields">
       <label class="bt-span2">Strategy<select id="btStrat">${Object.entries(btLib.STRATEGIES).map(([k,v])=>`<option value="${k}" ${k===cfg.strategy?'selected':''}>${escape(v)}</option>`).join('')}</select></label>
-      <label>Universe<select id="btScope"><option value="single" ${cfg.scope==='single'?'selected':''}>Selected (${escape(symList.active||'—')})</option><option value="universe" ${cfg.scope==='universe'?'selected':''}>All loaded (${symList.count})</option></select></label>
+      <label>Universe<select id="btScope"><option value="single" ${cfg.scope==='single'?'selected':''}>Selected (${escape(symList.active||'—')})</option><option value="universe" ${cfg.scope==='universe'?'selected':''}>Sample (${Math.min(120,symList.count)} of ${symList.count})</option></select></label>
       <label>Period<select id="btPeriod">${[[252,'1 Year'],[504,'2 Years'],[756,'3 Years'],[0,'All loaded']].map(([v,t])=>`<option value="${v}" ${+cfg.periodDays===v?'selected':''}>${t}</option>`).join('')}</select></label>
       <label class="bt-span2">Entry<select id="btEntry"><option value="next_open" ${cfg.entryMode==='next_open'?'selected':''}>Next open (no look-ahead)</option><option value="signal_close" ${cfg.entryMode==='signal_close'?'selected':''}>Signal close (optimistic)</option></select></label>
       <label>Exit<select id="btExit"><option value="sma20" ${cfg.exitMode==='sma20'?'selected':''}>Close &lt; SMA20</option><option value="sma50" ${cfg.exitMode==='sma50'?'selected':''}>Close &lt; SMA50</option><option value="time" ${cfg.exitMode==='time'?'selected':''}>Max hold only</option></select></label>
@@ -192,7 +192,7 @@
     return `${controls}${warn}${kpis}${eqSvg}
       <h3>Trade History (${res.trades.length} total${res.trades.length>60?' · latest 60 shown':''})</h3>
       ${tRows.length?table(['Symbol','Entry','Exit','Qty','Entry ₹','Exit ₹','Net P&L','R','Reason'],tRows):'<p>No trades triggered inside this period.</p>'}
-      ${note(`${escape(res.strategyLabel)} · ${escape(res.startDate)} → ${escape(res.endDate)} (${res.barsCount} sessions, ${res.universeCount} symbol(s)). Conservative rules: signal at t close → next-open fill, stop beats target on same bar, gaps fill at open, costs + slippage deducted each side. Uses currently loaded stocks (survivorship bias applies — see server-side ALPHA Lab for survivorship-free 2013–2023 evidence).`)}`;
+      ${note(`${escape(res.strategyLabel)} · ${escape(res.startDate)} → ${escape(res.endDate)} (${res.barsCount} sessions, ${res.universeCount} symbol(s); universe runs cap at first 120 symbols). Conservative rules: signal at t close → next-open fill, stop beats target on same bar, gaps fill at open, costs + slippage deducted each side. Uses currently loaded stocks (survivorship bias applies — see server-side ALPHA Lab for survivorship-free 2013–2023 evidence).`)}`;
   }
 
   const api={renderFalse,renderOptimise,renderSector,renderBacktest,sample};

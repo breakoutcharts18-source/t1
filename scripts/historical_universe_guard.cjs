@@ -20,7 +20,7 @@ function membershipAt(pit, isin, date, maxAgeDays = 62) {
   }
   const available = pit.snapshots.filter(s => validDate(s?.asOfDate) &&
     validDate(s?.availableDate) && s.asOfDate <= date && s.availableDate <= date)
-    .sort((a, b) => b.availableDate.localeCompare(a.availableDate));
+    .sort((a, b) => b.availableDate.localeCompare(a.availableDate) || b.asOfDate.localeCompare(a.asOfDate));
   const snapshot = available[0];
   if (!snapshot) return { status: 'unavailable', reason: 'No membership snapshot was available by the requested date' };
   const age = ageDays(snapshot.availableDate, date);

@@ -583,6 +583,8 @@ class Fyers(Broker):
             try:
                 r = call(self.name, "https://api-t1.fyers.in/data/quotes", h, body={"symbols": list(w.values())[:1000]})
                 got = read(r)
+            except Refused:
+                raise
             except ValueError:
                 got = []
             if len(got) > 50:
@@ -630,8 +632,8 @@ class Kotak(Broker):
         if d.get("status") != "success":
             raise Refused("Kotak Neo refused the MPIN: " + (_message(json.dumps(r)) or "check it and try again"))
         base = d.get("baseUrl") or "https://cis.kotaksecurities.com"
-        host = urllib.parse.urlparse(base).hostname or ""
-        if not base.startswith("https://") or not host.endswith(("kotaksecurities.com", "kotakneo.com")):
+        host = (urllib.parse.urlparse(base).hostname or "").lower()
+        if not base.startswith("https://") or not (host in ("kotaksecurities.com", "kotakneo.com") or host.endswith((".kotaksecurities.com", ".kotakneo.com"))):
             raise Refused("Kotak Neo sent an address that is not its own. Nothing was sent there.")
         return {"base": base.rstrip("/")}
 

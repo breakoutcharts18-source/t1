@@ -94,24 +94,34 @@ def classify(record):
     try: face = float(face) if face not in (None, "") else None
     except (TypeError, ValueError): face = None
     factor = None; kind = "unadjusted"
-    m = BONUS.search(subject)
-    if m:
+    has_div = "dividend" in subject.lower() or bool(re.search(r"\bdivdend\b", subject, re.I))
+    has_split = bool(SPLIT_FV.search(subject) or SPLIT_RATIO.search(subject))
+    has_bonus = bool(BONUS.search(subject))
+    has_consol = bool(CONSOL.search(subject))
+    has_complex = bool(re.search(r"rights|demerger|spin.?off|merger|buy.?back|capital reduction|redemption", subject, re.I))
+    if sum((has_bonus, has_split, has_consol, has_div, has_complex)) > 1:
+        kind = "complex_unadjusted"
+    elif has_bonus:
+        m = BONUS.search(subject)
         new, held = map(int, m.groups())
-        if held: factor, kind = (new + held) / held, "bonus"
+        if held > 0 and new > 0: factor, kind = (new + held) / held, "bonus"
     elif (m := SPLIT_FV.search(subject)):
         old, new = map(float, m.groups())
-        if new: factor, kind = old / new, "split"
+        if new > 0 and old > new: factor, kind = old / new, "split"
     elif (m := SPLIT_RATIO.search(subject)):
         a, b = map(int, m.groups())
-        if a and b: factor, kind = max(a,b) / min(a,b), "split"
+        if a > 0 and b > 0 and a != b: factor, kind = max(a,b) / min(a,b), "split"
     elif (m := CONSOL.search(subject)):
         old, new = map(float, m.groups())
-        if old and new: factor, kind = old / new, "consolidation"
-    elif "dividend" in subject.lower() or re.search(r"\bdivdend\b", subject, re.I):
+        if old > 0 and new > old: factor, kind = old / new, "consolidation"
+    elif has_div:
         amount = _parse_rupee_dividend_sum(subject)
-        if amount is None and face and (m := PCT_DIV.search(subject)): amount = face * float(m.group(1)) / 100
+        if amount is None and face:
+            pcts = [float(p) for p in PCT_DIV.findall(subject)]
+            if pcts and all(p > 0 for p in pcts):
+                amount = face * sum(pcts) / 100
         if amount and amount > 0: kind, factor = "dividend", amount
-    elif re.search(r"rights|demerger|spin.?off|merger|buy.?back|capital reduction|redemption", subject, re.I):
+    elif has_complex:
         kind = "complex_unadjusted"
     return {"symbol":symbol,"ex_date":exdate,"subject":subject,"kind":kind,"factor":factor,"source":str(record.get("source") or SOURCE_NAME)}
 
@@ -189,6 +199,8 @@ def adjust(payload, records, source_info=None):
         closes = {r[0]: r[4] for r in rows}
         dates = [r[0] for r in rows]
         for event in mapped:
+            if event["ex_date"] <= dates[0]:
+                continue
             if event["kind"] == "dividend":
                 previous_close = next((closes[day] for day in reversed(dates) if day < event["ex_date"]), None)
                 amount = event.get("factor")

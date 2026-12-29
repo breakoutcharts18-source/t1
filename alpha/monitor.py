@@ -21,7 +21,9 @@ def population_stability_index(baseline: list[float], recent: list[float], bins:
             while idx < len(cuts) and v > cuts[idx]:
                 idx += 1
             counts[idx] += 1
-        return [max(c / len(vals), 1e-4) for c in counts]
+        probs = [max(c / len(vals), 1e-4) for c in counts]
+        total = sum(probs)
+        return [p / total for p in probs]
 
     bp, rp = hist(b), hist(r)
     return sum((p - q) * math.log(p / q) for p, q in zip(rp, bp))
@@ -40,20 +42,24 @@ def assess_strategy_health(
     flags = []
     score = 0
 
-    b_mu = statistics.mean(baseline_rets) if baseline_rets else 0.0
-    b_sd = statistics.stdev(baseline_rets) if len(baseline_rets) > 1 else 0.0
-    r_mu = statistics.mean(recent_rets) if recent_rets else 0.0
+    b_clean = [x for x in baseline_rets if math.isfinite(x)]
+    r_clean = [x for x in recent_rets if math.isfinite(x)]
+    b_mu = statistics.mean(b_clean) if b_clean else 0.0
+    b_sd = statistics.stdev(b_clean) if len(b_clean) > 1 else 0.0
+    r_mu = statistics.mean(r_clean) if r_clean else 0.0
+    r_sd = statistics.stdev(r_clean) if len(r_clean) > 1 else 0.0
 
-    if len(recent_rets) >= 20 and b_sd > 1e-9:
-        z = (r_mu - b_mu) / (b_sd / math.sqrt(len(recent_rets)))
-        if z < -2.5:
-            flags.append(f'Rolling expectancy sharply below baseline (z={z:.2f})')
-            score += 2
-        elif z < -1.5:
-            flags.append(f'Rolling expectancy softening (z={z:.2f})')
-            score += 1
-    else:
-        z = None
+    z = None
+    if len(b_clean) >= 2 and len(r_clean) >= 20:
+        se = math.sqrt((b_sd * b_sd) / len(b_clean) + (r_sd * r_sd) / len(r_clean))
+        if se > 1e-9:
+            z = (r_mu - b_mu) / se
+            if z < -2.5:
+                flags.append(f'Rolling expectancy sharply below baseline (z={z:.2f})')
+                score += 2
+            elif z < -1.5:
+                flags.append(f'Rolling expectancy softening (z={z:.2f})')
+                score += 1
 
     if baseline_fail_rate is not None and recent_fail_rate is not None:
         jump = recent_fail_rate - baseline_fail_rate

@@ -134,7 +134,7 @@
         </div>
         <form id="bcPosForm" class="bc-form-grid">
           <div class="bc-field"><label>Symbol</label><input class="bc-input" id="pfSym" required list="pfSymList" value="${BC.esc(snap.selected || '')}" placeholder="RELIANCE"><datalist id="pfSymList">${snap.active.slice(0, 400).map(x => `<option value="${BC.esc(x.symbol)}"></option>`).join('')}</datalist></div>
-          <div class="bc-field"><label>Entry Date</label><input class="bc-input" id="pfDate" type="date" value="${snap.latest || new Date().toISOString().slice(0, 10)}"></div>
+          <div class="bc-field"><label>Entry Date</label><input class="bc-input" id="pfDate" type="date" value="${snap.latest || new Date(Date.now() + 19800000).toISOString().slice(0, 10)}"></div>
           <div class="bc-field"><label>Entry ₹</label><input class="bc-input" id="pfEntry" type="number" step="0.01" min="0.01" required value="${snap.metricsMap.get(snap.selected)?.close?.toFixed(2) || ''}"></div>
           <div class="bc-field"><label>Qty</label><input class="bc-input" id="pfQty" type="number" step="1" min="1" required placeholder="50"></div>
           <div class="bc-field"><label>Stop ₹</label><input class="bc-input" id="pfStop" type="number" step="0.01" min="0" placeholder="Optional"></div>
@@ -194,8 +194,8 @@
 
   function renderSizer(host, store, snap) {
     const sel = snap.metricsMap.get(sizer.symbol || snap.selected);
-    if (!sizer.entry && sel) sizer.entry = sel.close.toFixed(2);
-    if (!sizer.stop && sel) sizer.stop = (sel.close * 0.94).toFixed(2);
+    if (!sizer.entry && sel && BC.finite(sel.close)) sizer.entry = sel.close.toFixed(2);
+    if (!sizer.stop && sel && BC.finite(sel.close)) sizer.stop = (sel.close * 0.94).toFixed(2);
     if (!sizer.symbol && snap.selected) sizer.symbol = snap.selected;
 
     const res = BC.positionSize({
@@ -252,7 +252,7 @@
     const stats = BC.tradeMetrics(store.closed);
     const eq = [store.capital];
     let cur = store.capital;
-    for (const t of store.closed) { cur += t.pnl; eq.push(cur); }
+    for (const t of store.closed) { if (BC.finite(t?.pnl)) { cur += t.pnl; eq.push(cur); } }
     const dd = BC.maxDrawdown(eq);
     const rVals = store.closed.map(t => t.r).filter(BC.finite);
 
@@ -318,7 +318,7 @@
     let totalVal = 0;
     for (const pos of store.positions) {
       const m = snap.metricsMap.get(pos.symbol);
-      const ltp = BC.finite(m?.close) ? m.close : pos.entry;
+      const ltp = m && !m.excluded && BC.finite(m.close) ? m.close : pos.entry;
       const val = ltp * pos.qty;
       totalVal += val;
       const prev = posBySym.get(pos.symbol) || { symbol: pos.symbol, val: 0, qty: 0, sec: m?.industry || 'Unmapped' };
@@ -341,7 +341,7 @@
         ? window.BCRedFlags.analyze(h.symbol, { mc, tech: snap.metricsMap.get(h.symbol), events: symEvents, deals: symDeals })
         : { symbol: h.symbol, score: 0, level: 'CLEAN', flags: [] };
       const plRow = mc?.pledge?.[h.symbol];
-      const pledge = Array.isArray(plRow) && Number.isFinite(Number(plRow[1])) ? Number(plRow[1]) : null;
+      const pledge = Array.isArray(plRow) && plRow[1] !== null && plRow[1] !== undefined && typeof plRow[1] !== 'boolean' && String(plRow[1]).trim() !== '' && Number.isFinite(Number(plRow[1])) ? Number(plRow[1]) : null;
       const de = mc.m?.[h.symbol]?.[7];
       return { ...h, wt: weights[i] * 100, rf, pledge, de, symEvents, symDeals };
     });
@@ -514,7 +514,7 @@
         if (existing.has(sym)) continue;
         const m = snap.metricsMap.get(sym);
         if (!m || !BC.finite(m.close)) continue;
-        store.positions.push({ symbol: sym, date: snap.latest || new Date().toISOString().slice(0, 10), entry: Number(m.close.toFixed(2)), qty: 1, stop: 0, target: 0, placeholder: true, tag: 'From Watchlist' });
+        store.positions.push({ symbol: sym, date: snap.latest || new Date(Date.now() + 19800000).toISOString().slice(0, 10), entry: Number(m.close.toFixed(2)), qty: 1, stop: 0, target: 0, placeholder: true, tag: 'From Watchlist' });
         added++;
       }
       save(store);
@@ -532,7 +532,8 @@
       try {
         const parsed = JSON.parse(await f.text());
         if (!parsed || !Array.isArray(parsed.positions) || !Array.isArray(parsed.closed)) throw Error('Invalid portfolio schema');
-        save({ id: store.id, name: store.name, capital: +parsed.capital || store.capital, positions: parsed.positions, closed: parsed.closed });
+        const impCap = Number(parsed.capital);
+        save({ id: store.id, name: store.name, capital: BC.finite(impCap) && impCap > 0 ? impCap : store.capital, positions: parsed.positions, closed: parsed.closed });
         BC.toast('Imported ' + parsed.positions.length + ' open & ' + parsed.closed.length + ' closed trades');
         render(host);
       } catch (err) { BC.toast('Import failed: ' + err.message, 'warn'); }
@@ -551,7 +552,7 @@
       const target = +host.querySelector('#pfTarget').value || 0;
       const date = host.querySelector('#pfDate').value;
       const tag = host.querySelector('#pfTag').value.trim();
-      if (!sym || entry <= 0 || qty <= 0) return;
+      if (!sym || !BC.finite(entry) || entry <= 0 || !Number.isSafeInteger(qty) || qty <= 0) return;
       store.positions.push({ symbol: sym, date, entry, qty, stop, target, tag });
       save(store); BC.toast('Added ' + sym + ' (' + qty + ' sh)'); render(host);
     };
@@ -565,7 +566,7 @@
       if (!Number.isFinite(+next) || +next <= 0 || !Number.isSafeInteger(+qty) || +qty <= 0) {
         BC.toast('Enter a positive stop and whole share quantity.', 'warn'); return;
       }
-      pos.initialStop ??= pos.stop || 0;
+      if (!(pos.initialStop > 0)) pos.initialStop = pos.stop > 0 ? pos.stop : +next;
       pos.stop = +next; pos.qty = +qty; pos.placeholder = false;
       save(store); render(host);
     });
@@ -584,7 +585,7 @@
       const initial = pos.initialStop ?? pos.stop;
       const riskPer = initial > 0 && pos.entry > initial ? pos.entry - initial : NaN;
       const r = BC.finite(riskPer) ? pnl / (riskPer * pos.qty) : null;
-      const exitDate = snap.latest || new Date().toISOString().slice(0, 10);
+      const exitDate = snap.latest || new Date(Date.now() + 19800000).toISOString().slice(0, 10);
       const days = pos.date ? Math.max(1, Math.round((Date.parse(exitDate) - Date.parse(pos.date)) / 86400000)) : null;
       store.positions.splice(idx, 1);
       store.closed.push({ symbol: pos.symbol, entryDate: pos.date, exitDate, entry: pos.entry, exit: exitPx, qty: pos.qty, charges: Math.round(charges * 100) / 100, pnl: Math.round(pnl * 100) / 100, r: BC.finite(r) ? Math.round(r * 100) / 100 : null, days, tag: pos.tag || '' });
@@ -607,7 +608,7 @@
     if (szAdd) szAdd.onclick = () => {
       const calc = BC.positionSize({ capital: store.capital, riskPct: +sizer.riskPct, entry: +sizer.entry, stop: +sizer.stop, target: sizer.target === '' ? NaN : +sizer.target, includeCharges: sizer.charges });
       if (!calc || !calc.qty) return;
-      store.positions.push({ symbol: sizer.symbol || snap.selected || 'TRADE', date: snap.latest || new Date().toISOString().slice(0, 10), entry: +sizer.entry, qty: calc.qty, stop: +sizer.stop, target: +sizer.target || 0, tag: 'Sized ' + sizer.riskPct + '%R' });
+      store.positions.push({ symbol: sizer.symbol || snap.selected || 'TRADE', date: snap.latest || new Date(Date.now() + 19800000).toISOString().slice(0, 10), entry: +sizer.entry, qty: calc.qty, stop: +sizer.stop, target: +sizer.target || 0, tag: 'Sized ' + sizer.riskPct + '%R' });
       save(store); tab = 'positions'; BC.toast('Position added from sizer'); render(host);
     };
     const szCopy = host.querySelector('#szCopyPlan');

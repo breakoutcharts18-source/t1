@@ -16,7 +16,7 @@ Guarantees:
 from __future__ import annotations
 
 import csv
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import math
 from pathlib import Path
@@ -54,7 +54,7 @@ def calc_risk_pct(entry: float | None, stop: float | None) -> float | None:
 
 def wilson_ci_95(pct: float | None, n: int | None) -> list[float] | None:
     """Wilson score 95% confidence interval for a percentage hit rate."""
-    if pct is None or not n or n <= 0:
+    if pct is None or not math.isfinite(pct) or not n or n <= 0:
         return None
     z = 1.959963984540054
     p = max(0.0, min(1.0, pct / 100.0))
@@ -176,14 +176,24 @@ def load_public_market(market_dir: Path, max_sessions: int = 285) -> dict:
     action_cuts: set[tuple[str, str]] = set()
     ca_path = market_dir / 'meta' / 'corpactions.csv'
     if ca_path.is_file():
-        with ca_path.open('r', encoding='utf-8', errors='replace') as fh:
-            for line in fh.read().splitlines()[1:]:
-                cols = line.split(',')
-                if len(cols) >= 2 and cols[0].strip() and cols[1].strip():
-                    action_cuts.add((cols[0].strip().upper(), cols[1].strip()[:10]))
+        with ca_path.open('r', encoding='utf-8-sig', errors='replace', newline='') as fh:
+            ca_reader = csv.DictReader(fh)
+            for row in ca_reader:
+                norm = {str(k).strip().lower(): str(v or '').strip() for k, v in row.items() if k is not None}
+                sym_ca = norm.get('symbol', '').upper()
+                ex_ca = (norm.get('ex_date') or norm.get('exdate') or '')[:10]
+                subj_ca = (norm.get('subject') or norm.get('purpose') or '').lower()
+                if not sym_ca or not re.match(r'^\d{4}-\d{2}-\d{2}$', ex_ca):
+                    continue
+                if subj_ca and 'dividend' in subj_ca and not re.search(
+                    r'split|bonus|consol|sub.?div|demerg|rights|merger|buy.?back|capital\s+reduction|spin.?off', subj_ca
+                ):
+                    continue
+                action_cuts.add((sym_ca, ex_ca))
 
     # Track continuous segments per symbol: reset on corpaction or |close/prev_close - 1| > 0.35
     series: dict[str, list[tuple]] = {}
+    reset_dates: set[tuple[str, str]] = set()
     sessions: list[str] = []
     session_counts: dict[str, int] = {}
     delivery_present = False
@@ -194,6 +204,7 @@ def load_public_market(market_dir: Path, max_sessions: int = 285) -> dict:
 
     for iso, fp in files:
         day_close: dict[str, float] = {}
+        day_bars: list[tuple[str, tuple, bool]] = []
         seen: set[str] = set()
         with fp.open('r', encoding='utf-8-sig', errors='replace', newline='') as fh:
             reader = csv.reader(fh)
@@ -241,18 +252,24 @@ def load_public_market(market_dir: Path, max_sessions: int = 285) -> dict:
                     deliv = None
                 day_close[sym] = c
 
-                arr = series.setdefault(sym, [])
+                arr = series.get(sym)
+                should_reset = False
                 if arr:
                     last_c = arr[-1][4]
                     is_ca = (sym, iso) in action_cuts
                     jump = abs(c / last_c - 1.0) if last_c > 0 else 0.0
-                    prev_jump = (prev_c and last_c > 0 and abs(prev_c / last_c - 1.0) > 0.08)
-                    if is_ca or prev_jump or jump > 0.35:
-                        arr.clear()
-                        action_resets += 1
-                arr.append((iso, o, h, l, c, v, turn_cr, deliv))
+                    prev_jump = bool(prev_c and last_c > 0 and abs(prev_c / last_c - 1.0) > 0.08)
+                    should_reset = bool(is_ca or prev_jump or jump > 0.35)
+                day_bars.append((sym, (iso, o, h, l, c, v, turn_cr, deliv), should_reset))
 
         if len(day_close) >= 500:
+            for sym, bar, should_reset in day_bars:
+                arr = series.setdefault(sym, [])
+                if should_reset:
+                    arr.clear()
+                    reset_dates.add((sym, iso))
+                    action_resets += 1
+                arr.append(bar)
             sessions.append(iso)
             session_counts[iso] = len(day_close)
             close_by_date[iso] = day_close
@@ -275,6 +292,7 @@ def load_public_market(market_dir: Path, max_sessions: int = 285) -> dict:
         'sessions': sessions,
         'session_counts': session_counts,
         'series': series,
+        'reset_dates': reset_dates,
         'close_by_date': close_by_date,
         'latest': sessions[-1],
         'latest_eq_count': session_counts[sessions[-1]],
@@ -375,7 +393,6 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         lows = [b[3] for b in bars]
         vols = [b[5] for b in bars]
         turns = [b[6] for b in bars]
-        delivs = [b[7] for b in bars if b[7] is not None]
 
         cl = closes[-1]
         pcl = closes[-2]
@@ -894,7 +911,7 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         if primary in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'DELIV_ACCUM', 'PULLBACK20', 'EARLY_LEADER') and rs >= 75.0 and inst_liquid:
             if not below_base_flag:
                 tech_candidates.append(card)
-        elif lifecycle in ('Emerging', 'Contracting', 'Forming') and rs >= 80.0 and inst_liquid and r['off_hi252'] >= -10.0 and r['rng10'] <= 12.0:
+        elif lifecycle in ('Emerging', 'Contracting', 'Forming') and rs >= 80.0 and inst_liquid and r['off_hi252'] >= -10.0 and r['rng10'] <= 12.0 and not below_base_flag:
             emerging_candidates.append(card)
 
     tech_candidates.sort(key=lambda x: x['_rank_key'], reverse=True)
@@ -919,7 +936,7 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
             if tech_picks else f'NO HIGH-CONVICTION OPPORTUNITIES TODAY — Zero stocks cleared quality and {regime}-baseline evidence gates ({held_cnt} below-baseline excluded).'
         )
 
-    emerging_picks = emerging_candidates[:8] if regime != 'Weak' else emerging_candidates[:3]
+    emerging_picks = [] if adaptive_state == 'High-volatility instability' else (emerging_candidates[:8] if regime != 'Weak' else emerging_candidates[:3])
     # Deduplicate _rank_key cleanly across all emitted lists
     seen_pop = set()
     for lst in (tech_candidates, tech_picks, early_leaders, breakout_ready, exceptional_winners, emerging_picks):
@@ -1023,9 +1040,16 @@ def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
         if len(hrows) >= 2:
             hc, hp = hrows[0], hrows[1]
             h_qtr = str(hc[0])
-            if isinstance(hc[1], (int,float)) and isinstance(hp[1], (int,float)): prom_chg = round(hc[1]-hp[1],2)
-            if isinstance(hc[2], (int,float)) and isinstance(hp[2], (int,float)): fii_chg = round(hc[2]-hp[2],2)
-            if isinstance(hc[3], (int,float)) and isinstance(hp[3], (int,float)): dii_chg = round(hc[3]-hp[3],2)
+            is_adj_q = False
+            try:
+                gap_d = (date.fromisoformat(str(hc[0])[:10]) - date.fromisoformat(str(hp[0])[:10])).days
+                is_adj_q = 60 <= gap_d <= 130
+            except (TypeError, ValueError):
+                is_adj_q = False
+            if is_adj_q:
+                if isinstance(hc[1], (int,float)) and not isinstance(hc[1], bool) and isinstance(hp[1], (int,float)) and not isinstance(hp[1], bool): prom_chg = round(hc[1]-hp[1],2)
+                if isinstance(hc[2], (int,float)) and not isinstance(hc[2], bool) and isinstance(hp[2], (int,float)) and not isinstance(hp[2], bool): fii_chg = round(hc[2]-hp[2],2)
+                if isinstance(hc[3], (int,float)) and not isinstance(hc[3], bool) and isinstance(hp[3], (int,float)) and not isinstance(hp[3], bool): dii_chg = round(hc[3]-hp[3],2)
         inst_delta = round(fii_chg+dii_chg,2) if fii_chg is not None and dii_chg is not None else None
         ev_rows = sorted(events_map.get(sym, []), key=lambda e: e.get('date',''), reverse=True)
         catalysts = [e for e in ev_rows if any(tag in ('order_win','capacity_expansion','guidance_raise','acquisition') for tag in e.get('tags', []))][:3]
@@ -1038,7 +1062,8 @@ def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
         if catalysts: pillars.append(f'{len(catalysts)} recent material catalyst(s)')
         risks = []
         if pe is not None and pe > 65: risks.append(f'High trailing P/E ({pe:.1f}×)')
-        if pe is not None and pe <= 0: risks.append('TTM EPS is not positive; P/E unavailable')
+        if isinstance(ttm_eps, (int, float)) and not isinstance(ttm_eps, bool) and math.isfinite(ttm_eps) and ttm_eps <= 0:
+            risks.append('TTM EPS is not positive; P/E unavailable')
         if opm_delta is not None and opm_delta <= -3: risks.append(f'Operating margin contracted {opm_delta:.1f} pp')
         if prom_chg is not None and prom_chg <= -2: risks.append(f'Promoter holding declined {prom_chg:.2f} pp QoQ')
         pledge = pledge_map.get(sym)
@@ -1072,58 +1097,74 @@ def _compute_fundamentals(emb: dict, sym_tech_map: dict) -> dict:
             'sectors_improving': [], 'sectors_weakening': []}
 
 
-def _update_selection_history(history_path: Path | None, market: dict, regime_label: str, tech_picks: list, fund_picks: list, conf_picks: list, adaptive_state: str = '') -> dict:
+def _update_selection_history(
+    history_path: Path | None,
+    market: dict,
+    regime_label: str,
+    tech_picks: list,
+    fund_picks: list,
+    conf_picks: list,
+    adaptive_state: str = '',
+    read_only: bool = False,
+) -> dict:
     """Append today's picks immutably (never rewrite old records!) and evaluate forward returns."""
     existing = {'schema': 2, 'model_version': MODEL_VERSION, 'records': []}
     if history_path and history_path.is_file():
-        try:
-            loaded = json.loads(history_path.read_text(encoding='utf-8'))
-            if isinstance(loaded, dict) and isinstance(loaded.get('records'), list):
-                existing = loaded
-                existing['schema'] = 2
-                existing['model_version'] = MODEL_VERSION
-        except (OSError, json.JSONDecodeError):
-            pass
+        loaded = json.loads(history_path.read_text(encoding='utf-8'))
+        if not isinstance(loaded, dict) or not isinstance(loaded.get('records'), list):
+            raise ValueError(f'Corrupt selection history schema in {history_path}')
+        existing = loaded
+        existing['schema'] = 2
+        existing['model_version'] = MODEL_VERSION
 
     latest = market['latest']
     sessions = market['sessions']
     s_idx = {d: i for i, d in enumerate(sessions)}
     close_by_date = market['close_by_date']
+    reset_dates = market.get('reset_dates', set())
 
-    seen_keys = {(r['date'], r['bucket'], r['symbol']) for r in existing['records']}
-    for bucket, picks in [('technical', tech_picks), ('fundamental', fund_picks), ('confluence', conf_picks)]:
-        for p in picks:
-            px = p.get('close')
-            if not px or px <= 0:
-                continue
-            key = (latest, bucket, p['symbol'])
-            if key in seen_keys:
-                continue
-            an = p.get('historical_evidence') or {}
-            existing['records'].append({
-                'date': latest,
-                'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
-                'bucket': bucket,
-                'symbol': p['symbol'],
-                'entry_ref_close': px,
-                'entry_trigger_price': p.get('entry_trigger_price'),
-                'stop_ref': p.get('stop_ref'),
-                'risk_from_close_pct': p.get('risk_from_close_pct', p.get('risk_pct')),
-                'risk_from_pivot_pct': p.get('risk_from_pivot_pct'),
-                'quality_score': p.get('quality_score'),
-                'analogue_bucket': an.get('bucket'),
-                'analogue_hit20': an.get('hit_20_60d'),
-                'regime': regime_label,
-                'adaptive_regime': adaptive_state or regime_label,
-                'model_version': MODEL_VERSION,
-                'setup': p.get('primary_setup') or ('FUNDAMENTAL' if bucket == 'fundamental' else 'CONFLUENCE'),
-                'outcomes': {},
-            })
-            seen_keys.add(key)
+    if not read_only:
+        seen_keys = {(r['date'], r['bucket'], r['symbol']) for r in existing['records']}
+        for bucket, picks in [('technical', tech_picks), ('fundamental', fund_picks), ('confluence', conf_picks)]:
+            for p in picks:
+                px = p.get('close')
+                if not px or px <= 0:
+                    continue
+                key = (latest, bucket, p['symbol'])
+                if key in seen_keys:
+                    continue
+                an = p.get('historical_evidence') or {}
+                existing['records'].append({
+                    'date': latest,
+                    'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+                    'bucket': bucket,
+                    'symbol': p['symbol'],
+                    'entry_ref_close': px,
+                    'entry_trigger_price': p.get('entry_trigger_price'),
+                    'stop_ref': p.get('stop_ref'),
+                    'risk_from_close_pct': p.get('risk_from_close_pct', p.get('risk_pct')),
+                    'risk_from_pivot_pct': p.get('risk_from_pivot_pct'),
+                    'quality_score': p.get('quality_score'),
+                    'analogue_bucket': an.get('bucket'),
+                    'analogue_hit20': an.get('hit_20_60d'),
+                    'regime': regime_label,
+                    'adaptive_regime': adaptive_state or regime_label,
+                    'model_version': MODEL_VERSION,
+                    'setup': p.get('primary_setup') or ('FUNDAMENTAL' if bucket == 'fundamental' else 'CONFLUENCE'),
+                    'outcomes': {},
+                })
+                seen_keys.add(key)
 
     # Evaluate forward returns ONLY for dates strictly after original signal date (never alter entry_ref_close!)
     horizon_stats: dict[str, list[float]] = {f'{h}d': [] for h in HORIZONS}
     for rec in existing['records']:
+        outcomes = rec.setdefault('outcomes', {})
+        for h in HORIZONS:
+            hk = f'{h}d'
+            if hk in outcomes and isinstance(outcomes[hk], (int, float)) and math.isfinite(outcomes[hk]):
+                horizon_stats[hk].append(outcomes[hk])
+        if read_only:
+            continue
         d0 = rec['date']
         if d0 not in s_idx:
             continue
@@ -1131,21 +1172,22 @@ def _update_selection_history(history_path: Path | None, market: dict, regime_la
         p0 = rec['entry_ref_close']
         if not p0 or p0 <= 0:
             continue
-        outcomes = rec.setdefault('outcomes', {})
+        sym = rec['symbol']
         for h in HORIZONS:
             hk = f'{h}d'
             if hk in outcomes:
-                horizon_stats[hk].append(outcomes[hk])
                 continue
             if i0 + h < len(sessions):
+                if any((sym, sessions[k]) in reset_dates for k in range(i0 + 1, i0 + h + 1)):
+                    continue
                 dh = sessions[i0 + h]
-                ph = close_by_date.get(dh, {}).get(rec['symbol'])
+                ph = close_by_date.get(dh, {}).get(sym)
                 if ph and ph > 0:
                     ret = round((ph / p0 - 1.0) * 100.0, 2)
                     outcomes[hk] = ret
                     horizon_stats[hk].append(ret)
 
-    if history_path:
+    if history_path and not read_only:
         history_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = history_path.with_suffix('.tmp')
         tmp.write_text(json.dumps(existing, indent=2, sort_keys=True), encoding='utf-8')
@@ -1175,7 +1217,7 @@ def generate_daily_picks(
     history_path: Path | None = None,
     analogues_path: Path | None = None,
 ) -> dict:
-    now_ist_date = date.fromtimestamp(datetime.now(timezone.utc).timestamp() + 19800)
+    now_ist_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     analogues = {}
     if analogues_path and analogues_path.is_file():
         try:
@@ -1207,7 +1249,9 @@ def generate_daily_picks(
             'data_health': {'provider': 'NSE bhavcopy mirror + NSE XBRL fundamentals', 'ok': False, 'reason': market['reason'], 'fundamentals_as_of': fund.get('as_of', ''), 'analogues_loaded': bool(analogues)},
         }
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
+        tmp = out_path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(payload, indent=2), encoding='utf-8')
+        tmp.replace(out_path)
         return payload
 
     latest = market['latest']
@@ -1234,7 +1278,7 @@ def generate_daily_picks(
 
     # High Confluence: independently clears BOTH strong technical AND strong fundamental transformation
     confluence = []
-    if tech['ok'] and fund['ok'] and regime['label'] != 'Weak':
+    if tech['ok'] and fund['ok'] and regime['label'] != 'Weak' and regime.get('adaptive_state') != 'High-volatility instability':
         for t in tech['tech_pool']:
             f = fund['pool'].get(t['symbol'])
             if not f:
@@ -1277,6 +1321,7 @@ def generate_daily_picks(
     history_summary = _update_selection_history(
         history_path, market, regime['label'], tech_picks, fund['picks'], confluence,
         adaptive_state=regime.get('adaptive_state', regime['label']),
+        read_only=is_stale,
     )
 
     early_leaders = tech.get('early_leaders', []) if tech['ok'] else []

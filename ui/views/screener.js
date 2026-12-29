@@ -66,14 +66,18 @@
     showColPicker: false,
   };
 
+  const UNIVERSE_TTL_MS = 5 * 60 * 1000;
   let cachedRows = null;
+  let cachedAt = 0;
+
+  const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 
   function yoyPct(cur, prev) {
     return Number.isFinite(cur) && Number.isFinite(prev) && prev > 0 ? ((cur / prev) - 1) * 100 : NaN;
   }
 
   async function buildUniverseRows() {
-    if (cachedRows) return cachedRows;
+    if (cachedRows && Date.now() - cachedAt < UNIVERSE_TTL_MS) return cachedRows;
     const [base, taxFeed, picksFeed, liveFundamentals, scanFeed] = await Promise.all([
       Data.loadEmbeddedBaseline(),
       Data.fetchFeed('taxonomy'),
@@ -85,6 +89,7 @@
     const taxMap = taxFeed.ok ? (taxFeed.data.map || {}) : {};
     const secs = taxFeed.ok ? (taxFeed.data.sectors || []) : [];
     const liveQ = liveFundamentals.ok && liveFundamentals.data?.q ? liveFundamentals.data.q : {};
+    const liveH = liveFundamentals.ok && liveFundamentals.data?.h ? liveFundamentals.data.h : {};
     const liveMeta = liveFundamentals.ok && liveFundamentals.data?.meta ? liveFundamentals.data.meta : {};
 
     // Prefer the dated NSE XBRL quarterly feed; retain the embedded baseline only as fallback.
@@ -127,16 +132,24 @@
       addList(picksFeed.data.fundamental_alpha);
     }
 
-    const syms = new Set([...Object.keys(mc.m || {}), ...Object.keys(liveQ), ...techMap.keys()]);
+    const syms = new Set([...Object.keys(mc.m || {}), ...Object.keys(liveQ), ...Object.keys(liveH), ...techMap.keys()]);
     const rows = [];
     for (const sym of syms) {
       const m = mc.m?.[sym] || null;
-      const qArr = Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? liveQ[sym] : (Array.isArray(mc.q?.[sym]) ? mc.q[sym] : []);
+      const qMap = new Map();
+      for (const r of (Array.isArray(mc.q?.[sym]) ? mc.q[sym] : [])) if (Array.isArray(r) && r[0]) qMap.set(r[0], r);
+      const hasLiveQ = Array.isArray(liveQ?.[sym]) && liveQ[sym].length > 0;
+      for (const r of (hasLiveQ ? liveQ[sym] : [])) if (Array.isArray(r) && r[0]) qMap.set(r[0], r);
+      const qArr = [...qMap.values()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
       const q0 = qArr[0] || null;
-      const qYoy = q0 && q0[0]
+      const qYoy = q0 && typeof q0[0] === 'string' && q0[0].length >= 7
         ? qArr.find(x => x && typeof x[0] === 'string' && x[0].slice(0, 7) === `${Number(q0[0].slice(0, 4)) - 1}${q0[0].slice(4, 7)}`)
         : null;
-      const h0 = Array.isArray(mc.h?.[sym]) ? mc.h[sym][0] : null;
+      const hMap = new Map();
+      for (const r of (Array.isArray(mc.h?.[sym]) ? mc.h[sym] : [])) if (Array.isArray(r) && r[0]) hMap.set(r[0], r);
+      for (const r of (Array.isArray(liveH?.[sym]) ? liveH[sym] : [])) if (Array.isArray(r) && r[0]) hMap.set(r[0], r);
+      const hArr = [...hMap.values()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+      const h0 = hArr[0] || null;
       const tInfo = taxMap[sym];
       const sector = Array.isArray(tInfo) ? (secs[tInfo[0]] || '') : (tInfo?.sector || '');
       const tech = techMap.get(sym) || {};
@@ -165,7 +178,7 @@
         fiiDiiChangePp: Number.isFinite(tech.fiiDiiChangePp) ? tech.fiiDiiChangePp : NaN,
         annualEpsBasis: tech.annualEpsBasis || '',
         annualEpsSourceUrl: tech.annualEpsSourceUrl || '',
-        quarterlySource: Array.isArray(liveQ?.[sym]) && liveQ[sym].length ? 'NSE XBRL' : 'Embedded baseline',
+        quarterlySource: hasLiveQ ? 'NSE XBRL' : 'Embedded baseline',
         latestQuarter: q0?.[0] || '',
         fundamentalsFiled: liveMeta?.[sym]?.filed || '',
       });
@@ -175,8 +188,12 @@
     const annualEpsCount = rows.filter(r => Number.isFinite(r.annualEpsGrowth)).length;
     const ttmEpsCount = rows.filter(r => Number.isFinite(r.ttmEpsGrowth)).length;
     const institutionalOwnershipCount = rows.filter(r => Number.isFinite(r.fiiDiiChangePp)).length;
-    cachedRows = { rows, mcDate: base.mcDate, techCount: techMap.size, scanCount: scanFeed.ok ? (scanFeed.data?.coverage?.symbolsEvaluated || techMap.size) : 0, listingDateCount: scanFeed.ok ? (scanFeed.data?.coverage?.listingDateCoverage || 0) : 0, listingDateAsOf: scanFeed.ok ? (scanFeed.data?.listingDateSource?.asOfDate || '') : '', fundamentalCount, quarterlyYoYCount, annualEpsCount, ttmEpsCount, institutionalOwnershipCount, fundamentalsFiled: liveFundamentals.ok ? (liveFundamentals.data?.latest_filed || '') : '', scanDate: scanFeed.ok ? (scanFeed.data?.latest || '') : '' };
-    return cachedRows;
+    const res = { rows, mcDate: base.mcDate, techCount: techMap.size, scanCount: scanFeed.ok ? (scanFeed.data?.coverage?.symbolsEvaluated || techMap.size) : 0, listingDateCount: scanFeed.ok ? (scanFeed.data?.coverage?.listingDateCoverage || 0) : 0, listingDateAsOf: scanFeed.ok ? (scanFeed.data?.listingDateSource?.asOfDate || '') : '', fundamentalCount, quarterlyYoYCount, annualEpsCount, ttmEpsCount, institutionalOwnershipCount, fundamentalsFiled: liveFundamentals.ok ? (liveFundamentals.data?.latest_filed || '') : '', scanDate: scanFeed.ok ? (scanFeed.data?.latest || '') : '' };
+    if (base.ok || liveFundamentals.ok || scanFeed.ok) {
+      cachedRows = res;
+      cachedAt = Date.now();
+    }
+    return res;
   }
 
   function applyFilters(rows) {
@@ -253,7 +270,10 @@
       const v = r[c.id];
       if (c.id === 'symbol') return `<strong>${esc(r.symbol)}</strong>`;
       if (c.id === 'nseListingDate') return esc(v || '—');
-      if (c.id === 'annualEpsSourceUrl') return v ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : '—';
+      if (c.id === 'annualEpsSourceUrl') {
+        const safeUrl = Data.safeExternalUrl ? Data.safeExternalUrl(v) : (/^https:\/\//i.test(String(v || '')) ? v : '');
+        return safeUrl ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : '—';
+      }
       if (c.id === 'sector') return `<span class="txt-muted">${esc(v || '—')}</span>`;
       if (c.id === 'setup') return v ? `<span class="badge badge-neutral">${esc(v)}</span>` : '<span class="txt-muted">—</span>';
       if (c.id === 'mcapCr') return Number.isFinite(v) ? fmtInt(v) : '—';
@@ -369,7 +389,7 @@
       const list = loadCustomScreens();
       list.push({
         name: name.trim(),
-        savedAt: new Date().toISOString().slice(0, 10),
+        savedAt: istToday(),
         filters: {
           search: state.search, sector: state.sector, minMcap: state.minMcap, maxPe: state.maxPe,
           minRoe: state.minRoe, minRoce: state.minRoce, maxDe: state.maxDe, minSalesYoy: state.minSalesYoy,
@@ -389,7 +409,7 @@
     body.querySelector('#sfCsv')?.addEventListener('click', () => {
       if (!BC?.toCSV || !BC?.downloadFile) return;
       const csv = BC.toCSV(activeCols.map(c => c.label), filtered.map(r => activeCols.map(c => Number.isFinite(r[c.id]) ? r[c.id] : (r[c.id] ?? ''))));
-      BC.downloadFile(`t1-screener-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv;charset=utf-8');
+      BC.downloadFile(`t1-screener-${istToday()}.csv`, csv, 'text/csv;charset=utf-8');
     });
     body.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
       const p = PRESETS.find(x => x.id === btn.dataset.preset);
@@ -408,7 +428,8 @@
       else { state.sortBy = k; state.sortDir = k === 'symbol' || k === 'sector' || k === 'setup' ? 1 : -1; }
       paint(host, uni);
     }));
-    body.querySelectorAll('[data-row-sym]').forEach(tr => tr.addEventListener('click', () => {
+    body.querySelectorAll('[data-row-sym]').forEach(tr => tr.addEventListener('click', e => {
+      if (e.target.closest('a,button')) return;
       Router.navigate('charts', { symbol: tr.dataset.rowSym, list: listSyms, listLabel: `Screener (${filtered.length})` });
     }));
   }

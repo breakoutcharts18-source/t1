@@ -118,7 +118,7 @@
       ${note?'':`<div class="conditionReadings">
         <div>Above SMA 20<b>${pct(today.p20)} ${change(delta)}</b></div>
         <div>Above SMA 50<b>${pct(today.p50)} ${change(delta50)}</b></div>
-        <div>1M highs / lows<b>${extremes.hi} / ${extremes.lo}</b></div>
+        <div>1M highs / lows<b>${extremes ? `${extremes.hi} / ${extremes.lo}` : '—'}</b></div>
       </div>`}
       <details><summary>How the market is classified</summary>
         <p><b>Primary Regime (Overview, Chart &amp; Radar)</b> · Liquid-500 proxy causal breadth (≥₹2 cr turnover, ≥₹30 price, top 500) matching the pre-2024 historical research universe.</p>

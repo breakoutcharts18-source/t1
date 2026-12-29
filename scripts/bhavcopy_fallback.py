@@ -50,8 +50,12 @@ def raw_at(repo, revision, path):
     """Read a data file at a pinned revision, including related index sessions."""
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("Unpinned GitHub revision")
+    if not isinstance(path, str) or not path or ".." in path.split("/") or "\\" in path or "?" in path or "#" in path or path.startswith("/"):
+        raise ValueError("Unsafe archive path")
     url = f"https://raw.githubusercontent.com/{repo}/{revision}/{path}"
-    with urllib.request.urlopen(url, timeout=12) as response:
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl): return None
+    with urllib.request.build_opener(_NoRedirect()).open(url, timeout=12) as response:
         if response.status != 200 or response.url != url:
             raise ValueError("Expected the pinned raw GitHub CSV")
         raw = response.read(LIMIT + 1)

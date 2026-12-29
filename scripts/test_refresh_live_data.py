@@ -276,6 +276,25 @@ class TestRefreshLiveData(unittest.TestCase):
         self.assertEqual(rows[0][8], "2026-10-19")
         self.assertEqual(rows[0][10], "")
 
+    def test_normalize_ownership_history_preserves_bse_shp_pledge_only(self):
+        bse_url = "https://www.bseindia.com/xml-data/corpfiling/AttachHis/SHP_12345_WEB.xml"
+        rows = R.normalize_ownership_history([
+            ["2026-09-30", 50, 10, 5, 35, None, None, 12.34, "2026-10-19", None, bse_url],
+            ["2026-06-30", 50, 10, 5, 35, None, None, 12.34, "2026-07-19", None,
+             "https://nsearchives.nseindia.com/corporate/xbrl/SHP_1.xml"],
+            ["2026-03-31", 50, 10, 5, 35, None, None, 12.34, "2026-04-19", None,
+             bse_url + "?evil=1"],
+            ["2025-12-31", 50, 10, 5, 35, None, None, True, "2026-01-19", None, bse_url],
+        ], "2026-12-22")
+        by_q = {r[0]: r for r in rows}
+        self.assertEqual(by_q["2026-09-30"][7], 12.34)
+        self.assertEqual(by_q["2026-09-30"][10], bse_url)
+        self.assertIsNone(by_q["2026-06-30"][7])
+        self.assertEqual(by_q["2026-06-30"][10], "https://nsearchives.nseindia.com/corporate/xbrl/SHP_1.xml")
+        self.assertIsNone(by_q["2026-03-31"][7])
+        self.assertEqual(by_q["2026-03-31"][10], "")
+        self.assertIsNone(by_q["2025-12-31"][7])
+
     def test_parse_pledge_csv(self):
         txt = "symbol,date,promoter_pct,pledged_pct_of_promoter,pledged_pct_of_total\n360ONE,2026-09-30,6.18,12.5,0.77\n"
         out = R.parse_pledge_csv(txt, "2026-12-20")

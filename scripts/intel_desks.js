@@ -173,7 +173,7 @@
               ${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">${/\.html?(?:$|\?)/i.test(url) ? 'XBRL ↗' : 'PDF ↗'}</a>` : ''}
             </div>
           </article>`;
-        }).join('')}</div>${list.length > cap ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="evMore">Show more (${list.length - cap} remaining)</button></div>` : ''}`
+        }).join('')}</div>${list.length > cap ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" data-ev-more="1">Show more (${list.length - cap} remaining)</button></div>` : ''}`
       : '<div class="bc-empty">No events match the active filters for this window.</div>';
 
     let body = '';
@@ -336,7 +336,7 @@
       BC.toast(ok === false ? 'Storage full — visit timestamp not saved' : 'Marked all events seen', ok === false ? 'warn' : '');
       renderEvents(host);
     });
-    host.querySelector('#evMore')?.addEventListener('click', () => { evState.limit += 80; renderEvents(host); });
+    host.querySelectorAll('[data-ev-more]').forEach(b => b.addEventListener('click', () => { evState.limit += 80; renderEvents(host); }));
     const sr = host.querySelector('#evSearch');
     if (sr) sr.oninput = () => {
       evState.search = sr.value;
@@ -439,8 +439,8 @@
           <div class="bc-table-wrap"><table class="bc-table">
             <thead><tr><th>Check</th><th class="num">Result</th><th>Impact</th></tr></thead>
             <tbody>
-              <tr><td>Invalid OHLCV (H&lt;L, ≤0, NaN)</td><td class="num ${audit.badOHLC.length ? 'bc-neg' : 'bc-pos'}">${audit.badOHLC.length}</td><td class="muted">${audit.badOHLC.length ? audit.badOHLC.slice(0, 5).map(x => x.symbol).join(', ') : 'All bars valid'}</td></tr>
-              <tr><td>Duplicate session dates</td><td class="num ${audit.duplicates.length ? 'bc-neg' : 'bc-pos'}">${audit.duplicates.length}</td><td class="muted">${audit.duplicates.length ? audit.duplicates.slice(0, 5).map(x => x.symbol).join(', ') : 'Unique per symbol'}</td></tr>
+              <tr><td>Invalid OHLCV (H&lt;L, ≤0, NaN)</td><td class="num ${audit.badOHLC.length ? 'bc-neg' : 'bc-pos'}">${audit.badOHLC.length}</td><td class="muted">${audit.badOHLC.length ? audit.badOHLC.slice(0, 5).map(x => BC.esc(x.symbol)).join(', ') : 'All bars valid'}</td></tr>
+              <tr><td>Duplicate session dates</td><td class="num ${audit.duplicates.length ? 'bc-neg' : 'bc-pos'}">${audit.duplicates.length}</td><td class="muted">${audit.duplicates.length ? audit.duplicates.slice(0, 5).map(x => BC.esc(x.symbol)).join(', ') : 'Unique per symbol'}</td></tr>
               <tr><td>Stale symbols (&lt; ${BC.esc(audit.latest || '—')})</td><td class="num ${audit.stale.length ? 'bc-warn' : 'bc-pos'}">${audit.stale.length}</td><td class="muted">${audit.stale.length ? 'Excluded from active breakout scans' : 'All aligned'}</td></tr>
               <tr><td>&gt;25% single-day jumps</td><td class="num">${audit.bigGaps.length}</td><td class="muted">${audit.bigGaps.length ? 'Review split/bonus adjustment' : 'No unadjusted jumps'}</td></tr>
             </tbody>
@@ -461,13 +461,13 @@
               <tr><td>Historical Research Archive</td><td>${ah ? `<span class="bc-pill ${ah.all_gates_passed ? 'pos' : 'neg'}">Verified Archive</span>` : '<span class="bc-pill">Loading</span>'}</td><td class="muted">${ah ? `${ah.coverage?.total_sessions} sessions · ${ah.coverage?.isin_coverage_post2012_pct}% ISIN · Last ${BC.esc(ah.coverage?.last_verified_session || '—')}` : '—'}</td></tr>
               <tr><td>NSE Feed Diagnostic</td><td>${sh ? `<span class="bc-pill info">${BC.esc(sh.status || 'Checked')}</span>` : '<span class="bc-pill">See logs</span>'}</td><td class="muted">${BC.esc(fmtTs(sh?.checked_at || sh?.updated) !== '—' ? fmtTs(sh?.checked_at || sh?.updated) : 'Scheduled build job')}</td></tr>
               <tr><td>Production data audit</td><td>${qaBadge(qa)}</td><td class="muted">${qa ? qa.healthy + ' healthy · ' + qa.partial + ' partial · ' + qa.stale + ' stale · ' + qa.unavailable + ' unavailable · checked ' + BC.esc(fmtTs(qa.checked_at_utc)) : 'Manifest unavailable'}</td></tr>
-              <tr><td>Quarterly XBRL &amp; FII/DII ownership</td><td>${qaBadge(qd.fundamentals)}</td><td class="muted">${qd.fundamentals ? qd.fundamentals.results_symbols + ' results symbols (' + BC.esc(qd.fundamentals.results_as_of || '—') + ') · ' + qd.fundamentals.ownership_symbols + ' ownership symbols (' + BC.esc(qd.fundamentals.ownership_as_of || '—') + ') · ' + qd.fundamentals.quarterly_records + ' quarter rows across ' + qd.fundamentals.quarterly_periods + ' periods · ownership history ' + qd.fundamentals.ownership_periods + ' periods · filed ' + BC.esc(qd.fundamentals.latest_filed || '—') : '—'} ${qaNote(qd.fundamentals)}</td></tr>
+              <tr><td>Quarterly XBRL &amp; FII/DII ownership</td><td>${qaBadge(qd.fundamentals)}</td><td class="muted">${qd.fundamentals && qd.fundamentals.status !== 'unavailable' ? (qd.fundamentals.results_symbols ?? '—') + ' results symbols (' + BC.esc(qd.fundamentals.results_as_of || '—') + ') · ' + (qd.fundamentals.ownership_symbols ?? '—') + ' ownership symbols (' + BC.esc(qd.fundamentals.ownership_as_of || '—') + ') · ' + (qd.fundamentals.quarterly_records ?? '—') + ' quarter rows across ' + (qd.fundamentals.quarterly_periods ?? '—') + ' periods · ownership history ' + (qd.fundamentals.ownership_periods ?? '—') + ' periods · filed ' + BC.esc(qd.fundamentals.latest_filed || '—') : '—'} ${qaNote(qd.fundamentals)}</td></tr>
               <tr><td>Concalls &amp; notes</td><td>${qaBadge(qd.concalls)}</td><td class="muted">${qd.concalls ? `${qd.concalls.companies} companies · ${qd.concalls.call_items} calls · ${qd.concalls.published_summary_links ?? '—'} linked · ${qd.concalls.unlinked_call_items ?? qd.concalls.pending ?? 0} unlinked · AI ${BC.esc(qd.concalls.ai_status || '—')}` : '—'} ${qaNote(qd.concalls)}</td></tr>
-              <tr><td>Bulk / block disclosures</td><td>${qaBadge(qd.deals)}</td><td class="muted">${qd.deals ? qd.deals.count + ' disclosed deals · NSE ' + BC.esc(qd.deals.nse_status || '—') + ' · BSE ' + BC.esc(qd.deals.bse_status || '—') : '—'} ${qaNote(qd.deals)}</td></tr>
-              <tr><td>Daily FII / DII cash activity</td><td>${qaBadge(qd.institutional_flows)}</td><td class="muted">${qd.institutional_flows ? 'Latest ' + BC.esc(qd.institutional_flows.latest_date || '—') + ' · FII net ₹' + (qd.institutional_flows.fii_net_cr ?? '—') + ' cr · DII net ₹' + (qd.institutional_flows.dii_net_cr ?? '—') + ' cr · ' + qd.institutional_flows.sessions + ' sessions' : '—'} ${qaNote(qd.institutional_flows)}</td></tr>
-              <tr><td>Corporate actions</td><td>${qaBadge(qd.corporate_actions)}</td><td class="muted">${qd.corporate_actions ? qd.corporate_actions.received + ' received · ' + qd.corporate_actions.applied + ' applied · ' + qd.corporate_actions.unresolved + ' unresolved' : '—'} ${qaNote(qd.corporate_actions)}</td></tr>
+              <tr><td>Bulk / block disclosures</td><td>${qaBadge(qd.deals)}</td><td class="muted">${qd.deals && qd.deals.status !== 'unavailable' ? (qd.deals.count ?? '—') + ' disclosed deals · NSE ' + BC.esc(qd.deals.nse_status || '—') + ' · BSE ' + BC.esc(qd.deals.bse_status || '—') : '—'} ${qaNote(qd.deals)}</td></tr>
+              <tr><td>Daily FII / DII cash activity</td><td>${qaBadge(qd.institutional_flows)}</td><td class="muted">${qd.institutional_flows && qd.institutional_flows.status !== 'unavailable' ? 'Latest ' + BC.esc(qd.institutional_flows.latest_date || '—') + ' · FII net ₹' + (qd.institutional_flows.fii_net_cr ?? '—') + ' cr · DII net ₹' + (qd.institutional_flows.dii_net_cr ?? '—') + ' cr · ' + (qd.institutional_flows.sessions ?? '—') + ' sessions' : '—'} ${qaNote(qd.institutional_flows)}</td></tr>
+              <tr><td>Corporate actions</td><td>${qaBadge(qd.corporate_actions)}</td><td class="muted">${qd.corporate_actions && qd.corporate_actions.status !== 'unavailable' ? (qd.corporate_actions.received ?? '—') + ' received · ' + (qd.corporate_actions.applied ?? '—') + ' applied · ' + (qd.corporate_actions.unresolved ?? '—') + ' unresolved' : '—'} ${qaNote(qd.corporate_actions)}</td></tr>
               <tr><td>Scanner / Breadth / Groups</td><td>${qaBadge(qd.scanner)}</td><td class="muted">${qd.scanner ? qd.scanner.symbols + ' scanner symbols · ' + (qd.breadth?.sessions || 0) + ' breadth sessions · ' + (qd.groups_rrg_matrix?.matrix_symbols || 0) + ' Matrix stocks' : '—'}</td></tr>
-              <tr><td>Point-in-time universe</td><td>${qaBadge(qd.point_in_time_universe)}</td><td class="muted">${qd.point_in_time_universe ? qd.point_in_time_universe.sessions + ' archived sessions · ' + (qd.point_in_time_universe.coverage_pct ?? '—') + '% coverage' : '—'} ${qaNote(qd.point_in_time_universe)}</td></tr>
+              <tr><td>Point-in-time universe</td><td>${qaBadge(qd.point_in_time_universe)}</td><td class="muted">${qd.point_in_time_universe && qd.point_in_time_universe.status !== 'unavailable' ? (qd.point_in_time_universe.sessions ?? '—') + ' archived sessions · ' + (qd.point_in_time_universe.coverage_pct ?? '—') + '% coverage' : '—'} ${qaNote(qd.point_in_time_universe)}</td></tr>
               ${(() => {
                 const liveSnap = window.BCLive?.getSnapshot?.();
                 const idxCnt = liveSnap?.indices ? Object.keys(liveSnap.indices).length : 0;

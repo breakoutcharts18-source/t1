@@ -63,6 +63,7 @@
     const ret34=ratio(c[end],min(adjusted.slice(end-33,end+1).map(r=>Number(r[3]))));
     const down34=ratio(c[end],max(adjusted.slice(end-33,end+1).map(r=>Number(r[2]))));
     const ret65=ratio(c[end],min(adjusted.slice(end-64,end+1).map(r=>Number(r[3]))));
+    const down65=ratio(c[end],max(adjusted.slice(end-64,end+1).map(r=>Number(r[2]))));
     const sma40=sma(c,40,end), sma50=sma(c,50,end);
     const a=atr(adjusted,end,14);
     const high252=max(adjusted.slice(Math.max(0,end-251),end+1).map(r=>Number(r[2])));
@@ -79,7 +80,7 @@
       up13_34:liquid&&ret34!==null&&ret34>=13,
       down13_34:liquid&&down34!==null&&down34<=-13,
       up25Quarter:liquid&&ret65!==null&&ret65>=25,
-      down25Quarter:liquid&&ret65!==null&&ret65<=-25,
+      down25Quarter:liquid&&down65!==null&&down65<=-25,
       aboveSma40:sma40!==null&&c[end]>sma40,
       aboveSma50:sma50!==null&&c[end]>sma50,
       has252:end>=251,

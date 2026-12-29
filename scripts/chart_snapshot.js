@@ -333,7 +333,7 @@
     }
     ctx.save();
     ctx.translate(right, y);
-    const scale = Math.min(1, (right - x) / required);
+    const scale = required > 0 ? Math.min(1, Math.max(0, right - x) / required) : 1;
     ctx.scale(scale, scale);
     let end = 0;
     for (let i = studies.length - 1; i >= 0; i--) {

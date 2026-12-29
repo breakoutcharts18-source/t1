@@ -30,7 +30,7 @@
     if (raw.includes('HEALTH') || raw.includes('HOSP')) return 'HEALTHCARE';
     if (raw.includes('BANK')) return 'BANK';
     if (raw.includes('NBFC') || raw.includes('FINAN')) return 'NBFC';
-    if (raw.includes('IT') || raw.includes('SOFT')) return 'IT';
+    if (/\b(?:IT|I\.T\.)\b/.test(raw) || raw.includes('TECH') || raw.includes('SOFT') || raw.includes('INFO')) return 'IT';
     if (raw.includes('AUTO')) return 'AUTO';
     if (raw.includes('OIL') || raw.includes('GAS') || raw.includes('ENERG')) return 'OIL & GAS';
     if (raw.includes('METAL') || raw.includes('STEEL') || raw.includes('MIN')) return 'METAL';
@@ -53,14 +53,18 @@
     const secLookup = new Map();
     for (const s of (snap.sectors || [])) for (const m of (s.members || [])) secLookup.set(m.symbol, s.name);
 
+    const refBars = snap.active.map(x => snap.series(x.symbol) || []).sort((a, b) => b.length - a.length)[0] || [];
+    const targetDate = shiftFromEnd < refBars.length ? refBars[refBars.length - 1 - shiftFromEnd]?.[0] || '' : '';
+    if (targetDate) latestDate = targetDate;
     for (const x of snap.active) {
       if (x.excluded) continue;
       const bars = snap.series(x.symbol) || [];
-      if (bars.length < 25 + shiftFromEnd) continue;
-      const end = bars.length - 1 - shiftFromEnd;
+      if (bars.length < 25) continue;
+      const end = targetDate ? bars.findIndex(b => b?.[0] === targetDate) : bars.length - 1 - shiftFromEnd;
+      if (end < 24) continue;
       const cur = bars[end], prev = bars[end - 1];
       if (!cur || !prev || prev[4] <= 0) continue;
-      if (cur[0] > latestDate) latestDate = cur[0];
+      if (!targetDate && cur[0] > latestDate) latestDate = cur[0];
       const pct = ((cur[4] / prev[4]) - 1) * 100;
       // 20D avg range %
       let rngSum = 0, cnt = 0;
@@ -216,11 +220,11 @@
   function ensureServerTape(snap) {
     if (snap.isDemo) return;
     const ver = remoteVer();
-    if (_srv.data && (!ver || _srv.version === ver)) return;
-    if (_srv.loading || (_srv.failed && _srv.version === ver)) return;
+    if (_srv.data && (!ver || _srv.data.version === ver || _srv.requestedVer === ver)) return;
+    if (_srv.loading || (_srv.failed && _srv.requestedVer === ver)) return;
     if (typeof fetch !== 'function') return;
     _srv.loading = true;
-    _srv.version = ver;
+    _srv.requestedVer = ver;
     fetch('./eod/smarttape.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
@@ -298,7 +302,7 @@
         <div class="bc-controls">
           <button type="button" class="bc-btn sm primary" id="mtPlay">${state.playing ? '❚❚ Pause' : '▶ Replay'}</button>
           <select class="bc-select" id="mtDate" style="height:30px">
-            ${datesAvail.map(d => `<option value="${d.shift}" ${d.shift === shift ? 'selected' : ''}>${d.date}${d.shift === 0 ? ' (Latest)' : ''}</option>`).join('')}
+            ${datesAvail.map(d => `<option value="${d.shift}" ${d.shift === shift ? 'selected' : ''}>${BC.esc(d.date)}${d.shift === 0 ? ' (Latest)' : ''}</option>`).join('')}
           </select>
           <input type="range" id="mtSlider" min="0" max="${maxReplay}" value="${maxReplay - shift}" style="flex:1;min-width:140px" aria-label="Replay session scrubber">
           <div class="ss-seg">${[1, 2, 4, 8].map(sp => `<button type="button" class="${state.speed === sp ? 'active' : ''}" data-mtspeed="${sp}">${sp}×</button>`).join('')}</div>
@@ -392,6 +396,7 @@
   }
 
   function startReplay(host, maxReplay) {
+    stopReplay();
     if (maxReplay <= 0) return;
     if (state.replayIdx <= 0) state.replayIdx = maxReplay;
     state.playing = true;

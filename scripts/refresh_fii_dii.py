@@ -103,7 +103,11 @@ def fetch_hf_history(timeout: int = 25) -> list[dict[str, Any]]:
         )
         if not _safe_hf_rows_url(request.full_url):
             raise ValueError("Hugging Face rows URL is not allow-listed")
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                raise ValueError("Hugging Face rows API redirected unexpectedly")
+        opener = urllib.request.build_opener(_NoRedirect())
+        with opener.open(request, timeout=timeout) as response:
             final_url = response.geturl() if hasattr(response, "geturl") else request.full_url
             if not _safe_hf_rows_url(final_url):
                 raise ValueError("Hugging Face rows API redirected outside its approved host")
@@ -151,8 +155,13 @@ def parse_history_rows(records: Any) -> list[dict[str, Any]]:
                 "sell": _optional_number(raw.get("sell_value_cr")),
                 "net": _number(raw.get("net_buy_cr")),
             }
-            grouped.setdefault(day, {})[key] = entry
-        except (TypeError, ValueError):
+            bucket = grouped.setdefault(day, {})
+            if key in bucket and bucket[key] != entry:
+                raise ValueError(f"Conflicting {key.upper()} history records for {day}")
+            bucket[key] = entry
+        except (TypeError, ValueError) as exc:
+            if "Conflicting " in str(exc):
+                raise
             continue
     rows = []
     for day, institutions in sorted(grouped.items()):
@@ -204,7 +213,12 @@ def merge_history(previous: dict[str, Any] | None, current: dict[str, Any] | Non
             by_date[clean["date"]] = clean
     rows = sorted(by_date.values(), key=lambda x: x["date"], reverse=True)[:500]
     latest = rows[0]["date"] if rows else None
-    status = "available" if current and latest and current["date"] >= latest else "stale"
+    try:
+        checked_day = dt.datetime.fromisoformat(checked).astimezone(IST).date()
+        age = (checked_day - dt.date.fromisoformat(latest)).days if latest else 999
+    except (TypeError, ValueError):
+        age = 999
+    status = "available" if current and latest and current["date"] >= latest and 0 <= age <= 7 else "stale"
     backfill_dates = [row["date"] for row in backfill]
     return {
         "schema": "t1-fii-dii-daily-v1", "checked_at_utc": checked,

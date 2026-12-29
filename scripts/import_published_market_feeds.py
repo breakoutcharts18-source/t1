@@ -32,7 +32,10 @@ def read_fii(path: Path, source_commit: str) -> list[dict]:
         if not reader.fieldnames or not {"date", "who", "buy", "sell", "net"}.issubset(reader.fieldnames):
             raise ValueError("Unexpected published FII/DII CSV schema")
         for row in reader:
-            day = iso_date(row.get("date"))
+            try:
+                day = iso_date(row.get("date"))
+            except (TypeError, ValueError):
+                continue
             who = str(row.get("who") or "").strip().upper().replace(" ", "")
             key = "fii" if who in {"FII/FPI", "FII", "FPI"} else "dii" if who == "DII" else ""
             if not key:
@@ -60,11 +63,7 @@ def read_fii(path: Path, source_commit: str) -> list[dict]:
 
 def merge_fii(previous: dict | None, rows: list[dict], checked: str, source_commit: str) -> dict:
     merged = {}
-    prior_source = (previous or {}).get("source_provenance") or {}
-    same_provider = prior_source.get("repository") == SOURCE_REPO
     new_dates = {row["date"] for row in rows}
-    legacy_count = 0
-    legacy_latest = None
     for row in (previous or {}).get("rows", []):
         if not isinstance(row, dict):
             continue
@@ -75,12 +74,15 @@ def merge_fii(previous: dict | None, rows: list[dict], checked: str, source_comm
         if day in new_dates:
             continue
         merged[day] = row
-        if not same_provider:
-            legacy_count += 1
-            legacy_latest = max(legacy_latest or day, day)
     for row in rows:
         merged[row["date"]] = row
     result_rows = sorted(merged.values(), key=lambda x: x["date"], reverse=True)[:500]
+    legacy_rows = [
+        r for r in result_rows
+        if r.get("source") != "EkDost published GitHub mirror"
+    ]
+    legacy_count = len(legacy_rows)
+    legacy_latest = max((r["date"] for r in legacy_rows), default=None)
     source_latest = max(row["date"] for row in rows)
     today = dt.datetime.now(IST).date()
     age = (today - dt.date.fromisoformat(source_latest)).days
@@ -109,7 +111,10 @@ def read_deals(path: Path, coverage_path: Path, source_commit: str) -> dict:
         if not reader.fieldnames or not required.issubset(reader.fieldnames):
             raise ValueError("Unexpected published deals CSV schema")
         for raw in reader:
-            day = iso_date(raw.get("date"))
+            try:
+                day = iso_date(raw.get("date"))
+            except (TypeError, ValueError):
+                continue
             kind = str(raw.get("kind") or "").strip().upper()
             symbol = str(raw.get("symbol") or "").strip().upper()
             client = str(raw.get("client") or "").strip()

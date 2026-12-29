@@ -44,7 +44,7 @@ function studyTape(universe,asOf,demo,span){
         let age=0,state='Watching',failed='',last=price;
         for(let k=1;k<=5;k++){
           if(di+k>=N)break;
-          if(a[i+k]?.[0]!==days[di+k]){state='Check';break}
+          if(a[i+k]?.[0]!==days[di+k]){if(!failed)state='Check';break}
           age=k;last=a[i+k][4];
           if(last<pivot&&!failed){state='Failed';failed=a[i+k][0]}
           if(failed)continue;

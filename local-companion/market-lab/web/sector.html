@@ -203,7 +203,8 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
 </div></div>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl = u => { try { const p = new URL(String(u || "")).protocol; return p === "https:" || p === "http:" ? String(u) : ""; } catch { return ""; } };
 const pc = (x, d = 2) => x == null || isNaN(x) ? "–" : (x > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
 const cls = x => x > 0 ? "up" : x < 0 ? "down" : "";
 const rs = x => x == null ? "–" : "₹" + Number(x).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -382,7 +383,7 @@ function hSide() {
 function newsItem(h, sec) {
   const d = new Date(h.time);
   return `<div class="newsi"><div class="d"><b>${IST(h.time)}</b>${d.toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", month: "short"})}</div><div><span class="tg ${h.tag[0]}">${h.tag}</span>
-    <div style="font-weight:600;margin-top:3px"><a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.title)}</a></div><div class="muted" style="font-size:11px">${esc(h.source)}</div>
+    <div style="font-weight:600;margin-top:3px">${safeUrl(h.link) ? `<a href="${esc(safeUrl(h.link))}" target="_blank" rel="noopener noreferrer">${esc(h.title)}</a>` : esc(h.title)}</div><div class="muted" style="font-size:11px">${esc(h.source)}</div>
     ${sec && h.since != null ? `<span class="chipx">${esc(sec)} since <b class="${cls(h.since)}">${pc(h.since)}</b></span>` : ""}</div></div>`;
 }
 // bottom: a line with headline pins
@@ -476,7 +477,7 @@ function sector(fresh) {
     <text x="${cx}" y="${cy + 12}" font-size="13" font-weight="700" fill="#fff" text-anchor="middle" data-k="hub:${esc(d.name)}" data-v="${d.ix.pct}">${pc(d.ix.pct)}</text><text x="${cx}" y="${cy + 26}" font-size="8.5" font-weight="700" fill="#ffffffcc" text-anchor="middle" letter-spacing=".8">INDEX · TODAY</text></g>`;
   const news = d.news.filter(h => h.tag !== "POLICY").slice(0, 3), pol = d.news.filter(h => h.tag === "POLICY").slice(0, 2);
   const card = items => items.map(h => `<div class="fn"><span class="tg ${h.tag[0]}">${h.tag}</span> <span class="muted" style="font-size:11px">${new Date(h.time).toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short"})}</span>
-    <div class="t"><a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.title)}</a></div><div class="muted" style="font-size:11px;display:flex;justify-content:space-between"><span>${esc(h.source)}</span>${h.since != null ? `<span>${esc(d.name)} since <b class="${cls(h.since)}">${pc(h.since)}</b></span>` : ""}</div></div>`).join("");
+    <div class="t">${safeUrl(h.link) ? `<a href="${esc(safeUrl(h.link))}" target="_blank" rel="noopener noreferrer">${esc(h.title)}</a>` : esc(h.title)}</div><div class="muted" style="font-size:11px;display:flex;justify-content:space-between"><span>${esc(h.source)}</span>${h.since != null ? `<span>${esc(d.name)} since <b class="${cls(h.since)}">${pc(h.since)}</b></span>` : ""}</div></div>`).join("");
   v.innerHTML = `<div class="vt"><b>Inside ${esc(d.name)} · ${d.n} stocks in ${groups.length} groups</b><div>Centre: ${esc(d.index)} index <b class="${cls(d.ix.pct)}">${pc(d.ix.pct)}</b> · the ${d.n} stocks here <b class="${cls(d.middle)}">${pc(d.middle)}</b> (middle stock) · click a stock</div></div>
     <svg width="100%" height="100%" class="fade-in" id="ssvg">${svg}${nodes}</svg>
     ${news.length ? `<div class="fcard" style="left:14px;top:60px;width:250px"><h4>✦ News &amp; results</h4>${card(news)}</div>` : ""}
@@ -540,7 +541,7 @@ function stock(fresh) {
       <text x="${cx}" y="${cy + 112}" font-size="10.5" font-weight="800" fill="#4b5565" text-anchor="middle" letter-spacing="1">PEERS · ${esc((d.row.group || "").toUpperCase())}</text>
       <text x="${cx}" y="${cy + 125}" font-size="10" fill="#6b7487" text-anchor="middle">click one to switch</text></svg>
     <div class="peers" style="left:${cx - 320}px;width:640px;top:${cy + 134}px">${peers.slice(0, 11).map(p => `<div class="peer" onclick="go('stock','${esc(p.sym)}')">${esc(p.sym)}<span class="${cls(p.pct)}" data-k="pp:${esc(p.sym)}" data-v="${p.pct}">${pc(p.pct)}</span></div>`).join("")}${peers.length > 11 ? `<div class="peer" style="color:var(--blue)">+${peers.length - 11} more<span class="muted">in Peers</span></div>` : ""}</div>
-    <div class="fcard" style="left:14px;top:60px;width:240px"><h4>✦ News &amp; policy <small>naming ${esc(d.sym)}</small></h4>${d.news.slice(0, 2).map(h => `<div class="fn"><span class="tg ${h.tag[0]}">${h.tag}</span> <span class="muted" style="font-size:11px">${new Date(h.time).toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short"})}</span><div class="t"><a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.title)}</a></div><div class="muted" style="font-size:11px">${esc(h.source)}</div></div>`).join("") || '<div class="muted">No headlines in 60 days.</div>'}</div>
+    <div class="fcard" style="left:14px;top:60px;width:240px"><h4>✦ News &amp; policy <small>naming ${esc(d.sym)}</small></h4>${d.news.slice(0, 2).map(h => `<div class="fn"><span class="tg ${esc(h.tag[0])}">${esc(h.tag)}</span> <span class="muted" style="font-size:11px">${new Date(h.time).toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short"})}</span><div class="t">${safeUrl(h.link) ? `<a href="${esc(safeUrl(h.link))}" target="_blank" rel="noopener noreferrer">${esc(h.title)}</a>` : esc(h.title)}</div><div class="muted" style="font-size:11px">${esc(h.source)}</div></div>`).join("") || '<div class="muted">No headlines in 60 days.</div>'}</div>
     <div class="fcard" style="left:14px;top:270px;width:240px"><h4>Price · last 3 months <small>all start at 100</small></h4>${price || '<div class="muted">History loading…</div>'}</div>
     <div class="fcard" style="left:14px;top:430px;width:240px"><h4>Where the price sits</h4><div class="kv"><span>52-week high</span><b>${below != null ? below.toFixed(1) + "% below" : "–"}</b></div><div class="mini"><i style="display:block;height:100%;width:${below != null ? 100 - below : 0}%;background:#2563eb"></i></div>
       <div class="kv" style="margin-top:6px"><span>50-day average</span><b class="${r.above50 ? "up" : r.above50 === false ? "down" : ""}">${r.above50 == null ? "–" : r.above50 ? "Price above it" : "Price below it"}</b></div><div class="kv"><span>Today</span><b class="${cls(r.pct)}">${pc(r.pct)}</b></div></div>
@@ -887,7 +888,7 @@ function rdraw() {
 
     <div class="rp-sec"><div class="h">IN SIMPLE WORDS</div>
       ${r.summary.map(l => `<p>${esc(l)}</p>`).join("")}
-      ${r.wiki ? `<p class="rp-wiki">${esc(r.wiki.text)} ${r.wiki.url ? `<a href="${esc(r.wiki.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>` : ""}</p>` : ""}</div>
+      ${r.wiki ? `<p class="rp-wiki">${esc(r.wiki.text)} ${safeUrl(r.wiki.url) ? `<a href="${esc(safeUrl(r.wiki.url))}" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>` : ""}</p>` : ""}</div>
 
     <div class="rp-grid">
       <div class="rp-card"><div class="h">RESULTS · LAST ${r.results.length} QUARTERS</div>${qchart(r.results)}

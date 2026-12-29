@@ -31,9 +31,10 @@ def _norm_ppf(p: float) -> float:
 
 
 def block_bootstrap_ci(values: list[float], block: int = 20, draws: int = 2000, seed: int = 1729, alpha: float = 0.05) -> tuple[float, float]:
-    n = len(values)
+    clean = [v for v in values if math.isfinite(v)]
+    n = len(clean)
     if n < 2:
-        val = values[0] if n == 1 else float('nan')
+        val = clean[0] if n == 1 else float('nan')
         return (val, val)
     b = max(1, min(block, n))
     rng = random.Random(seed)
@@ -42,7 +43,7 @@ def block_bootstrap_ci(values: list[float], block: int = 20, draws: int = 2000, 
         sample = []
         while len(sample) < n:
             s = rng.randrange(n)
-            sample.extend(values[(s + i) % n] for i in range(b))
+            sample.extend(clean[(s + i) % n] for i in range(b))
         means.append(sum(sample[:n]) / n)
     means.sort()
     lo_i = max(0, int(draws * (alpha / 2.0)))
@@ -55,7 +56,7 @@ def bh_fdr(p_values: list[float]) -> list[float]:
     m = len(p_values)
     if m == 0:
         return []
-    indexed = sorted(enumerate(p_values), key=lambda x: x[1])
+    indexed = sorted(enumerate(p_values), key=lambda x: x[1] if math.isfinite(x[1]) else 2.0)
     q_sorted = [1.0] * m
     prev = 1.0
     for rank_rev in range(m - 1, -1, -1):
@@ -74,7 +75,7 @@ def holm_bonferroni(p_values: list[float]) -> list[float]:
     m = len(p_values)
     if m == 0:
         return []
-    indexed = sorted(enumerate(p_values), key=lambda x: x[1])
+    indexed = sorted(enumerate(p_values), key=lambda x: x[1] if math.isfinite(x[1]) else 2.0)
     out = [1.0] * m
     running = 0.0
     for i, (orig_i, p) in enumerate(indexed):
@@ -135,12 +136,14 @@ def purged_splits(dates: list[str], n_folds: int = 4, embargo_days: int = 20) ->
 
 def two_sided_mean_pvalue(values: list[float], block: int = 10) -> float:
     """Normal/block-adjusted t-statistic two-sided p-value for H0: mean == 0."""
-    n = len(values)
+    clean = [v for v in values if math.isfinite(v)]
+    n = len(clean)
     if n < 5:
         return 1.0
-    mu = sum(values) / n
-    b = max(1, min(block, n // 2))
-    blocks = [sum(values[i:i + b]) / len(values[i:i + b]) for i in range(0, n, b)]
+    mu = sum(clean) / n
+    b = max(1, min(block, n // 3))
+    full_end = (n // b) * b
+    blocks = [sum(clean[i:i + b]) / b for i in range(0, full_end, b)]
     if len(blocks) < 3:
         return 1.0
     bm = sum(blocks) / len(blocks)

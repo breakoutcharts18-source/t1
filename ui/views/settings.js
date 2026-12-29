@@ -19,11 +19,21 @@
     { id: 'backup', label: 'Backup' },
   ];
 
+  const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  const strictNum = v => {
+    if (v === null || v === undefined || typeof v === 'boolean') return NaN;
+    if (typeof v === 'string' && !v.trim()) return NaN;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  let renderSeq = 0;
+
   // Ephemeral UI state
   let sizerState = { capital: '', riskPct: '1', entry: '', stop: '', target: '', includeCharges: true };
   let labState = { entry: 'open', stop: 'atr2', exit: 'target2', result: null, error: '', running: false };
 
   function render(host, routeCtx) {
+    const seq = ++renderSeq;
     const sub = SECTIONS.some(s => s.id === routeCtx.sub) ? routeCtx.sub : 'journal';
     host.innerHTML = `
       <div class="page-head">
@@ -45,10 +55,10 @@
 
     const body = host.querySelector('#settingsBody');
     if (sub === 'journal') renderJournal(body);
-    else if (sub === 'edgelab') renderEdgeLab(body);
+    else if (sub === 'edgelab') renderEdgeLab(body, seq);
     else if (sub === 'tools') renderTools(body);
-    else if (sub === 'datahealth') renderDataHealth(body, false);
-    else if (sub === 'backup') renderBackup(body);
+    else if (sub === 'datahealth') renderDataHealth(body, false, seq);
+    else if (sub === 'backup') renderBackup(body, seq);
   }
 
   // =========================================================================
@@ -110,7 +120,7 @@
           <div class="field"><label for="jEntry">Entry (₹)</label><input id="jEntry" class="input" type="number" step="0.05" min="0.01" required></div>
           <div class="field"><label for="jStop">Stop (₹)</label><input id="jStop" class="input" type="number" step="0.05" min="0.01" required></div>
           <div class="field"><label for="jQty">Quantity</label><input id="jQty" class="input" type="number" step="1" min="1" required></div>
-          <div class="field"><label for="jDate">Entry Date</label><input id="jDate" class="input" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+          <div class="field"><label for="jDate">Entry Date</label><input id="jDate" class="input" type="date" value="${istToday()}"></div>
           <div class="field" style="grid-column:span 2"><label for="jNote">Notes</label><input id="jNote" class="input" placeholder="Setup, catalyst, invalidation…"></div>
           <div class="field"><button type="submit" class="btn btn-primary">Add position</button></div>
         </form>
@@ -157,8 +167,8 @@
               <tbody>
                 ${closed.slice().reverse().map((t, revIdx) => {
                   const origIdx = closed.length - 1 - revIdx;
-                  const pnl = Number(t.pnl);
-                  const rMult = Number(t.r);
+                  const pnl = strictNum(t.pnl);
+                  const rMult = strictNum(t.r);
                   return `<tr>
                     <td><strong>${esc(t.symbol)}</strong></td>
                     <td class="tnum">${esc(t.entryDate || t.date || '—')}</td>
@@ -192,7 +202,7 @@
       const entry = Number(body.querySelector('#jEntry').value);
       const stop = Number(body.querySelector('#jStop').value);
       const qty = Math.floor(Number(body.querySelector('#jQty').value));
-      const date = body.querySelector('#jDate').value || new Date().toISOString().slice(0, 10);
+      const date = body.querySelector('#jDate').value || istToday();
       const note = body.querySelector('#jNote').value.trim();
       if (!sym || !(entry > 0) || !(stop > 0) || !(qty > 0)) {
         State.toast('Provide valid symbol, entry, stop, and quantity.');
@@ -232,7 +242,7 @@
             pnl: Math.round(pnl * 100) / 100,
             r: r !== null ? Math.round(r * 100) / 100 : null,
             entryDate: pos.date || '',
-            exitDate: new Date().toISOString().slice(0, 10),
+            exitDate: istToday(),
             note: pos.note || '',
           }],
         }));
@@ -265,7 +275,7 @@
         ['Symbol', 'Entry Date', 'Exit Date', 'Qty', 'Entry', 'Stop', 'Exit', 'Charges', 'PnL', 'R', 'Note'],
         closed.map(t => [t.symbol, t.entryDate || t.date || '', t.exitDate || '', t.qty, t.entry, t.stop, t.exit, t.charges ?? '', t.pnl, t.r ?? '', t.note || ''])
       );
-      BC.downloadFile(`t1-journal-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv;charset=utf-8');
+      BC.downloadFile(`t1-journal-${istToday()}.csv`, csv, 'text/csv;charset=utf-8');
     });
   }
 
@@ -297,20 +307,21 @@
     </svg></div>`;
   }
 
-  async function renderEdgeLab(body) {
+  async function renderEdgeLab(body, seq = renderSeq) {
     if (!TL) {
       body.innerHTML = renderError('Edge Lab engine unavailable', 'scripts/trade_lab.js did not load.');
       return;
     }
     body.innerHTML = renderLoading('Checking local EOD database', 'Edge Lab runs on your real IndexedDB price history (breakouts-eod-v1).');
     const summary = await Data.readEodSummary();
+    if (seq !== renderSeq || !body.isConnected) return;
 
     if (!summary.count) {
       body.innerHTML = renderEmpty(
         'No local EOD price history loaded',
         'Edge Lab runs real causal backtests (scripts/trade_lab.js) against your browser IndexedDB breakouts-eod-v1 bars. Import a breakouts-eod-v1 JSON file in Backup or sync real history in the v1 terminal first.',
         `<a class="btn btn-sm btn-primary" href="#/settings/backup">Go to Backup / Import</a>
-         <a class="btn btn-sm" href="./v1.html">Sync in v1 terminal</a>`
+         <a class="btn btn-sm" href="./index.html">Sync in v1 terminal</a>`
       );
       return;
     }
@@ -373,7 +384,7 @@
     body.querySelector('#elRunBtn')?.addEventListener('click', async () => {
       labState.running = true;
       labState.error = '';
-      renderEdgeLab(body);
+      renderEdgeLab(body, seq);
       try {
         const all = await Data.readAllEodData();
         const universe = Object.entries(all.data).map(([s, a]) => ({ s, g: '', a }));
@@ -389,7 +400,7 @@
         labState.error = err?.message || String(err);
       } finally {
         labState.running = false;
-        renderEdgeLab(body);
+        if (seq === renderSeq && body.isConnected) renderEdgeLab(body, seq);
       }
     });
   }
@@ -502,13 +513,14 @@
   // =========================================================================
   // 4. DATA HEALTH (live feed probes + IndexedDB + localStorage inventory)
   // =========================================================================
-  async function renderDataHealth(body, force) {
+  async function renderDataHealth(body, force, seq = renderSeq) {
     body.innerHTML = renderLoading('Checking feeds and browser storage', 'Probing all repository and CI JSON endpoints plus local IndexedDB.');
 
     const [feedResults, eodSummary] = await Promise.all([
       Promise.all(Data.FEEDS.map(f => Data.fetchFeed(f.id, { force }))),
       Data.readEodSummary(),
     ]);
+    if (seq !== renderSeq || !body.isConnected) return;
     const storageKeys = State.listTerminalStorageKeys();
     const totalBytes = storageKeys.reduce((s, k) => s + k.bytes, 0);
     const okCount = feedResults.filter(r => r.ok).length;
@@ -610,14 +622,15 @@
       </div>
     `;
 
-    body.querySelector('#dhRefresh')?.addEventListener('click', () => renderDataHealth(body, true));
+    body.querySelector('#dhRefresh')?.addEventListener('click', () => renderDataHealth(body, true, seq));
   }
 
   // =========================================================================
   // 5. BACKUP & RESTORE (full localStorage + legacy research + IndexedDB EOD)
   // =========================================================================
-  async function renderBackup(body) {
+  async function renderBackup(body, seq = renderSeq) {
     const eodSummary = await Data.readEodSummary();
+    if (seq !== renderSeq || !body.isConnected) return;
     const keys = State.listTerminalStorageKeys();
 
     body.innerHTML = `
@@ -689,7 +702,7 @@
       }
     };
 
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = istToday();
     body.querySelector('#bkExportAll')?.addEventListener('click', () => {
       downloadJson(`t1-backup-${stamp}.json`, State.exportAllSettingsAndData());
       State.toast('Exported full local backup.');
@@ -722,7 +735,7 @@
         const res = State.restoreLocalBackup(obj);
         msg.textContent = res.kind === 'full' ? `Restored ${res.count} storage keys.` : `Merged ${res.count} research entries.`;
         State.toast(msg.textContent);
-        renderBackup(body);
+        if (seq === renderSeq && body.isConnected) renderBackup(body, seq);
       } catch (err) {
         msg.textContent = `Error: ${err?.message || err}`;
       }
@@ -737,7 +750,7 @@
         const count = await Data.writeEodBackup(obj);
         msg.textContent = `Imported ${count} symbols into breakouts-eod-v1.`;
         State.toast(msg.textContent);
-        renderBackup(body);
+        if (seq === renderSeq && body.isConnected) renderBackup(body, seq);
       } catch (err) {
         msg.textContent = `Error: ${err?.message || err}`;
       }
@@ -748,7 +761,7 @@
       try {
         await Data.clearEodDB();
         State.toast('Cleared imported EOD prices.');
-        renderBackup(body);
+        if (seq === renderSeq && body.isConnected) renderBackup(body, seq);
       } catch (err) {
         State.toast(`Clear failed: ${err?.message || err}`);
       }

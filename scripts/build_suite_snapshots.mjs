@@ -25,6 +25,12 @@ const [htmlPath, inputPath, outDir] = process.argv.slice(2);
 if (!htmlPath || !inputPath || !outDir) {
   throw Error('Usage: node scripts/build_suite_snapshots.mjs index.html input.json output/eod');
 }
+function writeAtomic(target, content) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, content);
+  fs.renameSync(tmp, target);
+}
 
 const finite = Number.isFinite;
 const round = (v, d = 2) => (finite(v) ? Math.round(v * 10 ** d) / 10 ** d : null);
@@ -84,7 +90,7 @@ function chipSectorOf(sym, fallbackInd) {
   if (raw.includes('HEALTH') || raw.includes('HOSP')) return 'HEALTHCARE';
   if (raw.includes('BANK')) return 'BANK';
   if (raw.includes('NBFC') || raw.includes('FINAN')) return 'NBFC';
-  if (raw.includes('IT') || raw.includes('SOFT')) return 'IT';
+  if (/\b(?:IT|SOFTWARE|INFORMATION\s+TECH(?:NOLOGY)?|TECH(?:NOLOGY)?)\b/.test(raw) || raw.includes('SOFT')) return 'IT';
   if (raw.includes('AUTO')) return 'AUTO';
   if (raw.includes('OIL') || raw.includes('GAS') || raw.includes('ENERG')) return 'OIL & GAS';
   if (raw.includes('METAL') || raw.includes('STEEL') || raw.includes('MIN')) return 'METAL';
@@ -324,7 +330,7 @@ const historicalUniverseAudit = HUG.buildAudit({
   maxMembershipAgeDays: 62,
 });
 fs.mkdirSync(dataDir, { recursive: true });
-fs.writeFileSync(path.join(dataDir, 'historical-universe-audit.json'), JSON.stringify(historicalUniverseAudit));
+writeAtomic(path.join(dataDir, 'historical-universe-audit.json'), JSON.stringify(historicalUniverseAudit));
 console.log('Built strict historical-universe consumer audit:', historicalUniverseAudit.coverage);
 const strictAuditSummary = {
   sessions: historicalUniverseAudit.coverage.sessions,
@@ -424,7 +430,8 @@ const groupsPayload = {
   movers,
   rrgGroups: full.rrgGroups.map(compactRrg),
   rrgSectors: full.rrgSectors.map(compactRrg),
-  benchByH: Object.fromEntries(Object.entries(full.benchByH || {}).map(([k, v]) => [k, sanitizeNum(v, 2)])),
+  benchByH: Object.fromEntries(Object.entries(full.benchByH || {}).map(([k, v]) => [k, sanitizeNum(finite(v) ? v * 100 : v, 2)])),
+  benchByHUnit: 'pct',
   matrix: {
     asOfDate: full.matrix.asOfDate,
     stockCount: full.matrix.stockCount,
@@ -458,7 +465,7 @@ const groupsPayload = {
 };
 const groupsJson = JSON.stringify(groupsPayload);
 assert(Buffer.byteLength(groupsJson) <= 6_000_000, `groups.json exceeds budget (${Buffer.byteLength(groupsJson)} bytes)`);
-fs.writeFileSync(path.join(outDir, 'groups.json'), groupsJson);
+writeAtomic(path.join(outDir, 'groups.json'), groupsJson);
 console.log(`Built groups.json: ${groupsPayload.groups.length} groups, ${groupsPayload.sectors.length} sectors, ${groupsPayload.rrgGroups.length} RRG groups, ${groupsPayload.breadthAttr.length} breadth sessions; ${Buffer.byteLength(groupsJson)} bytes`);
 
  
@@ -496,7 +503,7 @@ const breadthJson = JSON.stringify(breadthPayload);
 assert(breadthPayload.latest === latest, 'Breadth latest session must match radar');
 assert(breadthPayload.coverage.universeCount > 0, 'Breadth universe is empty');
 assert(Buffer.byteLength(breadthJson) <= 1_500_000, 'breadth.json exceeds size budget');
-fs.writeFileSync(path.join(outDir, 'breadth.json'), breadthJson);
+writeAtomic(path.join(outDir, 'breadth.json'), breadthJson);
 console.log(`Built breadth.json: ${breadthPayload.history.length} sessions, ${breadthPayload.coverage.universeCount} current-universe rows; ${Buffer.byteLength(breadthJson)} bytes`);
 
 // 1c. Market Health & Exposure: transparent breadth/sector-rotation regime (+ optional Nifty 500 benchmark context).
@@ -511,7 +518,7 @@ const marketHealthJson = JSON.stringify(marketHealthPayload);
 assert(marketHealthPayload.latest === latest, 'Market Health latest session must match radar');
 assert(marketHealthPayload.schema === 't1-market-health-v1', 'Unexpected Market Health schema');
 assert(Buffer.byteLength(marketHealthJson) <= 500_000, 'market-health.json exceeds size budget');
-fs.writeFileSync(path.join(outDir, 'market-health.json'), marketHealthJson);
+writeAtomic(path.join(outDir, 'market-health.json'), marketHealthJson);
 console.log(`Built market-health.json: score ${marketHealthPayload.healthScore ?? 'unavailable'}, ${marketHealthPayload.coverage.availableWeight * 100}% weight coverage${benchmarkSnap?.latest ? `, benchmark ${benchmarkSnap.latest}` : ''}; ${Buffer.byteLength(marketHealthJson)} bytes`);
 
 
@@ -532,7 +539,7 @@ const eligibleScanSymbols = new Set(active.map(row => row.symbol));
 radar.equitySymbols = [...eligibleScanSymbols].sort();
 const radarJson = JSON.stringify(radar);
 assert(Buffer.byteLength(radarJson) <= 8_000_000, 'Radar snapshot exceeds size budget');
-fs.writeFileSync(path.join(outDir, 'radar.json'), radarJson);
+writeAtomic(path.join(outDir, 'radar.json'), radarJson);
 const eligibleSeries = series => Object.fromEntries(
   Object.entries(series || {}).filter(([symbol]) => eligibleScanSymbols.has(symbol))
 );
@@ -549,7 +556,7 @@ const scanOutput = { ...scanPayload, rows: scanPayload.rows.map(SCAN.compactRow)
 const scanJson = JSON.stringify(scanOutput);
 const scanBytes = Buffer.byteLength(scanJson);
 assert(scanBytes <= 4_000_000, `scan.json exceeds size budget after compaction: ${scanBytes} bytes`);
-fs.writeFileSync(path.join(outDir, 'scan.json'), scanJson);
+writeAtomic(path.join(outDir, 'scan.json'), scanJson);
 console.log(`Built compact scan.json: ${scanOutput.coverage.symbolsEvaluated} symbols, ${scanOutput.coverage.fundamentalCoverage} quarterly XBRL rows, ${scanOutput.coverage.listingDateCoverage} NSE listing dates, ${scanOutput.screeners.minervini.length} Minervini leaders, ${scanOutput.screeners.setups.length} setup candidates; ${scanBytes} bytes`);
 
 // Use the adjusted equity histories, before the Swing Lab liquidity cut.
@@ -560,7 +567,7 @@ const bo = ThreeBO.build({
 });
 assert(adjustmentEvidenceAvailable && bo.eligible > 0, '3BO requires verified EOD histories');
 assert(bo.rows.every(x => !unresolvedAdjustmentSymbols.has(x.symbol)), '3BO unresolved adjustment');
-fs.writeFileSync(path.join(outDir, '3bo.json'), JSON.stringify(bo));
+writeAtomic(path.join(outDir, '3bo.json'), JSON.stringify(bo));
 console.log(`Built 3bo.json for ${latest}: ${bo.eligible} eligible, ${bo.rows.length} base, ${bo.rows.filter(r => r.pro).length} Pro, ${bo.research.days} replay sessions`);
 
 // 2. Swing Lab (top 260 liquid NSE symbols ranked by 20D median turnover)
@@ -680,7 +687,7 @@ const swingPayload = {
 };
 const swingJson = JSON.stringify(swingPayload);
 assert(Buffer.byteLength(swingJson) <= 6_000_000, `swinglab.json exceeds budget (${Buffer.byteLength(swingJson)} bytes)`);
-fs.writeFileSync(path.join(outDir, 'swinglab.json'), swingJson);
+writeAtomic(path.join(outDir, 'swinglab.json'), swingJson);
 console.log(`Built swinglab.json: ${swingPayload.symbolsScanned} liquid syms, ${swingPayload.totalTrades} trades, ${swingPayload.leaderboard.length} combos, ${swingPayload.forming.length} VCP forming; ${Buffer.byteLength(swingJson)} bytes`);
 
 // 3. Smart Money Tape (all active symbols × latest 40 EOD sessions)
@@ -689,31 +696,39 @@ const maxReplay = Math.min(39, Math.max(0, refBars.length - 30));
 const frames = [];
 const chipBySym = new Map();
 const nameBySym = new Map();
+const idxBySymDate = new Map();
 for (const x of active) {
-  const taxRec = G.resolveTaxonomy(x.symbol, x, mcM[x.symbol], tax);
+  const taxRec = G.resolveTaxonomy(x.symbol, x, mcM[x.symbol], mergedTax);
   chipBySym.set(x.symbol, chipSectorOf(x.symbol, x.industry || taxRec?.sector || ''));
   nameBySym.set(x.symbol, x.name || taxRec?.name || '');
+  const bars = seriesMap[x.symbol];
+  if (Array.isArray(bars)) {
+    const m = new Map();
+    for (let i = 0; i < bars.length; i++) m.set(bars[i][0], i);
+    idxBySymDate.set(x.symbol, m);
+  }
 }
 
 for (let sh = 0; sh <= maxReplay; sh++) {
+  const targetDate = refBars[refBars.length - 1 - sh]?.[0] || '';
+  if (!targetDate) continue;
   const rows = [];
   const secMap = new Map();
   const events = [];
   const bins = new Array(81).fill(0); // -4.0% to +4.0% in 0.1% increments
   const pcts = [];
-  let latestDate = '';
   let bullCount = 0, bearCount = 0;
 
   for (const x of active) {
     const bars = seriesMap[x.symbol];
-    if (!Array.isArray(bars) || bars.length < 25 + sh) continue;
-    const end = bars.length - 1 - sh;
+    if (!Array.isArray(bars)) continue;
+    const end = idxBySymDate.get(x.symbol)?.get(targetDate);
+    if (end == null || end < 24) continue;
     const cur = bars[end], prev = bars[end - 1];
     if (!cur || !prev || !finite(prev[4]) || prev[4] <= 0) continue;
-    if (cur[0] > latestDate) latestDate = cur[0];
     const pct = (cur[4] / prev[4] - 1) * 100;
     pcts.push(pct);
-    if (pct > 0) bullCount++; else bearCount++;
+    if (pct > 0) bullCount++; else if (pct < 0) bearCount++;
     const binIdx = Math.max(0, Math.min(80, Math.round((Math.max(-4, Math.min(4, pct)) + 4) * 10)));
     bins[binIdx]++;
 
@@ -734,7 +749,7 @@ for (let sh = 0; sh <= maxReplay; sh++) {
   }
 
   const bullTop = rows.filter(r => r.pct > 0).sort((a, b) => b.disp - a.disp).slice(0, 20);
-  const bearTop = rows.filter(r => r.pct <= 0).sort((a, b) => a.disp - b.disp).slice(0, 20);
+  const bearTop = rows.filter(r => r.pct < 0).sort((a, b) => a.disp - b.disp).slice(0, 20);
 
   const packTile = (list, isBull) => list.map(r => {
     const sub = r.bars.slice(Math.max(0, r.end - 35), r.end + 1);
@@ -782,7 +797,7 @@ for (let sh = 0; sh <= maxReplay; sh++) {
   })).sort((a, b) => b.pct - a.pct);
 
   frames.push({
-    date: latestDate,
+    date: targetDate,
     total: rows.length,
     bullCount,
     bearCount,
@@ -798,5 +813,5 @@ for (let sh = 0; sh <= maxReplay; sh++) {
 const tapePayload = { schema: 1, version, latest, generatedAt: new Date().toISOString(), frames };
 const tapeJson = JSON.stringify(tapePayload);
 assert(Buffer.byteLength(tapeJson) <= 6_000_000, `smarttape.json exceeds budget (${Buffer.byteLength(tapeJson)} bytes)`);
-fs.writeFileSync(path.join(outDir, 'smarttape.json'), tapeJson);
+writeAtomic(path.join(outDir, 'smarttape.json'), tapeJson);
 console.log(`Built smarttape.json: ${frames.length} replay frames; ${Buffer.byteLength(tapeJson)} bytes (total ${((Date.now() - t0) / 1000).toFixed(1)}s)`);

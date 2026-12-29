@@ -69,7 +69,10 @@
     };
   }
 
+  let renderSeq = 0;
+
   async function render(host, routeCtx) {
+    const seq = ++renderSeq;
     const sym = routeCtx.symbol || State.getSymbol();
     if (!sym) {
       host.innerHTML = `
@@ -90,16 +93,21 @@
 
     host.innerHTML = renderLoading(`Loading ${sym} fundamentals`, 'Reading ratios, quarterly results, annual statements, shareholding, peers, and documents.');
     const b = await Data.getCompanyBundle(sym);
+    if (seq !== renderSeq || !host.isConnected) return;
     const starred = State.isStarred(sym);
     const research = State.getResearchForSymbol(sym);
     const commitments = State.getCommitments(sym);
     const brsrState = { data:null, status:'idle', year:'', section:'P6', query:'' };
-    const paintCurrent = () => paintSection(host.querySelector('#fnBody'), b, State.getResearchForSymbol(sym), commitments, brsrState);
+    const paintCurrent = () => {
+      if (seq !== renderSeq || !host.isConnected) return;
+      paintSection(host.querySelector('#fnBody'), b, State.getResearchForSymbol(sym), commitments, brsrState);
+    };
     const loadBRSR = async () => {
       if (brsrState.status !== 'idle') return;
       brsrState.status = 'loading';
       paintCurrent();
       const data = await Data.getCompanyBRSR(sym);
+      if (seq !== renderSeq || !host.isConnected) return;
       brsrState.data = data;
       brsrState.status = data ? 'ready' : 'unavailable';
       if (activeSub === 'esg' && State.getSymbol() === sym) paintCurrent();
@@ -152,6 +160,7 @@
     `;
 
     paintCurrent();
+    if (activeSub === 'esg') loadBRSR();
 
     host.querySelector('#fnStarBtn')?.addEventListener('click', () => {
       const next = State.toggleStar(sym);
@@ -515,7 +524,7 @@
             <a class="btn btn-sm" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a>
             <a class="btn btn-sm" href="https://github.com/breakoutcharts18-source/t1/blob/main/docs/EXTERNAL_DATA_SOURCE_AUDIT.md" target="_blank" rel="noopener noreferrer">Source audit ↗</a>
           </div>
-          <p class="card-meta" style="margin:8px 0 0;color:var(--warning)">Provider reports approximately 7% of company-year financial records flagged by plausibility checks. These are extracted, unaudited figures; verify important values against the issuer's original report. Underlying reports remain issuer property.</p>
+          <p class="card-meta" style="margin:8px 0 0;color:var(--caution)">Provider reports approximately 7% of company-year financial records flagged by plausibility checks. These are extracted, unaudited figures; verify important values against the issuer's original report. Underlying reports remain issuer property.</p>
         </div>
 
         <div class="card">
@@ -543,8 +552,8 @@
               ${pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Official transcript PDF ↗</a>` : ''}
               ${externalNote ? `<button type="button" class="btn btn-sm fnReadConcall" data-note-url="${esc(c.note_raw_url || '')}" data-note-source="${esc(externalNote)}" style="margin:8px 8px 0 0">Read published summary in T1</button><a href="${esc(externalNote)}" target="_blank" rel="noopener noreferrer" style="font-size:12px">Source file ↗</a><div class="fnConcallReader" hidden style="margin-top:10px"></div>` : ''}
               ${externalNote ? `<div class="row" style="margin-top:8px">${statusBadge('accent', 'Externally published summary', '●')}<span class="card-meta">${esc(c.note_model || 'Model not disclosed')} · source: ${esc(b.concallMeta?.upstream || 'GitHub')}</span></div>` : ''}
-              ${Array.isArray(c.note_unverified) && c.note_unverified.length ? `<p class="card-meta" style="margin:6px 0 0;color:var(--warning)">Provider flagged ${c.note_unverified.length} unverified figure(s): ${esc(c.note_unverified.slice(0,5).join(', '))}</p>` : ''}
-              ${Array.isArray(c.note_metrics_unchecked) && c.note_metrics_unchecked.length ? `<p class="card-meta" style="margin:4px 0 0;color:var(--warning)">Unchecked metrics: ${esc(c.note_metrics_unchecked.join(', '))}</p>` : ''}
+              ${Array.isArray(c.note_unverified) && c.note_unverified.length ? `<p class="card-meta" style="margin:6px 0 0;color:var(--caution)">Provider flagged ${c.note_unverified.length} unverified figure(s): ${esc(c.note_unverified.slice(0,5).join(', '))}</p>` : ''}
+              ${Array.isArray(c.note_metrics_unchecked) && c.note_metrics_unchecked.length ? `<p class="card-meta" style="margin:4px 0 0;color:var(--caution)">Unchecked metrics: ${esc(c.note_metrics_unchecked.join(', '))}</p>` : ''}
               ${!externalNote ? `<p class="card-meta" style="margin:6px 0 0">No pre-published summary was found in the configured public GitHub source for this call.</p>` : ''}
             </div>`;
           }).join('')}</div>` : renderEmpty('Not available', b.concallOk ? `No transcript indexed for ${b.symbol}. Never summarized from memory.` : 'Concall index (./data/concall-index.json) is generated by GitHub Actions and not published locally.')}
@@ -576,13 +585,13 @@
         button.disabled = true; button.textContent = 'Loading published summary…';
         reader.textContent = 'Loading the provider-published Markdown file…';
         try {
-          const response = await fetch(raw, { credentials: 'omit', cache: 'no-cache' });
+          const response = await fetch(raw, { credentials: 'omit', cache: 'no-cache', signal: AbortSignal.timeout(12000) });
           if (!response.ok) throw new Error('HTTP ' + response.status);
           const text = await response.text();
           if (!text.trim() || text.length > 250000) throw new Error('Empty or oversized summary');
           const pre = document.createElement('pre');
           pre.className = 'fnConcallText';
-          pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:12px;line-height:1.65;margin:0;padding:12px;background:var(--surface-2,rgba(0,0,0,.16));border:1px solid var(--border);border-radius:10px;max-height:680px;overflow:auto';
+          pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:12px;line-height:1.65;margin:0;padding:12px;background:var(--card-subtle,rgba(0,0,0,.16));border:1px solid var(--border);border-radius:10px;max-height:680px;overflow:auto';
           pre.textContent = text;
           reader.replaceChildren(pre);
           reader.dataset.loaded = '1';

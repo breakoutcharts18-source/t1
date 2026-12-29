@@ -48,7 +48,9 @@ def generate_data_health(root: Path, out_path: Path) -> dict:
         # Impossible OHLCV across ALL cash series (EQ/BE/BZ)
         bad_ohlc = int(con.execute("""
             SELECT count(*) FROM prices WHERE series IN ('EQ','BE','BZ') AND (
-              low <= 0 OR high < low OR open <= 0 OR close <= 0
+              low IS NULL OR high IS NULL OR open IS NULL OR close IS NULL OR volume IS NULL OR adj_factor_cumulative IS NULL
+              OR NOT isfinite(open) OR NOT isfinite(high) OR NOT isfinite(low) OR NOT isfinite(close) OR NOT isfinite(volume)
+              OR low <= 0 OR high < low OR open <= 0 OR close <= 0
               OR low > least(open, close) OR high < greatest(open, close)
               OR volume < 0 OR NOT isfinite(adj_factor_cumulative) OR adj_factor_cumulative <= 0
             )
@@ -126,7 +128,7 @@ def generate_data_health(root: Path, out_path: Path) -> dict:
             ),
             last_seen AS (
               SELECT p.isin, max(p.date) AS last_eq FROM prices p
-              JOIN mem m ON p.isin = m.isin WHERE p.series='EQ' GROUP BY 1
+              JOIN mem m ON p.isin = m.isin WHERE p.series='EQ' AND p.date < DATE '2024-01-01' GROUP BY 1
             )
             SELECT count(*) FROM last_seen WHERE last_eq < DATE '2023-12-01'
         """).fetchone()[0])
@@ -138,8 +140,9 @@ def generate_data_health(root: Path, out_path: Path) -> dict:
                 SELECT
                   count(*) AS total_rows,
                   min(date)::VARCHAR, max(date)::VARCHAR,
-                  count(*) FILTER (WHERE delivery_pct < 0 OR delivery_pct > 100.01) AS bad_pct,
-                  count(*) FILTER (WHERE delivery_qty > volume OR delivery_qty < 0) AS bad_qty,
+                  count(*) FILTER (WHERE delivery_pct IS NULL OR NOT isfinite(delivery_pct) OR delivery_pct < 0 OR delivery_pct > 100.01) AS bad_pct,
+                  count(*) FILTER (WHERE delivery_qty IS NULL OR volume IS NULL OR NOT isfinite(delivery_qty) OR delivery_qty > volume OR delivery_qty < 0) AS bad_qty,
+                  count(*) - count(DISTINCT (date, symbol)) AS dup_rows,
                   count(DISTINCT date) AS sessions
                 FROM delivery WHERE series='EQ'
             """).fetchone()

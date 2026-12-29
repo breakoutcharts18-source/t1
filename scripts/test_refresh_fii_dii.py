@@ -53,11 +53,20 @@ class DailyFiiDiiTests(unittest.TestCase):
             {"row":{"date":"2024-01-01","institution":"DII","net_buy_cr":4,"buy_value_cr":5,"sell_value_cr":1}},
         ]}
         response=io.BytesIO(json.dumps(payload).encode("utf-8")); response.geturl=lambda: M.HF_ROWS_API
-        with patch("refresh_fii_dii.urllib.request.urlopen",return_value=response) as mocked:
+        captured={}
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                captured["req"]=req
+                return response
+        def fake_build_opener(handler):
+            with self.assertRaises(ValueError):
+                handler.redirect_request(None,None,302,"Found",{},"https://evil.example/rows")
+            return FakeOpener()
+        with patch("refresh_fii_dii.urllib.request.build_opener",side_effect=fake_build_opener):
             rows=M.fetch_hf_history()
         self.assertEqual(len(rows),2)
         self.assertEqual(rows[0]["institution"],"FII")
-        self.assertIn("datasets-server.huggingface.co/rows",mocked.call_args.args[0].full_url)
+        self.assertIn("datasets-server.huggingface.co/rows",captured["req"].full_url)
 
     def test_fetch_huggingface_rows_api_paginates_short_pages(self):
         first={"num_rows_total":3,"rows":[
@@ -67,12 +76,19 @@ class DailyFiiDiiTests(unittest.TestCase):
         second={"num_rows_total":3,"rows":[
             {"row":{"date":"2024-01-02","institution":"FII","net_buy_cr":-2}},
         ]}
-        responses=[io.BytesIO(json.dumps(first).encode()),io.BytesIO(json.dumps(second).encode())]
-        for response in responses: response.geturl=lambda: M.HF_ROWS_API
-        with patch("refresh_fii_dii.urllib.request.urlopen",side_effect=responses) as mocked:
+        responses=iter([io.BytesIO(json.dumps(first).encode()),io.BytesIO(json.dumps(second).encode())])
+        calls=0
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                nonlocal calls
+                calls+=1
+                response=next(responses)
+                response.geturl=lambda: M.HF_ROWS_API
+                return response
+        with patch("refresh_fii_dii.urllib.request.build_opener",return_value=FakeOpener()):
             rows=M.fetch_hf_history()
         self.assertEqual(len(rows),3)
-        self.assertEqual(mocked.call_count,2)
+        self.assertEqual(calls,2)
 
     def test_parse_historical_mirror_and_preserve_missing_gross_as_null(self):
         rows=M.parse_history_rows(self.history_records())

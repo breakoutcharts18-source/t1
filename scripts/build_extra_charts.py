@@ -218,21 +218,23 @@ def build(
                 records, source_info = adjust_eod.load_published_actions(str(corpactions), commit)
                 adj_payload = adjust_eod.adjust({"adjusted": False, "data": filtered}, records, source_info)
                 adjusted_map = adj_payload["data"]
-                unres = adjust_eod.unresolved_diagnostics(adj_payload.get("adjustment_events") or [])
-                unresolved_syms = {str(x).upper() for x in (unres.get("symbols") or [])}
+                unresolved_events = (adj_payload.get("adjustment_provenance") or {}).get("unresolved_events") or []
+                unresolved_syms = {
+                    str(ev.get("symbol") or "").strip().upper()
+                    for ev in unresolved_events if isinstance(ev, dict) and ev.get("symbol")
+                }
                 ca_applied = True
         except Exception as exc:  # pragma: no cover
             print(f"WARNING: extra-chart corporate-action adjustment skipped: {exc}", file=sys.stderr)
 
     charts_dir = out_dir / "extra-charts"
     charts_dir.mkdir(parents=True, exist_ok=True)
-    # Remove stale files if re-running locally.
-    for old_f in charts_dir.glob("*.json"):
-        old_f.unlink()
+    written_files: set[str] = set()
 
     symbols_meta: dict[str, dict[str, Any]] = {}
     digest = hashlib.sha256()
     for sym in sorted(adjusted_map.keys()):
+        written_files.add(f"{sym}.json")
         bars = adjusted_map[sym]
         ser = series_by_sym.get(sym, "EQ")
         is_adj = bool(ca_applied and sym not in unresolved_syms and ser in ("EQ", "BE"))
@@ -281,6 +283,9 @@ def build(
     idx_tmp = idx_out.with_suffix(".json.tmp")
     idx_tmp.write_bytes(index_bytes)
     idx_tmp.replace(idx_out)
+    for old_f in charts_dir.glob("*.json"):
+        if old_f.name not in written_files:
+            old_f.unlink()
     print(f"Built extra charts: {len(symbols_meta)} symbols (latest={latest}, index={len(index_bytes)} bytes, ca_applied={ca_applied})")
     return index_payload
 

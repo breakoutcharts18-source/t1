@@ -182,7 +182,8 @@
     }
     const atr=P.atr[i];
     let S=stop==='low'?sig[3]:stop==='pivot'?e.pivot*.98:stop==='pct7'?E*.93:E-({atr15:1.5,atr2:2,atr3:3}[stop])*atr;
-    const risk=E-S,riskPct=100*risk/E;
+    const baseRef=entry==='retest'&&a[j][1]>0&&a[j][1]<S?Math.max(e.pivot,a[j][1]):E;
+    const risk=entry==='retest'?Math.max(E-S,baseRef*0.01):E-S,riskPct=100*risk/E;
     if(!(risk>0)||riskPct>15||riskPct<1)return null;
     const tgt=exit==='target2'?E+2*risk:exit==='target3'?E+3*risk:Infinity;
     const hold=exit==='time10'?10:exit==='time20'?20:MAXHOLD;
@@ -243,7 +244,7 @@
     const held=verdict==='held';
     const marginal=(dim,names)=>Object.keys(names).map(k=>{
       const rows=combos.filter(c=>c[dim]===k&&ok(c));
-      const m=f=>rows.length?rows.reduce((s,c)=>s+(c[f].exp||0),0)/rows.length:null;
+      const m=f=>{const v=rows.map(c=>c[f].exp).filter(Number.isFinite);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null;};
       return {key:k,name:names[k],combos:rows.length,train:m('train'),test:m('test')};
     });
     const baseline=combos.find(c=>c.entry==='open'&&c.stop==='low'&&c.exit==='sma20');
@@ -292,7 +293,7 @@
       }
     }
     const cache=new Map();
-    const median=l=>{const s=[...l].sort((x,y)=>x-y);return s[Math.floor(s.length/2)]};
+    const median=l=>{if(!l.length)return NaN;const s=[...l].sort((x,y)=>x-y);const m=Math.floor(s.length/2);return s.length%2?s[m]:(s[m-1]+s[m])/2};
     return (d,g)=>{
       if(!cache.has(d)){
         const m=byDate.get(d),rows=[];

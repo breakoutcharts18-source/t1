@@ -37,8 +37,11 @@ def read_csv(raw, expected_date, include_previous_close=False):
         day = dt.datetime.strptime((row.get("DATE1") or "").strip(), "%d-%b-%Y").date().isoformat()
         if day != expected_date:
             raise ValueError("Bhavcopy trading date mismatch")
-        o, h, l, c, v = [float((row.get(k) or "").replace(",", "")) for k in
-                         ("OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE", "TTL_TRD_QNTY")]
+        try:
+            o, h, l, c, v = [float((row.get(k) or "").replace(",", "")) for k in
+                             ("OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE", "TTL_TRD_QNTY")]
+        except (TypeError, ValueError):
+            continue
         if not all(map(lambda x: x == x and abs(x) != float("inf"), (o, h, l, c, v))):
             continue
         if min(o, h, l, c) <= 0 or l > min(o, c) or h < max(o, c) or v < 0:
@@ -95,9 +98,18 @@ def build(repo, destination, picker_market_dir=None):
     dates = sorted(set(index.get("dates", [])))
     holidays = set(index.get("holidays", []))
     today = dt.datetime.now(IST).date()
-    # Do not accept future dates or dates older than four calendar days.
-    dates = [d for d in dates if re.fullmatch(r"20\d\d-\d\d-\d\d", d)
-             and dt.date.fromisoformat(d) <= today]
+    # Accept only valid calendar dates on or before today (IST) and not listed as exchange holidays.
+    valid_dates = []
+    for d in dates:
+        if not isinstance(d, str) or not re.fullmatch(r"20\d\d-\d\d-\d\d", d) or d in holidays:
+            continue
+        try:
+            parsed_d = dt.date.fromisoformat(d)
+        except ValueError:
+            continue
+        if parsed_d <= today:
+            valid_dates.append(d)
+    dates = valid_dates
     if not dates:
         raise ValueError("No dated cash-market sessions in source index")
 
@@ -111,7 +123,7 @@ def build(repo, destination, picker_market_dir=None):
         raise ValueError("Insufficient historical warm-up files: " + str(len(files)))
 
     latest = max(files)
-    latest_rows = read_csv(files[latest], latest)
+    latest_rows = read_csv(files[latest], latest, include_previous_close=True)
     official_url = None
     reconciliation = None
     source = "SandeepMandhan/ekdost-nse-data published GitHub mirror (NSE full-bhavcopy format)"
@@ -132,7 +144,7 @@ def build(repo, destination, picker_market_dir=None):
         reconciliation = proof
         source = "NSE full bhavcopy from two matching GitHub mirrors"
     histories = {}
-    selected = dates[-HISTORY:]
+    selected = sorted(files)[-HISTORY:]
     for day in selected:
         if day == latest and day in files:
             rows = latest_rows
@@ -190,7 +202,7 @@ def build(repo, destination, picker_market_dir=None):
         if previous_days:
             previous_day = max(previous_days)
             previous_closes = {symbol: row[4] for symbol, row in read_csv(files[previous_day], previous_day).items()}
-        write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_dir, official_url, source)
+        write_picker_latest_csv(latest_rows, previous_closes, latest, picker_market_dir, official_url, source, source_commit=source_commit)
 
     destination_path = pathlib.Path(destination)
     destination_path.parent.mkdir(parents=True, exist_ok=True)

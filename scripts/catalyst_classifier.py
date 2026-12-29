@@ -154,7 +154,7 @@ def classify_event(subject: str, text: str, url: str = "", kind: str = "") -> tu
     # 0. Routine trading-window closures must NEVER be misclassified as results or risk filings
     if re.search(r"\b(?:closure\s+of\s+)?trading\s+window\b", subj_clean) or (
         re.search(r"\btrading\s+window\s+(?:shall\s+remain\s+)?closed\b|\bclosure\s+of\s+trading\s+window\b", blob)
-        and not re.search(r"\b(?:outcome\s+of\s+board\s+meeting|board\s+meeting\s+intimation|order\s+win)\b", subj_clean)
+        and not re.search(r"\b(?:outcome\s+of\s+(?:the\s+)?board\s+meeting|board\s+meeting\s+(?:intimation|outcome)|intimation\s+of\s+board\s+meeting|financial\s+results?|order\s+win)\b", subj_clean)
     ):
         return "trading_window", "other"
 
@@ -209,11 +209,12 @@ def classify_event(subject: str, text: str, url: str = "", kind: str = "") -> tu
         return "concall_schedule", "investor_comm"
 
     # 3. Board meetings & Results
-    if kind == "board" or (re.search(r"\bboard\s+meeting\b", blob) and not re.search(r"\boutcome\s+of\s+(?:the\s+)?board\s+meeting\b", blob)):
+    is_bm_outcome = bool(re.search(r"\b(?:outcome\s+of\s+(?:the\s+)?board\s+meeting|board\s+meeting\s+outcome)\b", blob))
+    if kind == "board" or (re.search(r"\bboard\s+meeting\b", blob) and not is_bm_outcome):
         if re.search(r"\boutcome\s+of\b", blob):
             return "board_outcome", "results"
         return "board_meeting_notice", "results"
-    if re.search(r"\boutcome\s+of\s+(?:the\s+)?board\s+meeting\b", blob):
+    if is_bm_outcome:
         if re.search(r"financial\s+results?|quarterly\s+results?|audited\s+results?|unaudited\s+results?", blob):
             return "results", "results"
         return "board_outcome", "results"

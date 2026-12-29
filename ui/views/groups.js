@@ -8,9 +8,12 @@
   const Router = window.T1Router;
   const hasNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 
+  const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  let renderSeq = 0;
+
   let subTab = 'industries'; // 'industries' | 'taxonomy' | 'rs' | 'matrix' | 'indexHistory'
   let pitIndexId = '221';
-  let pitDate = new Date().toISOString().slice(0, 10);
+  let pitDate = istToday();
   let pitSearch = '';
   let matrixSearch = '';
   let matrixSector = '';
@@ -50,8 +53,9 @@
     await paintBody(host);
   }
 
-  async function paintIndexHistory(body) {
+  async function paintIndexHistory(body, seq) {
     const feed = await Data.fetchFeed('indexMembershipHistory');
+    if (seq !== renderSeq || !body.isConnected) return;
     if (!feed?.ok || feed.data?.schema !== 't1-index-membership-pit-v1') {
       body.innerHTML = renderError('Point-in-time index history unavailable', feed?.error || 'The CC0 historical membership archive has not been published yet.');
       return;
@@ -60,7 +64,7 @@
     const indexes = Object.entries(data.coverage || {}).sort((a,b) => String(a[1].indexName).localeCompare(String(b[1].indexName)));
     if (!indexes.some(([id]) => id === pitIndexId)) pitIndexId = indexes.some(([id]) => id === '221') ? '221' : (indexes[0]?.[0] || '');
     const selected = data.coverage?.[pitIndexId] || {};
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(pitDate) ? pitDate : new Date().toISOString().slice(0,10);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(pitDate) ? pitDate : istToday();
     const query = pitSearch.trim().toUpperCase();
     const members = (data.records || []).filter(r => String(r.indexId) === pitIndexId && r.validFrom <= date && (!r.validTo || r.validTo > date) && (!query || r.symbol.includes(query)))
       .sort((a,b) => a.symbol.localeCompare(b.symbol));
@@ -83,24 +87,28 @@
         </div>
         <div class="table-wrap"><table class="table">
           <thead><tr><th>Symbol</th><th>Valid from</th><th>Valid to</th><th>Evidence</th><th>Notes</th></tr></thead>
-          <tbody>${members.slice(0,300).map(r => `<tr><td><strong>${esc(r.symbol)}</strong></td><td>${esc(r.validFrom)}</td><td>${esc(r.validTo || 'Current')}</td><td>${r.sourceUrl ? `<a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">NSE release ↗</a>` : esc(r.sourceType || 'Snapshot')}</td><td>${esc(r.notes || '—')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No constituents matched this date and search.</td></tr>'}</tbody>
+          <tbody>${members.slice(0,300).map(r => {
+            const safeSrc = Data.safeExternalUrl ? Data.safeExternalUrl(r.sourceUrl) : (/^https:\/\//i.test(String(r.sourceUrl || '')) ? r.sourceUrl : '');
+            return `<tr><td><strong>${esc(r.symbol)}</strong></td><td>${esc(r.validFrom)}</td><td>${esc(r.validTo || 'Current')}</td><td>${safeSrc ? `<a href="${esc(safeSrc)}" target="_blank" rel="noopener noreferrer">NSE release ↗</a>` : esc(r.sourceType || 'Snapshot')}</td><td>${esc(r.notes || '—')}</td></tr>`;
+          }).join('') || '<tr><td colspan="5" class="muted">No constituents matched this date and search.</td></tr>'}</tbody>
         </table></div>
         ${members.length > 300 ? `<p class="muted">Showing first 300 of ${fmtInt(members.length)} matching members. Narrow the symbol search to see a specific constituent.</p>` : ''}
         <p class="muted" style="margin-top:12px">${esc(data.source?.dataCaveat || 'Historical intervals are reconstructed from source releases; review index-specific coverage before backtesting.')}</p>
         <p class="muted">This is index membership history, not a complete all-NSE-stock universe. It is kept separate from the live-market breadth universe.</p>
       </div>`;
-    body.querySelector('#pitIndexSelect')?.addEventListener('change', e => { pitIndexId = e.target.value; paintIndexHistory(body); });
-    body.querySelector('#pitDate')?.addEventListener('change', e => { pitDate = e.target.value; paintIndexHistory(body); });
-    body.querySelector('#pitSearch')?.addEventListener('change', e => { pitSearch = e.target.value; paintIndexHistory(body); });
+    body.querySelector('#pitIndexSelect')?.addEventListener('change', e => { pitIndexId = e.target.value; paintIndexHistory(body, ++renderSeq); });
+    body.querySelector('#pitDate')?.addEventListener('change', e => { pitDate = e.target.value; paintIndexHistory(body, ++renderSeq); });
+    body.querySelector('#pitSearch')?.addEventListener('change', e => { pitSearch = e.target.value; paintIndexHistory(body, ++renderSeq); });
   }
 
   async function paintBody(host) {
+    const seq = ++renderSeq;
     const body = host.querySelector('#grpBody');
     if (!body) return;
     body.innerHTML = renderLoading('Loading', `Loading ${subTab} view…`);
 
     if (subTab === 'indexHistory') {
-      await paintIndexHistory(body);
+      await paintIndexHistory(body, seq);
       return;
     }
 
@@ -337,11 +345,12 @@
 
     // RS & RRG snapshot (CI ./eod/groups.json)
     const grp = await Data.fetchFeed('eodGroups');
+    if (seq !== renderSeq || !body.isConnected) return;
     if (!grp.ok) {
       body.innerHTML = renderEmpty(
         'RS & RRG snapshot not published locally',
         './eod/groups.json is generated by the GitHub Actions Pages workflow (HTTP 404 locally). Use Industries or Taxonomy sub-tabs here, or open the legacy #groups workspace in v1 once synced.',
-        `<a class="btn btn-sm" href="./v1.html#groups">Open v1 #groups</a>`
+        `<a class="btn btn-sm" href="./index.html#groups">Open v1 #groups</a>`
       );
       return;
     }
@@ -358,7 +367,8 @@
         <tbody>${sectors.map(s => {
           const name = s.name || s.sector || '—';
           const q = rrgMap.get(name) || '—';
-          return `<tr><td><strong>${esc(name)}</strong></td><td class="num">${hasNum(s.avgRs) ? fmtNum(s.avgRs, 1) : '—'}</td><td>${esc(q)}</td><td class="num">${fmtInt(s.count || s.members)}</td></tr>`;
+          const cnt = s.numStocks ?? s.count ?? (Array.isArray(s.members) ? s.members.length : NaN);
+          return `<tr><td><strong>${esc(name)}</strong></td><td class="num">${hasNum(s.avgRs) ? fmtNum(s.avgRs, 1) : '—'}</td><td>${esc(q)}</td><td class="num">${fmtInt(cnt)}</td></tr>`;
         }).join('')}</tbody>
       </table></div></div>
     `;

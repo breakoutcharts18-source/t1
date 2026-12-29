@@ -86,7 +86,10 @@ def load_parquet_bars(parquet_path: Path, max_bars: int = DEFAULT_MAX_BARS) -> l
         elif isinstance(raw_d, dt.date):
             day = raw_d.isoformat()
         else:
-            day = dt.date.fromisoformat(str(raw_d)[:10]).isoformat()
+            try:
+                day = dt.date.fromisoformat(str(raw_d)[:10]).isoformat()
+            except ValueError:
+                continue
         try:
             close = float(row[1])
         except (TypeError, ValueError):

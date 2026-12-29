@@ -7,7 +7,7 @@ const pct=(a,b)=>finite(a)&&finite(b)&&b>0?(a/b-1)*100:null;
 const max=a=>a.length?Math.max(...a):null,min=a=>a.length?Math.min(...a):null;
 function valid(b){return Array.isArray(b)&&b.length>=2&&b.every((r,i)=>{if(!Array.isArray(r)||r.length<6||typeof r[0]!=='string'||(i>0&&r[0]<=b[i-1][0]))return false;const o=r[1],h=r[2],l=r[3],c=r[4],v=r[5];return [o,h,l,c,v].every(x=>typeof x==='number'&&finite(x))&&o>0&&h>0&&l>0&&c>0&&v>=0&&h>=Math.max(o,c)-1e-9&&l<=Math.min(o,c)+1e-9;});}
 function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listingMeta={},ownershipRows=[],annualEpsMeta={}){
- if(!valid(bars)||!valid(raw)||bars.length<50||bars.at(-1)[0]!==latest||raw.at(-1)[0]!==latest)return null;
+ if(!valid(bars)||!valid(raw)||bars.length<50||bars.length!==raw.length||bars.at(-1)[0]!==latest||raw.at(-1)[0]!==latest||bars.some((b,i)=>b[0]!==raw[i][0]))return null;
  const c=bars.map(x=>Number(x[4])),h=bars.map(x=>Number(x[2])),l=bars.map(x=>Number(x[3])),v=raw.map(x=>Number(x[5])),n=c.length,close=c[n-1];
  const s20=sma(c,20),s50=sma(c,50),s150=sma(c,150),s200=sma(c,200),s200prev=sma(c,200,n-21);
  const hi=n>=252?max(h.slice(-252)):null,lo=n>=252?min(l.slice(-252)):null,fromLow=pct(close,lo),fromHigh=pct(close,hi);

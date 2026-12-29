@@ -106,16 +106,22 @@ def _clean_text(s: Any, limit: int = 240) -> str:
 def _safe_nse_url(url: Any, xbrl_only: bool = False) -> str:
     if not isinstance(url, str) or len(url) > 750:
         return ""
+    cleaned = url.strip()
+    if any(ch in cleaned for ch in ("\r", "\n", "\t")):
+        return ""
     try:
-        p = urllib.parse.urlparse(url.strip())
-        if p.scheme != "https" or p.username or p.password or p.port:
+        p = urllib.parse.urlparse(cleaned)
+        if p.scheme != "https" or p.username or p.password or p.port or p.fragment:
             return ""
         host_ok = XBRL_HOST_RE.match(p.hostname or "") if xbrl_only else NSE_HOST_RE.match(p.hostname or "")
         if not host_ok:
             return ""
-        if xbrl_only and not re.match(r"^/corporate/(?:i?xbrl)/[A-Za-z0-9_().-]+\.(?:xml|html?)$", p.path):
+        unq = urllib.parse.unquote(p.path)
+        if ".." in unq.split("/") or ".." in p.path:
             return ""
-        return url.strip()
+        if xbrl_only and not re.fullmatch(r"/corporate/(?:i?xbrl)/[A-Za-z0-9_().-]+\.(?:xml|html?)", p.path):
+            return ""
+        return cleaned
     except Exception:
         return ""
 
@@ -355,11 +361,15 @@ def parse_fund_statement_doc(doc: Any, today: str) -> dict[str, dict[str, Any]]:
         filed = _parse_filed_date(r.get("filed"), qe, today) if isinstance(qe, str) else ""
         xurl = _safe_nse_url(r.get("x"), xbrl_only=True)
         quarter = _statement_block(r.get("q"))
+        if r.get("finco") and isinstance(quarter, dict) and "op" in quarter:
+            quarter = {**quarter, "op": None}
         if not filed or not xurl or not QE_RE.match(str(qe)) or basis not in ("Consolidated", "Standalone") or not quarter:
             continue
         history = []
         for item in (r.get("qs") if isinstance(r.get("qs"), list) else [])[-12:]:
             block = _statement_block(item)
+            if r.get("finco") and isinstance(block, dict) and "op" in block:
+                block = {**block, "op": None}
             if block.get("e"):
                 history.append(block)
         revisions = r.get("revision_history") if isinstance(r.get("revision_history"), list) else (r.get("revisions") if isinstance(r.get("revisions"), list) else [])
@@ -386,7 +396,7 @@ def parse_fund_statement_doc(doc: Any, today: str) -> dict[str, dict[str, Any]]:
             "quarterly_history": history, "revision_history": clean_revisions,
             "revision_history_available": bool(clean_revisions),
             "revision_metadata_note": "" if clean_revisions else "The upstream filing index did not provide a revision ledger for this record.",
-            "shares_outstanding": int(r["sh"]) if isinstance(r.get("sh"), (int, float)) and not isinstance(r.get("sh"), bool) and r["sh"] > 0 else None,
+            "shares_outstanding": int(r["sh"]) if _finite(r.get("sh")) and r["sh"] > 0 else None,
             "units": "₹ crore for monetary values; EPS in ₹ per share",
             "source": "NSE XBRL filing linked by NSE Fundamentals Desk",
         }
@@ -434,19 +444,22 @@ def eligible_ownership_period(period: str, filed: str, cutoff: str) -> bool:
                 and (not filed or (_valid_date(filed) and period <= filed <= cutoff)))
 
 
+_BSE_SHP_URL_RE = re.compile(r"https://www\.bseindia\.com/xml-data/corpfiling/AttachHis/SHP_[A-Za-z0-9_-]{1,80}\.xml")
+
+
 def normalize_ownership_history(rows: Any, today: str) -> list[list[Any]]:
     """Canonicalize ownership rows at ingestion and keep one validated row per quarter.
 
     Accepts the legacy CSV-in-first-cell shape as well as structured arrays.
-    Output schema: [qe, promoter, fii, dii, other_public, null, null, null,
-                    filed_date, mutual_funds, NSE_XBRL_URL].
+    Output schema: [qe, promoter, fii, dii, other_public, null, null, pledge_or_null,
+                    filed_date, mutual_funds, NSE_XBRL_or_BSE_SHP_URL].
     """
     if not isinstance(rows, list):
         return []
     by_period: dict[str, list[Any]] = {}
 
     def numeric(value: Any) -> float | None:
-        if value is None or str(value).strip() == "":
+        if value is None or isinstance(value, bool) or str(value).strip() == "":
             return None
         try:
             number = float(value)
@@ -482,8 +495,11 @@ def normalize_ownership_history(rows: Any, today: str) -> list[list[Any]]:
         if (filed_raw and not filed) or not eligible_ownership_period(period, filed, today):
             continue
         mf = numeric(cells[9]) if len(cells) > 9 else None
-        url = _safe_nse_url(str(cells[10] or ""), xbrl_only=True) if len(cells) > 10 else ""
-        row = [period, promoter, fii, dii, other, None, None, None, filed, mf, url]
+        raw_url = str(cells[10] or "").strip() if len(cells) > 10 else ""
+        is_bse_shp = bool(raw_url and _BSE_SHP_URL_RE.fullmatch(raw_url))
+        url = raw_url if is_bse_shp else (_safe_nse_url(raw_url, xbrl_only=True) if raw_url else "")
+        pledge = numeric(cells[7]) if (is_bse_shp and len(cells) > 7) else None
+        row = [period, promoter, fii, dii, other, None, None, pledge, filed, mf, url]
         key = period
         score = sum(value is not None and value != "" for value in row[1:])
         prior = by_period.get(key)
@@ -501,13 +517,17 @@ def parse_pledge_csv(csv_text: str, today: str) -> dict[str, list[Any]]:
         d = (r.get("date") or "").strip()
         if not SYM_RE.match(sym) or not _valid_date(d) or d > today:
             continue
+        raw_p = (r.get("pledged_pct_of_promoter") or "").strip()
+        raw_t = (r.get("pledged_pct_of_total") or "").strip()
         try:
-            pl_of_prom = float(r["pledged_pct_of_promoter"]) if r.get("pledged_pct_of_promoter", "").strip() != "" else None
-            pl_of_tot = float(r["pledged_pct_of_total"]) if r.get("pledged_pct_of_total", "").strip() != "" else None
+            pl_of_prom = float(raw_p) if raw_p != "" else None
+            pl_of_tot = float(raw_t) if raw_t != "" else None
         except ValueError:
             continue
-        if pl_of_prom is not None and 0 <= pl_of_prom <= 100:
-            out[sym] = [d, round(pl_of_prom, 2), round(pl_of_tot, 2) if pl_of_tot is not None and 0 <= pl_of_tot <= 100 else None]
+        if pl_of_prom is not None and math.isfinite(pl_of_prom) and 0 <= pl_of_prom <= 100:
+            if sym not in out or d >= out[sym][0]:
+                valid_tot = round(pl_of_tot, 2) if (pl_of_tot is not None and math.isfinite(pl_of_tot) and 0 <= pl_of_tot <= 100) else None
+                out[sym] = [d, round(pl_of_prom, 2), valid_tot]
     return out
 
 
@@ -665,7 +685,7 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
         "holdings_qe": holdings_qe,
         "holdings_periods_checked": holdings_periods_checked,
         "holdings_periods_with_data": holdings_periods_with_data,
-        "holdings_periods_requested": min(len([x for x in (desk_index or {}).get("holdings_qe", []) if isinstance(x, str) and QE_RE.match(x) and x <= today]), 20) if isinstance((desk_index or {}).get("holdings_qe"), list) else 0,
+        "holdings_periods_requested": min(len({x for x in (desk_index or {}).get("holdings_qe", []) if isinstance(x, str) and QE_RE.match(x) and x <= today}), 20) if isinstance((desk_index or {}).get("holdings_qe"), list) else 0,
         "latest_filed": latest_filed,
         "fund_count": len(q_all),
         "holdings_count": len(h_all),
@@ -678,8 +698,11 @@ def refresh_fundamentals(out_dir: Path, today: str, desk_index: dict[str, Any] |
         "statements": statements_all,
         "units": "₹ crore for monetary values; EPS in ₹ per share",
     }
-    if q_all or h_all:
-        _atomic_write_json(out_dir / "live-fundamentals.json", payload)
+    target = out_dir / "live-fundamentals.json"
+    if q_all or (h_all and not target.is_file()):
+        _atomic_write_json(target, payload)
+    elif q_all or h_all:
+        print("::warning::Quarterly XBRL shards returned empty; preserving prior live-fundamentals.json.")
     return payload
 
 

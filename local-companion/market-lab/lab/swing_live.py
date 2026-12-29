@@ -80,26 +80,30 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
         if i == n - 1:      # fired on the latest close: buy at the next open
             e, r = f["c"][i], f["c"][i] - stop[i]
             if r > 0:
+                rs63_v = f["rs63"][i]
                 out.append({"side": 1, "t_in": int(ts[i]) + 86400, "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                             "target": round(float(e + 3 * r), 2) if exit_mode == "rr3_40" else round(float(e + 2 * r), 2) if exit_mode == "rr2_20" else None,
-                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1)})
+                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(rs63_v), 1) if np.isfinite(rs63_v) else None})
             continue
         ie = i + 1
         e = f["o"][ie]
+        if not np.isfinite(e) or e <= 0:
+            continue
         r = e - stop[i]
         if r <= 0 or r / e > 0.25:
             continue
         j, px = S.follow(f, ie, stop[i], exit_mode)
         busy = j
-        maxd = {"rr2_20": 20, "rr3_40": 40, "time5": 5, "time10": 10, "mr5": 10, "trail3": 120, "ema20": 120}[exit_mode]
+        maxd = {"rr2_20": 20, "rr3_40": 40, "time5": 5, "time10": 10, "mr5": 10, "trail3": 120, "ema20": 120}.get(exit_mode, 120)
         live = j == n - 1 and j - ie + 1 < maxd and abs(px - f["c"][j]) < 1e-9
         tgt = {"rr2_20": e + 2 * r, "rr3_40": e + 3 * r}.get(exit_mode)
         g = (px - e) / e
         net = g - S.COST
+        rs63_v = f["rs63"][i]
         out.append({"side": 1, "t_in": int(ts[ie]), "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                     "target": round(float(tgt), 2) if tgt else None, "t_out": int(ts[j]), "p_out": round(float(px), 2),
                     "R": round(float(net * e / r), 2), "pct": round(float(net * 100), 2), "days": int(j - ie + 1),
-                    "status": "OPEN" if live else "CLOSED", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1)})
+                    "status": "OPEN" if live else "CLOSED", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(rs63_v), 1) if np.isfinite(rs63_v) else None})
     closed = [x for x in out if x["status"] == "CLOSED"]
     rs = [x["R"] for x in closed]
     state = setup_state(f) if strat == CAND["strat"] else None
@@ -136,7 +140,7 @@ def scan(log=print):
     n = nifty.dropna()
     up = bool(n.c.iloc[-1] > n.sma200.iloc[-1])
     STATE["live"] = {"time": int(time.time()), "nifty": round(float(n.c.iloc[-1]), 1), "nifty_200": round(float(n.sma200.iloc[-1]), 1),
-                     "mkt_up": up, "signals": sorted(sig, key=lambda x: -x["rs63"]), "open": sorted(opn, key=lambda x: -x["t_in"]),
+                     "mkt_up": up, "signals": sorted(sig, key=lambda x: -(x["rs63"] if x["rs63"] is not None else -999)), "open": sorted(opn, key=lambda x: -x["t_in"]),
                      "forming": sorted(forming, key=lambda x: x["dist_pct"]), "recent": sorted(recent, key=lambda x: -x["t_in"])}
     log(f"swing scan: {len(forming)} forming, {len(sig)} signals, {len(opn)} open, market {'up' if up else 'down'}")
     return STATE["live"]
@@ -151,11 +155,11 @@ def build_summary():
     rows = {}
     for (s, x), r in T.iterrows():
         cur = rows.get(s)
-        if cur is None or r["excess%"] > cur["excess"]:
+        if np.isfinite(r["excess%"]) and (cur is None or r["excess%"] > cur["excess"]):
             rows[s] = {"exit": x, "exit_name": EXIT_NAMES[x], "n": int(r.n), "win": float(r["win%"]), "net": float(r["net%"]), "excess": float(r["excess%"]),
                        "days": float(r.days), "IS": float(r.IS_net), "OOS": float(r.OOS_net), "OOS_exc": float(r.OOS_exc),
                        "years": {int(y): float(r[y]) for y in (2022, 2023, 2024, 2025, 2026) if y in r and np.isfinite(r[y])}}
-    working = {k: v for k, v in rows.items() if v["excess"] >= 0.25 and v["OOS_exc"] > 0 and v["net"] > 0}
+    working = {k: v for k, v in rows.items() if v["excess"] >= 0.25 and np.isfinite(v["OOS_exc"]) and v["OOS_exc"] > 0 and v["net"] > 0}
     removed = sorted(set(rows) - set(working))
     profile, best = stock_profile(t)
     O, C = P.panels()

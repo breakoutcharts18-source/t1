@@ -30,7 +30,10 @@
     replayTotal: 0,
   };
 
+  let renderSeq = 0;
+
   function cleanupChart() {
+    renderSeq++;
     if (activeChart) {
       try { activeChart.destroy(); } catch {}
       activeChart = null;
@@ -39,6 +42,7 @@
 
   async function render(host, routeCtx) {
     cleanupChart();
+    const seq = ++renderSeq;
     const sym = routeCtx.symbol || State.getSymbol();
     const listCtx = State.getListContext();
 
@@ -68,6 +72,7 @@
       Data.readEodSymbol(sym),
       Data.getCompanyBundle(sym),
     ]);
+    if (seq !== renderSeq || !host.isConnected) return;
 
     const dailyBars = Array.isArray(eodRow?.rows) ? eodRow.rows : Array.isArray(eodRow?.bars) ? eodRow.bars : [];
     const stats = dailyBars.length ? Chart.computeTechStats(dailyBars) : null;
@@ -165,7 +170,7 @@
               `No local OHLCV bars for ${sym}`,
               'Import a breakouts-eod-v1 JSON file in Settings → Backup (or sync real history in v1 terminal). Fundamentals, Business, Trade Plan, and published concall links in the right panel work immediately.',
               `<a class="btn btn-sm btn-primary" href="#/settings/backup">Import EOD backup</a>
-               <a class="btn btn-sm" href="./v1.html">Open v1 to sync</a>`
+               <a class="btn btn-sm" href="./index.html">Open v1 to sync</a>`
             )}
           </div>
           ${statsRowHtml}
@@ -235,7 +240,14 @@
       host.querySelector('#chRS')?.addEventListener('click', e => { ui.showRS = activeChart.toggleRS(); e.target.classList.toggle('btn-active', ui.showRS); if (ui.showRS) State.toast('RS line requires a loaded multi-stock benchmark series.'); });
       host.querySelector('#chTool')?.addEventListener('change', e => { ui.tool = e.target.value; activeChart.setTool(ui.tool); });
       host.querySelector('#chUndo')?.addEventListener('click', () => activeChart.undoDrawing());
-      host.querySelector('#chReset')?.addEventListener('click', () => { ui.period = 252; ui.tool = 'pan'; activeChart.reset(); const sel = host.querySelector('#chTool'); if (sel) sel.value = 'pan'; });
+      host.querySelector('#chReset')?.addEventListener('click', () => {
+        ui.period = 252;
+        ui.tool = 'pan';
+        activeChart.reset();
+        host.querySelectorAll('[data-period]').forEach(x => x.classList.toggle('btn-active', Number(x.dataset.period) === ui.period));
+        const sel = host.querySelector('#chTool');
+        if (sel) sel.value = 'pan';
+      });
       host.querySelector('#chReplayBtn')?.addEventListener('click', () => { if (!activeChart.startReplay()) State.toast('Need at least 35 sessions for candle replay.'); });
       host.querySelector('#rpPrev')?.addEventListener('click', () => activeChart.stepReplay(-1));
       host.querySelector('#rpNext')?.addEventListener('click', () => activeChart.stepReplay(1));
@@ -292,9 +304,11 @@
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     });
   }
 
@@ -472,5 +486,5 @@
   }
 
   window.T1Views = window.T1Views || {};
-  window.T1Views.charts = { render };
+  window.T1Views.charts = { render, cleanup: cleanupChart };
 })();

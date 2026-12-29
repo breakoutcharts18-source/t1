@@ -178,6 +178,7 @@
       const mobileProgress = mobileDock.querySelector('#bcMobileSyncProgress');
       const mobileText = mobileDock.querySelector('#bcMobileSyncText');
       mobileButton.addEventListener('click', () => syncButton.click());
+      let lastDesktopOpen = !!syncLevel?.open;
       const syncMirror = () => {
         mobileButton.disabled = syncButton.disabled;
         mobileButton.querySelector('span').textContent = syncButton.textContent.replace(/^↻\s*/, '').trim() || 'Sync';
@@ -188,7 +189,11 @@
         if (syncLevelSummary) mobileSummary.textContent = syncLevelSummary.textContent;
         if (syncLevelProgress) mobileProgress.value = syncLevelProgress.value;
         if (syncLevelText) mobileText.textContent = syncLevelText.textContent;
-        mobileLevel.open = !!syncLevel?.open;
+        const desktopOpen = !!syncLevel?.open;
+        if (desktopOpen !== lastDesktopOpen) {
+          mobileLevel.open = desktopOpen;
+          lastDesktopOpen = desktopOpen;
+        }
         mobileLevel.dataset.kind = syncLevel?.dataset.kind || '';
       };
       new MutationObserver(syncMirror).observe(syncButton, { attributes: true, childList: true, subtree: true, characterData: true });
@@ -641,6 +646,7 @@
     }
 
     function close(clearHash = true) {
+      userNavigated = true;
       closeOpenDialogs();
       const scanView = document.getElementById('scanView');
       if (scanView) scanView.hidden = false;
@@ -650,7 +656,7 @@
       document.body.style.overflow = '';
       updateActiveButtons();
       renderCtxBar();
-      if (clearHash && ROUTES.includes(location.hash.slice(1))) {
+      if (clearHash && ROUTES.includes(resolveHash(location.hash.slice(1)))) {
         try { history.pushState({ bcRoute: 'scan' }, '', location.pathname + location.search); } catch {}
       }
       ensureChunk('chart').then(() => {
@@ -953,7 +959,7 @@
       }
       if (isEditable(e.target) || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey) return;
       const c = BC.ctx?.get?.();
-      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && (!activeRoute || activeRoute === 'scan') && c?.list?.length > 1) {
+      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.altKey && !e.shiftKey && (!activeRoute || activeRoute === 'scan') && c?.list?.length > 1) {
         stepCtxFromChart(e, e.key === 'ArrowRight' ? 1 : -1);
         return;
       }
@@ -990,7 +996,10 @@
     const rerenderActive = () => {
       updateBadge();
       renderCtxBar();
-      if (activeRoute && !view.hidden) BC.getModule(activeRoute)?.render(view);
+      if (activeRoute && !view.hidden) {
+        try { BC.getModule(activeRoute)?.render(view); }
+        catch (err) { showRouteError(activeRoute, err); }
+      }
     };
     const closeToolsMenu = () => {
       const um = document.getElementById('utilityMenu');
@@ -1143,8 +1152,10 @@
     window.__t1ExportWorkspaceBackup = exportWorkspaceBackup;
     window.__t1ImportWorkspaceBackup = importWorkspaceBackup;
 
+    let userNavigated = false;
     const rawOpen = open;
     const wrappedOpen = (route, pushHash = true) => {
+      userNavigated = true;
       closeToolsMenu();
       if ((route === 'hub' || route === 'genesis' || route === 'radar') && !Object.keys(window.__bcMc?.mc?.m || {}).length) {
         ensureBaselineMetrics();
@@ -1169,7 +1180,7 @@
       fetch('./data/daily_picks.json', { cache: 'no-store' })
         .then(r => (r.ok ? r.json() : null))
         .then(d => {
-          if (d && d.schema === 2 && !activeRoute && !location.hash) wrappedOpen('today', false);
+          if (d && d.schema === 2 && !userNavigated && !activeRoute && !location.hash) wrappedOpen('today', false);
           else { ensureChunk('chart').then(() => { if (typeof draw === 'function') draw(); }); scheduleChunkPrefetch(); }
         })
         .catch(() => { ensureChunk('chart').then(() => { if (typeof draw === 'function') draw(); }); scheduleChunkPrefetch(); });

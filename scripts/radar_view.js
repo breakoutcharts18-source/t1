@@ -81,7 +81,7 @@
       <p>Earlier period begins ${esc(r.start||'—')}. Only complete ten-session outcomes within each period count. Missing windows · ${a.gaps} earlier, ${b.gaps} later.</p>
       ${b.n?`<div class="sw-call">Later entries opened ${signed(b.gap/b.n)} vs signal close on average. Exits captured ${b.peakN?percent(b.captured/b.peakN):'—'} of upside on ${b.peakN} trades with a high above entry.</div>
       ${table(['Signal-day breadth','Signals','Win','Mean net'],Object.entries(b.by).map(([label,v])=>[esc(label),v.n,percent(100*v.wins/v.n),signed(v.sum/v.n,'%',2)]))}`:'<p>Insufficient later observations for a breakdown.</p>'}
-      <p><a href="https://github.com/breakoutcharts18-source/terminal/blob/main/validation/AUDIT.md" target="_blank" rel="noopener noreferrer">Independent NSE archive check · 17 Dec 2026 ↗</a></p>
+      <p><a href="https://github.com/breakoutcharts18-source/t1/blob/main/validation/AUDIT.md" target="_blank" rel="noopener noreferrer">Independent NSE archive check · 17 Dec 2026 ↗</a></p>
       <details><summary>How the test works</summary>
       <p>Up to 126 sessions, split chronologically 2:1. Every day uses the same ranked, capped screen and that day’s breadth. Buy at the next open and exit at close ten. No stops. Deduct 0.30% round-trip charges and 0.05% slippage per side, measured on entry value. Actual costs vary.</p>
       <p>Mean net is expectancy per signal. Profit factor divides total net gains by absolute net losses. Each setup starts each period with ten equal cash balances. One invests per day, equally split across that list for ten sessions. Balances compound separately. Drawdown uses daily closing equity including open positions. Missing windows stay in cash. No replacement picks.</p>

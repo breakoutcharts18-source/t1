@@ -105,12 +105,14 @@
     const out = new Array(vals.length).fill(NaN);
     let gains = 0, losses = 0;
     for (let i = 1; i <= period; i++) {
+      if (!finite(vals[i]) || !finite(vals[i - 1])) continue;
       const d = vals[i] - vals[i - 1];
       if (d >= 0) gains += d; else losses -= d;
     }
     let avgG = gains / period, avgL = losses / period;
     out[period] = avgL === 0 ? (avgG === 0 ? 50 : 100) : 100 - 100 / (1 + avgG / avgL);
     for (let i = period + 1; i < vals.length; i++) {
+      if (!finite(vals[i]) || !finite(vals[i - 1])) { out[i] = out[i - 1]; continue; }
       const d = vals[i] - vals[i - 1];
       avgG = (avgG * (period - 1) + (d > 0 ? d : 0)) / period;
       avgL = (avgL * (period - 1) + (d < 0 ? -d : 0)) / period;
@@ -535,26 +537,26 @@
       label = 'High-volatility / unstable';
       tone = 'neg';
       evidence = Math.round(clamp(55 + (medVol - 42) * 1.5, 50, 92));
-    } else if (above50 >= 60 && above20 >= 55 && finite(above200) && above200 >= 55 && (!finite(med21) || med21 >= 0)) {
+    } else if (finite(above50) && finite(above20) && above50 >= 60 && above20 >= 55 && finite(above200) && above200 >= 55 && (!finite(med21) || med21 >= 0)) {
       label = 'Strong bullish trend';
       tone = 'pos';
       evidence = Math.round(clamp(62 + (above50 - 60) * 0.8 + (above20 - 55) * 0.4, 60, 95));
-    } else if (above50 >= 52 && (above20 < 48 || (finite(med5) && med5 < -0.5))) {
+    } else if (finite(above50) && above50 >= 52 && ((finite(above20) && above20 < 48) || (finite(med5) && med5 < -0.5))) {
       label = 'Weakening bullish trend';
       tone = 'warn';
-      evidence = Math.round(clamp(52 + (50 - (above20 || 50)) * 0.6, 45, 84));
-    } else if (above50 <= 38 && above20 <= 38 && (!finite(above200) || above200 <= 48)) {
+      evidence = Math.round(clamp(52 + (50 - (finite(above20) ? above20 : 50)) * 0.6, 45, 84));
+    } else if (finite(above50) && finite(above20) && above50 <= 38 && above20 <= 38 && (!finite(above200) || above200 <= 48)) {
       label = 'Strong bearish trend';
       tone = 'neg';
       evidence = Math.round(clamp(62 + (38 - above50) * 0.8, 60, 94));
-    } else if (above50 <= 45 && (above20 >= 48 || (finite(med5) && med5 > 0.7))) {
+    } else if (finite(above50) && above50 <= 45 && ((finite(above20) && above20 >= 48) || (finite(med5) && med5 > 0.7))) {
       label = 'Weakening bearish trend';
       tone = 'info';
-      evidence = Math.round(clamp(50 + ((above20 || 45) - 45) * 0.8, 45, 80));
+      evidence = Math.round(clamp(50 + ((finite(above20) ? above20 : 45) - 45) * 0.8, 45, 80));
     } else {
       label = 'Sideways consolidation';
       tone = 'warn';
-      evidence = Math.round(clamp(50 + (10 - Math.abs((above50 || 50) - 50)) * 1.5, 42, 76));
+      evidence = Math.round(clamp(50 + (10 - Math.abs((finite(above50) ? above50 : 50) - 50)) * 1.5, 42, 76));
     }
 
     return {
@@ -681,8 +683,8 @@
       const qArr = (mcQ[x.symbol] || []).filter(r => Array.isArray(r) && r[0]).sort((a, b) => a[0].localeCompare(b[0]));
       const lastQ = qArr.at(-1);
       const yoyQ = lastQ ? qArr.find(r => r[0].slice(0, 7) === `${Number(lastQ[0].slice(0, 4)) - 1}${lastQ[0].slice(4, 7)}`) : null;
-      const salesYoy = lastQ && yoyQ && yoyQ[1] > 0 ? ((lastQ[1] / yoyQ[1]) - 1) * 100 : NaN;
-      const patYoy = lastQ && yoyQ && yoyQ[2] > 0 ? ((lastQ[2] / yoyQ[2]) - 1) * 100 : NaN;
+      const salesYoy = lastQ && yoyQ && finite(lastQ[1]) && finite(yoyQ[1]) && yoyQ[1] > 0 ? ((lastQ[1] / yoyQ[1]) - 1) * 100 : NaN;
+      const patYoy = lastQ && yoyQ && finite(lastQ[2]) && finite(yoyQ[2]) && yoyQ[2] > 0 ? ((lastQ[2] / yoyQ[2]) - 1) * 100 : NaN;
       if (finite(salesYoy) || finite(patYoy)) {
         const sg = finite(salesYoy) ? clamp(50 + salesYoy * 1.4, 0, 100) : 50;
         const pg = finite(patYoy) ? clamp(50 + patYoy * 0.9, 0, 100) : 50;
@@ -769,15 +771,15 @@
     for (const x of metrics) {
       const bars = snap.series?.(x.symbol) || [];
       totalBars += bars.length;
-      let prevD = '', prevC = NaN;
+      let prevC = NaN;
+      const seenDates = new Set();
       let symBad = 0, symDup = 0, symGap = 0;
       for (const b of bars) {
         if (!Array.isArray(b) || b.length < 6) { symBad++; continue; }
         const [d, o, h, l, c, v] = b;
-        if (d === prevD) symDup++;
+        if (seenDates.has(d)) symDup++; else seenDates.add(d);
         if (![o, h, l, c].every(finite) || o <= 0 || h <= 0 || l <= 0 || c <= 0 || h < l || h < Math.max(o, c) - 1e-6 || l > Math.min(o, c) + 1e-6 || !finite(v) || v < 0) symBad++;
         if (finite(prevC) && prevC > 0 && finite(c) && Math.abs(c / prevC - 1) > 0.25) symGap++;
-        prevD = d;
         prevC = c;
       }
       if (symBad) badOHLC.push({ symbol: x.symbol, count: symBad });
@@ -834,7 +836,7 @@
 
     // 2. Sector momentum query
     if (/sector|industry|rotation/.test(ql)) {
-      const secs = [...(snap.sectors || [])].sort((a, b) => (b.r21 || -999) - (a.r21 || -999));
+      const secs = [...(snap.sectors || [])].sort((a, b) => (finite(b.r21) ? b.r21 : -Infinity) - (finite(a.r21) ? a.r21 : -Infinity));
       return {
         title: `Sector Momentum Ranking (${secs.length} groups)`,
         bullets: secs.slice(0, 6).map(s => `${s.name} [${s.quadrant}]: 21D ${finite(s.r21) ? s.r21.toFixed(1) + '%' : '—'}, 5D ${finite(s.r5) ? s.r5.toFixed(1) + '%' : '—'}, >50D ${finite(s.above50) ? s.above50.toFixed(0) + '%' : '—'}, Adv/Dec ${s.adv}/${s.dec}`),
@@ -858,7 +860,7 @@
         const ltp = finite(m?.close) ? m.close : p.entry;
         const val = ltp * p.qty;
         deployed += p.entry * p.qty;
-        const r = p.stop > 0 && p.entry > p.stop ? (ltp - p.stop) * p.qty : 0;
+        const r = p.stop > 0 ? (ltp - p.stop) * p.qty : 0;
         heat += Math.max(0, r);
         const sec = m?.industry || 'Unmapped';
         bySec.set(sec, (bySec.get(sec) || 0) + val);
@@ -913,10 +915,10 @@
       } else {
         bullets.push(`Not present in the active browser price tape (sync prices to compute live technicals).`);
       }
-      if (mr) bullets.push(`Fundamentals (${mc.date}): MCap ₹${Math.round(mr[1]).toLocaleString('en-IN')} cr · P/E ${finite(mr[2]) ? mr[2].toFixed(1) + '×' : '—'} · ROE ${finite(mr[5]) ? mr[5].toFixed(1) + '%' : '—'} · ROCE ${finite(mr[6]) ? mr[6].toFixed(1) + '%' : '—'} · D/E ${finite(mr[7]) ? mr[7].toFixed(2) : '—'}.`);
+      if (mr) bullets.push(`Fundamentals (${mc.date}): MCap ${finite(mr[1]) ? '₹' + Math.round(mr[1]).toLocaleString('en-IN') + ' cr' : '—'} · P/E ${finite(mr[2]) ? mr[2].toFixed(1) + '×' : '—'} · ROE ${finite(mr[5]) ? mr[5].toFixed(1) + '%' : '—'} · ROCE ${finite(mr[6]) ? mr[6].toFixed(1) + '%' : '—'} · D/E ${finite(mr[7]) ? mr[7].toFixed(2) : '—'}.`);
       if (lastQ) {
-        const sY = yoyQ && yoyQ[1] > 0 ? ((lastQ[1] / yoyQ[1] - 1) * 100).toFixed(1) + '%' : '—';
-        const pY = yoyQ && yoyQ[2] > 0 ? ((lastQ[2] / yoyQ[2] - 1) * 100).toFixed(1) + '%' : '—';
+        const sY = yoyQ && finite(lastQ[1]) && finite(yoyQ[1]) && yoyQ[1] > 0 ? ((lastQ[1] / yoyQ[1] - 1) * 100).toFixed(1) + '%' : '—';
+        const pY = yoyQ && finite(lastQ[2]) && finite(yoyQ[2]) && yoyQ[2] > 0 ? ((lastQ[2] / yoyQ[2] - 1) * 100).toFixed(1) + '%' : '—';
         bullets.push(`Latest quarter (${lastQ[0]}): Sales ₹${lastQ[1]} cr (YoY ${sY}), PAT ₹${lastQ[2]} cr (YoY ${pY}), OPM ${lastQ[5]}%.`);
       }
       return { title: `Stock Intelligence: ${s}`, bullets, rows: [{ symbol: s, text: mr?.[0] || sc?.sector || 'Inspect chart & filings' }], sources, note: 'Missing factors are omitted rather than estimated.' };

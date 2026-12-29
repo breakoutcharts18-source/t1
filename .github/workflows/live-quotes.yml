@@ -44,6 +44,7 @@ jobs:
         with:
           sparse-checkout: |
             scripts/fetch_live_yahoo.py
+            data/sebi-rules.json
           persist-credentials: true
 
       - uses: actions/setup-python@v7

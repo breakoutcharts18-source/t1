@@ -36,7 +36,7 @@ const callReview=(()=>{
           (data.ai_status?.status==='not_used'?' · external published summaries only':'');
       }else{
         health=values.length+' companies · '+values.filter(a=>a.some(r=>r?.report?.evidence?.length)).length+
-          ' with direct excerpts · '+values.filter(a=>a.some(r=>r?.report?.ai?.version===1)).length+' with AI briefs · '+
+          ' with direct excerpts · '+values.filter(a=>a.some(r=>r?.report?.ai?.version===1||r?.report?.ai?.version===2)).length+' with AI briefs · '+
           values.filter(a=>a.some(r=>r?.note)).length+' with third-party notes · '+
           (data.retained?'saved ':'checked ')+data.checked.slice(0,10)+
           (data.ai_status?.status==='not_configured'?' · AI key not configured':'');
@@ -144,11 +144,14 @@ const callReview=(()=>{
         }
         if(primary)body.append(paint(primary.evidence,true));
         const ai=item.report?.ai;
-        if(ai&&ai.version===1&&ai.source_sha256===item.report.sha){
+        if(ai&&(ai.version===1||ai.version===2)&&ai.source_sha256===item.report.sha){
           const brief=e('details',undefined,'callAi');
           brief.append(e('summary','AI research brief · '+(ai.model||'OpenAI')+' · source-verified transcript'));
           brief.append(e('p',ai.summary,'reportSource'));
-          const groups=[
+          const groups=ai.version===2?[
+            ['Management commentary','commentary'],['Financial highlights','financials'],['Capex & execution','execution'],
+            ['Guidance & outlook','guidance'],['Positives','positives'],['Risks','risks'],['Analyst Q&A','qa'],['What to monitor','watchlist']
+          ]:[
             ['Positives','positives'],['Risks','risks'],['Capex & execution','execution'],
             ['Management guidance','guidance'],['Analyst Q&A','qa'],['What to monitor','watchlist']
           ];

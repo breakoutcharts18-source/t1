@@ -21,7 +21,8 @@
   ];
 
   let alertsTab = 'screener';
-  let draftRule = { name: '', minRS: 75, maxRS: '', minClose: 30, maxClose: '', minTurn: 2, maxNear: 15, minGap: '', maxGap: '', maxADR: '', minVol: '', above20: false, above50: true, above200: false, sector: '', setup: 'all', fii: '', minRoe: '', maxPe: '', minSalesYoy: '', minPatYoy: '', maxDe: '', maxPledge: '', maxRisk: '', bulkDays: '', minNetBuyCr: '', bulkType: '' };
+  const DEFAULT_RULE = { name: '', minRS: '', maxRS: '', minClose: '', maxClose: '', minTurn: '', maxNear: '', minGap: '', maxGap: '', maxADR: '', minVol: '', above20: false, above50: false, above200: false, sector: '', setup: 'all', fii: '', minRoe: '', maxPe: '', minSalesYoy: '', minPatYoy: '', maxDe: '', maxPledge: '', maxRisk: '', bulkDays: '', minNetBuyCr: '', bulkType: '' };
+  let draftRule = { ...DEFAULT_RULE, minRS: 75, minClose: 30, minTurn: 2, maxNear: 15, above50: true };
   let selectedScreenId = 'builtin-vcp';
   let lastNotified = new Set();
 
@@ -30,7 +31,7 @@
     if (q.length < 2) return NaN;
     const lp = String(q[0][0]);
     const prev = lp.length >= 7 ? q.find(r => String(r[0]).slice(0, 7) === `${Number(lp.slice(0, 4)) - 1}${lp.slice(4, 7)}`) : null;
-    if (!prev || !Number.isFinite(Number(q[0][colIdx])) || !Number.isFinite(Number(prev[colIdx])) || Number(prev[colIdx]) <= 0) return NaN;
+    if (!prev || !hasNumeric(q[0][colIdx]) || !hasNumeric(prev[colIdx]) || Number(prev[colIdx]) <= 0) return NaN;
     return ((Number(q[0][colIdx]) / Number(prev[colIdx])) - 1) * 100;
   }
 
@@ -38,7 +39,7 @@
     const sym = x.symbol;
     const mRow = mc?.m?.[sym];
     const plRow = mc?.pledge?.[sym];
-    const pledge = Array.isArray(plRow) && Number.isFinite(Number(plRow[1])) ? Number(plRow[1]) : NaN;
+    const pledge = Array.isArray(plRow) && hasNumeric(plRow[1]) ? Number(plRow[1]) : NaN;
     const checks = [
       ['minRoe', 'min', mRow?.[5] != null && Number.isFinite(Number(mRow[5])) ? Number(mRow[5]) : NaN],
       ['maxPe', 'max', mRow?.[2] != null && Number.isFinite(Number(mRow[2])) && Number(mRow[2]) > 0 ? Number(mRow[2]) : NaN],
@@ -93,7 +94,25 @@
     if (a.snoozed) return { triggered: false, note: 'Snoozed' };
     if (THRESHOLD_TYPES.has(a.type) && !hasNumeric(a.value)) return { triggered: false, note: 'Missing numeric threshold' };
     const baseTypes = new Set(['price_above', 'price_below', 'pivot_cross', 'rs_above', 'vol_above', 'screen']);
-    if (baseTypes.has(a.type)) return BC.evaluateAlert(a, snap.metricsMap, sMap);
+    if (a.type === 'screen') {
+      const sc = sMap.get(a.screenId);
+      if (!sc) return { triggered: false, note: 'Screen missing' };
+      const mcSnap = BC.getMcSnapshot();
+      const ownMap = BC.getOwnershipDeltaMap?.() || new Map();
+      const evBySym = new Map();
+      for (const ev of (BC.getModule('hub')?.loadEvents?.()?.events || [])) {
+        if (!ev?.symbol) continue;
+        if (!evBySym.has(ev.symbol)) evBySym.set(ev.symbol, []);
+        evBySym.get(ev.symbol).push(ev);
+      }
+      const dealsBySym = BC.getModule('hub')?.getDealsBySym?.() || new Map();
+      let matches = 0;
+      for (const m of snap.metricsMap.values()) {
+        if (BC.evaluateRule(m, sc.rule, ownMap.get(m.symbol)) && passesFundRule(m, sc.rule, mcSnap, evBySym, dealsBySym)) matches++;
+      }
+      return { triggered: matches > 0, note: matches + ' stock' + (matches === 1 ? '' : 's') + ' match', count: matches };
+    }
+    if (baseTypes.has(a.type)) return BC.evaluateAlert(a, snap.metricsMap, sMap, BC.getOwnershipDeltaMap?.() || null);
     const mc = BC.getMcSnapshot();
     const th = hasNumeric(a.value) ? Number(a.value) : null;
     if (a.watchOnly && a.symbol && !snap.watchlist.has(a.symbol)) return { triggered: false, note: 'Not in watchlist' };
@@ -140,7 +159,7 @@
     }
     if (a.type === 'pledge_above') {
       const pl = mc?.pledge?.[a.symbol];
-      const pct = Array.isArray(pl) && Number.isFinite(Number(pl[1])) ? Number(pl[1]) : NaN;
+      const pct = Array.isArray(pl) && hasNumeric(pl[1]) ? Number(pl[1]) : NaN;
       return { triggered: Number.isFinite(pct) && pct >= th, note: Number.isFinite(pct) ? `Promoter pledge ${BC.fmt(pct, 2)}% (≥ ${th}%)` : 'No pledge reported' };
     }
     const m = snap.metricsMap.get(a.symbol);
@@ -166,7 +185,7 @@
     if (a.type === 'squeeze_release') return { triggered: !!ind?.squeeze?.released, note: ind?.squeeze?.released ? `Squeeze fired (mom ${BC.fmtSigned(ind.squeeze.mom, 2)})` : 'No squeeze release today' };
     if (a.type === 'pocket_pivot') return { triggered: !!ind?.pocketPivot?.fired, note: ind?.pocketPivot?.fired ? `Pocket Pivot (${BC.fmt(ind.pocketPivot.ratioVsMaxDown, 2)}× max down vol)` : 'No pocket pivot today' };
     if (a.type === 'adx_above') return { triggered: !!(ind?.adx && BC.finite(ind.adx.adx) && ind.adx.adx >= (th ?? 25)), note: `ADX(14) ${BC.fmt(ind?.adx?.adx, 1)} (${ind?.adx?.trendBias || 'neutral'})` };
-    if (a.type === 'mfi_below') return { triggered: !!(ind && BC.finite(ind.mfi14) && ind.mfi14 <= th), note: `MFI(14) ${BC.fmt(ind?.mfi14, 1)} (≤ ${th || 25})` };
+    if (a.type === 'mfi_below') { const lim = th ?? 25; return { triggered: !!(ind && BC.finite(ind.mfi14) && ind.mfi14 <= lim), note: `MFI(14) ${BC.fmt(ind?.mfi14, 1)} (≤ ${lim})` }; }
     if (a.type === 'obv_60d_div') return { triggered: !!ind?.obvM?.bullDiv, note: ind?.obvM?.bullDiv ? 'OBV at 60D high ahead of price' : 'No OBV 60D divergence' };
     if (a.type === 'ext_atr_above') return { triggered: !!(ind && BC.finite(ind.extSma50Atr) && ind.extSma50Atr >= (th ?? 3.5)), note: `Ext vs SMA50: ${BC.fmtSigned(ind?.extSma50Atr, 2, ' ATR')}` };
     return { triggered: false, note: 'Unsupported rule' };
@@ -647,7 +666,7 @@
     host.querySelectorAll('[data-scpick]').forEach(b => b.onclick = () => {
       selectedScreenId = b.dataset.scpick;
       const found = screens.find(s => s.id === selectedScreenId);
-      if (found) draftRule = { ...draftRule, ...found.rule, name: '' };
+      if (found) draftRule = { ...DEFAULT_RULE, ...found.rule, name: '' };
       renderAlertsDesk(host);
     });
 

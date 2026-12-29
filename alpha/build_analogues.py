@@ -89,6 +89,16 @@ def build_analogues_index(root: Path, out_path: Path) -> dict:
                   WHEN f.prev_t IS NOT NULL AND (f.t - f.prev_t) > 10 THEN 1
                   ELSE 0
                 END) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 60 FOLLOWING) AS fwd_anom60,
+                max(CASE
+                  WHEN f.prev_cl > 0 AND abs(f.cl / f.prev_cl - 1.0) > 0.40 THEN 1
+                  WHEN f.prev_t IS NOT NULL AND (f.t - f.prev_t) > 10 THEN 1
+                  ELSE 0
+                END) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 120 FOLLOWING) AS fwd_anom120,
+                max(CASE
+                  WHEN f.prev_cl > 0 AND abs(f.cl / f.prev_cl - 1.0) > 0.40 THEN 1
+                  WHEN f.prev_t IS NOT NULL AND (f.t - f.prev_t) > 10 THEN 1
+                  ELSE 0
+                END) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 252 FOLLOWING) AS fwd_anom252,
                 lead(f.cl, 20) OVER w / NULLIF(f.cl, 0) - 1 AS ret20,
                 lead(f.cl, 60) OVER w / NULLIF(f.cl, 0) - 1 AS ret60,
                 lead(f.cl, 120) OVER w / NULLIF(f.cl, 0) - 1 AS ret120,
@@ -105,7 +115,7 @@ def build_analogues_index(root: Path, out_path: Path) -> dict:
                 count(*) OVER (w ROWS BETWEEN 1 FOLLOWING AND 120 FOLLOWING) AS fc120,
                 count(*) OVER (w ROWS BETWEEN 1 FOLLOWING AND 252 FOLLOWING) AS fc252,
                 CASE
-                  WHEN lead(f.h, 10) OVER w >= f.cl * 1.20 THEN 10
+                  WHEN max(f.h) OVER (w ROWS BETWEEN 1 FOLLOWING AND 10 FOLLOWING) >= f.cl * 1.20 THEN 10
                   WHEN max(f.h) OVER (w ROWS BETWEEN 1 FOLLOWING AND 20 FOLLOWING) >= f.cl * 1.20 THEN 20
                   WHEN max(f.h) OVER (w ROWS BETWEEN 1 FOLLOWING AND 40 FOLLOWING) >= f.cl * 1.20 THEN 40
                   WHEN max(f.h) OVER (w ROWS BETWEEN 1 FOLLOWING AND 60 FOLLOWING) >= f.cl * 1.20 THEN 60
@@ -121,7 +131,7 @@ def build_analogues_index(root: Path, out_path: Path) -> dict:
               rng10, rng10_a, rng10_b, avol5, avol50_prior, vol, avol20_prev,
               ret63, ret21, ret5, p_h, p_l, h, l, low20_prev, elap252, sma20,
               ret20, ret60, ret120, mfe20, mfe60, mfe120, mfe252, mae60, fail5,
-              fc60, fc120, fc252, days_to_20
+              fc60, fc120, fc252, days_to_20, fwd_anom120, fwd_anom252
             FROM flagged
             WHERE in_liq500 = 1 AND elap63 = 63 AND atr14 > 0
               AND date >= DATE '2013-01-01' AND date < DATE '2023-10-01'
@@ -140,16 +150,16 @@ def build_analogues_index(root: Path, out_path: Path) -> dict:
         (dt, reg, rs, del20, del60, cl, sma50, sma200, sma200_p, hi252, piv20, pcl, ppiv20,
          rng10, rngA, rngB, av5, av50p, vol, av20p, ret63, ret21, ret5, ph, pl, h, l, lo20p, e252, sma20,
          ret20, ret60, ret120, mfe20, mfe60, mfe120, mfe252, mae60, fail5,
-         fc60, fc120, fc252, days_to_20) = r
+         fc60, fc120, fc252, days_to_20, fwd_anom120, fwd_anom252) = r
 
         rec = {
             'ret20': float(ret20) if ret20 is not None else None,
             'ret60': float(ret60) if ret60 is not None else None,
-            'ret120': float(ret120) if (ret120 is not None and fc120 >= 120) else None,
+            'ret120': float(ret120) if (ret120 is not None and fc120 >= 120 and not fwd_anom120) else None,
             'mfe20': float(mfe20) if mfe20 is not None else None,
             'mfe60': float(mfe60) if mfe60 is not None else None,
-            'mfe120': float(mfe120) if (mfe120 is not None and fc120 >= 120) else None,
-            'mfe252': float(mfe252) if (mfe252 is not None and fc252 >= 252) else None,
+            'mfe120': float(mfe120) if (mfe120 is not None and fc120 >= 120 and not fwd_anom120) else None,
+            'mfe252': float(mfe252) if (mfe252 is not None and fc252 >= 252 and not fwd_anom252) else None,
             'mae60': float(mae60) if mae60 is not None else None,
             'fail5': int(fail5) if (piv20 and pcl and cl >= piv20 and pcl < ppiv20 and fail5 is not None) else None,
             'days_to_20': int(days_to_20) if days_to_20 is not None else None,

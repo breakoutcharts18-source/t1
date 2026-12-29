@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, time as dtime, timedelta, timezone
+import http.client
 import json
 import math
 from pathlib import Path
@@ -51,10 +52,36 @@ SYMBOL_RE = re.compile(r"^\^?[A-Z0-9&_.-]{1,40}$")
 RETRY_CODES = frozenset({429, 500, 502, 503, 504})
 
 
+_CAL_CACHE: tuple[set[str], set[str]] | None = None
+
+
+def _nse_calendar_sets() -> tuple[set[str], set[str]]:
+    global _CAL_CACHE
+    if _CAL_CACHE is not None:
+        return _CAL_CACHE
+    holidays: set[str] = set()
+    specials: set[str] = set()
+    rules_path = Path(__file__).resolve().parents[1] / "data" / "sebi-rules.json"
+    try:
+        rules = json.loads(rules_path.read_text(encoding="utf-8"))
+        for k, v in rules.items():
+            if k.startswith("trading_holidays_") and isinstance(v, list):
+                holidays.update(str(d)[:10] for d in v)
+        for s in (rules.get("special_trading_sessions") or []):
+            if isinstance(s, dict) and s.get("is_regular_session") and s.get("date"):
+                specials.add(str(s["date"])[:10])
+    except (OSError, ValueError):
+        pass
+    _CAL_CACHE = (holidays, specials)
+    return _CAL_CACHE
+
+
 def is_nse_market_window(now_utc: datetime | None = None, *, pad_before_min: int = 15, pad_after_min: int = 15) -> bool:
-    """Return True during Mon–Fri NSE regular hours (09:15–15:30 IST) plus padding."""
+    """Return True during Mon–Fri (or regular special session) NSE hours (09:15–15:30 IST) excluding holidays."""
     now_ist = (now_utc or datetime.now(timezone.utc)).astimezone(IST)
-    if now_ist.weekday() >= 5:
+    day_iso = now_ist.date().isoformat()
+    holidays, specials = _nse_calendar_sets()
+    if day_iso not in specials and (now_ist.weekday() >= 5 or day_iso in holidays):
         return False
     open_dt = datetime.combine(now_ist.date(), dtime(9, 15), tzinfo=IST) - timedelta(minutes=pad_before_min)
     close_dt = datetime.combine(now_ist.date(), dtime(15, 30), tzinfo=IST) + timedelta(minutes=pad_after_min)
@@ -156,7 +183,7 @@ def load_symbols(
     radar_url: str = DEFAULT_RADAR_URL,
     extra_symbols: list[str] | None = None,
     limit: int = 0,
-) -> tuple[list[str], str]:
+) -> tuple[list[str], str, dict[str, float]]:
     """Load NSE symbol universe from radar JSON (indices prepended)."""
     data: dict[str, Any] = {}
     if radar_file:
@@ -273,7 +300,7 @@ def _fetch_batch(
                 break
             wait = (2.0 * (2**attempt)) + random.uniform(0.2, 0.9)
             time.sleep(wait)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, json.JSONDecodeError, OSError, AttributeError) as exc:
             last_err = exc
             if attempt >= max_retries:
                 break
@@ -426,6 +453,8 @@ def should_refresh_regime_context(
         prev_dt = datetime.fromisoformat(fetched_raw.replace("Z", "+00:00"))
     except ValueError:
         return True
+    if prev_dt.tzinfo is None:
+        prev_dt = prev_dt.replace(tzinfo=timezone.utc)
     now = now_utc or datetime.now(timezone.utc)
     return (now - prev_dt) >= timedelta(hours=REGIME_CONTEXT_TTL_HOURS)
 
@@ -447,7 +476,7 @@ def _fetch_chart_2y(symbol: str, *, timeout: float, max_retries: int) -> list[tu
                 sys.stderr.write(f"WARN: regime context {symbol} HTTP {exc.code}\n")
                 break
             time.sleep(1.5 * (attempt + 1))
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, json.JSONDecodeError, OSError, AttributeError) as exc:
             if attempt >= max_retries:
                 sys.stderr.write(f"WARN: regime context {symbol} failed: {exc}\n")
                 break
@@ -508,7 +537,7 @@ def merge_snapshots(
         "schema": SCHEMA,
         "source": "yahoo-spark",
         "delayedMinutes": "3-5",
-        "fetchedAt": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "fetchedAt": (str(previous["fetchedAt"]) if not (new_indices or new_quotes) and previous and previous.get("fetchedAt") else now.replace(microsecond=0).isoformat().replace("+00:00", "Z")),
         "marketOpen": is_nse_cash_open(now),
         "sessionDate": session_date,
         "eodLatest": eod_latest or str((previous or {}).get("eodLatest") or ""),
@@ -592,7 +621,11 @@ def main(argv: list[str] | None = None) -> int:
         while in_flight:
             done_future = next(as_completed(in_flight))
             in_flight.remove(done_future)
-            idx, q, ok = done_future.result()
+            try:
+                idx, q, ok = done_future.result()
+            except Exception as exc:
+                sys.stderr.write(f"WARN: batch worker crashed: {exc}\n")
+                idx, q, ok = {}, {}, False
             with lock:
                 if ok and (idx or q):
                     new_indices.update(idx)
@@ -664,7 +697,9 @@ def main(argv: list[str] | None = None) -> int:
         snapshot["droppedMismatches"] = dropped[:25]
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(snapshot, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(snapshot, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    tmp_path.replace(out_path)
     ctx_note = "yes" if snapshot.get("regimeContext") else "no"
     print(
         f"Wrote {out_path} ({out_path.stat().st_size:,} bytes): "

@@ -49,7 +49,7 @@ def parse_announcements_csv(
                 adapter=ADAPTER_NAME,
                 symbol=sym,
                 exchange="NSE",
-                source_id=url or f"ann:{sym}:{date_ist}:{subj[:40]}",
+                source_id=url or f"ann:{sym}:{date_ist}:{__import__('hashlib').sha1(f'{subj}|{txt}'.encode('utf-8')).hexdigest()[:16]}",
                 category=ev_type,
                 event_group=ev_group,
                 headline=subj or txt,

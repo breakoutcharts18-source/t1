@@ -13,13 +13,16 @@ function ownership(h,m,period,n,filings=false){
   const reported=(i)=>filings&&n===1&&Number.isFinite(a[i])?a[i]:null;
   const change=delta(a[2],b?.[2])??reported(5);if(change===null)return [];
   let streak=0;for(let i=0;i<40;i++){const x=history.find(r=>r[0]===shift(period,i)),y=history.find(r=>r[0]===shift(period,i+1));if(!(delta(x?.[2],y?.[2])>0))break;streak++}
-  return [{symbol,name:m[symbol]?.[0]||symbol,previous:b?.[2]??null,current:a[2],change,dii:delta(a[3],b?.[3])??reported(6),streak,history:history.filter(r=>quarter(r[0])).sort((a,b)=>b[0].localeCompare(a[0]))}];
+  return [{symbol,name:m[symbol]?.[0]||symbol,previous:b?.[2]??null,current:a[2],change,diiCurrent:valid(a[3])?a[3]:null,dii:delta(a[3],b?.[3])??reported(6),streak,history:history.filter(r=>quarter(r[0])).sort((a,b)=>b[0].localeCompare(a[0]))}];
  });
 }
 const iso=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 function clean(row){
  if(!row||!iso(row.date)||typeof row.symbol!=='string'||!row.symbol.trim()||typeof row.investor!=='string'||!row.investor.trim()||!['buy','sell'].includes(row.side)||typeof row.valueCr!=='number'||!Number.isFinite(row.valueCr)||row.valueCr<=0||!['NSE','BSE'].includes(row.exchange))return null;
- return {date:row.date,symbol:row.symbol.trim().toUpperCase(),name:String(row.name||row.symbol),investor:row.investor.trim(),classification:String(row.classification||'Unclassified disclosed client'),dealType:String(row.dealType||'Imported'),side:row.side,valueCr:row.valueCr,exchange:row.exchange};
+ const out={date:row.date,symbol:row.symbol.trim().toUpperCase(),name:String(row.name||row.symbol),investor:row.investor.trim(),classification:String(row.classification||'Unclassified disclosed client'),dealType:String(row.dealType||'Imported'),side:row.side,valueCr:row.valueCr,exchange:row.exchange};
+ if(typeof row.quantity==='number'&&Number.isFinite(row.quantity)&&row.quantity>0)out.quantity=row.quantity;
+ if(typeof row.price==='number'&&Number.isFinite(row.price)&&row.price>0)out.price=row.price;
+ return out;
 }
 function mergeDeals(...sets){const map=new Map();for(const r of sets.flat()){const x=clean(r);if(!x)continue;const k=[x.date,x.symbol,x.investor.toLowerCase(),x.side,x.exchange,x.dealType||'',x.quantity??'',x.price??''].join('|');map.set(k,x)}return [...map.values()]}
 function bounds(date){const [y,m,d]=date.split('-').map(Number),prefix=date.slice(0,7),last=new Date(Date.UTC(y,m,0)).getUTCDate();return [prefix+(d<=15?'-01':'-16'),prefix+'-'+(d<=15?'15':last)]}
@@ -61,6 +64,9 @@ function table(headers,records){const t=el('table'),head=el('thead'),tr=el('tr')
 function colored(v,suffix=''){return el('span',signed(v)+suffix,v>0?'fiiPos':v<0?'fiiNeg':'')}
 function stock(r){const box=el('div'),b=el('button',r.symbol);b.title='Show '+r.symbol+' details';b.onclick=()=>showDetail(r);box.append(b,el('div',r.name,'fiiNote'));return box}
 function source(label,url){
+  let ok=false;
+  try{ok=new URL(url,location.href).protocol==='https:';}catch{}
+  if(!ok)return el('span',label);
   const a=el('a',label+' ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;
 }
 function visibleRows(){
@@ -98,18 +104,21 @@ function render(){
   status.textContent=list.length.toLocaleString('en-IN')+' matches · '+rows.length.toLocaleString('en-IN')+' stocks with a quarterly change';
   if(!list.length){scroll.append(el('p','No matching stocks. Check the filter and coverage.','fiiNote'));return}
   scroll.append(table(['Stock','FII %','FII Δ (pp)','DII %','DII Δ (pp)'],list.slice(0,limit).map(r=>[
-    stock(r),number(r.current),colored(r.change),valid(r.history[0][3])?number(r.history[0][3]):'—',r.dii===null?'—':colored(r.dii)
+    stock(r),number(r.current),colored(r.change),valid(r.diiCurrent)?number(r.diiCurrent):'—',r.dii===null?'—':colored(r.dii)
   ])));
   if(list.length>limit)scroll.after(more);
 }
 side.onchange=search.oninput=()=>{limit=100;render()};
 more.onclick=()=>{limit+=100;render()};
+let dailyReq=0;
 async function loadDailyFlows(){
+  const reqId=++dailyReq;
   dailyBox.replaceChildren(el('h3','Daily cash-market activity'));
   try{
     const response=await fetch('./data/fii-dii-activity.json',{cache:'no-store'});
     if(!response.ok)throw new Error('HTTP '+response.status);
     const payload=await response.json();
+    if(reqId!==dailyReq||!d.open)return;
     const history=Array.isArray(payload.rows)?payload.rows:[];
     if(!history.length){dailyBox.append(el('p','Daily NSE FII/DII cash activity is not available yet.','fiiNote'));return;}
     const latest=history[0];
@@ -127,7 +136,7 @@ async function loadDailyFlows(){
       more.onclick=()=>{shown=Math.min(shown+30,history.length);renderHistory();if(shown>=history.length)more.remove();};
       dailyBox.append(more);
     }
-  }catch(error){dailyBox.append(el('p','Daily FII/DII cash activity unavailable. '+(error.message||''),'fiiNote'));}
+  }catch(error){if(reqId===dailyReq&&d.open)dailyBox.append(el('p','Daily FII/DII cash activity unavailable. '+(error.message||''),'fiiNote'));}
 }
 async function refresh(){
   const id=++request;
@@ -137,7 +146,7 @@ async function refresh(){
   ]);
   if(id!==request||!d.open)return;
   const names=archivePayload?.m||{};
-  let period=live?.dates[0];
+  let period=live?.dates?.[0];
   let next=period?ownership(live.h,names,period,1,true):[];
   note.replaceChildren();
   if(next.length){

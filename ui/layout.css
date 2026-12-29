@@ -16,7 +16,7 @@ html, body {
   font-size: var(--fs-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100%;
 }
 
@@ -1078,6 +1078,7 @@ button {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--border);
   background: var(--card-subtle);
+  overflow-x: auto;
 }
 .panel-tab {
   height: 40px;
@@ -1089,6 +1090,8 @@ button {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .panel-tab[aria-selected="true"] {
   color: var(--text);
@@ -1175,7 +1178,7 @@ button {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .chart-workspace {
-    grid-template-columns: minmax(0, 1fr) 8px 310px;
+    grid-template-columns: minmax(0, 1fr) 8px clamp(260px, var(--right-panel-w, 310px), 340px);
   }
 }
 

@@ -54,7 +54,7 @@ function resolve(items,series){
   for(const x of verify(items))want.set(x.d,new Set(Object.values(x.ids).flat()));
   const matched=new Map();
   // Only the original anchor may resolve a saved slot. No rank recomputation.
-  for(const {s,bars:a} of series)for(let i=Math.max(21,a.length-125);i<a.length;i++){
+  for(const {s,bars:a} of series)for(let i=Math.max(21,a.length-126);i<a.length;i++){
     const ids=want.get(a[i][0]);
     if(!ids?.size)continue;
     const v=signal(s,a,i);

@@ -125,7 +125,7 @@ def run_symbol(sym, f, fm, cost, trends=("D", "I", "DI"), strategies=None, max_p
                     if ie >= g["n"] or g["day"][ie] != g["day"][i] or taken.get(g["day"][i], 0) >= max_per_day:
                         continue
                     s, e = stop[i], g["o"][ie]
-                    if not np.isfinite(s) or e - s <= 0:
+                    if not np.isfinite(s) or not np.isfinite(e) or e - s <= 0:
                         continue
                     xe = exit_idx[g["day"][i]]
                     if xe < ie:
@@ -146,6 +146,11 @@ def run_symbol(sym, f, fm, cost, trends=("D", "I", "DI"), strategies=None, max_p
 
 
 _G = {}
+
+
+def _init_worker(ix, tf):
+    if ix is not None:
+        _G[("ix", tf)] = ix
 
 
 def prepare(sym, tf="5m"):
@@ -181,9 +186,10 @@ def _work(args):
 def run_all(syms, tf="5m", trends=("D", "I", "DI"), procs=7):
     syms = [s for s in syms if s != "INDIAVIX"]
     set_index(tf)
+    ix = _G.get(("ix", tf))
     ctx = mp.get_context("fork" if "fork" in mp.get_all_start_methods() else "spawn")
     out = []
-    with ctx.Pool(procs) as pool:
+    with ctx.Pool(procs, initializer=_init_worker, initargs=(ix, tf)) as pool:
         for i, rows in enumerate(pool.imap_unordered(_work, [(s, tf, trends) for s in syms], chunksize=2)):
             out.extend(rows)
             if i % 50 == 0:

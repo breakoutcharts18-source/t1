@@ -331,7 +331,9 @@
     }
   }
 
+  let refreshPromise = null;
   async function refresh(force = false) {
+    if (refreshPromise) return refreshPromise;
     if (!config.enabled) {
       lastStatus = 'off';
       updateUi();
@@ -351,17 +353,19 @@
       return;
     }
 
+    if (needSnapshot) lastSnapshotAttemptMs = now;
     lastStatus = 'loading';
     lastError = '';
     updateUi();
 
+    refreshPromise = (async () => {
     let gotAny = false;
 
     // 1. Optional Cloudflare Worker batch /spark (true 3–5 min delay for indices + open stock + watchlist)
     if (canTryWorker) {
       lastWorkerAttemptMs = now;
       try {
-        const extra = getWatchlistPrioritySymbols(34).map(s => (s.includes('.') ? s : s + '.NS'));
+        const extra = getWatchlistPrioritySymbols(34).map(s => (s.startsWith('^') || s.includes('.') ? s : s + '.NS'));
         const syms = [...INDEX_ORDER, ...extra].slice(0, 40);
         const url = `${config.workerUrl}/spark?symbols=${encodeURIComponent(syms.join(','))}`;
         const patch = await fetchJson(url, 9000);
@@ -377,7 +381,6 @@
 
     // 2. Full ~1,857-symbol NSE snapshot from orphan `live-data` branch
     if (needSnapshot) {
-      lastSnapshotAttemptMs = now;
       try {
         const sep = config.snapshotUrl.includes('?') ? '&' : '?';
         const url = force ? `${config.snapshotUrl}${sep}t=${now}` : config.snapshotUrl;
@@ -401,6 +404,8 @@
 
     lastStatus = snapshot ? 'ok' : lastError ? 'error' : 'waiting';
     emitAndUpdate();
+    })().finally(() => { refreshPromise = null; });
+    return refreshPromise;
   }
 
   function emitAndUpdate() {
@@ -679,13 +684,13 @@
         ${!qFilter && corpOutliers.length ? `<p class="bc-muted" style="margin:0;font-size:10.5px">Excluded ${corpOutliers.length} probable unadjusted split/bonus move${corpOutliers.length === 1 ? '' : 's'} (&gt;22%): ${corpOutliers.slice(0, 4).map(x => `${esc(x.symbol)} ${esc(fmtSignedPct(x.changePct))}`).join(', ')} (still searchable above).</p>` : ''}
       </div>
 
-      <details class="bc-live-settings" ${config.workerEnabled ? 'open' : ''}>
+      <details class="bc-live-settings" ${body.querySelector('.bc-live-settings')?.open || config.workerEnabled ? 'open' : ''}>
         <summary>Background feed settings</summary>
         <div class="bc-live-form">
           <label class="bc-live-chk"><input type="checkbox" id="bcLiveEnabledChk" ${config.enabled ? 'checked' : ''}> Enable background delayed polling (every 3 min during NSE hours)</label>
           <label class="bc-live-chk"><input type="checkbox" id="bcLiveWorkerChk" ${config.workerEnabled ? 'checked' : ''}> Use edge proxy for true 3–5 min delay (falls back to snapshot feed)</label>
           <div class="bc-live-url-row">
-            <input type="url" id="bcLiveWorkerUrl" value="${esc(config.workerUrl)}" placeholder="https://your-proxy-url">
+            <input type="url" id="bcLiveWorkerUrl" value="${esc(body.querySelector('#bcLiveWorkerUrl')?.value ?? config.workerUrl)}" placeholder="https://your-proxy-url">
             <button type="button" class="bc-btn sm" id="bcLiveSaveCfg">Save &amp; Refresh</button>
           </div>
           <p class="bc-muted">Configure your private proxy endpoint URL before enabling proxy mode.</p>
@@ -704,12 +709,13 @@
     const searchEl = body.querySelector('#bcLiveSearch');
     if (searchEl) {
       searchEl.addEventListener('input', () => {
+        const caret = searchEl.selectionStart ?? searchEl.value.length;
         searchQuery = searchEl.value;
         renderDialog();
         const next = doc.getElementById('bcLiveSearch');
         if (next) {
           next.focus();
-          next.setSelectionRange(next.value.length, next.value.length);
+          next.setSelectionRange(Math.min(caret, next.value.length), Math.min(caret, next.value.length));
         }
       });
     }

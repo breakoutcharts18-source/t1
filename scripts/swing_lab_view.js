@@ -29,11 +29,11 @@
   function ensureServerLab(snap) {
     if (snap.isDemo) return;
     const ver = remoteVer();
-    if (_srv.data && (!ver || _srv.version === ver)) return;
-    if (_srv.loading || (_srv.failed && _srv.version === ver)) return;
+    if (_srv.data && (!ver || _srv.data.version === ver || _srv.requestedVer === ver)) return;
+    if (_srv.loading || (_srv.failed && _srv.requestedVer === ver)) return;
     if (typeof fetch !== 'function') return;
     _srv.loading = true;
-    _srv.version = ver;
+    _srv.requestedVer = ver;
     fetch('./eod/swinglab.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
@@ -54,14 +54,16 @@
 
   function ensureModalChart(sym, host) {
     const ver = remoteVer() || _srv.version;
-    if (!ver || !sym || _chartCache.has(sym) || _chartInFlight.has(sym) || typeof fetch !== 'function') return;
-    _chartInFlight.add(sym);
+    if (_chartCache._ver !== ver) { _chartCache.clear(); _chartCache._ver = ver; }
+    const k = ver + ':' + sym;
+    if (!ver || !sym || _chartCache.has(sym) || _chartInFlight.has(k) || typeof fetch !== 'function') return;
+    _chartInFlight.add(k);
     fetch(`./eod/${ver}/charts/${encodeURIComponent(sym)}.json`, { cache: 'force-cache' })
       .then(r => (r.ok ? r.json() : null))
-      .then(rows => { _chartCache.set(sym, Array.isArray(rows) ? rows : []); })
-      .catch(() => { _chartCache.set(sym, []); })
+      .then(rows => { if (_chartCache._ver === ver) _chartCache.set(sym, Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (_chartCache._ver === ver) _chartCache.set(sym, []); })
       .finally(() => {
-        _chartInFlight.delete(sym);
+        _chartInFlight.delete(k);
         if (state.modalSym === sym && window.BCHub?.current?.() === 'swinglab') render(host);
       });
   }
@@ -69,7 +71,7 @@
   function runLab(snap) {
     ensureServerLab(snap);
     const ver = remoteVer();
-    if (!snap.isDemo && _srv.data && (!ver || _srv.data.version === ver)) {
+    if (!snap.isDemo && _srv.data && (!ver || _srv.data.version === ver || _srv.requestedVer === ver)) {
       if (!state.selectedCombo) state.selectedCombo = _srv.data.simCombo;
       return { ..._srv.data, _isServer: true };
     }

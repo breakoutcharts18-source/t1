@@ -61,13 +61,13 @@ def spark(symbols):
                 S["slow_until"] = time.time() + 120
                 break
             continue
-        for res in d["spark"]["result"]:
+        for res in (d.get("spark") or {}).get("result") or []:
             r = (res.get("response") or [None])[0]
             if not r or not r.get("timestamp"):
                 continue
             m = r["meta"]
             cl = pd.Series(r["indicators"]["quote"][0]["close"], index=pd.to_datetime(r["timestamp"], unit="s", utc=True)).dropna()
-            out[res["symbol"]] = {"ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"), "time": m.get("regularMarketTime"),
+            out[res["symbol"]] = {"ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose") or m.get("previousClose"), "time": m.get("regularMarketTime"),
                                   "closes": cl}
         time.sleep(0.08)
     return out
@@ -111,7 +111,7 @@ def index_value(name):
         pass
     y = U.YAHOO.get(name)
     g = S["spark"].get(y) if y else None
-    if g and g["ltp"] and g["prev"]:
+    if g and g["ltp"] and g["prev"] and time.time() - (g.get("time") or 0) < 120:
         ix.update(last=round(g["ltp"], 2), pct=round((g["ltp"] / g["prev"] - 1) * 100, 2), live=True)
     return ix
 

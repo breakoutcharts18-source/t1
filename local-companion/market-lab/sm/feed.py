@@ -305,7 +305,9 @@ def _live(rows, idx):
             r = dict(r)
             fo = (k["ltp"] / k["open"] - 1) * 100
             scale = (r["disp"] / r["from_open"]) if r.get("from_open") else (1 / 2.0)
-            r.update(ltp=round(k["ltp"], 2), pct=round((k["ltp"] / k["prev"] - 1) * 100, 2), from_open=round(fo, 2), disp=round(fo * scale, 2), live=True)
+            prev_px = k.get("prev") or 0
+            if prev_px > 0:
+                r.update(ltp=round(k["ltp"], 2), pct=round((k["ltp"] / prev_px - 1) * 100, 2), from_open=round(fo, 2), disp=round(fo * scale, 2), live=True)
         out.append(r)
     bull = sorted([r for r in out if r["from_open"] > 0], key=lambda r: -r["disp"])
     bear = sorted([r for r in out if r["from_open"] <= 0], key=lambda r: r["disp"])
@@ -349,14 +351,16 @@ def quote(sym):
     except Exception:
         pass
     y = INDICES.get(sym, sym if sym.startswith("^") else sym + ".NS")
-    m = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y)}?interval=1m&range=1d", 8)["chart"]["result"][0]["meta"]
-    return {"ltp": m.get("regularMarketPrice"), "time": m.get("regularMarketTime"), "prev": m.get("chartPreviousClose")}
+    m = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y, safe='')}?interval=1m&range=1d", 8)["chart"]["result"][0]["meta"]
+    return {"ltp": m.get("regularMarketPrice"), "time": m.get("regularMarketTime"), "prev": m.get("chartPreviousClose") or m.get("previousClose")}
 
 
 def chart(sym, tf="5m"):
-    rng = {"1m": "5d", "5m": "1mo", "15m": "60d", "60m": "2y", "1d": "5y"}[tf]
+    rng = {"1m": "5d", "5m": "1mo", "15m": "60d", "60m": "2y", "1d": "5y"}.get(tf)
+    if not rng:
+        raise ValueError("Unsupported timeframe")
     y = INDICES.get(sym, sym if sym.startswith("^") else sym + ".NS")
-    d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y)}?interval={tf}&range={rng}")["chart"]["result"][0]
+    d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y, safe='')}?interval={tf}&range={rng}")["chart"]["result"][0]
     o = d["indicators"]["quote"][0]
     df = pd.DataFrame({k: o[k] for k in ("open", "high", "low", "close", "volume")},
                       index=pd.to_datetime(d["timestamp"], unit="s", utc=True)).dropna(subset=["open", "high", "low", "close"])
@@ -369,7 +373,7 @@ def chart(sym, tf="5m"):
             pass
     rd = smc.read(df, 2 if tf in ("1m", "5m") else 3, daily) if len(df) >= 30 else None
     m = d["meta"]
-    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"),
+    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose") or m.get("previousClose"),
             "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume}
                         for t, r in df.iterrows()], "read": rd}
 

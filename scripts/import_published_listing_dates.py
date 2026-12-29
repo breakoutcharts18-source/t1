@@ -15,10 +15,13 @@ SYMBOL_RE = re.compile(r"^[A-Z0-9&_.-]{1,40}$")
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{10}$")
 
 
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
 def build(raw: bytes, *, commit: str, as_of: dt.date | None = None) -> dict:
     if not re.fullmatch(r"[0-9a-f]{40}", str(commit or "")):
         raise ValueError("Pinned source commit is required")
-    cutoff = as_of or dt.date.today()
+    cutoff = as_of or dt.datetime.now(IST).date()
     text = raw.decode("utf-8-sig", errors="strict")
     reader = csv.DictReader(text.splitlines())
     required = {"current_symbol", "company_name", "series", "listing_date", "isin"}
@@ -67,7 +70,7 @@ def main() -> int:
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--as-of-date", default=dt.date.today().isoformat())
+    parser.add_argument("--as-of-date", default=dt.datetime.now(IST).date().isoformat())
     args = parser.parse_args()
     payload = build(args.input.read_bytes(), commit=args.commit, as_of=dt.date.fromisoformat(args.as_of_date))
     args.output.parent.mkdir(parents=True, exist_ok=True)

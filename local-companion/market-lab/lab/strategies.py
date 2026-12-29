@@ -34,7 +34,7 @@ def pdh_break(f):
 
 
 def cpr_break(f):
-    narrow = (f["cpr_top"] - f["cpr_bot"]) / f["c"] < 0.004
+    narrow = (f["cpr_top"] - f["cpr_bot"]) / np.abs(f["c"]) < 0.004
     return nz(cross_up(f["c"], f["cpr_top"])) & narrow & (f["k"] > 0), mn(f["cpr_bot"], f["low3"]) - 0.1 * f["atr"]
 
 
@@ -100,7 +100,7 @@ def inside_break(f):
 
 # ----------------------------------------------------------------------------- VWAP / averages / momentum
 def vwap_pullback(f):
-    touch = f["l"] <= f["vwap"] * 1.0008
+    touch = f["l"] <= f["vwap"] + 0.0008 * np.abs(f["vwap"])
     return touch & (f["c"] > f["vwap"]) & (f["c"] > f["o"]) & (f["k"] >= 3), mn(f["l"], f["low3"]) - 0.2 * f["atr"]
 
 
@@ -161,12 +161,13 @@ def rs_pullback(f):
 
 # ----------------------------------------------------------------------------- candles
 def engulf_ema(f):
-    near = f["l"] <= np.maximum(f["ema20"], f["vwap"]) * 1.002
+    lvl = np.maximum(f["ema20"], f["vwap"])
+    near = f["l"] <= lvl + 0.002 * np.abs(lvl)
     return f["bull_engulf"] & near, mn(f["l"], shift(f["l"])) - 0.1 * f["atr"]
 
 
 def hammer_vwap(f):
-    return f["hammer"] & (f["l"] <= f["vwap"] * 1.001) & (f["c"] > f["vwap"]), f["l"] - 0.1 * f["atr"]
+    return f["hammer"] & (f["l"] <= f["vwap"] + 0.001 * np.abs(f["vwap"])) & (f["c"] > f["vwap"]), f["l"] - 0.1 * f["atr"]
 
 
 def soldiers(f):
@@ -262,16 +263,18 @@ def bos_fib(f):
 def double_bottom(f):
     """Two swing lows within 0.3 ATR, then a close through the high between them."""
     h, l, c, atr, day = f["h"], f["l"], f["c"], f["atr"], f["day"]
-    swl, swh = f["swl"], f["swh"]
+    swl = f["swl"]
     sig, stop = np.zeros(f["n"], bool), np.full(f["n"], np.nan)
     lows = []
     for i in range(1, f["n"]):
+        lows = [x for x in lows if day[x[1]] == day[i]]
         if np.isfinite(swl[i]) and swl[i] != swl[i - 1]:
-            lows = [x for x in lows if day[x[1]] == day[i]][-1:] + [(swl[i], i)]
-        if len(lows) == 2 and abs(lows[0][0] - lows[1][0]) < 0.3 * atr[i] and np.isfinite(swh[i]) \
-                and c[i] > swh[i] and c[i - 1] <= swh[i] and swh[i] > max(lows[0][0], lows[1][0]) + 0.5 * atr[i]:
-            sig[i], stop[i] = True, min(lows[0][0], lows[1][0]) - 0.1 * atr[i]
-            lows = []
+            lows = lows[-1:] + [(swl[i], i)]
+        if len(lows) == 2 and abs(lows[0][0] - lows[1][0]) < 0.3 * atr[i]:
+            neck = h[lows[0][1]:lows[1][1] + 1].max()
+            if np.isfinite(neck) and c[i] > neck and c[i - 1] <= neck and neck > max(lows[0][0], lows[1][0]) + 0.5 * atr[i]:
+                sig[i], stop[i] = True, min(lows[0][0], lows[1][0]) - 0.1 * atr[i]
+                lows = []
     return sig, stop
 
 

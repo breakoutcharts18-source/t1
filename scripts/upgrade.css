@@ -2940,7 +2940,7 @@ html[data-theme="dark"] .bc-btn.primary:hover {
   padding: 12px 14px;
   border-radius: 8px;
   border: 1px solid var(--bc-line, var(--edge));
-  background: var(--bc-panel-2, var(--pad));
+  background: var(--bc-surface-2, var(--bc-surface, transparent));
   color: var(--bc-ink, var(--fg));
   max-height: 440px;
   overflow: auto;

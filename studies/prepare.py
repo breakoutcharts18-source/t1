@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'validation'))
-from sources import index_series, read, HOSTS
+from sources import index_series
 
 START, END = '2020-10-01', '2026-12-18'
 root = Path('inputs')
@@ -26,22 +26,34 @@ def source(p):
     return data
 
 
+def _col_index(cell_ref):
+    idx = 0
+    for ch in cell_ref:
+        if 'A' <= ch <= 'Z':
+            idx = idx * 26 + (ord(ch) - 64)
+        else:
+            break
+    return idx - 1
+
+
 def august_report(data):
     # This pinned report is an Excel workbook encoded as Latin-1 text.
     # Read only the two bounded XML parts and never extract or run content.
     raw=data.decode('utf-8').encode('latin-1')
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         def xml(part):
-            if z.getinfo(part).file_size>4000000:
+            with z.open(part) as fh:
+                blob = fh.read(4_000_001)
+            if len(blob) > 4_000_000:
                 raise ValueError('oversized sheet')
-            return ElementTree.fromstring(z.read(part))
+            return ElementTree.fromstring(blob)
         strings=[''.join(el.itertext()).strip() for el in xml('xl/sharedStrings.xml')]
         out=io.StringIO()
         writer=csv.writer(out,lineterminator='\n')
         for row in xml('xl/worksheets/sheet1.xml').findall('.//{*}row'):
             fields=['']*11
             for cell in row:
-                i=ord(cell.attrib['r'][0])-65
+                i=_col_index(cell.attrib.get('r',''))
                 if not 0<=i<len(fields):
                     continue
                 value=cell.findtext('{*}v','')
@@ -79,16 +91,10 @@ def benchmark(raw):
 
 
 def restore(d):
-    s=dt.date.fromisoformat(d).strftime('sec_bhavdata_full_%d%m%Y.csv')
-    for host in HOSTS:
-        try:
-            raw=read('https://'+host+'/products/content/'+s, timeout=12)
-            if report(raw)==d:
-                print('Dated exchange supplement',d,host)
-                return raw
-        except Exception:
-            continue
-    raise RuntimeError('No verified report for '+d)
+    raise RuntimeError(
+        'Missing pinned local bhavcopy for ' + d +
+        '; direct exchange network fetches were removed from validation/sources.py.'
+    )
 
 
 def run():
@@ -135,10 +141,9 @@ def run():
             close=None
     needed=[d for d in all_days if d>'2021-12-18' and d not in days]
     print('Trading dates',len(all_days),'through',all_days[-1],'Nifty dates to add',len(needed))
-    for seconds in [200,180,90]:
-        if not needed:
-            break
-        days.update(index_series(needed,seconds))
+    parquet_path = Path('_sources/nifty500-benchmark/data/INDICES/NIFTY_500.parquet')
+    if needed and parquet_path.is_file():
+        days.update(index_series(needed, parquet_path))
         needed=[d for d in needed if d not in days]
         print('Index gaps left',len(needed),needed[:8])
     (root/'bench.json').write_text(json.dumps(days))

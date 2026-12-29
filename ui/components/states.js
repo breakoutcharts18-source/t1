@@ -8,8 +8,15 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[c]));
 
-  function fmtNum(v, decimals = 2) {
+  const parseFinite = v => {
+    if (v === null || v === undefined || typeof v === 'boolean') return NaN;
+    if (typeof v === 'string' && !v.trim()) return NaN;
     const n = Number(v);
+    return Number.isFinite(n) ? n : NaN;
+  };
+
+  function fmtNum(v, decimals = 2) {
+    const n = parseFinite(v);
     if (!Number.isFinite(n)) return 'Not available';
     return new Intl.NumberFormat('en-IN', {
       minimumFractionDigits: decimals,
@@ -18,13 +25,13 @@
   }
 
   function fmtInt(v) {
-    const n = Number(v);
+    const n = parseFinite(v);
     if (!Number.isFinite(n)) return 'Not available';
     return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(n);
   }
 
   function fmtINR(v, decimals = 0) {
-    const n = Number(v);
+    const n = parseFinite(v);
     if (!Number.isFinite(n)) return 'Not available';
     return '₹' + new Intl.NumberFormat('en-IN', {
       minimumFractionDigits: decimals,
@@ -45,9 +52,10 @@
   }
 
   function sourceStrip(items) {
-    const parts = (items || []).filter(Boolean).map(it =>
-      `<span>${esc(it.label)}: <strong>${esc(it.value || 'Not available')}</strong></span>`
-    );
+    const parts = (items || []).filter(Boolean).map(it => {
+      const val = it.value !== null && it.value !== undefined && it.value !== '' ? it.value : 'Not available';
+      return `<span>${esc(it.label)}: <strong>${esc(val)}</strong></span>`;
+    });
     return `<div class="source-strip">${parts.join('<span aria-hidden="true">·</span>')}</div>`;
   }
 

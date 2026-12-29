@@ -60,8 +60,12 @@ vm.runInNewContext(source.slice(fetchStart, fetchEnd) +
   assert.equal(refreshed.rows.at(-1)[4], 11);
   assert.equal(saved.symbol, 'SONACOMS', 'Validated server bars must be cached in IndexedDB');
   const unchanged = await mock.fetchServerEodSymbol('SONACOMS', {
-    symbol: 'SONACOMS', rows: chartRows,
+    symbol: 'SONACOMS', rows: chartRows, version: serverRadar.version,
   });
-  assert.equal(unchanged, null, 'Current local bars must not be downloaded again');
+  assert.equal(unchanged, null, 'Current local bars for the same radar version must not be downloaded again');
+  const rebuilt = await mock.fetchServerEodSymbol('SONACOMS', {
+    symbol: 'SONACOMS', rows: chartRows, version: 'fedcba9876543210fedcba98',
+  });
+  assert.equal(rebuilt.version, serverRadar.version, 'Same-date rows from an older radar version must refresh');
   console.log('v2 IndexedDB server EOD refresh and validation checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

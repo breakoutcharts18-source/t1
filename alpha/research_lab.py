@@ -77,6 +77,7 @@ def build_feature_table(con, has_delivery: bool):
         {deliv_join}
         WHERE p.series IN ('EQ', 'BE', 'BZ') AND p.date < DATE '2024-01-01'
           AND p.high >= p.low AND p.low > 0 AND p.volume > 0 AND p.adj_close > 0
+          AND p.open > 0 AND p.high >= greatest(p.open, p.close) * 0.999 AND p.low <= least(p.open, p.close) * 1.001
         QUALIFY row_number() OVER (
           PARTITION BY p.date, p.isin
           ORDER BY CASE p.series WHEN 'EQ' THEN 1 WHEN 'BE' THEN 2 ELSE 3 END
@@ -92,7 +93,7 @@ def build_feature_table(con, has_delivery: bool):
             lag(t, 1) OVER w AS prev_t,
             avg(cl) OVER (w ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS sma20,
             avg(cl) OVER (w ROWS BETWEEN 49 PRECEDING AND CURRENT ROW) AS sma50,
-            avg(cl) OVER (w ROWS BETWEEN 199 PRECEDING AND CURRENT ROW) AS sma200,
+            CASE WHEN count(*) OVER (w ROWS BETWEEN 199 PRECEDING AND CURRENT ROW) = 200 THEN avg(cl) OVER (w ROWS BETWEEN 199 PRECEDING AND CURRENT ROW) ELSE NULL END AS sma200,
             avg(turn) OVER (w ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS aturn20,
             avg(vol) OVER (w ROWS BETWEEN 20 PRECEDING AND 1 PRECEDING) AS avol20_prev,
             avg(vol) OVER (w ROWS BETWEEN 4 PRECEDING AND CURRENT ROW) AS avol5,
@@ -133,7 +134,7 @@ def build_feature_table(con, has_delivery: bool):
           SELECT *,
             avg(tr) OVER (PARTITION BY isin ORDER BY t ROWS BETWEEN 13 PRECEDING AND CURRENT ROW) AS atr14,
             avg(tr) OVER (PARTITION BY isin ORDER BY t ROWS BETWEEN 59 PRECEDING AND CURRENT ROW) AS atr60,
-            lag(sma200, 20) OVER (PARTITION BY isin ORDER BY t) AS sma200_prev20,
+            CASE WHEN count(*) OVER (PARTITION BY isin ORDER BY t ROWS BETWEEN 219 PRECEDING AND CURRENT ROW) = 220 THEN lag(sma200, 20) OVER (PARTITION BY isin ORDER BY t) ELSE NULL END AS sma200_prev20,
             lag(cl, 1) OVER (PARTITION BY isin ORDER BY t) AS p_cl,
             lag(piv20, 1) OVER (PARTITION BY isin ORDER BY t) AS prev_piv20,
             lag(low20_prev, 1) OVER (PARTITION BY isin ORDER BY t) AS prev_low20,
@@ -223,11 +224,17 @@ def run_winner_study(con, has_delivery: bool) -> dict:
               WHEN f.prev_t IS NOT NULL AND (f.t - f.prev_t) > 10 THEN 1
               ELSE 0
             END AS anom_bar,
+            f.in_liq500, f.elap63, f.atr14,
             max(CASE
               WHEN f.prev_cl > 0 AND abs(f.cl / f.prev_cl - 1.0) > 0.40 THEN 1
               WHEN f.prev_t IS NOT NULL AND (f.t - f.prev_t) > 10 THEN 1
               ELSE 0
             END) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 60 FOLLOWING) AS fwd_anom60,
+            max(CASE
+              WHEN f.prev_cl > 0 AND abs(f.cl / f.prev_cl - 1.0) > 0.40 THEN 1
+              WHEN f.prev_t IS NOT NULL AND (f.t - f.prev_t) > 10 THEN 1
+              ELSE 0
+            END) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 120 FOLLOWING) AS fwd_anom120,
             -- Forward close-to-max-high over 20, 60, 120 sessions (only inside pre-2024!)
             max(f.h) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 20 FOLLOWING) / NULLIF(f.cl, 0) - 1 AS fwd_hi20,
             max(f.h) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 60 FOLLOWING) / NULLIF(f.cl, 0) - 1 AS fwd_hi60,
@@ -236,14 +243,14 @@ def run_winner_study(con, has_delivery: bool) -> dict:
             count(*) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 120 FOLLOWING) AS fwd_cnt
           FROM feat f
           JOIN regimes r ON f.date = r.date
-          WHERE f.in_liq500 = 1 AND f.elap63 = 63 AND f.atr14 > 0
         )
         SELECT date::VARCHAR, liq_rank, rs_pct, rng10, rng20, atr_ratio, vol_dry,
                deliv20, deliv_delta, off_hi252, ret21, ret63, trend_aligned, breadth50,
-               fwd_hi20, fwd_hi60, fwd_hi120, fwd_cl60
+               fwd_hi20, fwd_hi60, CASE WHEN fwd_cnt >= 120 AND coalesce(fwd_anom120, 0) = 0 THEN fwd_hi120 ELSE NULL END, fwd_cl60
         FROM fwd
         JOIN m_dates md ON fwd.date = md.d
-        WHERE fwd_cnt >= 60 AND fwd_hi60 IS NOT NULL
+        WHERE fwd.in_liq500 = 1 AND fwd.elap63 = 63 AND fwd.atr14 > 0
+          AND fwd_cnt >= 60 AND fwd_hi60 IS NOT NULL
           AND anom_bar = 0 AND coalesce(fwd_anom60, 0) = 0
     """).fetchall()
 
@@ -274,9 +281,9 @@ def run_winner_study(con, has_delivery: bool) -> dict:
         'off_hi252', 'ret21', 'ret63', 'trend_aligned', 'breadth50',
     ] + (['deliv20', 'deliv_delta'] if has_delivery else [])
 
-    # Split discovery (2013-2019) vs validation (2020-2023)
-    disc_w = [d for d in winners if d['date'] < VALIDATION_START]
-    disc_n = [d for d in non_winners if d['date'] < VALIDATION_START]
+    # Split discovery (2013-2019, 90d embargo for 60d forward windows) vs validation (2020-2023)
+    disc_w = [d for d in winners if d['date'] < '2019-10-01']
+    disc_n = [d for d in non_winners if d['date'] < '2019-10-01']
     val_w = [d for d in winners if d['date'] >= VALIDATION_START]
     val_n = [d for d in non_winners if d['date'] >= VALIDATION_START]
 
@@ -417,7 +424,7 @@ def build_signals(dates, meta_by_date, regimes, has_delivery: bool):
             del20, del60 = r[25], r[26]
             sma50, sma200, sma200_p = r[27], r[28], r[29]
             hi252, piv20, ppiv20 = r[30], r[31], r[32]
-            pcl, ph, pl, lo20p, plo20, psma20 = r[33], r[34], r[35], r[36], r[37], r[38]
+            pcl, ph, pl, lo20p, _plo20, psma20 = r[33], r[34], r[35], r[36], r[37], r[38]
             e63, e252 = r[39], r[41]
             t_cur, t_prev = r[42], r[43]
             if e63 != 63 or sma50 <= 0 or atr <= 0 or h <= l:
@@ -468,6 +475,19 @@ def run_false_breakout_study(con, has_delivery: bool) -> dict:
     """Purged time-split logistic regression predicting 5-session breakout failure (< 2024)."""
     del_col = "coalesce(deliv20 - deliv60, 0), coalesce(deliv20, 40)," if has_delivery else ""
     rows = con.execute(f"""
+        WITH all_fwd AS (
+          SELECT
+            f.*,
+            least(
+              lead(f.cl, 1) OVER (PARTITION BY f.isin ORDER BY f.t),
+              lead(f.cl, 2) OVER (PARTITION BY f.isin ORDER BY f.t),
+              lead(f.cl, 3) OVER (PARTITION BY f.isin ORDER BY f.t),
+              lead(f.cl, 4) OVER (PARTITION BY f.isin ORDER BY f.t),
+              lead(f.cl, 5) OVER (PARTITION BY f.isin ORDER BY f.t)
+            ) AS min_fwd5_cl,
+            count(*) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 5 FOLLOWING) AS fc
+          FROM feat f
+        )
         SELECT
           f.date::VARCHAR,
           ln(greatest(0.2, least(6.0, f.vol / NULLIF(f.avol20_prev, 0)))),
@@ -477,15 +497,9 @@ def run_false_breakout_study(con, has_delivery: bool) -> dict:
           least(60.0, greatest(-10.0, (f.cl / f.sma50 - 1) * 100)),
           r.pct_abv50 * 100,
           {del_col}
-          CASE WHEN least(
-            lead(f.cl, 1) OVER (PARTITION BY f.isin ORDER BY f.t),
-            lead(f.cl, 2) OVER (PARTITION BY f.isin ORDER BY f.t),
-            lead(f.cl, 3) OVER (PARTITION BY f.isin ORDER BY f.t),
-            lead(f.cl, 4) OVER (PARTITION BY f.isin ORDER BY f.t),
-            lead(f.cl, 5) OVER (PARTITION BY f.isin ORDER BY f.t)
-          ) < f.piv20 THEN 1 ELSE 0 END AS failed,
-          count(*) OVER (PARTITION BY f.isin ORDER BY f.t ROWS BETWEEN 1 FOLLOWING AND 5 FOLLOWING) AS fc
-        FROM feat f
+          CASE WHEN f.min_fwd5_cl < f.piv20 THEN 1 ELSE 0 END AS failed,
+          f.fc
+        FROM all_fwd f
         JOIN regimes r ON f.date = r.date
         WHERE f.in_liq500 = 1 AND f.elap63 = 63 AND f.piv20 > 0 AND f.prev_piv20 > 0
           AND f.cl >= f.piv20 AND f.cl <= f.piv20 * 1.05 AND f.p_cl < f.prev_piv20
@@ -669,9 +683,15 @@ def main():
 
     # Regime-gated cash exposure test on BASE-MOM63 and key swing strategies
     print('Running causal regime-gated exposure test...', flush=True)
-    gated_exp = {d: (1.0 if regimes.get(d) in ('Strong', 'EarlyRecovery') else 0.5 if regimes.get(d) == 'Mixed' else 0.0) for d in dates}
+    gated_exp = {}
+    for i, d in enumerate(dates):
+        prev_d = dates[i - 1] if i > 0 else d
+        reg_prev = regimes.get(prev_d)
+        gated_exp[d] = 1.0 if reg_prev in ('Strong', 'EarlyRecovery') else 0.5 if reg_prev == 'Mixed' else 0.0
     regime_tests = []
     for target_strat in ['BASE-MOM63', 'ALPHA-52WH', 'ALPHA-TIGHT10', 'ALPHA-DELIV']:
+        if target_strat not in strategies:
+            continue
         cfg = strategies[target_strat]
         ung_d = simulate_portfolio(disc_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], costs=cm1, anomaly_quarantine=True)
         gat_d = simulate_portfolio(disc_dates, bars_by_date, sigs[target_strat], max_positions=cfg['max_pos'], max_pos_weight=cfg['max_wt'], exit_mode=cfg['exit'], max_hold=cfg['hold'], stop_mode=cfg['stop'], regime_exposure=gated_exp, costs=cm1, anomaly_quarantine=True)
@@ -719,7 +739,7 @@ def main():
         'regime_session_counts_2013_2023': regime_counts,
         'random_baseline_val_30_runs': {
             'median_cagr_pct': round(statistics.median(rand_cagrs), 2),
-            'p95_cagr_pct': round(sorted(rand_cagrs)[int(0.95 * len(rand_cagrs)) - 1], 2),
+            'p95_cagr_pct': round(sorted(rand_cagrs)[max(0, min(len(rand_cagrs) - 1, math.ceil(0.95 * len(rand_cagrs)) - 1))], 2),
             'median_sharpe': round(statistics.median(rand_sharpes), 3),
         },
         'strategy_battery': battery,

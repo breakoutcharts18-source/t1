@@ -68,7 +68,7 @@ async function sync(manual=false){
   if(!response.ok)throw Error('Server radar HTTP '+response.status);
   const raw=await response.text();if(raw.length>8_000_000)throw Error('Radar too large');
   setSyncLevel(2,'2 / 3 · Validating','Checking source date, provenance, unique symbols, prices and universe coverage.','busy');
-  const j=validate(JSON.parse(raw)),old=remoteSnapshot||stored(),previous=old?.latest||localLatest();
+  const j=validate(JSON.parse(raw)),old=remoteSnapshot||stored(),previous=[old?.latest||'',localLatest()].filter(Boolean).sort().at(-1)||'';
   if(previous&&j.latest<previous)throw Error('Older dataset refused');
   const now=new Date(),freshness=eodFreshness(j.latest,now);
   if(freshness&&!pendingClose(j.latest,Swing.expected(now)))throw Error(freshness);
@@ -76,8 +76,11 @@ async function sync(manual=false){
   if(!old&&Object.keys(actual).length&&manual&&!confirm('Switch to server EOD? Local prices and research are retained separately.')){status('Server EOD switch cancelled; local prices and research retained.','warning');setSyncLevel(0,'Cancelled','Server EOD was not activated. Existing local prices and research are retained.','warning');return;}
   if(!old&&Object.keys(actual).length&&!manual){status('Local import retained; automatic server switch skipped.','warning');setSyncLevel(0,'Not switched','Local imported history remains active. Use Sync to explicitly switch to the server EOD dataset.','warning');return;}
   setSyncLevel(3,'3 / 3 · Activating','Publishing validated market metrics to this session and refreshing the local radar cache.','busy');
-  if(old?.version!==j.version||JSON.stringify(old?.equitySymbols)!==JSON.stringify(j.equitySymbols)){try{localStorage.setItem(cacheKey,raw)}catch{notice('Radar loaded; offline radar cache unavailable. Local history retained.');}}
-  if(activate(j)){nextCheck(5);return;}
+  let cacheWarn='';
+  if(old?.version!==j.version||JSON.stringify(old?.equitySymbols)!==JSON.stringify(j.equitySymbols)){try{localStorage.setItem(cacheKey,raw)}catch{cacheWarn='Radar loaded; offline radar cache unavailable. Local history retained.';}}
+  const isPending=activate(j);
+  if(cacheWarn)notice(cacheWarn);
+  if(isPending){nextCheck(5);return;}
   nextCheck(30);setSyncLevel(3,'Complete · '+j.count.toLocaleString()+' stocks','EOD snapshot '+j.latest+' is active. Chart histories load individually when opened.','ok');
  }catch(e){nextCheck(5);const cached=remoteSnapshot||stored();status(cached?sourceDetail(cached)+' · refresh failed':localLatest()?'Saved '+localLatest()+' · server unavailable':'Server EOD unavailable','error');info.title=e.message;setSyncLevel(0,'Stopped · '+e.message,'No new snapshot was activated. Previously validated data is retained.','error');if(manual)notice('Server EOD refresh failed: '+e.message+'. Existing prices and watchlist retained.');}
  finally{busy=false;manualSync=false;level.open=false;button.disabled=false;button.textContent='↻ Sync';}

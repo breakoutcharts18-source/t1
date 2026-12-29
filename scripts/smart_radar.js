@@ -355,7 +355,7 @@
       });
     }
 
-    rows.sort((a, b) => b.score - a.score || (b.rs ?? 0) - (a.rs ?? 0) || (b.turn ?? 0) - (a.turn ?? 0));
+    rows.sort((a, b) => b.score - a.score || (BC.finite(b.rs) ? b.rs : 0) - (BC.finite(a.rs) ? a.rs : 0) || (BC.finite(b.turn) ? b.turn : 0) - (BC.finite(a.turn) ? a.turn : 0));
     const by1d = rows.filter(r => BC.finite(r.r1) && r.passQuality).sort((a, b) => b.r1 - a.r1);
     cache = {
       key, mc, dealRawMap, liveEvRaw, checksReady, events, scan, metrics: snap.metrics,
@@ -655,7 +655,7 @@
       state.stage2Only, state.hideExtended, state.hideFailed, state.hideRedFlags,
       state.minPat, state.minAnnual, state.growthMode, state.risingMargin, state.reportedZero,
       state.excludeResults, state.maxRisk,
-    ]).filter(Boolean).length;
+    ]).filter(v => v !== '' && v !== null && v !== undefined && v !== false).length;
 
     const regime = window.BCIntel?.classifyRegime ? window.BCIntel.classifyRegime(snap) : null;
     const regimeStrip = primaryReg ? `<section class="bc-panel" style="padding:10px 14px">
@@ -1057,7 +1057,7 @@
       cache.key = '';
       loadScanJson(host, true);
       BC.loadLiveDeals?.(true);
-      BC.ensureLiveOverlays(true);
+      BC.ensureLiveOverlays?.(true);
       render(host);
     });
     host.querySelector('#smrCsv')?.addEventListener('click', () => {
@@ -1117,7 +1117,7 @@
       });
     });
     const sr = host.querySelector('#smrSearch');
-    if (sr) sr.oninput = () => { state.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { render(host); const n = host.querySelector('#smrSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
+    if (sr) sr.oninput = () => { state.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { if (window.BCHub?.current() !== 'radar') return; render(host); const n = host.querySelector('#smrSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
   }
 
   // A session rollover can invalidate signals without changing the published version.

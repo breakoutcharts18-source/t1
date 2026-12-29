@@ -118,7 +118,8 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
     symbols: set[str] = set()
     total_rows = 0
     date_counts: dict[str, int] = {d: 0 for d in dates}
-    with output.open("w", newline="", encoding="utf-8") as handle:
+    out_tmp = output.with_suffix(output.suffix + ".tmp")
+    with out_tmp.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(["symbol", "date", "open", "high", "low", "close", "volume", "prev_close"])
 
@@ -129,23 +130,29 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
             nonlocal total_rows
             if not symbol or not stock_rows:
                 return
+            # Deduplicate by session date keeping the last observation.
+            by_date: dict[str, tuple] = {}
+            for row in stock_rows:
+                by_date[str(row[0])] = row
+            deduped = [by_date[k] for k in sorted(by_date)]
             # Split-adjust historical volume so relative-volume calculations
             # compare like-for-like share counts. Adj Close already adjusts
             # price history for splits and distributions.
             split_factor = 1.0
             adjusted: list[tuple] = []
-            for row in reversed(stock_rows):
+            for row in reversed(deduped):
                 d, o, h, l, close, adj_close, volume, split = row
-                if close is None or close <= 0:
+                ratio = split_ratio(split)
+                if close is None or close <= 0 or adj_close is None or adj_close <= 0:
+                    if ratio:
+                        split_factor *= ratio
                     continue
-                adj_close = adj_close if adj_close is not None and adj_close > 0 else close
                 factor = adj_close / close
                 open_adj = (o if o is not None else close) * factor
                 high_adj = (h if h is not None else close) * factor
                 low_adj = (l if l is not None else close) * factor
-                volume_adj = (volume or 0.0) * split_factor
+                volume_adj = (volume * split_factor) if volume is not None else None
                 adjusted.append((str(d), open_adj, high_adj, low_adj, adj_close, volume_adj))
-                ratio = split_ratio(split)
                 if ratio:
                     split_factor *= ratio
             adjusted.reverse()
@@ -172,6 +179,7 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
                 stock_rows.append((d, number(o), number(h), number(l), number(close),
                                    number(adj_close), number(volume), split))
         flush_stock(current_symbol, stock_rows)
+    out_tmp.replace(output)
     con.close()
 
     source_gaps = []
@@ -224,7 +232,9 @@ def export(repo: Path, market_repo: Path | None, through: str, depth: int,
         "sourceGaps": source_gaps,
         "dateSymbolCounts": date_counts,
     }
-    meta_path.write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
+    meta_tmp = meta_path.with_suffix(meta_path.suffix + ".tmp")
+    meta_tmp.write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
+    meta_tmp.replace(meta_path)
     return meta
 
 

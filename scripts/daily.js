@@ -130,7 +130,7 @@ async function fetchDaily(out,base,issues,settings){
     const key=keyFor(date);
     let cached;
     if(cache)try{cached=await (await cache.match(key))?.json()}catch{}
-    const choices=[...new Set([cached?.src,preferred,'archive','nse','mirror','tej'].filter(Boolean))];
+    const choices=[...new Set([cached?.src,preferred,'archive','nse','mirror','tej'].filter(s=>s&&!(proof[date]&&s==='tej')))];
     for(const src of choices){
       if(!Object.hasOwn(sources,src)||muted.has(src)&&cached?.src!==src)continue;
       const [name,path]=sources[src];

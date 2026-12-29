@@ -138,7 +138,7 @@
 
   let _srvFetching = false;
   function ensureGroupsForSectors(snap) {
-    if (snap.isDemo || window.BCGroupsServer || _srvFetching || typeof fetch !== 'function') return;
+    if (snap.isDemo || (window.BCGroupsServer && (!snap.latest || window.BCGroupsServer.latest === snap.latest)) || _srvFetching || typeof fetch !== 'function') return;
     _srvFetching = true;
     fetch('./eod/groups.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
@@ -161,9 +161,10 @@
     ensureGroupsForSectors(snap);
     let allSectors = snap.sectors;
     const srv = !snap.isDemo ? window.BCGroupsServer : null;
-    if (srv && Array.isArray(srv.sectors) && srv.sectors.length) {
+    if (srv && Array.isArray(srv.sectors) && srv.sectors.length && (!snap.latest || !srv.latest || srv.latest === snap.latest)) {
       const rrgByName = new Map((srv.rrgSectors || []).map(r => [r.name, r]));
-      const u21 = srv.benchByH?.['1m'] ?? snap.universe.med21;
+      const rawU21 = srv.benchByH?.['1m'];
+      const u21 = BC.finite(rawU21) ? (srv.benchByHUnit === 'pct' ? rawU21 : rawU21 * 100) : snap.universe.med21;
       allSectors = srv.sectors.map(s => {
         const rrg = rrgByName.get(s.name);
         const members = (s.members || []).map(m => {
@@ -209,13 +210,16 @@
     const filtered = state.quadrantFilter === 'all' ? allSectors : allSectors.filter(g => g.quadrant === state.quadrantFilter);
     const sorted = [...filtered].sort((a, b) => {
       if (state.sortKey === 'name') return state.sortDir * a.name.localeCompare(b.name);
-      const va = BC.finite(a[state.sortKey]) ? a[state.sortKey] : -1e9;
-      const vb = BC.finite(b[state.sortKey]) ? b[state.sortKey] : -1e9;
-      return state.sortDir * (va - vb);
+      const af = BC.finite(a[state.sortKey]), bf = BC.finite(b[state.sortKey]);
+      if (!af && !bf) return 0;
+      if (!af) return 1;
+      if (!bf) return -1;
+      return state.sortDir * (a[state.sortKey] - b[state.sortKey]);
     });
     const activeSector = allSectors.find(g => g.name === state.selectedSector) || sorted[0] || null;
     const rrgSectors = allSectors.filter(g => Array.isArray(g.trail) && g.trail.length >= 2);
-    const matrixSorted = state.matrixMode === 'clusters' ? [...allSectors].sort((a,b) => ['Leading','Improving','Weakening','Lagging'].indexOf(a.quadrant)-['Leading','Improving','Weakening','Lagging'].indexOf(b.quadrant) || a.rank-b.rank) : allSectors;
+    const qOrder = q => { const i = ['Leading','Improving','Weakening','Lagging'].indexOf(q); return i < 0 ? 4 : i; };
+    const matrixSorted = state.matrixMode === 'clusters' ? [...allSectors].sort((a,b) => qOrder(a.quadrant)-qOrder(b.quadrant) || (BC.finite(a.rank)?a.rank:1e9)-(BC.finite(b.rank)?b.rank:1e9)) : allSectors;
     const qCounts = { Leading: 0, Improving: 0, Weakening: 0, Lagging: 0, 'Insufficient history': 0 };
     for (const g of allSectors) qCounts[g.quadrant]++;
     const metricLabels = { r1: '1D Median %', r5: '5D Median %', r21: '21D Median %', r63: '63D Median %', rs: 'Median RS', above50: '% Above 50 DMA' };
@@ -302,7 +306,8 @@
               <th class="num" data-sort="r5">5D %${arrow('r5')}</th>
               <th class="num" data-sort="r21">21D %${arrow('r21')}</th>
               <th class="num" data-sort="excess21">vs Univ${arrow('excess21')}</th>
-              <th class="num" data-sort="r63">63D %${arrow('r63')}</th>\n              <th class="num" data-sort="r126">126D %${arrow('r126')}</th>
+              <th class="num" data-sort="r63">63D %${arrow('r63')}</th>
+              <th class="num" data-sort="r126">126D %${arrow('r126')}</th>
               <th class="num" data-sort="rs">Med RS${arrow('rs')}</th>
               <th class="num" data-sort="above50">Above 50D${arrow('above50')}</th>
               <th>Top Leader</th>
@@ -317,7 +322,8 @@
                 <td class="num ${BC.clsSign(g.r5)}">${BC.fmtSigned(g.r5, 1, '%')}</td>
                 <td class="num ${BC.clsSign(g.r21)}">${BC.fmtSigned(g.r21, 1, '%')}</td>
                 <td class="num ${BC.clsSign(g.excess21)}">${BC.fmtSigned(g.excess21, 1, ' pp')}</td>
-                <td class="num ${BC.clsSign(g.r63)}">${BC.fmtSigned(g.r63, 1, '%')}</td>\n                <td class="num ${BC.clsSign(g.r126)}">${BC.fmtSigned(g.r126, 1, '%')}</td>
+                <td class="num ${BC.clsSign(g.r63)}">${BC.fmtSigned(g.r63, 1, '%')}</td>
+                <td class="num ${BC.clsSign(g.r126)}">${BC.fmtSigned(g.r126, 1, '%')}</td>
                 <td class="num">${BC.fmt(g.rs, 0)}</td>
                 <td class="num"><span class="bc-bar"><i style="width:${Math.round(g.above50)}%"></i></span>${BC.fmt(g.above50, 0)}%</td>
                 <td>${g.leaders[0] ? `<button class="bc-link-sym" data-open="${BC.esc(g.leaders[0].symbol)}">${BC.esc(g.leaders[0].symbol)} <span class="muted">RS ${g.leaders[0].rs ?? '—'}</span></button>` : '—'}</td>

@@ -37,7 +37,10 @@
     await loadAndPaint(host, false);
   }
 
+  let renderSeq = 0;
+
   async function loadAndPaint(host, force) {
+    const seq = ++renderSeq;
     const body = host.querySelector('#mktBody');
     if (!body) return;
     if (force) body.innerHTML = renderLoading('Refreshing market feeds', 'Re-fetching EOD snapshots without cache.');
@@ -49,6 +52,7 @@
       Data.fetchFeed('edgeHistory', { force }),
       Data.readEodSummary(),
     ]);
+    if (seq !== renderSeq || !body.isConnected) return;
 
     if (!picks.ok && !breadth.ok && !health.ok && !eodDb.count) {
       body.innerHTML = renderError(
@@ -130,7 +134,7 @@
           label: 'Near 52W High',
           value: Number.isFinite(reg.pct_near_52wh) ? `${fmtNum(reg.pct_near_52wh, 1)}%` : 'Not available',
           foot: Number.isFinite(reg.med_ret21_pct)
-            ? `Med 21D: ${reg.med_ret21_pct >= 0 ? '+' : ''}${fmtNum(reg.med_ret21_pct, 1)}% · 5D: ${fmtNum(reg.med_ret5_pct, 1)}%`
+            ? `Med 21D: ${reg.med_ret21_pct >= 0 ? '+' : ''}${fmtNum(reg.med_ret21_pct, 1)}% · 5D: ${Number.isFinite(reg.med_ret5_pct) ? fmtNum(reg.med_ret5_pct, 1) + '%' : '—'}`
             : 'From daily_picks.json',
         },
       ];

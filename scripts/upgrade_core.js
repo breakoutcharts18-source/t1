@@ -75,7 +75,7 @@
   }
 
   function correlationMatrix(symbols, seriesBySym, lookback = 126) {
-    const maps = new Map(symbols.map(s => [s, dailyReturnMap((seriesBySym[s] || []).slice(-(lookback + 1)))]));
+    const maps = new Map(symbols.map(s => [s, dailyReturnMap(lookback > 0 ? (seriesBySym[s] || []).slice(-(lookback + 1)) : (seriesBySym[s] || []))]));
     const matrix = symbols.map(() => symbols.map(() => NaN));
     for (let i = 0; i < symbols.length; i++) {
       matrix[i][i] = 1;
@@ -243,8 +243,8 @@
       const quadrant=!finite(rsRatio)||!finite(rsMom)?'Insufficient history':
         rsRatio>=100&&rsMom>=100?'Leading':rsRatio<100&&rsMom>=100?'Improving':
         rsRatio>=100?'Weakening':'Lagging';
-      const byRS=[...members].sort((a,b)=>(b.x.rs??-Infinity)-(a.x.rs??-Infinity));
-      const byReturn=[...members].sort((a,b)=>(b.r21??-Infinity)-(a.r21??-Infinity));
+      const byRS=[...members].sort((a,b)=>(finite(b.x.rs)?b.x.rs:-Infinity)-(finite(a.x.rs)?a.x.rs:-Infinity));
+      const byReturn=[...members].sort((a,b)=>(finite(b.r21)?b.r21:-Infinity)-(finite(a.r21)?a.r21:-Infinity));
       rows.push({name,n:members.length,r1:g1,r5:g5,r21:g21,r63:g63,r126:g126,
         excess1:finite(g1)&&finite(periodStats.get(1))?g1-periodStats.get(1):NaN,
         excess5:finite(g5)&&finite(periodStats.get(5))?g5-periodStats.get(5):NaN,
@@ -278,7 +278,7 @@
       g.rankChanges={};
       for(const [label] of rankShifts){
         const old=historical.get(label).get(g.name);
-        g.rankChanges[label]=Number.isFinite(old)?old-g.rank:null;
+        g.rankChanges[label]=Number.isFinite(old)&&Number.isFinite(g.rank)?old-g.rank:null;
       }
       g.move1w=g.rankChanges['1W'];g.move1m=g.rankChanges['1M'];
       g.move3m=g.rankChanges['3M'];g.move6m=g.rankChanges['6M'];
@@ -300,7 +300,7 @@
       }
       g.trail.forEach(p=>{p.ratio=Math.max(80,Math.min(120,p.ratio));p.mom=Math.max(80,Math.min(120,p.mom));});
     }
-    rows.sort((a,b)=>a.rank-b.rank);
+    rows.sort((a,b)=>(Number.isFinite(a.rank)?a.rank:Infinity)-(Number.isFinite(b.rank)?b.rank:Infinity));
     return {sectors:rows,universe:{count:active.length,med1:periodStats.get(1),med5:periodStats.get(5),med21:periodStats.get(21),med63:periodStats.get(63)}};
   }
 
@@ -327,13 +327,15 @@
     return true;
   }
 
-  function evaluateAlert(alert, metricsMap, screenMap) {
+  function evaluateAlert(alert, metricsMap, screenMap, ownMap = null) {
     const x = metricsMap.get(alert.symbol);
     if (alert.type === 'screen') {
       const sc = screenMap.get(alert.screenId);
       if (!sc) return { triggered: false, note: 'Screen missing' };
+      const needOwn = !!sc.rule?.fii;
+      const resolvedOwn = needOwn ? (ownMap || getOwnershipDeltaMap()) : null;
       let matches = 0;
-      for (const m of metricsMap.values()) if (evaluateRule(m, sc.rule, null)) matches++;
+      for (const m of metricsMap.values()) if (evaluateRule(m, sc.rule, resolvedOwn?.get(m.symbol) || null)) matches++;
       return { triggered: matches > 0, note: matches + ' stock' + (matches === 1 ? '' : 's') + ' match', count: matches };
     }
     if (!x) return { triggered: false, note: 'Not in current dataset' };
@@ -406,6 +408,7 @@
   let _liveEventsLoaded = false;
   let _liveFundLoaded = false;
   let _liveLoading = false;
+  let _liveRetryAfter = 0;
   let _mergedMcCache = null;
   let _mergedBaseKey = null;
   let _ownDeltaCache = null;
@@ -413,7 +416,7 @@
 
   function ensureLiveOverlays(force = false) {
     if (typeof loadExtraCharts === 'function') loadExtraCharts();
-    if (typeof fetch !== 'function' || _liveLoading || (!force && _liveEventsLoaded && _liveFundLoaded)) return;
+    if (typeof fetch !== 'function' || _liveLoading || (!force && ((_liveEventsLoaded && _liveFundLoaded) || Date.now() < _liveRetryAfter))) return;
     _liveLoading = true;
     const loadOne = (url, validate, cb) =>
       fetch(url, { cache: 'no-store' })
@@ -435,6 +438,8 @@
     ]).then(flags => {
       if (flags[0]) _liveEventsLoaded = true;
       if (flags[1]) _liveFundLoaded = true;
+      if (!_liveEventsLoaded || !_liveFundLoaded) _liveRetryAfter = Date.now() + 60000;
+      else _liveRetryAfter = 0;
       if (flags.some(Boolean) && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
         window.dispatchEvent(new CustomEvent('bc-live-data', { detail: { events: flags[0], fundamentals: flags[1] } }));
       }
@@ -480,6 +485,7 @@
     if (!Array.isArray(rows) || !rows.length) return { bySym: out, windowEnd: '', cutoff: '', days: opts.days || 30 };
     const days = Number.isFinite(Number(opts.days)) && Number(opts.days) > 0 ? Number(opts.days) : 30;
     let windowEnd = String(opts.windowEnd || '');
+    if (windowEnd && !/^\d{4}-\d{2}-\d{2}$/.test(windowEnd)) windowEnd = '';
     if (!windowEnd) {
       for (const r of rows) {
         const dt = String(r?.date || '');
@@ -495,7 +501,7 @@
     for (const r of rows) {
       if (!r || !r.symbol || !r.date) continue;
       const dt = String(r.date).slice(0, 10);
-      if (cutoff && dt < cutoff) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || (cutoff && dt < cutoff) || dt > windowEnd) continue;
       const sym = String(r.symbol).trim().toUpperCase();
       const invRaw = String(r.investor || 'Disclosed client').trim();
       const inv = invRaw.toUpperCase();
@@ -846,16 +852,16 @@
       const fiiData = _fiiParsed;
       const liveMc = window.__bcMc?.mc || (typeof mcFull !== 'undefined' ? mcFull : null);
       const liveDt = window.__bcMc?.date || (typeof mcDate !== 'undefined' ? mcDate : '');
+      const cutoff = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
       const keyMatch = _mergedBaseKey &&
         _mergedBaseKey.m === liveMc?.m &&
         _mergedBaseKey.h === liveMc?.h &&
         _mergedBaseKey.q === liveMc?.q &&
         _mergedBaseKey.fii === fiiData &&
         _mergedBaseKey.live === _liveFund &&
-        _mergedBaseKey.dt === liveDt;
+        _mergedBaseKey.dt === liveDt &&
+        _mergedBaseKey.cutoff === cutoff;
       if (_mergedMcCache && keyMatch) return _mergedMcCache;
-
-      const cutoff = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
       const baseH = { ...(fiiData?.h || {}), ...(liveMc?.h || {}) };
       for (const [sym, history] of Object.entries(baseH)) {
         const rows = Array.isArray(history) ? history.filter(row => eligibleHolding(row, cutoff)) : [];
@@ -867,7 +873,7 @@
       const baseDt = liveDt || fiiData?.date || '';
       const baseInd = Array.isArray(liveMc?.i) ? liveMc.i : [];
       if (!_liveFund) {
-        _mergedBaseKey = { m: liveMc?.m, h: liveMc?.h, q: liveMc?.q, fii: fiiData, live: _liveFund, dt: liveDt };
+        _mergedBaseKey = { m: liveMc?.m, h: liveMc?.h, q: liveMc?.q, fii: fiiData, live: _liveFund, dt: liveDt, cutoff };
         _mergedMcCache = { h: baseH, m: baseM, q: baseQ, i: baseInd, pledge: {}, date: baseDt, ownershipArchive: null, liveMeta: null };
         return _mergedMcCache;
       }
@@ -889,7 +895,7 @@
         for (const r of incoming) if (eligibleHolding(r, cutoff)) byQe.set(r[0], r); // Live official SHP XBRL wins on same/newer QE
         mergedH[sym] = [...byQe.values()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
       }
-      _mergedBaseKey = { m: liveMc?.m, h: liveMc?.h, q: liveMc?.q, fii: fiiData, live: _liveFund, dt: liveDt };
+      _mergedBaseKey = { m: liveMc?.m, h: liveMc?.h, q: liveMc?.q, fii: fiiData, live: _liveFund, dt: liveDt, cutoff };
       _mergedMcCache = {
         h: mergedH,
         m: baseM,
@@ -1071,10 +1077,11 @@
     };
   }
 
-  let _extraIndex = null, _extraIndexLoaded = false, _extraIndexPromise = null;
+  let _extraIndex = null, _extraIndexLoaded = false, _extraIndexRetryAfter = 0, _extraIndexPromise = null, _openSeq = 0;
   function loadExtraCharts() {
     if (_extraIndexLoaded && _extraIndex) return Promise.resolve(_extraIndex);
     if (_extraIndexPromise) return _extraIndexPromise;
+    if (Date.now() < _extraIndexRetryAfter) return Promise.resolve(null);
     if (typeof fetch !== 'function') return Promise.resolve(null);
     _extraIndexPromise = fetch('./eod/extra-index.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
@@ -1092,7 +1099,7 @@
       })
       .catch(() => null)
       .finally(() => {
-        _extraIndexLoaded = true;
+        if (!_extraIndexLoaded) _extraIndexRetryAfter = Date.now() + 60000;
         _extraIndexPromise = null;
       });
     return _extraIndexPromise;
@@ -1108,6 +1115,7 @@
   function openStock(rawSym, opts = {}) {
     const sym = String(rawSym || '').trim().toUpperCase().replace(/\.NS$/i, '');
     if (!sym) return;
+    ++_openSeq;
     const snap = snapshot();
     const curRoute = typeof window !== 'undefined' ? (window.BCHub?.current?.() || '') : '';
     const hasCtxList = Array.isArray(opts.list) && opts.list.length > 0;
@@ -1122,7 +1130,7 @@
     } else if (opts.keepCtx || (_ctx.list?.length && _ctx.list.includes(sym))) {
       ctx.set({ symbol: sym });
     } else {
-      ctx.set({ symbol: sym, list: _ctx.list?.length ? _ctx.list : [sym], label: _ctx.label || '', originRoute: _ctx.originRoute || curRoute, originTitle: _ctx.originTitle || '' });
+      ctx.set({ symbol: sym, list: [sym], label: '', originRoute: curRoute, originTitle: '' });
     }
 
     const inTape = snap.metricsMap.has(sym);
@@ -1139,7 +1147,9 @@
       return;
     }
     if (want === 'scan' && !inTape && !extraMeta && !_extraIndexLoaded && typeof window !== 'undefined') {
+      const seq = ++_openSeq;
       loadExtraCharts().then(idx => {
+        if (seq !== _openSeq) return;
         if (idx?.symbols?.[sym] && typeof window.__t1OpenExtraChart === 'function') {
           openStock(sym, { ...opts, targetRoute: 'scan', forceChart: true, keepCtx: true });
         } else {

@@ -46,6 +46,8 @@ def attach_delivery_view(con, root: Path) -> bool:
     mf = json.loads(mf_path.read_text())
     paths = []
     for name, sha in sorted(mf['files'].items()):
+        if not isinstance(sha, str) or not re.fullmatch('[a-f0-9]{64}', sha):
+            raise ValueError('Invalid delivery fingerprint: ' + name)
         p = root / (sha + '.parquet')
         if not p.exists() or digest(p) != sha:
             raise ValueError('Corrupt delivery partition: ' + name)

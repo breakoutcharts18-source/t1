@@ -52,8 +52,10 @@
       if (!prev || qScore(r) > qScore(prev)) qMap.set(key, r);
     }
     const qRows = [...qMap.values()].sort((a, b) => a[0].localeCompare(b[0]));
+    const _qGap = (a, b) => { const ta = Date.parse(String(a?.[0] || '') + 'T00:00:00Z'), tb = Date.parse(String(b?.[0] || '') + 'T00:00:00Z'); return finite(ta) && finite(tb) ? Math.abs(ta - tb) / 86400000 : NaN; };
     const lastQ = qRows.length ? qRows[qRows.length - 1] : null;
-    const prevQ = qRows.length >= 2 ? qRows[qRows.length - 2] : null;
+    const prevCand = qRows.length >= 2 ? qRows[qRows.length - 2] : null;
+    const prevQ = prevCand && lastQ && _qGap(lastQ, prevCand) >= 60 && _qGap(lastQ, prevCand) <= 130 ? prevCand : null;
     const yoyQ = lastQ ? prevYearQuarter(qRows, lastQ) : null;
 
     const salesYoy = yoyPct(lastQ?.[1], yoyQ?.[1]);
@@ -89,7 +91,7 @@
     const promDelta = h0 && h1 && finite(h0[1]) && finite(h1[1]) ? h0[1] - h1[1] : null;
     const fiiDelta = h0 && h1 && finite(h0[2]) && finite(h1[2]) ? h0[2] - h1[2] : null;
     const diiDelta = h0 && h1 && finite(h0[3]) && finite(h1[3]) ? h0[3] - h1[3] : null;
-    const instDelta = fiiDelta !== null || diiDelta !== null ? (fiiDelta || 0) + (diiDelta || 0) : null;
+    const instDelta = fiiDelta !== null && diiDelta !== null ? fiiDelta + diiDelta : null;
     const pledgePct = Array.isArray(pledgeRow) && finite(pledgeRow[1]) && pledgeRow[1] >= 0 ? pledgeRow[1] : null;
     const peg = pe !== null && pe > 0 && patYoy !== null && patYoy >= 8 ? pe / patYoy : null;
 
@@ -207,7 +209,7 @@
     }
 
     /* 5. Risk & Exclusion Engine (higher safety = lower risk) */
-    const isFinancial = /\b(bank|banking|nbfc|housing finance|financial services|insurance|lending|microfinance)\b/i.test(String(tech?.industry || ''));
+    const isFinancial = /\b(bank|banking|nbfc|housing finance|financial services|insurance|lending|microfinance)\b/i.test(String(tech?.industry || name || ''));
     let safety = 92;
     if (de !== null && de > 2.5) {
       if (isFinancial) { riskFlags.push(`Financial leverage (D/E ${round1(de)}×) — check CAR/GNPA`); safety -= 12; }
@@ -378,10 +380,11 @@
 
   function applyFilters(rows) {
     const q = st.search.trim().toLowerCase();
-    const minPat = st.minPatYoy !== '' ? Number(st.minPatYoy) : null;
-    const maxPe = st.maxPe !== '' ? Number(st.maxPe) : null;
-    const maxDe = st.maxDe !== '' ? Number(st.maxDe) : null;
-    const minMc = st.minMcap !== 'all' && st.minMcap !== '' ? Number(st.minMcap) : null;
+    const parseOptNum = v => (v !== null && v !== undefined && String(v).trim() !== '' && finite(Number(v))) ? Number(v) : null;
+    const minPat = parseOptNum(st.minPatYoy);
+    const maxPe = parseOptNum(st.maxPe);
+    const maxDe = parseOptNum(st.maxDe);
+    const minMc = st.minMcap !== 'all' ? parseOptNum(st.minMcap) : null;
     const hasAnyMcap = rows.some(r => r.mcap !== null && r.mcap !== undefined);
     const hasHighConf = rows.some(r => !r.hardExclude && r.availPillars >= 4);
     return rows.filter(r => {
@@ -390,14 +393,14 @@
       if (st.excludeRisk && r._rf && (r._rf.level === 'CRITICAL' || r._rf.level === 'ELEVATED')) return false;
       if ((st.preset === 'bulk' || st.bulkOnly) && !r._hasBulkBuy) return false;
       if (st.preset === 'accel' && !((r.patYoy ?? -999) >= 20 && (r.salesYoy ?? -999) >= 12)) return false;
-      if (st.preset === 'quality' && !((r.roce ?? -1) >= 18 && (r.de ?? 99) <= 0.6 && (r.pledgePct ?? 0) <= 5)) return false;
-      if (st.preset === 'turnaround' && !(r.isTurnaround && (r.pledgePct ?? 0) <= 10)) return false;
+      if (st.preset === 'quality' && !((r.roce ?? -1) >= 18 && (r.de ?? 99) <= 0.6 && (r.pledgePct === null || r.pledgePct <= 5))) return false;
+      if (st.preset === 'turnaround' && !(r.isTurnaround && (r.pledgePct === null || r.pledgePct <= 10))) return false;
       if (st.preset === 'aligned' && !(r.inTape && (r.pillars.technical ?? 0) >= 60 && (r.pillars.growth ?? 0) >= 55)) return false;
       if (st.cap !== 'all' && r.cap !== st.cap) return false;
       if (st.preset !== 'excluded' && st.preset !== 'bulk' && minMc !== null && finite(minMc) && hasAnyMcap && !((r.mcap ?? -1) >= minMc)) return false;
       if (st.preset !== 'excluded' && st.preset !== 'bulk' && st.minConf === 'high' && hasHighConf && r.availPillars < 4) return false;
       if (st.preset !== 'excluded' && st.preset !== 'bulk' && st.minConf === 'med' && r.availPillars < 3) return false;
-      if (minPat !== null && finite(minPat) && !((r.patYoy ?? -999) >= minPat)) return false;
+      if (minPat !== null && finite(minPat) && !(finite(r.patYoy) && r.patYoy >= minPat)) return false;
       if (maxPe !== null && finite(maxPe) && !(r.pe !== null && r.pe > 0 && r.pe <= maxPe)) return false;
       if (maxDe !== null && finite(maxDe) && !(r.de !== null && r.de <= maxDe)) return false;
       if (q && !(r.symbol + ' ' + r.name + ' ' + r.industry + ' ' + r.evidence.join(' ')).toLowerCase().includes(q)) return false;
@@ -416,9 +419,11 @@
     return [...rows].sort((a, b) => {
       const av = getVal(a), bv = getVal(b);
       if (k === 'symbol') return String(av || '').localeCompare(String(bv || '')) * dir;
-      const an = finite(av) ? av : -Infinity;
-      const bn = finite(bv) ? bv : -Infinity;
-      return (an - bn) * dir;
+      const af = finite(av), bf = finite(bv);
+      if (!af && !bf) return 0;
+      if (!af) return 1;
+      if (!bf) return -1;
+      return (av - bv) * dir;
     });
   }
 
@@ -544,7 +549,7 @@
             <td><strong>${BC.esc(s.name)}</strong></td>
             <td><span class="bc-pill info">${BC.esc(s.preset)}</span></td>
             <td>${BC.esc(s.cap)}</td>
-            <td class="muted">PAT≥${s.minPatYoy || 'any'}% · P/E≤${s.maxPe || 'any'} · D/E≤${s.maxDe || 'any'}</td>
+            <td class="muted">PAT≥${BC.esc(s.minPatYoy || 'any')}% · P/E≤${BC.esc(s.maxPe || 'any')} · D/E≤${BC.esc(s.maxDe || 'any')}</td>
             <td class="muted">${BC.esc((s.savedAt || '').slice(0, 10))}</td>
             <td class="num"><button type="button" class="bc-btn sm primary" data-sload="${idx}">Load</button> <button type="button" class="bc-btn sm" data-sdel="${idx}">Delete</button></td>
           </tr>`).join('')}</tbody>
@@ -561,7 +566,8 @@
           const idx = snapshots.length - 1 - rIdx;
           const items = sn.items || [];
           const tracked = items.map(it => {
-            const nowPx = snap.metricsMap.get(it.symbol)?.close;
+            const mkt = snap.metricsMap.get(it.symbol);
+            const nowPx = mkt && !mkt.excluded ? mkt.close : NaN;
             const ret = finite(it.entryClose) && it.entryClose > 0 && finite(nowPx) ? ((nowPx / it.entryClose - 1) * 100) : null;
             return { ...it, nowPx, ret };
           });
@@ -769,6 +775,7 @@
         st.limit = 60;
         clearTimeout(el._t);
         el._t = setTimeout(() => {
+          if (window.BCHub?.current() !== 'genesis') return;
           render(host);
           const n = host.querySelector(id);
           if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
@@ -800,7 +807,7 @@
         ['Symbol', 'Name', 'Cap', 'Score', 'Growth', 'Quality', 'Valuation', 'Technical', 'Safety', 'Sales YoY %', 'PAT YoY %', 'ROCE %', 'ROE %', 'P/E', 'P/B', 'D/E', 'Pledge %', 'Bulk Net 30D Cr', 'Top Buyer', 'Latest Buy Date', 'Confidence', 'Excluded', 'Risk Flags'],
         filtered.slice(0, 500).map(r => [r.symbol, r.name, r.cap, r.score ?? '', r.pillars.growth ?? '', r.pillars.quality ?? '', r.pillars.valuation ?? '', r.pillars.technical ?? '', r.pillars.safety ?? '', r.salesYoy ?? '', r.patYoy ?? '', r.roce ?? '', r.roe ?? '', r.pe ?? '', r.pb ?? '', r.de ?? '', r.pledgePct ?? '', finite(r._dealSum?.netCr) ? r._dealSum.netCr.toFixed(2) : '', r._dealSum?.topBuyer || '', r._dealSum?.latestBuyDate || '', r.confidence, r.hardExclude ? 'YES' : 'NO', r.riskFlags.join('; ')])
       );
-      BC.downloadFile(`genesis-2x-${st.preset}-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv');
+      BC.downloadFile(`genesis-2x-${st.preset}-${new Date(Date.now() + 19800000).toISOString().slice(0, 10)}.csv`, csv, 'text/csv');
       BC.toast('2X Discovery CSV exported');
     });
 
@@ -831,7 +838,7 @@
     });
 
     host.querySelector('#genSaveSnap')?.addEventListener('click', () => {
-      const date = new Date().toISOString().slice(0, 10);
+      const date = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
       const list = BC.readStore(SNAPS_KEY, []);
       const items = filtered.slice(0, 20).map(r => ({ symbol: r.symbol, score: r.score, entryClose: r.close }));
       if (!items.length) { BC.toast('No matching rows to snapshot', 'warn'); return; }

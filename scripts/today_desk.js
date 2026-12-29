@@ -209,22 +209,26 @@
       if (needGroups) reqs.push(fetch('./eod/groups.json', { cache: 'no-store' }));
       const [pRes, hRes, mhRes, gRes] = await Promise.allSettled(reqs);
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
-        picksData = await pRes.value.json();
-        window.BCRegime?.setPrimaryFromPicks?.(picksData);
-        loadErr = '';
+        try {
+          picksData = await pRes.value.json();
+          window.BCRegime?.setPrimaryFromPicks?.(picksData);
+          loadErr = '';
+        } catch { loadErr = 'Invalid daily_picks JSON'; }
       } else {
         loadErr = pRes.status === 'fulfilled' ? ('HTTP ' + pRes.value.status) : (pRes.reason?.message || 'Unavailable');
       }
       if (hRes.status === 'fulfilled' && hRes.value.ok) {
-        healthData = await hRes.value.json();
+        try { healthData = await hRes.value.json(); } catch {}
       }
       if (mhRes.status === 'fulfilled' && mhRes.value.ok) {
-        lastMh = await mhRes.value.json();
-        window.BCRegime?.setSupportingHealth?.(lastMh);
-        window.BCLive?.setClosingIndices?.(lastMh.latest, lastMh.closingIndices);
+        try {
+          lastMh = await mhRes.value.json();
+          window.BCRegime?.setSupportingHealth?.(lastMh);
+          window.BCLive?.setClosingIndices?.(lastMh.latest, lastMh.closingIndices);
+        } catch {}
       }
       if (gRes && gRes.status === 'fulfilled' && gRes.value.ok) {
-        const j = await gRes.value.json();
+        let j = null; try { j = await gRes.value.json(); } catch {}
         if (j && j.schema === 1 && Array.isArray(j.sectors)) {
           const stockBySym = new Map((j.matrix?.stocks || []).map(s => [s.symbol, { ...s, p30: j.sparks?.[s.symbol] || null }]));
           const hyd = arr => (arr || []).map(b => ({ ...b, members: Array.isArray(b.members) ? b.members : (b.memberSyms || []).map(sym => stockBySym.get(sym)).filter(Boolean) }));
@@ -238,12 +242,15 @@
     }
   }
 
+  const toNum = v => (v !== null && v !== undefined && typeof v !== 'boolean' && String(v).trim() !== '' && Number.isFinite(Number(v))) ? Number(v) : null;
+
   function renderAnalogueLine(ev, base20, regBase20, ci95, liftPp) {
     if (!ev || !ev.n) return '<div class="td-meta">Pre-2024 analogue: insufficient sample (&lt;25 clean obs).</div>';
-    const refBase = Number.isFinite(Number(regBase20)) ? Number(regBase20) : base20;
+    const refBase = toNum(regBase20) ?? base20;
     const ciTxt = Array.isArray(ci95) && ci95.length === 2 ? ` [95% CI ${BC.fmt(ci95[0], 1)}–${BC.fmt(ci95[1], 1)}%]` : '';
-    const liftTxt = Number.isFinite(Number(liftPp))
-      ? ` <span class="${Number(liftPp) >= 0 ? 'bc-pos' : 'bc-neg'}">(${BC.fmtSigned(liftPp, 1, ' pp')} vs regime base)</span>`
+    const liftNum = toNum(liftPp);
+    const liftTxt = liftNum !== null
+      ? ` <span class="${liftNum >= 0 ? 'bc-pos' : 'bc-neg'}">(${BC.fmtSigned(liftNum, 1, ' pp')} vs regime base)</span>`
       : '';
     return `<div class="td-dna">
       <strong>Pre-2024 DNA</strong> <code>${BC.esc(ev.bucket)}</code> (n=${ev.n}, ${BC.esc(ev.match_level)}):
@@ -257,17 +264,16 @@
 
   function renderTechRow(p) {
     const setupText = (p.primary_setup || '').replace(/_/g, ' ');
-    const rawScore = p.quality_score ?? p.rank_components?.quality_score;
-    const score = (rawScore !== null && rawScore !== undefined && Number.isFinite(Number(rawScore))) ? Number(rawScore) : null;
+    const score = toNum(p.quality_score ?? p.rank_components?.quality_score);
     const scoreTone = score === null ? 'neutral' : score >= 80 ? 'strong' : score >= 68 ? 'balanced' : 'cautious';
     const scoreBreakdown = p.score_breakdown || p.rank_components?.score_breakdown || {};
-    const closeNum = Number(p.close), stopNum = Number(p.stop_ref), pivNum = Number(p.pivot);
-    const closeRisk = Number.isFinite(Number(p.risk_from_close_pct)) ? Number(p.risk_from_close_pct)
-      : (closeNum > 0 && stopNum > 0 && stopNum < closeNum ? ((closeNum - stopNum) / closeNum) * 100 : null);
-    const pivotRisk = Number.isFinite(Number(p.risk_from_pivot_pct)) ? Number(p.risk_from_pivot_pct)
-      : (pivNum > 0 && stopNum > 0 && stopNum < pivNum ? ((pivNum - stopNum) / pivNum) * 100 : null);
-    const liftVal = Number.isFinite(Number(p.analogue_vs_regime_pp)) ? Number(p.analogue_vs_regime_pp) : null;
-    const evAdj = Number.isFinite(Number(scoreBreakdown.evidence_adjustment)) ? Number(scoreBreakdown.evidence_adjustment) : null;
+    const closeNum = toNum(p.close), stopNum = toNum(p.stop_ref), pivNum = toNum(p.pivot);
+    const closeRisk = toNum(p.risk_from_close_pct)
+      ?? (closeNum > 0 && stopNum > 0 && stopNum < closeNum ? ((closeNum - stopNum) / closeNum) * 100 : null);
+    const pivotRisk = toNum(p.risk_from_pivot_pct)
+      ?? (pivNum > 0 && stopNum > 0 && stopNum < pivNum ? ((pivNum - stopNum) / pivNum) * 100 : null);
+    const liftVal = toNum(p.analogue_vs_regime_pp);
+    const evAdj = toNum(scoreBreakdown.evidence_adjustment);
     return `<article class="td-dossier td-opportunity">
       <div class="td-opportunity-top">
         <div class="td-opportunity-identity">
@@ -321,8 +327,9 @@
   function renderFundRow(p) {
     const cats = (p.catalysts || []).map(c => {
       const label = `${c.date}: ${c.summary}`;
-      return c.url
-        ? `<a href="${BC.esc(c.url)}" target="_blank" rel="noopener noreferrer" class="td-link">${BC.esc(label)} ↗</a>`
+      const safeHref = typeof c.url === 'string' && /^https?:\/\//i.test(c.url) ? c.url : '';
+      return safeHref
+        ? `<a href="${BC.esc(safeHref)}" target="_blank" rel="noopener noreferrer" class="td-link">${BC.esc(label)} ↗</a>`
         : `<span>${BC.esc(label)}</span>`;
     }).join('');
     return `<article class="td-dossier">
@@ -613,11 +620,11 @@
 
       <!-- Hero Regime Card (Single Primary Regime + Breadth Zone Gauge + Expandable History) -->
       ${(() => {
-        const abv20 = Number.isFinite(Number(reg.pct_abv20)) ? Number(reg.pct_abv20) : null;
-        const abv50 = Number.isFinite(Number(reg.pct_abv50)) ? Number(reg.pct_abv50) : null;
-        const near52 = Number.isFinite(Number(reg.pct_near_52wh)) ? Number(reg.pct_near_52wh) : null;
-        const dd30 = Number.isFinite(Number(reg.pct_dd30)) ? Number(reg.pct_dd30) : null;
-        const med21 = Number.isFinite(Number(reg.med_ret21_pct)) ? Number(reg.med_ret21_pct) : null;
+        const abv20 = toNum(reg.pct_abv20);
+        const abv50 = toNum(reg.pct_abv50);
+        const near52 = toNum(reg.pct_near_52wh);
+        const dd30 = toNum(reg.pct_dd30);
+        const med21 = toNum(reg.med_ret21_pct);
         const needlePct = abv20 !== null ? Math.max(2, Math.min(98, abv20)) : 50;
         const a20 = abv20 === null ? 'amber' : abv20 >= 50 ? 'green' : abv20 >= 35 ? 'amber' : 'coral';
         const a50 = abv50 === null ? 'amber' : abv50 >= 50 ? 'green' : abv50 >= 35 ? 'amber' : 'coral';
@@ -625,8 +632,10 @@
         const am = med21 === null ? 'amber' : med21 >= 0 ? 'green' : 'coral';
         const title = primaryReg?.displayTitle || (reg.label === 'Weak' ? 'Weak / Bearish' : reg.label === 'Strong' ? 'Strong / Bullish' : (reg.label || 'Unknown'));
         const adaptiveTxt = reg.adaptive_state || primaryReg?.adaptiveState || reg.label || 'Regime';
-        const capTxt = Number.isFinite(Number(reg.exposure_cap_pct ?? primaryReg?.exposureCapPct)) ? ` · Cap ${reg.exposure_cap_pct ?? primaryReg?.exposureCapPct}%` : '';
-        const thrustTxt = Number.isFinite(Number(reg.chg_abv20_5d_pp)) ? ` · ${BC.fmtSigned(reg.chg_abv20_5d_pp, 1, ' pp')} 5D` : '';
+        const capNum = toNum(reg.exposure_cap_pct ?? primaryReg?.exposureCapPct);
+        const capTxt = capNum !== null ? ` · Cap ${capNum}%` : '';
+        const thrustNum = toNum(reg.chg_abv20_5d_pp);
+        const thrustTxt = thrustNum !== null ? ` · ${BC.fmtSigned(thrustNum, 1, ' pp')} 5D` : '';
         const mhScore = lastMh?.healthScore ?? primaryReg?.supporting?.marketHealth?.healthScore;
         const fullB = snap.breadth;
         const bench = primaryReg?.supporting?.benchmark || window.BCLive?.getRegimeContext?.();
@@ -634,16 +643,20 @@
         const finalBenchmark = lastMh?.benchmarkContext;
         const n500 = settled ? (finalBenchmark?.latest === settled ? finalBenchmark : null) : bench?.nifty500;
         const vix = settled ? null : bench?.indiaVix;
+        const n500Vs200 = n500 ? toNum(n500.vsSma200Pct) : null;
+        const n500Off52 = n500 ? toNum(n500.off52whPct) : null;
+        const vixLast = vix ? toNum(vix.last) : null;
+        const vixPct = vix ? toNum(vix.pctRank1y) : null;
         const benchParts = [
-          n500 && Number.isFinite(Number(n500.vsSma200Pct))
-            ? `Nifty 500 (${BC.fmt(n500.last, 2)}): ${BC.fmtSigned(n500.vsSma50Pct, 1, '%')} vs 50D · ${BC.fmtSigned(n500.vsSma200Pct, 1, '%')} vs 200D${Number.isFinite(Number(n500.off52whPct)) ? ` · ${BC.fmtSigned(n500.off52whPct, 1, '%')} off 52W hi` : ''}`
+          n500Vs200 !== null
+            ? `Nifty 500 (${BC.fmt(n500.last, 2)}): ${BC.fmtSigned(n500.vsSma50Pct, 1, '%')} vs 50D · ${BC.fmtSigned(n500Vs200, 1, '%')} vs 200D${n500Off52 !== null ? ` · ${BC.fmtSigned(n500Off52, 1, '%')} off 52W hi` : ''}`
             : '',
-          vix && Number.isFinite(Number(vix.last))
-            ? `India VIX ${BC.fmt(vix.last, 2)} (${BC.esc(vix.band || '—')}${Number.isFinite(Number(vix.pctRank1y)) ? `, ${BC.fmt(vix.pctRank1y, 0)}th pct 1Y` : ''})`
+          vixLast !== null
+            ? `India VIX ${BC.fmt(vixLast, 2)} (${String(vix.band || '—')}${vixPct !== null ? `, ${BC.fmt(vixPct, 0)}th pct 1Y` : ''})`
             : '',
         ].filter(Boolean).join(' · ');
         const supTxt = [
-          mhScore != null ? `Market Health ${mhScore}/100 (${lastMh?.exposurePosture || '—'})` : '',
+          mhScore != null ? `Market Health ${mhScore}/100 (${lastMh?.exposurePosture || primaryReg?.supporting?.marketHealth?.exposurePosture || '—'})` : '',
           fullB?.total ? `Loaded tape (${fullB.total}): ${BC.fmt(fullB.above20, 0)}% >20D, ${BC.fmt(fullB.above50, 0)}% >50D` : '',
           benchParts ? `${settled ? 'EOD benchmark' : 'Benchmark 2Y daily'}: ${benchParts}` : '',
         ].filter(Boolean).join(' · ');
@@ -830,18 +843,21 @@
               </tr>`).join('')}</tbody>
             </table></div>`;
               }
-              const srv = (window.BCGroupsServer?.sectors || []).filter(s => s && s.name && s.name !== 'Unknown sector' && Number.isFinite(Number(s.r21)));
+              const srv = (window.BCGroupsServer?.sectors || []).filter(s => s && s.name && s.name !== 'Unknown sector' && toNum(s.r21) !== null);
               if (srv.length) {
-                const sorted = srv.slice().sort((a, b) => ui.sectorTab === 'weakening' ? Number(a.r21) - Number(b.r21) : Number(b.r21) - Number(a.r21)).slice(0, 8);
+                const sorted = srv.slice().sort((a, b) => ui.sectorTab === 'weakening' ? toNum(a.r21) - toNum(b.r21) : toNum(b.r21) - toNum(a.r21)).slice(0, 8);
                 return `<div class="bc-table-wrap"><table class="bc-table">
               <thead><tr><th>Sector (price mom.)</th><th class="num">Cos</th><th class="num">1M</th><th class="num">3M</th><th class="num">RS</th></tr></thead>
-              <tbody>${sorted.map(s => `<tr>
+              <tbody>${sorted.map(s => {
+                  const rsNum = toNum(s.medRs ?? s.avgRs ?? s.rs);
+                  return `<tr>
                 <td><strong>${BC.esc(s.name)}</strong></td>
                 <td class="num muted">${Array.isArray(s.members) ? s.members.length : (s.count ?? s.companies ?? '—')}</td>
                 <td class="num ${BC.clsSign(s.r21)}">${BC.fmtSigned(s.r21, 1, '%')}</td>
                 <td class="num ${BC.clsSign(s.r63)}">${BC.fmtSigned(s.r63, 1, '%')}</td>
-                <td class="num">${Number.isFinite(Number(s.medRs ?? s.avgRs ?? s.rs)) ? BC.fmt(s.medRs ?? s.avgRs ?? s.rs, 0) : '—'}</td>
-              </tr>`).join('')}</tbody>
+                <td class="num">${rsNum !== null ? BC.fmt(rsNum, 0) : '—'}</td>
+              </tr>`;
+                }).join('')}</tbody>
             </table></div>`;
               }
               return '<div class="bc-empty">No industry groups available.</div>';

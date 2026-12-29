@@ -85,12 +85,8 @@ def extract_delivery_from_bhav_dir(bhav_dir: Path | None, max_sessions: int = 20
 
 def _build_return_series(rows: list[list[Any]]) -> tuple[list[str], dict[str, dict[str, float]]]:
     """Return (sorted_dates, {date: {close, high, low, open, volume, ret, range_pct, gap_days}})."""
-    ordered = sorted(rows, key=lambda r: str(r[0]) if isinstance(r, (list, tuple)) and r else "")
-    dates: list[str] = []
-    bars: dict[str, dict[str, float]] = {}
-    prev_close: float | None = None
-    prev_date: dt.date | None = None
-    for r in ordered:
+    by_day: dict[str, tuple[dt.date, float, float, float, float, float]] = {}
+    for r in rows:
         if not isinstance(r, (list, tuple)) or len(r) < 6:
             continue
         day = str(r[0])[:10]
@@ -101,6 +97,13 @@ def _build_return_series(rows: list[list[Any]]) -> tuple[list[str], dict[str, di
             continue
         if not (c > 0 and math.isfinite(c) and math.isfinite(v) and v >= 0):
             continue
+        by_day[day] = (d_obj, o, h, l, c, v)
+    dates: list[str] = []
+    bars: dict[str, dict[str, float]] = {}
+    prev_close: float | None = None
+    prev_date: dt.date | None = None
+    for day in sorted(by_day):
+        d_obj, o, h, l, c, v = by_day[day]
         gap_days = (d_obj - prev_date).days if prev_date else 1
         # Avoid computing a misleading single-session return across a >10-day trading halt/gap
         ret = (c / prev_close - 1.0) if (prev_close and prev_close > 0 and gap_days <= 10) else float("nan")
@@ -120,26 +123,31 @@ def _load_nifty500_returns(nifty_doc: dict[str, Any] | None) -> dict[str, float]
     if not isinstance(nifty_doc, dict):
         return {}
     raw_rows = nifty_doc.get("bars") or nifty_doc.get("data") or nifty_doc.get("rows") or []
-    pts: list[tuple[str, float]] = []
+    by_day: dict[str, float] = {}
     for item in raw_rows:
         try:
             if isinstance(item, (list, tuple)):
                 if len(item) >= 5:
-                    pts.append((str(item[0])[:10], float(item[4])))
+                    day, val = str(item[0])[:10], float(item[4])
                 elif len(item) >= 2:
-                    pts.append((str(item[0])[:10], float(item[1])))
+                    day, val = str(item[0])[:10], float(item[1])
+                else:
+                    continue
             elif isinstance(item, dict) and item.get("date") and item.get("close") is not None:
-                pts.append((str(item["date"])[:10], float(item["close"])))
+                day, val = str(item["date"])[:10], float(item["close"])
+            else:
+                continue
         except (TypeError, ValueError):
             continue
-    pts.sort(key=lambda x: x[0])
+        if val > 0 and math.isfinite(val):
+            by_day[day] = val
     rets: dict[str, float] = {}
     prev: float | None = None
-    for day, c in pts:
-        if c > 0 and math.isfinite(c):
-            if prev and prev > 0:
-                rets[day] = c / prev - 1.0
-            prev = c
+    for day in sorted(by_day):
+        c = by_day[day]
+        if prev and prev > 0:
+            rets[day] = c / prev - 1.0
+        prev = c
     return rets
 
 
@@ -162,18 +170,21 @@ def _build_corporate_action_guards(eod_payload: dict[str, Any] | None) -> tuple[
     adj_map = eod_payload.get("data") or {}
     for sym, adj_rows in adj_map.items():
         raw_rows = raw_map.get(sym)
-        if not isinstance(raw_rows, list) or not isinstance(adj_rows, list) or len(raw_rows) != len(adj_rows):
+        if not isinstance(raw_rows, list) or not isinstance(adj_rows, list):
             continue
+        raw_by_d = {str(r[0])[:10]: r for r in raw_rows if isinstance(r, (list, tuple)) and len(r) >= 5}
+        adj_by_d = {str(a[0])[:10]: a for a in adj_rows if isinstance(a, (list, tuple)) and len(a) >= 5}
         prev_ratio: float | None = None
-        for r_row, a_row in zip(sorted(raw_rows, key=lambda x: x[0]), sorted(adj_rows, key=lambda x: x[0])):
-            if r_row[0] != a_row[0] or not a_row[4]:
+        for d in sorted(set(raw_by_d) & set(adj_by_d)):
+            r_row, a_row = raw_by_d[d], adj_by_d[d]
+            if not a_row[4]:
                 continue
             try:
                 ratio = float(r_row[4]) / float(a_row[4])
             except (TypeError, ValueError, ZeroDivisionError):
                 continue
             if prev_ratio is not None and abs(ratio - prev_ratio) / max(abs(prev_ratio), 1e-9) > 0.15:
-                adjusted.setdefault(sym.upper(), set()).add(str(a_row[0]))
+                adjusted.setdefault(sym.upper(), set()).add(d)
             prev_ratio = ratio
     return unresolved, adjusted
 
@@ -231,15 +242,20 @@ def _extract_result_metrics(
         or (fundamentals.get("meta") or {}).get(sym, {}).get("basis")
         or "Unknown"
     )
-    src_url = (stmt.get("xbrl_url") if isinstance(stmt, dict) else None) or (fundamentals.get("meta") or {}).get(sym, {}).get("url")
+    stmt_qe = str(stmt.get("period_end") or "") if isinstance(stmt, dict) else ""
+    use_stmt = isinstance(stmt, dict) and isinstance(stmt.get("quarter"), dict) and stmt_qe and quarter_label_from_end(stmt_qe) == fiscal_q
+    src_url = (stmt.get("xbrl_url") if use_stmt else None) or (
+        (fundamentals.get("meta") or {}).get(sym, {}).get("url")
+        if quarter_label_from_end(str((fundamentals.get("meta") or {}).get(sym, {}).get("qe") or "")) == fiscal_q
+        else None
+    )
 
     cur_block: dict[str, Any] = {}
     pq_block: dict[str, Any] = {}
     py_block: dict[str, Any] = {}
     period_end = ""
 
-    stmt_qe = str(stmt.get("period_end") or "") if isinstance(stmt, dict) else ""
-    if isinstance(stmt, dict) and isinstance(stmt.get("quarter"), dict) and stmt_qe and quarter_label_from_end(stmt_qe) == fiscal_q:
+    if use_stmt:
         period_end = stmt_qe
         cur_block = stmt.get("quarter") or {}
         pq_block = stmt.get("previous_quarter") or {}
@@ -255,12 +271,15 @@ def _extract_result_metrics(
             top = ordered_q[hit_idx]
             period_end = str(top[0])[:10]
             cur_block = {"rev": _num(top[1]), "pat": _num(top[2]), "eps": _num(top[3]), "op": _num(top[4])}
-            if hit_idx + 1 < len(ordered_q):
-                prv = ordered_q[hit_idx + 1]
-                pq_block = {"rev": _num(prv[1]), "pat": _num(prv[2]), "eps": _num(prv[3]), "op": _num(prv[4])}
+            pq_map = {"03-31": (-1, "12-31"), "06-30": (0, "03-31"), "09-30": (0, "06-30"), "12-31": (0, "09-30")}
+            dy_md = pq_map.get(period_end[5:])
+            prev_q_end = f"{int(period_end[:4]) + dy_md[0]}-{dy_md[1]}" if (len(period_end) == 10 and dy_md) else ""
             yr_ago = f"{int(period_end[:4]) - 1}{period_end[4:]}" if len(period_end) == 10 else ""
             for r in ordered_q[hit_idx + 1:]:
-                if str(r[0])[:10] == yr_ago:
+                r_day = str(r[0])[:10]
+                if prev_q_end and r_day == prev_q_end and not pq_block:
+                    pq_block = {"rev": _num(r[1]), "pat": _num(r[2]), "eps": _num(r[3]), "op": _num(r[4])}
+                if yr_ago and r_day == yr_ago and not py_block:
                     py_block = {"rev": _num(r[1]), "pat": _num(r[2]), "eps": _num(r[3]), "op": _num(r[4])}
                     break
 
@@ -486,6 +505,9 @@ class CatalystEngine:
         for w in (1, 3, 5, 20):
             end_i = idx + w - 1
             if end_i >= len(dates) or idx == 0:
+                ar_windows[f"ar_{w}d"] = None
+                continue
+            if any(bars[dates[k]]["gap_days"] > 10 for k in range(idx, end_i + 1)):
                 ar_windows[f"ar_{w}d"] = None
                 continue
             if w > 1:

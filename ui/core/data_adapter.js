@@ -93,8 +93,8 @@
 
   function statementPeriodMeta(statements) {
     const periods = new Set();
-    for (const section of Object.values(statements || {})) {
-      if (!section || typeof section !== 'object') continue;
+    for (const [secKey, section] of Object.entries(statements || {})) {
+      if (/quarterly/i.test(secKey) || !section || typeof section !== 'object') continue;
       for (const columns of Object.values(section)) {
         if (!columns || typeof columns !== 'object' || Array.isArray(columns)) continue;
         for (const period of Object.keys(columns)) periods.add(String(period));
@@ -103,9 +103,19 @@
     let latestYear = 0;
     for (const period of periods) {
       const fullYears = (period.match(/(?:19|20)\d{2}/g) || []).map(Number);
-      const short = period.match(/(?:FY)?\d{2}[-/]([0-9]{2})/i);
-      const shortYear = short ? 2000 + Number(short[1]) : 0;
-      latestYear = Math.max(latestYear, ...fullYears, shortYear);
+      const fullRange = period.match(/(?:FY)?((?:19|20)\d{2})[-/](\d{2})(?!\d)/i);
+      const short = period.match(/(?:FY)?(\d{2})[-/](\d{2})(?!\d)/i);
+      let endYear = 0;
+      if (fullRange) {
+        const y1 = Number(fullRange[1]), y2 = Number(fullRange[2]);
+        const century = Math.floor(y1 / 100) * 100;
+        endYear = y2 < (y1 % 100) ? century + 100 + y2 : century + y2;
+      } else if (short && !fullYears.length) {
+        const y1 = Number(short[1]), y2 = Number(short[2]);
+        if (y1 === 99 && y2 === 0) endYear = 2000;
+        else endYear = y2 >= 50 ? 1900 + y2 : 2000 + y2;
+      }
+      latestYear = Math.max(latestYear, ...fullYears, endYear);
     }
     return {
       periods: [...periods],
@@ -367,7 +377,7 @@
     const p = (async () => {
       const started = performance.now();
       try {
-        const res = await fetch(spec.url, { cache: opts.force ? 'no-store' : 'default' });
+        const res = await fetch(spec.url, { cache: opts.force ? 'no-store' : 'default', signal: AbortSignal.timeout(15000) });
         const ms = Math.round(performance.now() - started);
         if (!res.ok) {
           const entry = {
@@ -410,7 +420,7 @@
         };
         return entry;
       } finally {
-        inflight.delete(id);
+        if (inflight.get(id) === p) inflight.delete(id);
       }
     })();
     inflight.set(id, p);
@@ -454,14 +464,16 @@
         let meta = null;
         countReq.onsuccess = () => { count = countReq.result || 0; };
         metaReq.onsuccess = () => { meta = metaReq.result || null; };
+        const fail = () => {
+          db.close();
+          resolve({ available: false, count: 0, meta: {}, error: 'IndexedDB read error' });
+        };
         tx.oncomplete = () => {
           db.close();
           resolve({ available: true, count, meta: meta || {} });
         };
-        tx.onerror = () => {
-          db.close();
-          resolve({ available: false, count: 0, meta: {}, error: 'IndexedDB read error' });
-        };
+        tx.onerror = fail;
+        tx.onabort = fail;
       });
     } catch (err) {
       return { available: false, count: 0, meta: {}, error: err?.message || 'IndexedDB unavailable' };
@@ -473,18 +485,19 @@
   let serverEodRadarPromise = null;
 
   function validateServerEodChart(rows, metric) {
+    const isNum = v => typeof v === 'number' && Number.isFinite(v);
     if (!Array.isArray(rows) || !metric || !Number.isInteger(metric.n) ||
         metric.n < 1 || metric.n > 3000 || !/^\d{4}-\d{2}-\d{2}$/.test(String(metric.date || '')) ||
-        !Number.isFinite(Number(metric.close)) || Number(metric.close) <= 0 ||
+        !isNum(metric.close) || metric.close <= 0 ||
         rows.length !== metric.n || rows.at(-1)?.[0] !== metric.date ||
-        Number(rows.at(-1)?.[4]) !== Number(metric.close)) return false;
+        rows.at(-1)?.[4] !== metric.close) return false;
     let previousDate = '';
     for (const row of rows) {
       if (!Array.isArray(row) || row.length !== 6 || !/^\d{4}-\d{2}-\d{2}$/.test(String(row[0] || '')) ||
-          row[0] <= previousDate || !row.slice(1).every(v => Number.isFinite(Number(v)))) return false;
+          row[0] <= previousDate || !row.slice(1).every(isNum)) return false;
       const [date, open, high, low, close, volume] = row;
-      if (Number(open) <= 0 || Number(high) < Math.max(Number(open), Number(close), Number(low)) ||
-          Number(low) > Math.min(Number(open), Number(close)) || Number(close) <= 0 || Number(volume) < 0) return false;
+      if (open <= 0 || high < Math.max(open, close, low) ||
+          low > Math.min(open, close) || close <= 0 || volume < 0) return false;
       previousDate = date;
     }
     return true;
@@ -517,7 +530,7 @@
       db = await openEodDB();
       await new Promise((resolve, reject) => {
         const tx = db.transaction(['symbols', 'meta'], 'readwrite');
-        tx.objectStore('symbols').put({ symbol, rows });
+        tx.objectStore('symbols').put({ symbol, rows, version: radar.version, adjusted: radar.adjusted ?? null });
         tx.objectStore('meta').put({
           adjusted: radar.adjusted ?? null,
           source: 'CI-published NSE EOD chart · ' + radar.latest,
@@ -525,8 +538,10 @@
           latest: radar.latest,
           version: radar.version,
         }, 'info');
+        const fail = () => reject(tx.error || new Error('Failed to cache server EOD symbol'));
         tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error || new Error('Failed to cache server EOD symbol'));
+        tx.onerror = fail;
+        tx.onabort = fail;
       });
     } catch {
       // Rendering the validated server bars still succeeds when local storage is unavailable.
@@ -541,7 +556,7 @@
     if (!metric || metric.date > radar.latest) return null;
     const localRows = Array.isArray(localRow?.rows) ? localRow.rows : Array.isArray(localRow?.bars) ? localRow.bars : [];
     const localLatest = localRows.length ? String(localRows.at(-1)?.[0] || '') : '';
-    if (localLatest && localLatest >= metric.date) return null;
+    if (localLatest && localLatest >= metric.date && localRow?.version === radar.version) return null;
     const url = './eod/' + radar.version + '/charts/' + encodeURIComponent(symbol) + '.json';
     const response = await fetch(url, {
       cache: 'no-cache', credentials: 'same-origin', signal: AbortSignal.timeout(15000),
@@ -564,7 +579,10 @@
         const req = tx.objectStore('symbols').get(sym);
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => resolve(null);
+        const fail = () => { db.close(); resolve(null); };
         tx.oncomplete = () => db.close();
+        tx.onerror = fail;
+        tx.onabort = fail;
       });
     } catch {
       local = null;
@@ -601,8 +619,10 @@
           c.continue();
         }
       };
+      const fail = () => { db.close(); reject(tx.error || new Error('Failed reading EOD database.')); };
       tx.oncomplete = () => { db.close(); resolve({ data, meta: meta || {}, count: n }); };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error('Failed reading EOD database.')); };
+      tx.onerror = fail;
+      tx.onabort = fail;
     });
   }
 
@@ -631,8 +651,10 @@
         source: String(payload.source || 'Imported breakouts-eod-v1 backup'),
         updated: new Date().toISOString(),
       }, 'info');
+      const fail = () => { db.close(); reject(tx.error || new Error('Failed writing EOD database.')); };
       tx.oncomplete = () => { db.close(); resolve(count); };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error('Failed writing EOD database.')); };
+      tx.onerror = fail;
+      tx.onabort = fail;
     });
   }
 
@@ -642,8 +664,10 @@
       const tx = db.transaction(['symbols', 'meta'], 'readwrite');
       tx.objectStore('symbols').clear();
       tx.objectStore('meta').clear();
+      const fail = () => { db.close(); reject(tx.error || new Error('Failed clearing EOD database.')); };
       tx.oncomplete = () => { db.close(); resolve(true); };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error('Failed clearing EOD database.')); };
+      tx.onerror = fail;
+      tx.onabort = fail;
     });
   }
 
@@ -672,13 +696,13 @@
   }
 
   async function loadEmbeddedBaseline() {
-    if (embeddedCache) return embeddedCache;
+    if (embeddedCache?.ok) return embeddedCache;
     if (embeddedPromise) return embeddedPromise;
     embeddedPromise = (async () => {
       try {
         // Fast path: reuse CI-published data/company-metrics-baseline.json (no 8 MB HTML download,
         // and respects apply_live_fundamentals.py stripping raw mcapitalData from published pages).
-        const baseRes = await fetch('./data/company-metrics-baseline.json', { cache: 'no-cache' }).catch(() => null);
+        const baseRes = await fetch('./data/company-metrics-baseline.json', { cache: 'no-cache', signal: AbortSignal.timeout(15000) }).catch(() => null);
         if (baseRes && baseRes.ok) {
           const baseJson = await baseRes.json();
           if (baseJson && typeof baseJson === 'object' && baseJson.m && typeof baseJson.m === 'object') {
@@ -696,10 +720,10 @@
           }
         }
 
-        // Local/legacy fallback: parse embedded JSON from v1.html (or legacy index.html).
+        // Local/legacy fallback: parse embedded JSON from index.html (or legacy v1.html).
         let html = '';
-        for (const candidate of ['./v1.html', './index.html']) {
-          const res = await fetch(candidate, { cache: 'force-cache' }).catch(() => null);
+        for (const candidate of ['./index.html', './v1.html']) {
+          const res = await fetch(candidate, { cache: 'force-cache', signal: AbortSignal.timeout(20000) }).catch(() => null);
           if (!res || !res.ok) continue;
           const text = await res.text();
           if (text.includes('const mcFull=')) {
@@ -707,7 +731,7 @@
             break;
           }
         }
-        if (!html) throw new Error('Baseline dataset unavailable (company-metrics-baseline.json / v1.html)');
+        if (!html) throw new Error('Baseline dataset unavailable (company-metrics-baseline.json / index.html)');
         let mcFull = { m: {}, q: {}, h: {}, p: {}, s: {}, i: [] };
         let announcements = {};
         let mcDate = '2026-12-13';
@@ -735,8 +759,9 @@
         }
 
         embeddedCache = { ok: true, mcDate, mcFull, announcements, error: '' };
+        return embeddedCache;
       } catch (err) {
-        embeddedCache = {
+        return {
           ok: false,
           mcDate: '',
           mcFull: { m: {}, q: {}, h: {}, p: {}, s: {}, i: [] },
@@ -746,7 +771,6 @@
       } finally {
         embeddedPromise = null;
       }
-      return embeddedCache;
     })();
     return embeddedPromise;
   }

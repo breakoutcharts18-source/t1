@@ -13,9 +13,12 @@
     if (basic && DATA.industries[basic]) return DATA.industries[basic];
     if (basic) {
       const low = String(basic).toLowerCase();
-      for (const [k, v] of Object.entries(DATA.industries)) {
+      const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const keys = Object.keys(DATA.industries).sort((a, b) => b.length - a.length);
+      for (const k of keys) { if (low === k.toLowerCase()) return DATA.industries[k]; }
+      for (const k of keys) {
         const kl = k.toLowerCase();
-        if (low === kl || low.includes(kl) || kl.includes(low)) return v;
+        if (kl.length >= 4 && new RegExp('(?:^|[^a-z0-9])' + escRe(kl) + '(?:$|[^a-z0-9])').test(low)) return DATA.industries[k];
       }
     }
     if (macro && DATA.macroDefaults[macro]) return DATA.macroDefaults[macro];

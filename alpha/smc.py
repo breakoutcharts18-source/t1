@@ -65,8 +65,8 @@ def enrich_smc(bars, swing_length=5, fvg_lookback=10):
             last_low=lows[i]
     close=closes[-1]
     levels=[]
-    if last_high is not None: levels.append(("above",last_high))
-    if last_low is not None: levels.append(("below",last_low))
+    if last_high is not None: levels.append(("above" if last_high >= close else "below", last_high))
+    if last_low is not None: levels.append(("above" if last_low >= close else "below", last_low))
     nearest=min(levels,key=lambda x:abs(x[1]-close)) if levels else None
     liquidity=None
     if nearest:

@@ -27,7 +27,7 @@ def build(raw: bytes, *, commit: str, as_of: str) -> dict:
         symbol = str(row.get("current_symbol") or "").strip().upper()
         series = str(row.get("series") or "").strip().upper()
         isin = str(row.get("isin") or "").strip().upper()
-        if row.get("is_active") != "1" or not re.fullmatch(r"[A-Z0-9&_.-]{1,40}", symbol):
+        if str(row.get("is_active") or "").strip() != "1" or not re.fullmatch(r"[A-Z0-9&_.-]{1,40}", symbol):
             continue
         if series not in {"EQ", "BE"} or not ISIN_RE.fullmatch(isin):
             continue

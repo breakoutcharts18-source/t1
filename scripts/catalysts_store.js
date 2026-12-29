@@ -102,13 +102,15 @@
   }
 
   function fmtNum(v, digits = 2, suffix = '') {
-    return Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(digits) + suffix : '—';
+    if (v === null || v === undefined || typeof v === 'boolean' || String(v).trim() === '') return '—';
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toFixed(digits) + suffix : '—';
   }
 
   function fmtSigned(v, digits = 2, suffix = '') {
-    if (!Number.isFinite(Number(v)) || v === null || v === '') return '—';
+    if (v === null || v === undefined || typeof v === 'boolean' || String(v).trim() === '') return '—';
     const n = Number(v);
-    return (n > 0 ? '+' : '') + n.toFixed(digits) + suffix;
+    return Number.isFinite(n) ? (n > 0 ? '+' : '') + n.toFixed(digits) + suffix : '—';
   }
 
   function safeUrl(u) {
@@ -571,7 +573,7 @@
   function isStaleSource(src) {
     // Check upstream record/update freshness rather than only CI run time
     const refIso = src?.latest_record_ist || src?.latest_date_ist || src?.source_updated || src?.checked_at_utc;
-    const ms = Date.parse(String(refIso || '').length === 10 ? refIso + 'T00:00:00Z' : String(refIso || ''));
+    const ms = Date.parse(String(refIso || '').length === 10 ? refIso + 'T00:00:00+05:30' : String(refIso || ''));
     return !Number.isFinite(ms) || (Date.now() - ms) > STALE_HOURS * 3600 * 1000;
   }
 
@@ -796,8 +798,8 @@
         <tbody>${metrics.map(m => `<tr>
           <td>${esc(m.label)}</td>
           <td class="num"><strong>${fmtNum(m.value, m.unit === '%' ? 1 : m.unit === '₹/sh' ? 2 : 0)}</strong> <span class="cat-muted">${esc(m.unit)}</span></td>
-          <td class="num">${fmtSigned(m.qoq_change, 1, ' ' + (m.change_unit || '%'))}</td>
-          <td class="num">${fmtSigned(m.yoy_change, 1, ' ' + (m.change_unit || '%'))}</td>
+          <td class="num">${esc(fmtSigned(m.qoq_change, 1, ' ' + (m.change_unit || '%')))}</td>
+          <td class="num">${esc(fmtSigned(m.yoy_change, 1, ' ' + (m.change_unit || '%')))}</td>
           <td class="num cat-muted">Unavailable</td>
           <td>${safeUrl(m.source_url) ? `<a href="${esc(safeUrl(m.source_url))}" target="_blank" rel="noopener noreferrer">${esc(m.source_page || 'XBRL')} ↗</a>` : '—'}</td>
         </tr>`).join('')}</tbody>
@@ -1135,7 +1137,8 @@
         if (parsed.events.length) {
           const existing = getManualEvents();
           const seenIds = new Set(existing.map(x => x.event_id));
-          const uniqueNew = parsed.events.filter(x => !seenIds.has(x.event_id));
+          const uniqueNew = [];
+          for (const x of parsed.events) { if (!seenIds.has(x.event_id)) { seenIds.add(x.event_id); uniqueNew.push(x); } }
           const saved = saveManualEvents([...existing, ...uniqueNew]);
           uiState.uploadMsg = saved.ok
             ? `Imported ${uniqueNew.length} new event(s)${parsed.events.length - uniqueNew.length ? ` (${parsed.events.length - uniqueNew.length} duplicates skipped)` : ''}${saved.dropped ? ` · trimmed ${saved.dropped} oldest` : ''}${parsed.errors.length ? ` · ${parsed.errors.length} invalid row(s)` : ''}.`

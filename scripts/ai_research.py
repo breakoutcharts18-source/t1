@@ -78,7 +78,7 @@ def estimate_cost(num_calls, model="gpt-4.1-mini", avg_input_tokens=18000, avg_o
 
 def extract_numbers(text):
     """Extract notable numeric figures (percentages, currency, multi-digit quantities) for cross-checking."""
-    raw = re.findall(r"(?<![A-Za-z0-9])(\d[\d,]*(?:\.\d+)?)\s*(?:%|bps|cr|crore|crores|lakh|mn|bn)?", str(text or ""), re.I)
+    raw = re.findall(r"(?<![A-Za-z0-9])(-?\d[\d,]*(?:\.\d+)?)\s*(?:%|bps|cr|crore|crores|lakh|mn|bn)?", str(text or ""), re.I)
     out = []
     for tok in raw:
         norm = tok.replace(",", "")
@@ -106,7 +106,7 @@ def verify_figures_against_source(items, page_texts):
         page_num = item.get("page")
         src_text = str(page_texts.get(page_num, "")).replace(",", "")
         nums = extract_numbers(item.get("text", ""))
-        missing = [n for n in nums if n not in src_text]
+        missing = [n for n in nums if not re.search(r"(?<![0-9.])" + re.escape(n) + r"(?![0-9.])", src_text)]
         row = dict(item)
         row["figures_verified"] = len(missing) == 0
         if missing:
@@ -117,8 +117,8 @@ def verify_figures_against_source(items, page_texts):
 
 def valid_item(x, allowed_pages=None):
     return (isinstance(x, dict) and isinstance(x.get("text"), str)
-            and 18 <= len(x["text"]) <= 420
-            and isinstance(x.get("page"), int) and 1 <= x["page"] <= 90
+            and 18 <= len(x["text"].strip()) <= 420
+            and isinstance(x.get("page"), int) and not isinstance(x.get("page"), bool) and 1 <= x["page"] <= 90
             and isinstance(x.get("speaker", ""), str)
             and len(x.get("speaker", "")) <= 60
             and (allowed_pages is None or x["page"] in allowed_pages))
@@ -170,7 +170,7 @@ def validate_ai(obj, model, digest, generated_at=None, allowed_pages=None, docum
             if lbl not in VALID_TONES:
                 raise ValueError("Invalid tone label: " + lbl)
             tp = tone.get("page")
-            if tp is not None and (not isinstance(tp, int) or tp < 1 or tp > 90 or (allowed_pages is not None and tp not in allowed_pages)):
+            if tp is not None and (not isinstance(tp, int) or isinstance(tp, bool) or tp < 1 or tp > 90 or (allowed_pages is not None and tp not in allowed_pages)):
                 raise ValueError("Invalid tone citation page")
             clean["tone"] = {
                 "label": lbl,
@@ -217,6 +217,8 @@ def transcript_excerpt(text, limit=78000):
             break
         tail.append(page)
         used += len(page) + 2
+    if not head and not tail and numbered:
+        return numbered[0][:limit]
     return "\n\n".join(head) + "\n\n[INTERMEDIATE PAGES OMITTED FOR CONTEXT LIMIT]\n\n" + "\n\n".join(reversed(tail))
 
 
@@ -288,7 +290,7 @@ def find_pending(data):
             ai = report.get("ai")
             if isinstance(ai, dict) and ai.get("version", 0) >= 2 and ai.get("source_sha256") == report.get("sha"):
                 continue
-            if report.get("ai_retry_after", "") > today_iso:
+            if (report.get("ai_retry_after") or "") > today_iso:
                 continue
             pending.append((item.get("date", ""), sym, item))
     pending.sort(key=lambda x: (x[0], x[1]), reverse=True)
@@ -313,23 +315,23 @@ def reconcile_with_xbrl(ai_text, xbrl_quarter, tolerance_pct=2.0):
     mismatches = []
     text = str(ai_text or "").replace(",", "")
     checks = [
-        ("revenue", "rev", r"(?:revenue|sales|turnover)\s+(?:of\s+|at\s+|was\s+)?(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:cr|crore)"),
-        ("pat", "pat", r"(?:net profit|pat)\s+(?:of\s+|at\s+|was\s+)?(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:cr|crore)"),
-        ("eps", "eps", r"\beps\s+(?:of\s+|at\s+|was\s+)?(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)"),
+        ("revenue", "rev", r"(?:revenue|sales|turnover)\s+(?:of\s+|at\s+|was\s+)?(?:₹|rs\.?|inr)?\s*(-?\d+(?:\.\d+)?)\s*(?:cr|crore)"),
+        ("pat", "pat", r"(?:net profit|pat)\s+(?:of\s+|at\s+|was\s+)?(?:₹|rs\.?|inr)?\s*(-?\d+(?:\.\d+)?)\s*(?:cr|crore)"),
+        ("eps", "eps", r"\beps\s+(?:of\s+|at\s+|was\s+)?(?:₹|rs\.?|inr)?\s*(-?\d+(?:\.\d+)?)"),
     ]
     for label, key, pattern in checks:
         xval = xbrl_quarter.get(key)
         if not isinstance(xval, (int, float)) or isinstance(xval, bool) or abs(float(xval)) < 1e-6:
             continue
-        m = re.search(pattern, text, re.I)
-        if not m:
+        matches = [float(g) for g in re.findall(pattern, text, re.I)]
+        if not matches:
             continue
-        aval = float(m.group(1))
-        diff_pct = abs(aval - float(xval)) / abs(float(xval)) * 100.0
+        best = min(matches, key=lambda v: abs(v - float(xval)))
+        diff_pct = abs(best - float(xval)) / abs(float(xval)) * 100.0
         if diff_pct > tolerance_pct:
             mismatches.append({
                 "metric": label,
-                "ai_value": aval,
+                "ai_value": best,
                 "xbrl_value": float(xval),
                 "diff_pct": round(diff_pct, 2),
                 "preferred": "xbrl",
@@ -397,7 +399,7 @@ def run(path, estimate_only=False):
             failed += 1
             print("AI transcript synthesis:", sym, item.get("period"), "failed:", type(exc).__name__)
 
-    remaining = max(0, len(pending) - min(max_calls, len(pending)))
+    remaining = max(0, len(pending) - updated)
     data["ai_status"] = {
         "status": "complete" if remaining == 0 and failed == 0 else "partial",
         "schema_version": 2,

@@ -77,7 +77,8 @@ def build(site_dir: Path) -> dict:
 
     # New listings often reach the exchange master before the company directory.
     listings = read_json(data_dir / "listing-dates.json")
-    for sym, record in (listings.get("records") or {}).items():
+    for raw_sym, record in (listings.get("records") or {}).items():
+        sym = str(raw_sym or "").strip().upper()
         if not sym or sym in seen_sym or not isinstance(record, dict):
             continue
         seen_sym.add(sym)
@@ -141,14 +142,24 @@ def build(site_dir: Path) -> dict:
                 items.append(row)
                 counts["concall"] += 1
 
+    def _safe_val(v):
+        if v is None or isinstance(v, bool) or str(v).strip() == "":
+            return None
+        try:
+            x = float(v)
+            return x if x == x and abs(x) != float("inf") else None
+        except (TypeError, ValueError):
+            return None
+
     deals = read_json(data_dir / "live-deals.json")
     deal_rows = [r for r in deals.get("rows", []) if isinstance(r, dict)]
-    deal_rows.sort(key=lambda r: (str(r.get("date") or ""), float(r.get("valueCr") or 0)), reverse=True)
+    deal_rows.sort(key=lambda r: (str(r.get("date") or ""), _safe_val(r.get("valueCr")) or float("-inf")), reverse=True)
     for d in deal_rows[:2500]:
         sym = str(d.get("symbol") or "").strip().upper()
         date = str(d.get("date") or "").strip()[:10]
         if not sym or not date:
             continue
+        val_cr = _safe_val(d.get("valueCr"))
         items.append({
             "k": "deal",
             "d": date,
@@ -156,7 +167,7 @@ def build(site_dir: Path) -> dict:
             "side": str(d.get("side") or "").lower()[:6],
             "dt": str(d.get("dealType") or "").upper()[:8],
             "cl": str(d.get("investor") or "").strip()[:100],
-            "val": round(float(d.get("valueCr") or 0), 2),
+            "val": round(val_cr, 2) if val_cr is not None else None,
         })
         counts["deal"] += 1
 
@@ -175,7 +186,7 @@ def main(argv: list[str]) -> int:
     out = site_dir / "data" / "search-index.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     payload = build(site_dir)
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     tmp = out.with_suffix(".json.tmp")
     tmp.write_text(encoded, encoding="utf-8")
     tmp.replace(out)

@@ -12,7 +12,7 @@ import hashlib
 import io
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -82,7 +82,7 @@ def parse_listing_master(raw: bytes, *, as_of: date | None = None) -> dict:
     if missing:
         raise ValueError("NSE listing master missing columns: " + ", ".join(missing))
     name_col = columns.get("NAME OF COMPANY")
-    cutoff = as_of or date.today()
+    cutoff = as_of or datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     records: dict[str, dict] = {}
     for line, row in enumerate(reader, start=2):
         symbol = str(row.get(columns["SYMBOL"]) or "").strip().upper()

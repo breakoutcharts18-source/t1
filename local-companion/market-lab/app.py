@@ -6,6 +6,7 @@ Two data engines run side by side: sm/ (the Smart Money tape) and sx/ (the Secto
 import html
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -243,13 +244,14 @@ def sector_view(name, rng):
     groups = {}
     for r in rows:
         groups.setdefault(r["group"], []).append(r)
-    glist = [{"name": g, "n": len(v), "mid": r2(np.median([r["pct"] for r in v if r["pct"] is not None])), "above50": sum(r["above50"] for r in v),
+    glist = [{"name": g, "n": len(v), "mid": r2(np.median([r["pct"] for r in v if r["pct"] is not None])) if any(r["pct"] is not None for r in v) else None, "above50": sum(bool(r["above50"]) for r in v),
               "stocks": sorted(v, key=lambda r: -(r["mcap"] or 0))} for g, v in groups.items()]
     glist.sort(key=lambda g: -sum(r["mcap"] or 0 for r in g["stocks"]))
     if len(glist) > 6:     # small groups fold into one
         rest = [r for g in glist[5:] for r in g["stocks"]]
-        glist = glist[:5] + [{"name": "Other index members", "n": len(rest), "mid": r2(np.median([r["pct"] for r in rest])),
-                              "above50": sum(r["above50"] for r in rest), "stocks": rest}]
+        rest_pcts = [r["pct"] for r in rest if r["pct"] is not None]
+        glist = glist[:5] + [{"name": "Other index members", "n": len(rest), "mid": r2(np.median(rest_pcts)) if rest_pcts else None,
+                              "above50": sum(bool(r["above50"]) for r in rest), "stocks": rest}]
     ix = L.index_value(sec["index"])
     rk, vals = ranks_now("today")
     snaps = L.S["day"]["snaps"]
@@ -273,7 +275,7 @@ def sector_view(name, rng):
     news = N.sector(sec["name"])
     for h in news:
         h["since"] = since(sec["name"], h["time"])
-    mid = r2(np.median([r["pct"] for r in rows if r["pct"] is not None])) if rows else None
+    mid = r2(np.median([r["pct"] for r in rows if r["pct"] is not None])) if any(r["pct"] is not None for r in rows) else None
     nifty_pe = (L.S["indices"].get("NIFTY 50") or {}).get("pe")
     return {"name": sec["name"], "index": sec["index"], "group": sec["group"],
             "ix": {"last": ix.get("last"), "pct": ix.get("pct"), "w1": r2(sector_move(sec, "w1")), "m1": r2(sector_move(sec, "m1")),
@@ -281,8 +283,8 @@ def sector_view(name, rng):
             "nifty": {"pct": r2(nifty_move("today")), "w1": r2(nifty_move("w1")), "m1": r2(nifty_move("m1")), "m3": r2(nifty_move("m3")), "pe": nifty_pe},
             "rank": rk.get(sec["name"]), "rank_open": rk_open, "n": len(rows), "middle": mid, "groups": glist, "others": others[:14],
             "rank_hist": rank_history(sec["name"]),
-            "inside": {"above50": sum(r["above50"] for r in rows), "above50_wk": wk_above, "rose_week": sum((r["w1"] or 0) > 0 for r in rows),
-                       "near_high": sum(r["near_high"] for r in rows), "busy": sum((r["vol_ratio"] or 0) > 1.5 for r in rows), "n": len(rows)},
+            "inside": {"above50": sum(bool(r["above50"]) for r in rows), "above50_wk": wk_above, "rose_week": sum((r["w1"] or 0) > 0 for r in rows),
+                       "near_high": sum(bool(r["near_high"]) for r in rows), "busy": sum((r["vol_ratio"] or 0) > 1.5 for r in rows), "n": len(rows)},
             "movers": sorted([r for r in rows if r["w1"] is not None], key=lambda r: -r["w1"])[:6],
             "laggards": sorted([r for r in rows if r["w1"] is not None], key=lambda r: r["w1"])[:4],
             "news": news[:10], "chart": rel_chart(ser, nifty_hist(), news)}
@@ -323,16 +325,18 @@ def stock_view(sym):
         lines = {"stock": [r2(x / a.iloc[0] * 100) for x in a]}
         n = nifty_hist()
         if n is not None:
-            nn = n.reindex(a.index).ffill()
-            lines["nifty"] = [r2(x / nn.iloc[0] * 100) for x in nn]
+            nn = n.reindex(a.index).ffill().bfill()
+            if len(nn) and nn.iloc[0]:
+                lines["nifty"] = [r2(x / nn.iloc[0] * 100) for x in nn]
         if sser is not None:
             ss = sser.reindex(a.index).ffill().bfill()
-            lines["sector"] = [r2(x / ss.iloc[0] * 100) for x in ss]
+            if len(ss) and ss.iloc[0]:
+                lines["sector"] = [r2(x / ss.iloc[0] * 100) for x in ss]
         lines["m3"] = {"stock": r2(ret(h["close"], 63)), "sector": r2(sector_move(sec, "m3")) if sec else None, "nifty": r2(nifty_move("m3"))}
     news = N.stock(sym, c.get("name"))
     vol60 = st.get("vol60")
     return {"sym": sym, "row": row, "cls": {k: c.get(k) for k in ("sector", "industry", "basic", "pe", "mcap", "delivery", "high52", "low52", "name")},
-            "sector": sec and {"name": sec["name"], "index": sec["index"]}, "peers": sorted(peers, key=lambda p: -(p["pct"] or -99)),
+            "sector": sec and {"name": sec["name"], "index": sec["index"]}, "peers": sorted(peers, key=lambda p: -(p["pct"] if p["pct"] is not None else -99)),
             "against": against, "rank": rank, "lines": lines, "news": news,
             "volume": {"today": q.get("volume"), "normal": r2(vol60), "ratio": r2((q.get("volume") or 0) / vol60) if vol60 else None},
             "delivery": c.get("delivery"), "dma50": r2(st.get("dma50")),
@@ -351,16 +355,18 @@ def search(q):
 
 
 def chart(sym, tf):
-    rng = {"1m": "5d", "5m": "1mo", "15m": "60d", "60m": "2y", "1d": "5y"}[tf]
+    rng = {"1m": "5d", "5m": "1mo", "15m": "60d", "60m": "2y", "1d": "5y"}.get(tf)
+    if not rng:
+        raise ValueError("Unsupported timeframe")
     y = sym if sym.startswith("^") else sym + ".NS"
-    d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y)}?interval={tf}&range={rng}")["chart"]["result"][0]
+    d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y, safe='')}?interval={tf}&range={rng}")["chart"]["result"][0]
     o = d["indicators"]["quote"][0]
     df = pd.DataFrame({k: o[k] for k in ("open", "high", "low", "close", "volume")},
                       index=pd.to_datetime(d["timestamp"], unit="s", utc=True)).dropna(subset=["open", "high", "low", "close"])
     df["volume"] = df["volume"].fillna(0)
     rd = smc.read(df, 2 if tf in ("1m", "5m") else 3) if len(df) >= 30 else None
     m = d["meta"]
-    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"), "time": m.get("regularMarketTime"),
+    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose") or m.get("previousClose"), "time": m.get("regularMarketTime"),
             "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume} for t, r in df.iterrows()],
             "read": rd}
 
@@ -459,7 +465,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._local():
             return self.send_json({"error": "forbidden"}, 403)
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 10000)
+            n = max(0, min(int(self.headers.get("Content-Length") or 0), 10000))
             body = json.loads(self.rfile.read(n) or b"{}") if n else {}
             if u.path == "/api/rt/keys":
                 url = AN.save_keys(body)                  # daily brokers: the address of their login page
@@ -483,6 +489,9 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def do_GET(self):
+        host = (self.headers.get("Host") or "").split(":")[0].lower()
+        if host not in ("localhost", "127.0.0.1"):
+            return self.send_json({"error": "forbidden"}, 403)
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
@@ -510,13 +519,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.stream()
             # Research note under the stock chart
             if u.path == "/api/research":
-                sym = q.get("sym", "").upper()
-                if not sym or sym in AN.INDEX_TOKENS:
+                sym = q.get("sym", "").strip().upper()
+                if not sym or not re.fullmatch(r"[A-Z0-9][A-Z0-9&._-]{0,39}", sym) or ".." in sym:
+                    return self.send_json({"error": "invalid symbol"}, 400)
+                if sym in AN.INDEX_TOKENS:
                     return self.send_json({"error": "indices have no company report"})
                 return self.send_json(RS.report(sym, fresh=q.get("fresh") == "1"))
             # Strategy Lab
             if u.path == "/api/lab/trades":
-                sym = q.get("sym", "NIFTY").upper()
+                sym = q.get("sym", "NIFTY").strip().upper()
+                if not re.fullmatch(r"[A-Z0-9][A-Z0-9&._-]{0,39}", sym) or ".." in sym:
+                    return self.send_json({"error": "invalid symbol"}, 400)
                 if sym not in LV.B.INDICES:          # stocks: swing system only
                     return self.send_json(SW.trades_for(sym, q.get("strat") or None, q.get("exit") or None))
                 if q.get("tf") == "1d":
@@ -524,7 +537,7 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/lab/swing":
                 return self.send_json(SW.summary())
             if u.path == "/api/lab/trades":
-                return self.send_json(LV.chart_trades(q.get("sym", "NIFTY").upper(), q.get("tf", "5m"), q.get("strat") or None,
+                return self.send_json(LV.chart_trades(q.get("sym", "NIFTY").strip().upper(), q.get("tf", "5m"), q.get("strat") or None,
                                                       q.get("trend") or None, q.get("exit") or None))
             if u.path == "/api/lab/summary":
                 p = M.DATA / "lab_summary.json"
@@ -544,7 +557,10 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/search":
                 return self.send_json(search(q.get("q", "")))
             if u.path == "/api/chart":
-                return self.send_json(chart(q.get("sym", "RELIANCE").upper(), q.get("tf", "5m")))
+                sym = q.get("sym", "RELIANCE").strip().upper()
+                if not re.fullmatch(r"\^?[A-Z0-9][A-Z0-9&._-]{0,39}", sym) or ".." in sym:
+                    return self.send_json({"error": "invalid symbol"}, 400)
+                return self.send_json(chart(sym, q.get("tf", "5m")))
             if u.path == "/api/tick":
                 return self.send_json(tick([s for s in q.get("syms", "").split(",") if s][:150]))
         except Exception as e:

@@ -142,9 +142,10 @@ def _filing_sort_key(f: dict[str, Any]) -> tuple[str, str]:
 
 def _earliest_time(filings: list[dict[str, Any]]) -> tuple[str, str | None, str | None]:
     """Return (date_ist, time_ist_or_none, disseminated_at_ist_or_none) strictly preferring earliest date, then earliest real time."""
-    if not filings:
+    dates = [f["date_ist"] for f in filings if f.get("date_ist")]
+    if not dates:
         return "", None, None
-    earliest_date = min(f["date_ist"] for f in filings if f.get("date_ist"))
+    earliest_date = min(dates)
     same_day_ts = [
         f for f in filings
         if f.get("date_ist") == earliest_date and f.get("disseminated_at_ist") and f.get("time_ist")
@@ -180,14 +181,28 @@ def _dedupe_filings(raw_filings: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     merged["bse_code"] = prev["bse_code"]
                 if not merged.get("received_at_ist") and prev.get("received_at_ist"):
                     merged["received_at_ist"] = prev["received_at_ist"]
-                if not merged.get("meta", {}).get("external_summary_url") and prev.get("meta", {}).get("external_summary_url"):
-                    merged["meta"] = {**merged.get("meta", {}), **prev.get("meta", {})}
+                p_meta = prev.get("meta") if isinstance(prev.get("meta"), dict) else {}
+                m_meta = dict(merged.get("meta") if isinstance(merged.get("meta"), dict) else {})
+                if not m_meta.get("external_summary_url") and p_meta.get("external_summary_url"):
+                    m_meta["external_summary_url"] = p_meta["external_summary_url"]
+                if "summary_unverified_count" not in m_meta and "summary_unverified_count" in p_meta:
+                    m_meta["summary_unverified_count"] = p_meta["summary_unverified_count"]
+                if m_meta:
+                    merged["meta"] = m_meta
                 by_key[key] = merged
             else:
                 if not prev.get("received_at_ist") and f.get("received_at_ist"):
                     prev["received_at_ist"] = f["received_at_ist"]
                 if not prev.get("bse_code") and f.get("bse_code"):
                     prev["bse_code"] = f["bse_code"]
+                f_meta = f.get("meta") if isinstance(f.get("meta"), dict) else {}
+                p_meta = dict(prev.get("meta") if isinstance(prev.get("meta"), dict) else {})
+                if not p_meta.get("external_summary_url") and f_meta.get("external_summary_url"):
+                    p_meta["external_summary_url"] = f_meta["external_summary_url"]
+                if "summary_unverified_count" not in p_meta and "summary_unverified_count" in f_meta:
+                    p_meta["summary_unverified_count"] = f_meta["summary_unverified_count"]
+                if p_meta:
+                    prev["meta"] = p_meta
     by_id: dict[str, dict[str, Any]] = {}
     for row in by_key.values():
         rid = str(row.get("id") or "")
@@ -271,6 +286,7 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
             groups.append([f])
 
     events: list[dict[str, Any]] = []
+    used_ev_ids: set[str] = set()
     for g in groups:
         g_sorted = sorted(g, key=_filing_sort_key)
         date_ist, time_ist, diss_ist = _earliest_time(g_sorted)
@@ -302,6 +318,9 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
             date_ist if primary["category"] not in SINGLETON_PER_QUARTER else "",
             ev_id_seed,
         )
+        if ev_id in used_ev_ids:
+            ev_id = short_id("EVT", company_id, primary["category"], primary.get("fiscal_quarter") or "", date_ist, g_sorted[0]["id"])
+        used_ev_ids.add(ev_id)
         events.append({
             "event_id": ev_id,
             "company_id": company_id,
@@ -347,7 +366,23 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
             continue
         # When mixing announcement-source vs events-source notices, match within same purpose only
         if not all_results_bm:
-            m_list = [ev for ev in m_list if ev["status"] == "rescheduled" or _is_results_notice(ev)] or m_list
+            if m_list[0]["type"] == "concall_schedule":
+                # Only match earnings-call / conference notices that share purpose tokens
+                resched_evs = [ev for ev in m_list if ev["status"] == "rescheduled"]
+                if not resched_evs:
+                    continue
+                resched_toks = [_tokens(f"{ev.get('headline', '')} {ev.get('summary', '')}") for ev in resched_evs]
+                matched = []
+                for ev in m_list:
+                    if ev["status"] == "rescheduled":
+                        matched.append(ev)
+                    else:
+                        et = _tokens(f"{ev.get('headline', '')} {ev.get('summary', '')}")
+                        if any(_jaccard(et, rt) >= 0.35 for rt in resched_toks):
+                            matched.append(ev)
+                m_list = matched
+            else:
+                m_list = [ev for ev in m_list if ev["status"] == "rescheduled" or _is_results_notice(ev)] or m_list
         if len(m_list) < 2:
             continue
         m_list.sort(key=lambda e: (e["date_ist"], e.get("event_time_ist") or "", e["event_id"]))
@@ -410,7 +445,7 @@ def _load_previous_filings(previous_dir: Path | None) -> dict[str, list[dict[str
                     item = dict(f)
                     adapter_name = str(item.get("adapter") or "")
                     is_xbrl = bool((item.get("meta") or {}).get("xbrl_seeded") or adapter_name.startswith("nse_xbrl_"))
-                    if not is_xbrl and adapter_name != "bse_concall_index":
+                    if not is_xbrl and adapter_name != "concall_index_bse":
                         hl = str(item.get("headline") or "")
                         sm = str(item.get("summary") or "")
                         url = str(item.get("url") or "")
@@ -829,7 +864,14 @@ def build_store(
         fundamentals=fundamentals,
     )
 
-    merged_by_sym = _load_previous_filings(previous_dir)
+    prev_by_sym = _load_previous_filings(previous_dir)
+    merged_by_sym: dict[str, list[dict[str, Any]]] = {}
+    for raw_sym, rows in prev_by_sym.items():
+        canon_sym = alias_to_canon.get(str(raw_sym or "").upper(), str(raw_sym or "").upper())
+        for f in rows:
+            item = dict(f)
+            item["symbol"] = canon_sym
+            merged_by_sym.setdefault(canon_sym, []).append(item)
     all_incoming = list(incoming_filings) + _seed_xbrl_filings(fundamentals, now_utc, only_symbols=only_symbols)
     for f in all_incoming:
         raw_sym = str(f.get("symbol") or "").upper()

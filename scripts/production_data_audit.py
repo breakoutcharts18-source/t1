@@ -173,7 +173,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     if events:
         ev_age = date_age(str(events.get("latest_date") or ""), today)
         errors = len(events.get("errors") or [])
-        status = "healthy" if events.get("count", 0) and ev_age is not None and ev_age <= 7 and not errors else "partial"
+        status = "healthy" if events.get("count", 0) and ev_age is not None and 0 <= ev_age <= 7 and not errors else "partial"
         items["corporate_events"] = dataset(
             status, count=events.get("count", 0), latest_date=events.get("latest_date") or None,
             age_days=ev_age, errors=errors,
@@ -230,7 +230,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     if daily_flows:
         flow_age = date_age(str(daily_flows.get("latest_date") or ""), today)
         flow_status = daily_flows.get("status")
-        status = "healthy" if flow_status == "available" and flow_age is not None and flow_age <= 7 else "stale" if flow_age is not None and flow_age > 7 else "partial" if flow_status in ("stale", "partial") else "unavailable"
+        status = "healthy" if flow_status == "available" and flow_age is not None and 0 <= flow_age <= 7 else "stale" if flow_age is not None and flow_age > 7 else "partial" if flow_status in ("stale", "partial") else "unavailable"
         latest_row = next((x for x in (daily_flows.get("rows") or []) if x.get("date") == daily_flows.get("latest_date")), {})
         flow_notes = []
         legacy_rows = ((daily_flows.get("source_provenance") or {}).get("legacy_history_rows") or 0)
@@ -252,9 +252,10 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         sources = deals.get("sources") or {}
         nse = sources.get("NSE") or {}
         bse = sources.get("BSE") or {}
-        status = "healthy" if nse.get("status", "").startswith("verified") and bse.get("status") == "verified" else "partial"
+        nse_st = str(nse.get("status") or "")
+        status = "healthy" if nse_st.startswith("verified") and bse.get("status") == "verified" else "partial"
         notes = []
-        if not nse.get("status", "").startswith("verified"):
+        if not nse_st.startswith("verified"):
             notes.append("NSE bulk/block deal source is not verified.")
         if bse.get("status") != "verified":
             notes.append("BSE daily bulk/block deal source unavailable.")
@@ -267,6 +268,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["deals"] = dataset("unavailable", notes=["live-deals.json missing or invalid."])
 
     radar = read_json(eod / "radar.json")
+    radar_latest = (radar or {}).get("latest")
     groups = read_json(eod / "groups.json")
     breadth = read_json(eod / "breadth.json")
     health = read_json(eod / "market-health.json")
@@ -278,12 +280,12 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         eod_terms = eod_provenance.get("history_source_terms_status") or "not_assessed"
         unresolved = adj.get("unresolved_events", 0)
         eod_notes = []
-        if age is None or age > 4:
-            eod_notes.append("EOD session is older than four calendar days.")
+        if age is None or age < 0 or age > 4:
+            eod_notes.append("EOD session is older than four calendar days or dated in the future.")
         if eod_terms != "verified":
             eod_notes.append(eod_provenance.get("history_source_terms_note") or "EOD source redistribution terms have not been verified.")
         items["eod_radar"] = dataset(
-            "stale" if age is None or age > 4 else "healthy" if eod_terms == "verified" else "partial",
+            "stale" if age is None or age < 0 or age > 4 else "healthy" if eod_terms == "verified" else "partial",
             latest=radar.get("latest"), age_days=age, symbols=radar.get("count", 0),
             adjusted=radar.get("adjusted"), source=eod_provenance.get("history_source"),
             source_commit=eod_provenance.get("history_source_commit"),
@@ -354,10 +356,11 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             performance_notes.append(f"Historical replay ranking coverage is {min_ranked}/{ranking_target}; only stocks with sufficient continuous price history are ranked.")
         if performance.get("retained"):
             performance_notes.append(performance.get("retainedReason") or "The last verified performance report was retained because current published data did not support a safe refresh.")
-        if benchmark.get("license") and "Non-Commercial" in benchmark.get("license", ""):
+        bench_non_commercial = bool(benchmark.get("license") and "Non-Commercial" in str(benchmark.get("license", "")))
+        if bench_non_commercial:
             performance_notes.append("Benchmark source is licensed for non-commercial research/personal use; only aggregate results are published.")
         items["historical_performance"] = dataset(
-            "partial" if gaps or transition or ranking_partial or performance.get("retained") or benchmark.get("license") else "healthy",
+            "partial" if gaps or transition or ranking_partial or performance.get("retained") or bench_non_commercial else "healthy",
             latest=performance.get("end"), inputs=performance.get("inputs"),
             source_type=performance.get("sourceType"), source_transition=transition,
             retained=bool(performance.get("retained")), retained_reason=performance.get("retainedReason"),
@@ -375,7 +378,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         cov = groups.get("coverage") or {}
         archive_sessions = hist.get("archivedSessionCount", 0)
         matrix = groups.get("matrix") or {}
-        items["groups_rrg_matrix"] = dataset("healthy" if groups.get("latest") == (radar or {}).get("latest") else "partial",
+        items["groups_rrg_matrix"] = dataset("healthy" if radar_latest and groups.get("latest") == radar_latest else "partial",
             latest=groups.get("latest"), groups=len(groups.get("groups") or []),
             sectors=len(groups.get("sectors") or []), rrg_groups=len(groups.get("rrgGroups") or []),
             matrix_symbols=matrix.get("stockCount", 0), mapped_symbols=matrix.get("mappedCount", 0),
@@ -392,7 +395,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["point_in_time_universe"] = dataset("unavailable", notes=["Universe archive metadata missing."])
 
     if breadth:
-        items["breadth"] = dataset("healthy" if breadth.get("latest") == (radar or {}).get("latest") else "partial",
+        items["breadth"] = dataset("healthy" if radar_latest and breadth.get("latest") == radar_latest else "partial",
             latest=breadth.get("latest"), sessions=len(breadth.get("history") or []),
             universe=(breadth.get("coverage") or {}).get("universeCount"),
             notes=[])
@@ -418,7 +421,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             scan_notes.append(f"FII+DII ownership-change proxy is available for {institutional_coverage}/{scan_symbols} evaluated symbols; two consecutive filed ownership quarters are required.")
         if listing_coverage < scan_symbols:
             scan_notes.append(f"Verified listing dates are joined for {listing_coverage}/{scan_symbols} evaluated symbols; IPO-age screens remain unavailable.")
-        if scan.get("latest") != (radar or {}).get("latest"):
+        if not radar_latest or scan.get("latest") != radar_latest:
             scan_notes.append("Scanner and EOD radar dates do not match.")
         scanner_status = "healthy" if not scan_notes else "partial"
         items["scanner"] = dataset(scanner_status,
@@ -435,7 +438,7 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
         items["scanner"] = dataset("unavailable", notes=["eod/scan.json missing or invalid."])
 
     if health:
-        items["market_health"] = dataset("healthy" if health.get("latest") == (radar or {}).get("latest") else "partial",
+        items["market_health"] = dataset("healthy" if radar_latest and health.get("latest") == radar_latest else "partial",
             latest=health.get("latest"), score=health.get("healthScore"),
             posture=health.get("exposurePosture"), available_weight=(health.get("coverage") or {}).get("availableWeight"),
             notes=[])

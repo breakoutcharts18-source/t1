@@ -62,7 +62,7 @@ def saved(bid, d=None):
 def mode():
     d = _read()
     m = d.get("mode")
-    if m == "free" or m in B.ALL:
+    if isinstance(m, str) and (m == "free" or m in B.ALL):
         return m
     return "angel" if saved("angel", d) else "free"
 
@@ -85,7 +85,11 @@ def _write(d):
             if "angel" in old:
                 old.pop("angel")
                 if old:
-                    OLD_SECRETS.write_text(json.dumps(old, indent=1))
+                    tmp_old = OLD_SECRETS.with_suffix(".tmp")
+                    fd_old = os.open(tmp_old, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    with os.fdopen(fd_old, "w") as f:
+                        f.write(json.dumps(old, indent=1))
+                    os.replace(tmp_old, OLD_SECRETS)
                 else:
                     OLD_SECRETS.unlink()
         except Exception:
@@ -111,31 +115,32 @@ def _day(b):
 
 def _session(bid):
     b = B.ALL[bid]
-    if _SESSION.get("broker") == bid and _SESSION.get("day") == _day(b):
-        return _SESSION["s"]
-    x = (_read().get("sessions") or {}).get(bid) or {}
-    if b.daily and x.get("day") == _day(b):
-        _SESSION.update(broker=bid, day=x["day"], s=x["s"])
-        return x["s"]
+    with _SAVE:
+        if _SESSION.get("broker") == bid and _SESSION.get("day") == _day(b):
+            return _SESSION["s"]
+        x = (_read().get("sessions") or {}).get(bid) or {}
+        if b.daily and x.get("day") == _day(b):
+            _SESSION.update(broker=bid, day=x["day"], s=x["s"])
+            return x["s"]
     return None
 
 
 def _keep(bid, s):
     """Remember today's login. Only the daily brokers' is written down, so a restart does not ask again."""
     b = B.ALL[bid]
-    _SESSION.clear()
-    _SESSION.update(broker=bid, day=_day(b), s=s)
-    STATUS["login"] = int(time.time())
-    if b.daily:
-        with _SAVE:
+    with _SAVE:
+        _SESSION.clear()
+        _SESSION.update(broker=bid, day=_day(b), s=s)
+        STATUS["login"] = int(time.time())
+        if b.daily:
             d = _read()
             d.setdefault("sessions", {})[bid] = {"day": _day(b), "s": s}
             _write(d)
 
 
 def _drop(bid):
-    _SESSION.clear()
     with _SAVE:
+        _SESSION.clear()
         d = _read()
         if (d.get("sessions") or {}).pop(bid, None):
             _write(d)
@@ -156,7 +161,7 @@ def cards():
 
 
 def _broker(bid):
-    if bid not in B.ALL:
+    if not isinstance(bid, str) or bid not in B.ALL:
         raise ValueError("Choose a broker first.")
     return B.ALL[bid]
 
@@ -218,7 +223,7 @@ def finish_login(bid, q):
     state, t = _PENDING.get(bid, (None, 0))
     if not state or time.time() - t > 900:
         raise ValueError(f"This login was not started from Market Lab, or it took too long. Press Log in to {b.name} again.")
-    if q.get("state") and bid in ("fyers", "paytm") and not secrets.compare_digest(q["state"], state):
+    if bid in ("fyers", "paytm") and (not q.get("state") or not secrets.compare_digest(str(q["state"]), state)):
         raise ValueError(f"This login does not belong to the one Market Lab started. Press Log in to {b.name} again.")
     try:
         s = b.exchange(_keys(bid), q)
@@ -239,12 +244,13 @@ def forget_keys(bid=None):
     """Delete one broker's keys from this computer (all of them when no broker is named)."""
     with _SAVE:
         d = _read()
-        for i in ([bid] if bid in B.ALL else list(B.ALL)):
+        targets = [bid] if isinstance(bid, str) and bid in B.ALL else list(B.ALL)
+        for i in targets:
             d.pop(i, None)
             (d.get("sessions") or {}).pop(i, None)
             if d.get("mode") == i:
                 d["mode"] = "free"
-        if d.get("mode") not in B.ALL:
+        if not isinstance(d.get("mode"), str) or d.get("mode") not in B.ALL:
             d["mode"] = "free"
         _write(d)
     restart()
@@ -267,14 +273,15 @@ def _store(sym, k):
         moved = timed or (cur is not None and any(cur.get(a) != k[a] for a in ("ltp", "vol") if a in k and cur.get(a)))
         if cur is not None and not timed and all(cur.get(a) == v for a, v in k.items()):
             return                           # nothing new: do not wake the page
+        is_first = cur is None
         cur = dict(cur or {})
         cur.update(k)
-        if not timed and moved:
+        if not timed and (moved or is_first):
             cur["t"] = now
         cur["seq"] = STATUS["ticks"]
         cur.setdefault("ltp", None)          # a previous close can arrive before the first price
         HUB[sym] = cur
-        if moved and k.get("ltp") and abs(now - cur.get("t", 0)) < 300:
+        if (moved or is_first) and k.get("ltp") and abs(now - cur.get("t", 0)) < 300:
             ist = M.now_ist()
             if _MIN_DAY["d"] != ist.date():
                 MIN.clear(); _MIN_DAY["d"] = ist.date()
@@ -422,10 +429,11 @@ def _clear():
 def restart(bid=None, s=None):
     """Apply a new choice at once: drop the current connection; the loop picks up the new mode and keys.
     With `s`, the login that was just made is used, so the broker is not asked twice."""
-    _SESSION.clear()
-    if s is not None:
-        _keep(bid, s)
-    f = _CUR.get("feed")
+    with _SAVE:
+        _SESSION.clear()
+        if s is not None:
+            _keep(bid, s)
+        f = _CUR.get("feed")
     if f:
         f.close()
     _clear()
@@ -465,14 +473,16 @@ def run(symbols_fn, log=print):
                     continue
                 STATUS["state"] = "connecting"
                 s = b.login(_keys(bid))
-                if mode() != bid:
+                if mode() != bid or _WAKE.is_set():
                     continue
                 _keep(bid, s)
             if STATUS["state"] != "reconnecting":
                 STATUS["state"] = "connecting"
-            f = _CUR["feed"] = Feed(bid, symbols_fn(), log)
-            if mode() != bid:                # switched while we were preparing
-                continue
+            f = Feed(bid, symbols_fn(), log)
+            with _SAVE:
+                if mode() != bid or _WAKE.is_set():                # switched while we were preparing
+                    continue
+                _CUR["feed"] = f
             f.run(s)
             wait = 2
         except B.Refused as e:               # do not hammer a broker that says no
@@ -488,7 +498,8 @@ def run(symbols_fn, log=print):
                 STATUS.update(state="error", error=msg)
                 log(f"live prices: {msg}")
         finally:
-            _CUR["feed"] = None
+            with _SAVE:
+                _CUR["feed"] = None
         if _WAKE.wait(wait):
             wait = 2
             continue

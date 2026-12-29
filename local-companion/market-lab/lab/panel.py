@@ -42,7 +42,7 @@ def simulate(P, daily, k_dec, top=5, rank="chg", stop_mode="lod", stop_atr=0.6, 
     days = pd.Series(O.index.date, index=O.index)
     dates = sorted(set(days))
     trend, atr = daily_ctx(daily, dates)
-    nifty = C["NIFTY"]
+    nifty = C["NIFTY"] if "NIFTY" in C.columns else None
     syms = [s for s in C.columns if (s in INDEX_SYMS) == (universe == "indices")]
     cost = {s: cost_frac(s) for s in syms}
     out = []
@@ -56,13 +56,20 @@ def simulate(P, daily, k_dec, top=5, rank="chg", stop_mode="lod", stop_atr=0.6, 
         kd, ke = ii[k_dec], ii[k_dec + 1]
         tf_min = int((O.index[ii[1]] - O.index[ii[0]]).total_seconds() // 60)
         mins = O.index[ii].hour * 60 + O.index[ii].minute
-        last = ii[np.nonzero(mins + tf_min <= 915)[0][-1]]
+        exit_bars = np.nonzero(mins + tf_min <= 915)[0]
+        if not len(exit_bars):
+            prev_close = C.iloc[ii[-1]]
+            continue
+        last = ii[exit_bars[-1]]
         pc = prev_close
         chg = (C.iloc[kd] / pc - 1) * 100
         day_open = O.iloc[ii[0]]
         from_open = (C.iloc[kd] / day_open - 1) * 100
         nchg = chg.get("NIFTY", np.nan)
-        side_ix = 1 if (nifty.iloc[kd] > O["NIFTY"].iloc[ii[0]] and nchg > 0) else -1 if (nifty.iloc[kd] < O["NIFTY"].iloc[ii[0]] and nchg < 0) else 0
+        side_ix = 0
+        if nifty is not None and np.isfinite(nchg):
+            n_open = O["NIFTY"].iloc[ii[0]]
+            side_ix = 1 if (nifty.iloc[kd] > n_open and nchg > 0) else -1 if (nifty.iloc[kd] < n_open and nchg < 0) else 0
         cv = V.iloc[ii[0]:kd + 1].sum()
         prev_close = C.iloc[ii[-1]]
         cand = []

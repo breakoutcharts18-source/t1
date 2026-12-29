@@ -16,15 +16,21 @@
     if (!el) return;
     el.innerHTML = `
       <span>Breakout Charts T1 · Indian equity research terminal</span>
-      <span>Data sources &amp; freshness shown per section · Legacy terminal: <a href="./v1.html">Open v1</a></span>
+      <span>Data sources &amp; freshness shown per section · Legacy terminal: <a href="./index.html">Open v1</a></span>
     `;
   }
+
+  let activeView = null;
 
   function renderRoute(ctx) {
     window.T1Topbar.render();
     const main = document.getElementById('appMain');
     if (!main) return;
+    if (activeView && typeof activeView.cleanup === 'function') {
+      try { activeView.cleanup(); } catch {}
+    }
     const view = Views[ctx.route]?.();
+    activeView = view || null;
     if (!view || typeof view.render !== 'function') {
       main.innerHTML = window.T1UI.renderError('View unavailable', `No view registered for "${ctx.route}".`);
       return;

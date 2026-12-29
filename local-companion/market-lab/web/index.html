@@ -206,7 +206,7 @@ window.RT = {};
 })();
 // ---------- Live prices: free public data or the user's own broker API (tutorials come from lab/brokers.py) ----------
 (function livePrices() {
-  const $ = id => document.getElementById(id), m = $("lpm"), esc = t => String(t ?? "").replace(/[<>&"]/g, c => ({"<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;"}[c]));
+  const $ = id => document.getElementById(id), m = $("lpm"), esc = t => String(t ?? "").replace(/[<>&"']/g, c => ({"<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;"}[c])), safeUrl = u => { try { const p = new URL(String(u || "")).protocol; return p === "https:" || p === "http:" ? String(u) : "#"; } catch { return "#"; } };
   const post = async (url, body) => {
     const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "X-Requested-With": "marketlab"}, body: JSON.stringify(body || {})});
     let d = {}; try { d = await r.json(); } catch (e) {}
@@ -268,7 +268,7 @@ window.RT = {};
       ${used ? '<button class="btn" data-do="free" type="button">Use free data instead</button>' : ""}${has ? '<button class="btn" data-do="forget" type="button">Delete my keys</button>' : ""}</div>
       ${b.daily ? `<details><summary>The page after login did not open?</summary><p>Copy the whole address from the browser's address bar (it contains a one-time code) and paste it here.</p><input id="lppaste" type="text" placeholder="http://127.0.0.1…" spellcheck="false" aria-label="Address after login"><div class="row"><button class="btn" data-do="paste" type="button">Finish login</button></div></details>` : ""}</form>
       <p class="note">Your keys stay on <b>this computer only</b>, in <code>data/settings.json</code>. They are sent to ${esc(b.name)} and nowhere else, this page never shows them again, and the <code>data</code> folder never goes to GitHub. Market Lab only reads prices; it cannot place orders.</p>
-      <p class="note">${b.tested ? "Tested with a real account." : `New: built from ${esc(b.name)}'s API documentation, not yet tested with a real account. If something does not work, please open an issue on GitHub (never post your keys there).`} <a href="${b.docs}" target="_blank" rel="noopener">${esc(b.name)} API documentation</a></p>`;
+      <p class="note">${b.tested ? "Tested with a real account." : `New: built from ${esc(b.name)}'s API documentation, not yet tested with a real account. If something does not work, please open an issue on GitHub (never post your keys there).`} <a href="${esc(safeUrl(b.docs))}" target="_blank" rel="noopener noreferrer">${esc(b.name)} API documentation</a></p>`;
     document.querySelectorAll("#lpform input").forEach(i => { if (old[i.name]) i.value = old[i.name]; });
   }
   async function refresh() { try { draw(await (await fetch("/api/rt/status", {cache: "no-store"})).json()); } catch (e) {} }

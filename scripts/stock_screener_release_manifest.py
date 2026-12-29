@@ -34,8 +34,14 @@ def build_manifest(release: dict, *, checked_at: str | None = None) -> dict:
             digest = str(asset.get("digest") or "")
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
                 raise ValueError(f"Missing or invalid SHA-256 for {name}")
+            as_of_date = f"{match.group(1)[:4]}-{match.group(1)[4:6]}-{match.group(1)[6:]}"
+            try:
+                from datetime import date as _date
+                _date.fromisoformat(as_of_date)
+            except ValueError as exc:
+                raise ValueError(f"Invalid calendar date in asset filename: {name}") from exc
             matches.append({
-                "as_of_date": f"{match.group(1)[:4]}-{match.group(1)[4:6]}-{match.group(1)[6:]}",
+                "as_of_date": as_of_date,
                 "name": name,
                 "size_bytes": int(asset.get("size") or 0),
                 "sha256": digest.removeprefix("sha256:"),

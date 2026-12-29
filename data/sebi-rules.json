@@ -45,6 +45,20 @@
   ],
   "special_trading_sessions": [
     {
+      "date": "2026-02-01",
+      "name": "Union Budget Special Session",
+      "is_regular_session": true,
+      "close_ist": "15:30:00",
+      "timings_status": "verified_exchange_circular"
+    },
+    {
+      "date": "2026-11-08",
+      "name": "Diwali Laxmi Pujan (Muhurat Trading)",
+      "is_regular_session": false,
+      "close_ist": null,
+      "timings_status": "special_short_session"
+    },
+    {
       "date": "2027-10-29",
       "name": "Diwali Laxmi Pujan (Muhurat Trading)",
       "is_regular_session": false,

@@ -78,7 +78,7 @@ def main():
     if not months_schema.get('minimum',1)<=args.months<=months_schema.get('maximum',24): raise ValueError('Requested history outside live schema')
     data=payload['data']
     # Missing histories first, then oldest sessions. Successful requests checkpoint atomically.
-    pending=sorted(symbols,key=lambda s:(bool(data.get(s)),data.get(s,[['']])[-1][0],s))
+    pending=sorted(symbols,key=lambda s:(bool(data.get(s)),(data.get(s) or [['']])[-1][0],s))
     count=0
     for symbol in pending:
         if count>=args.max_requests: break

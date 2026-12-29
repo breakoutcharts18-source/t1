@@ -21,16 +21,18 @@
         fetch('./alpha/reports/analogues_index.json', { cache: 'no-store' }),
       ]);
       if (rRes.status === 'fulfilled' && rRes.value.ok) {
-        cachedReport = await rRes.value.json();
-        loadError = '';
+        try {
+          cachedReport = await rRes.value.json();
+          loadError = '';
+        } catch { loadError = 'Invalid report JSON'; }
       } else {
         loadError = rRes.status === 'fulfilled' ? ('HTTP ' + rRes.value.status) : (rRes.reason?.message || 'Unavailable');
       }
       if (hRes.status === 'fulfilled' && hRes.value.ok) {
-        cachedHealth = await hRes.value.json();
+        try { cachedHealth = await hRes.value.json(); } catch {}
       }
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
-        const p = await pRes.value.json();
+        let p = null; try { p = await pRes.value.json(); } catch { picksError = 'Invalid daily_picks JSON'; }
         if (p && p.schema === 2) {
           cachedPicks = p;
           window.BCRegime?.setPrimaryFromPicks?.(p);
@@ -40,7 +42,7 @@
         picksError = pRes.status === 'fulfilled' ? ('HTTP ' + pRes.value.status) : (pRes.reason?.message || 'Unavailable');
       }
       if (aRes.status === 'fulfilled' && aRes.value.ok) {
-        cachedAnalogues = await aRes.value.json();
+        try { cachedAnalogues = await aRes.value.json(); } catch {}
       }
     } finally {
       loading = false;

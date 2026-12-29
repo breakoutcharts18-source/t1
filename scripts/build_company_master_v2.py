@@ -237,8 +237,14 @@ def build_company_master(
     listing_recs = dict(listing_dates.get("records") if isinstance(listing_dates.get("records"), dict) else {})
     # Merge full MIT security master (including Emerge SME SM/ST/SZ and BZ series)
     for sym, rec in security_master_rows.items():
-        if sym not in listing_recs or (not listing_recs[sym].get("series") and rec.get("series")):
+        if sym not in listing_recs:
             listing_recs[sym] = rec
+        elif isinstance(listing_recs[sym], dict) and isinstance(rec, dict):
+            merged_rec = dict(listing_recs[sym])
+            for k, v in rec.items():
+                if v not in (None, "") and not merged_rec.get(k):
+                    merged_rec[k] = v
+            listing_recs[sym] = merged_rec
 
     tax_sectors = taxonomy.get("sectors") if isinstance(taxonomy.get("sectors"), list) else []
     tax_groups = taxonomy.get("groups") if isinstance(taxonomy.get("groups"), list) else []
@@ -334,6 +340,7 @@ def build_company_master(
 
     # Build normalized company entries, preserving immutable company_id
     companies: list[dict[str, Any]] = []
+    assigned_ids: set[str] = set()
     for sym in sorted(rows_by_sym):
         row = rows_by_sym[sym]
         list_rec = listing_recs.get(sym) if isinstance(listing_recs.get(sym), dict) else {}
@@ -352,13 +359,15 @@ def build_company_master(
                     prev = cand
                     break
 
-        if prev and prev.get("company_id"):
+        if prev and prev.get("company_id") and str(prev["company_id"]) not in assigned_ids:
             cid = str(prev["company_id"])
             used_ids.add(cid)
+            assigned_ids.add(cid)
             sym_hist = _append_history(prev.get("symbol_history") or [], "symbol", sym, as_of)
             isin_hist = _append_history(prev.get("isin_history") or [], "isin", isin_cur, as_of)
         else:
-            cid = _make_company_id(f"NSE:{sym}", used_ids)
+            cid = _make_company_id(f"NSE:{sym}", used_ids | assigned_ids)
+            assigned_ids.add(cid)
             sym_hist = [{"symbol": sym, "from": valid_date(list_rec.get("listingDate")) or None, "to": None}]
             isin_hist = [{"isin": isin_cur, "from": valid_date(list_rec.get("listingDate")) or None, "to": None}] if isin_cur else []
 

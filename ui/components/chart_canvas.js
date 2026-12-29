@@ -248,7 +248,10 @@
       }
 
       if (!Number.isFinite(lo) || !Number.isFinite(hi)) return;
-      if (lo === hi) { lo *= 0.98; hi *= 1.02; }
+      if (lo === hi) {
+        if (lo === 0) { lo = -1; hi = 1; }
+        else { const d = Math.abs(lo) * 0.02; lo -= d; hi += d; }
+      }
       const pad = (hi - lo) * 0.06;
       lo -= pad;
       hi += pad;
@@ -384,12 +387,16 @@
       // User drawings (persisted in breakouts-chart-v2:<pathname>-lines)
       const symDrawings = allDrawings[state.symbol] || [];
       const toDraw = state.scratch ? [...symDrawings, state.scratch] : symDrawings;
+      const barIdxByDate = d => {
+        const gi = bars.findIndex(r => r[0] >= d);
+        return gi >= 0 ? gi - start : -1;
+      };
       for (const d of toDraw) {
         ctx.save();
         ctx.strokeStyle = accent;
         ctx.lineWidth = 1.5;
         if (d.type === 'level' && Number.isFinite(d.p1)) {
-          const y = yOf(d.p1);
+          const y = Math.round(yOf(d.p1)) + 0.5;
           ctx.setLineDash([4, 3]);
           ctx.beginPath();
           ctx.moveTo(pl, y);
@@ -398,18 +405,18 @@
           ctx.fillStyle = accent;
           ctx.fillText(`₹${fmtNum(d.p1, 1)}`, pl + 4, y - 4);
         } else if (d.type === 'line' && d.d1 && d.d2) {
-          const i1 = rows.findIndex(r => r[0] >= d.d1);
-          const i2 = rows.findIndex(r => r[0] >= d.d2);
-          if (i1 >= 0 && i2 >= 0) {
+          const i1 = barIdxByDate(d.d1);
+          const i2 = barIdxByDate(d.d2);
+          if (i1 !== -1 - start && i2 !== -1 - start) {
             ctx.beginPath();
             ctx.moveTo(xOf(i1), yOf(d.p1));
             ctx.lineTo(xOf(i2), yOf(d.p2));
             ctx.stroke();
           }
         } else if (d.type === 'box' && d.d1 && d.d2) {
-          const i1 = rows.findIndex(r => r[0] >= d.d1);
-          const i2 = rows.findIndex(r => r[0] >= d.d2);
-          if (i1 >= 0 && i2 >= 0) {
+          const i1 = barIdxByDate(d.d1);
+          const i2 = barIdxByDate(d.d2);
+          if (i1 !== -1 - start && i2 !== -1 - start) {
             const x1 = xOf(Math.min(i1, i2)), x2 = xOf(Math.max(i1, i2));
             const y1 = yOf(Math.max(d.p1, d.p2)), y2 = yOf(Math.min(d.p1, d.p2));
             ctx.fillStyle = 'rgba(108, 140, 255, 0.14)';
@@ -537,6 +544,7 @@
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('pointerleave', onPointerLeave);
 
     draw();
@@ -581,6 +589,7 @@
         } else {
           state.playing = true;
           state.playTimer = setInterval(() => {
+            if (!canvas.isConnected || state.replayEnd === null) { stopPlay(); return; }
             if (state.replayEnd >= state.dailyBars.length) { stopPlay(); }
             else { state.replayEnd++; }
             draw();
@@ -602,6 +611,7 @@
         canvas.removeEventListener('pointerdown', onPointerDown);
         canvas.removeEventListener('pointermove', onPointerMove);
         canvas.removeEventListener('pointerup', onPointerUp);
+        canvas.removeEventListener('pointercancel', onPointerUp);
         canvas.removeEventListener('pointerleave', onPointerLeave);
       },
     };

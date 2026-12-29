@@ -36,7 +36,8 @@ function raw(a,i){
   return .5*ret(63)+.3*ret(126)+.2*ret(252);
 }
 function percentile(rows,key,target){
-  if(rows.length<2)return;
+  if(!rows.length)return;
+  if(rows.length===1){rows[0][target]=50;return;}
   rows.sort((x,y)=>x[key]-y[key]);
   for(let i=0;i<rows.length;){
     let j=i+1;
@@ -175,7 +176,8 @@ function evaluate(rows,key,h,state,index){
 function aggregate(signals,index){
   const end=signals.at(-1).d,windows={};
   for(const name of ['365d','100d','100s']){
-    const start=name==='100s'?signals.length-100:signals.findIndex(r=>r.d>=datesBack(end,parseInt(name,10)));
+    const start=name==='100s'?Math.max(0,signals.length-100):signals.findIndex(r=>r.d>=datesBack(end,parseInt(name,10)));
+    assert(start>=0,'No signals available for window '+name);
     const rows=signals.slice(start),results={};
     for(const h of horizons){
       const conditions={};

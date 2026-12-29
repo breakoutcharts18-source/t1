@@ -154,14 +154,14 @@ class AdjustEodTests(unittest.TestCase):
 
     def test_mixed_dividend_and_ncrps_bonus_remain_unresolved(self):
         self.assertIsNone(mod._parse_rupee_dividend_sum("Dividend Rs 5 Per Share & Bonus 1:1"))
-        for sym, subj in [
-            ("ABC", "Dividend Rs 5 Per Share / Rights 1:1 @ Premium Rs 10"),
-            ("ABC", "Dividend - Rs 5 Per Share & Special Dividend - 8"),
-            ("ABC", "Dividend - Rs 5 Per Share / Special Dividend - 10%"),
-            ("SIYSIL", "Scheme Of Arrangement - Bonus Ncrps 3:1"),
+        for sym, subj, expected_kind in [
+            ("ABC", "Dividend Rs 5 Per Share / Rights 1:1 @ Premium Rs 10", "complex_unadjusted"),
+            ("ABC", "Dividend - Rs 5 Per Share & Special Dividend - 8", "unadjusted"),
+            ("ABC", "Dividend - Rs 5 Per Share / Special Dividend - 10%", "unadjusted"),
+            ("SIYSIL", "Scheme Of Arrangement - Bonus Ncrps 3:1", "unadjusted"),
         ]:
             res = mod.classify({"symbol": sym, "subject": subj, "exDate": "2026-08-21"})
-            self.assertEqual(res["kind"], "unadjusted", f"{sym}: {subj}")
+            self.assertEqual(res["kind"], expected_kind, f"{sym}: {subj}")
     def test_nse_dd_mon_yyyy_ex_date(self):
         self.assertEqual(mod.parse_date("18-Dec-2026"), "2026-12-18")
         c = mod.classify({"symbol":"CHOICEIN","subject":"Bonus 1:1","exDate":"18-Dec-2026","faceVal":"10"})

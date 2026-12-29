@@ -128,7 +128,6 @@
           matches.push({ sym, sector: String(sector || ''), grp: String(grp || '') });
         }
         if (!q && matches.length >= 10) break;
-        if (matches.length >= 40) break;
       }
       if (q) {
         matches.sort((a, b) => {
@@ -217,7 +216,10 @@
     // Load taxonomy lazily in background so search gets all 2,950 real NSE companies
     if (!Data.getCached('taxonomy')) {
       Data.fetchFeed('taxonomy').then(() => {
-        if (!modal.hidden) renderSearchResults(modal, input?.value || '');
+        if (!modal.hidden) {
+          const cur = modal.querySelector('#globalSearchInput');
+          if (cur) renderSearchResults(modal, cur.value || '');
+        }
       });
     }
 
@@ -244,9 +246,9 @@
       }
     });
     modal.querySelector('#globalSearchClose')?.addEventListener('click', closeSearch);
-    modal.addEventListener('click', e => {
+    modal.onclick = e => {
       if (e.target === modal) closeSearch();
-    }, { once: true });
+    };
   }
 
   function closeSearch() {

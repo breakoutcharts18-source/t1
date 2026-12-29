@@ -106,8 +106,10 @@ def read(df, swing=2, daily=None):
     liq = {}
     if daily is not None and len(daily) >= 2:
         ddays = _day(daily.index)
-        pdrow = daily[np.asarray(ddays < day[-1])].iloc[-1]
-        liq["pdh"], liq["pdl"], liq["pdc"] = float(pdrow["high"]), float(pdrow["low"]), float(pdrow["close"])
+        prev_rows = daily[np.asarray(ddays < day[-1])]
+        if len(prev_rows):
+            pdrow = prev_rows.iloc[-1]
+            liq["pdh"], liq["pdl"], liq["pdc"] = float(pdrow["high"]), float(pdrow["low"]), float(pdrow["close"])
     elif prev is not None and len(prev):
         liq["pdh"], liq["pdl"], liq["pdc"] = float(prev["high"].max()), float(prev["low"].min()), float(prev["close"].iloc[-1])
     m = (today.index.tz_convert(IST).hour * 60 + today.index.tz_convert(IST).minute) - 555

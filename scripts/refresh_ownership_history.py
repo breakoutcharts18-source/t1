@@ -95,9 +95,12 @@ def parse_archive(raw: str) -> dict[str, dict[str, list[Any]]]:
                     try: public=float(raw_public)
                     except ValueError: continue
                     # public_pct includes institutional holders in this archive.
-                    other=public-(fii or 0)-(dii or 0)
+                    if fii is None or dii is None:
+                        other = None
+                    else:
+                        other = public - fii - dii
             if other is not None and (not math.isfinite(other) or not 0 <= other <= 100): continue
-            if promoter is not None and other is not None and promoter+other>100.5: continue
+            if sum(v for v in (promoter, fii, dii, other) if v is not None) > 100.5: continue
             raw_pledge=str(row.get("pledge_pct") or "").strip()
             try: pledge=round(float(raw_pledge),2) if raw_pledge else None
             except ValueError: pledge=None
@@ -133,6 +136,7 @@ def merge(primary: dict[str, Any], archive: dict[str, dict[str, list[Any]]], che
     archive_periods=0
     for sym, periods in archive.items():
         by_qe={r[0]:r for r in merged.get(sym,[]) if isinstance(r,list) and r and isinstance(r[0],str)}
+        added_for_sym = False
         for qe,row in periods.items():
             if not isinstance(row, list) or len(row) < 5 or row[0] != qe:
                 continue
@@ -141,14 +145,16 @@ def merge(primary: dict[str, Any], archive: dict[str, dict[str, list[Any]]], che
             if qe not in by_qe:
                 by_qe[qe]=row
                 archive_periods+=1
+                added_for_sym = True
             # Official rows are intentionally never overwritten by archive data.
         if not by_qe:
             continue
         merged[sym]=sorted(by_qe.values(),key=lambda r:r[0],reverse=True)
-        sources[sym]={"archive":"NSE Historical Membership (community parsed XBRL archive)",
-          "archive_url":REPO_URL,
-          "filing_index_url":BASE+"shareholding_history/data/filings_index/"+sym+".json",
-          "archive_is_fallback":True}
+        if added_for_sym:
+            sources[sym]={"archive":"NSE Historical Membership (community parsed XBRL archive)",
+              "archive_url":REPO_URL,
+              "filing_index_url":BASE+"shareholding_history/data/filings_index/"+sym+".json",
+              "archive_is_fallback":True}
     result=dict(primary)
     result["h"]=merged
     result["ownership_archive"]={"source":"aditya-jha/nse-historical-membership",

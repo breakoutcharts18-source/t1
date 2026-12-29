@@ -318,7 +318,8 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 </div>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl = u => { try { const p = new URL(String(u || "")).protocol; return p === "https:" || p === "http:" ? String(u) : ""; } catch { return ""; } };
 const pc = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
 const THEMES = {
   light: {up: "#2f9e5f", down: "#d6455d", upL: "#9fd8b5", downL: "#f0a9b5", upM: "#5cbf86", downM: "#e88a9a", upR: "47,158,95", downR: "214,69,93", ink: "#141a26", blue: "#3b5bdb", grid: "#dfe3ea",
@@ -1271,7 +1272,7 @@ function rdraw() {
 
     <div class="rp-sec"><div class="h">IN SIMPLE WORDS</div>
       ${r.summary.map(l => `<p>${esc(l)}</p>`).join("")}
-      ${r.wiki ? `<p class="rp-wiki">${esc(r.wiki.text)} ${r.wiki.url ? `<a href="${esc(r.wiki.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>` : ""}</p>` : ""}</div>
+      ${r.wiki ? `<p class="rp-wiki">${esc(r.wiki.text)} ${safeUrl(r.wiki.url) ? `<a href="${esc(safeUrl(r.wiki.url))}" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>` : ""}</p>` : ""}</div>
 
     <div class="rp-grid">
       <div class="rp-card"><div class="h">RESULTS · LAST ${r.results.length} QUARTERS</div>${qchart(r.results)}

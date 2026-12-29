@@ -170,7 +170,7 @@
         const idx = it.idxByDate.get(d);
         if (idx === undefined) continue;
         const b = it.a[idx];
-        if (b[2] === b[3] || b[5] <= 0) continue; // Locked circuit / no volume
+        if (b[1] <= 0 || b[2] === b[3] || b[5] <= 0) continue; // Locked circuit / no volume
         closePos(it.s, pos, d, b[1], pos.pendingExit);
       }
 

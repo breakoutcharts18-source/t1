@@ -10,7 +10,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
   'use strict';
 
-  const finite = v => Number.isFinite(Number(v)) && v !== null && v !== '';
+  const finite = v => v !== null && v !== undefined && typeof v !== 'boolean' && String(v).trim() !== '' && Number.isFinite(Number(v));
   const num = v => (finite(v) ? Number(v) : NaN);
 
   let serverRegime = null;
@@ -29,14 +29,14 @@
     medRet5 = NaN,
     medRet21 = NaN,
   }) {
-    const a20 = Number(pctAbv20);
-    const a50 = Number(pctAbv50);
-    const a200 = Number(pctAbv200);
-    const d20 = Number.isFinite(Number(chgAbv20_5d)) ? Number(chgAbv20_5d) : 0;
-    const p50_10 = Number.isFinite(Number(pctAbv50_10)) ? Number(pctAbv50_10) : a50;
-    const mv = Number(medVol20);
-    const r5 = Number(medRet5);
-    const r21 = Number(medRet21);
+    const a20 = num(pctAbv20);
+    const a50 = num(pctAbv50);
+    const a200 = num(pctAbv200);
+    const d20 = finite(chgAbv20_5d) ? Number(chgAbv20_5d) : 0;
+    const p50_10 = finite(pctAbv50_10) ? Number(pctAbv50_10) : a50;
+    const mv = num(medVol20);
+    const r5 = num(medRet5);
+    const r21 = num(medRet21);
 
     let primary = 'Mixed';
     if (a50 >= 0.55 && a20 >= 0.50) primary = 'Strong';
@@ -117,16 +117,20 @@
       pctAbv50: num(r.pct_abv50) / 100,
       pctAbv200: num(r.pct_abv200) / 100,
       chgAbv20_5d: num(r.chg_abv20_5d_pp) / 100,
-      pctAbv50_10: num(r.pct_abv50) / 100,
+      pctAbv50_10: finite(r.pct_abv50_10) ? num(r.pct_abv50_10) / 100 : num(r.pct_abv50) / 100,
       medVol20: num(r.med_vol20_pct),
       medRet5: num(r.med_ret5_pct),
       medRet21: num(r.med_ret21_pct),
     });
+    const shortMap = { 'Strong bullish trend': 'Strong / Bullish', 'Selective bullish market': 'Selective Bullish', 'Early bullish recovery': 'Early Recovery', 'Sideways market': 'Mixed / Sideways', 'Deteriorating market': 'Mixed · Deteriorating', 'Bearish market': 'Weak / Bearish', 'High-volatility instability': 'High Volatility' };
+    const toneMap = { 'Strong bullish trend': 'pos', 'Selective bullish market': 'pos', 'Early bullish recovery': 'info', 'Sideways market': 'warn', 'Deteriorating market': 'warn', 'Bearish market': 'neg', 'High-volatility instability': 'neg' };
+    const authState = r.adaptive_state || cls.adaptiveState;
+    const authLabel = r.label || cls.label;
     serverRegime = {
-      label: r.label || cls.label,
-      adaptiveState: r.adaptive_state || cls.adaptiveState,
-      displayTitle: cls.displayTitle,
-      tone: cls.tone,
+      label: authLabel,
+      adaptiveState: authState,
+      displayTitle: shortMap[authState] || authLabel,
+      tone: toneMap[authState] || cls.tone,
       exposureCapPct: finite(r.exposure_cap_pct) ? Number(r.exposure_cap_pct) : cls.exposureCapPct,
       confidence: r.confidence || cls.confidence,
       guidance: r.guidance || cls.guidance,

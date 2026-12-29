@@ -254,6 +254,7 @@ def main(argv: list[str]) -> int:
             mobile = browser.new_context(viewport={"width": 390, "height": 844})
             mp = mobile.new_page()
             mp.on("pageerror", on_page_error)
+            mp.on("console", on_console)
             mp.on("response", on_response)
             mp.goto(f"{base_url}/#today", wait_until="domcontentloaded", timeout=30000)
             mp.wait_for_timeout(3000)
@@ -269,9 +270,11 @@ def main(argv: list[str]) -> int:
     failures = []
     if page_errors:
         failures.append(f"Page errors ({len(page_errors)}): " + " | ".join(page_errors[:5]))
+    ignored_font_errs = 0
     if console_errors:
         # Ignore external GitHub raw errors only if offline, fail on same-origin or unexpected JS errors
         local_or_js = [e for e in console_errors if "fonts.googleapis.com" not in e and "fonts.gstatic.com" not in e]
+        ignored_font_errs = len(console_errors) - len(local_or_js)
         if local_or_js:
             failures.append(f"Console errors ({len(local_or_js)}): " + " | ".join(local_or_js[:8]))
     if bad_responses:
@@ -281,7 +284,7 @@ def main(argv: list[str]) -> int:
         print("E2E SMOKE GATE FAILED:\n" + "\n".join(failures), file=sys.stderr)
         return 1
 
-    print(f"E2E smoke gate PASSED: 0 page errors, 0 console errors, 0 same-origin HTTP errors, search-index={idx_data['total']} items.")
+    print(f"E2E smoke gate PASSED: 0 page errors, 0 console errors ({ignored_font_errs} ignored font msgs), 0 same-origin HTTP errors, search-index={idx_data['total']} items.")
     return 0
 
 

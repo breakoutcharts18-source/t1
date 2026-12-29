@@ -12,7 +12,8 @@ module.exports=function loadPrices(marketRepo,through,live=false,digests={},dept
   assert(Number.isInteger(depth)&&depth>=405&&depth<=550);
   assert(fs.statSync(path.join(adjustedRepo,'data','NSE')).isDirectory(),'Adjusted GitHub NSE directory missing');
   assert(fs.statSync(path.join(adjustedRepo,'data','INDICES','NIFTY_500.parquet')).isFile(),'Adjusted GitHub Nifty 500 calendar missing');
-  const tmp=path.join(os.tmpdir(),'t1-adjusted-'+process.pid+'.csv');
+  const tmpDir=fs.mkdtempSync(path.join(os.tmpdir(),'t1-adjusted-'));
+  const tmp=path.join(tmpDir,'adjusted.csv');
   const metaPath=tmp+'.json';
   try{
     execFileSync('python3',['scripts/export_adjusted_eod.py','--repo',adjustedRepo,'--market-repo',marketRepo,
@@ -75,7 +76,7 @@ module.exports=function loadPrices(marketRepo,through,live=false,digests={},dept
     console.log('ADJUSTED PRICE RESETS',JSON.stringify(causes));
     return {episodes,segments,seen,rows,files,resets,sourceGaps:meta.sourceGaps||[],source:meta};
   }finally{
-    for(const file of [tmp,metaPath])try{fs.unlinkSync(file)}catch{}
+    try{fs.rmSync(tmpDir,{recursive:true,force:true})}catch{}
   }
 };
 module.exports.sourceBehind=sourceBehind;

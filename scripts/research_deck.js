@@ -248,7 +248,7 @@
       pctOrNull(r[4]), // public / non-institutional
       r[5] ?? null,
       r[6] ?? null,
-      pctOrNull(r[7]), // pledge (archive only; live uses mc.pledge)
+      (r.length >= 11 && typeof r[10] === 'string' && /^https:\/\/www\.bseindia\.com\/xml-data\/corpfiling\/AttachHis\/SHP_/i.test(r[10])) ? pctOrNull(r[7]) : null, // pledge (validated BSE SHP archive only; never read legacy shareholder_count)
       typeof r[8] === 'string' ? r[8].trim() : '',
       pctOrNull(r[9]), // mutual funds
       typeof r[10] === 'string' ? r[10].trim() : '',
@@ -268,11 +268,18 @@
     return [...byYm.values()].sort((a, b) => comparePeriod(b[0], a[0]));
   }
 
+  function isAdjQuarter(a, b) {
+    const ta = Date.parse(String(a || '') + 'T00:00:00Z'), tb = Date.parse(String(b || '') + 'T00:00:00Z');
+    if (!Number.isFinite(ta) || !Number.isFinite(tb)) return false;
+    const d = Math.abs(ta - tb) / 86400000;
+    return d >= 60 && d <= 130;
+  }
   function computeStreak(hRows, idx, dir) {
     // hRows is sorted newest-first. Consecutive quarters moving strictly in dir (+1 up, -1 down).
     let steps = 0;
     let endIdx = 0;
     for (let i = 0; i < hRows.length - 1; i++) {
+      if (!isAdjQuarter(hRows[i]?.[0], hRows[i + 1]?.[0])) break;
       const cur = hRows[i]?.[idx];
       const prev = hRows[i + 1]?.[idx];
       if (!Number.isFinite(cur) || !Number.isFinite(prev)) break;
@@ -319,7 +326,7 @@
           tone: s.idx === 1 ? 'warn' : 'neg',
           text: `${s.name} down ${dn.steps}Q running · ${fmt(dn.from, 1)}% → ${fmt(dn.to, 1)}%`,
         });
-      } else if (prev && Number.isFinite(prev[s.idx])) {
+      } else if (prev && isAdjQuarter(latest[0], prev[0]) && Number.isFinite(prev[s.idx])) {
         const qoq = latest[s.idx] - prev[s.idx];
         if (Math.abs(qoq) >= 0.5) {
           chips.push({
@@ -826,11 +833,18 @@
         }
         companyMaster = bySym;
       }
-      feedsLoaded = true;
-      feedsState = 'ready';
+      const anyOk = !!((fR.status === 'fulfilled' && fR.value) || (cR.status === 'fulfilled' && cR.value) || (mR.status === 'fulfilled' && mR.value));
+      if (anyOk) {
+        feedsLoaded = true;
+        feedsState = 'ready';
+      } else {
+        feedsRequested = false;
+        feedsLoaded = false;
+        feedsState = 'idle';
+      }
       updateLoadBtn();
       renderDeck(currentSym || getSelectedSymbol());
-      window.dispatchEvent(new CustomEvent('bc-research-deck-ready'));
+      if (anyOk) window.dispatchEvent(new CustomEvent('bc-research-deck-ready'));
     });
   }
 
@@ -853,7 +867,9 @@
   function getSavedResearch(sym) {
     try {
       const store = JSON.parse(localStorage.getItem('breakouts-research-v1') || '{}');
-      return store && typeof store === 'object' ? (store[sym] || null) : null;
+      if (!store || typeof store !== 'object') return null;
+      const curMode = typeof mode !== 'undefined' ? mode : 'actual';
+      return store[curMode + ':' + sym] || store[sym] || null;
     } catch {
       return null;
     }

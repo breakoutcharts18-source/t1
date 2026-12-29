@@ -17,9 +17,11 @@
     const second = parts[1] || '';
 
     if (PRIMARY_TABS.includes(first)) {
-      const symbol = (first === 'charts' || first === 'fundamentals') && second
-        ? decodeURIComponent(second).toUpperCase().replace(/[^A-Z0-9&_.-]/g, '')
-        : '';
+      let symbol = '';
+      if ((first === 'charts' || first === 'fundamentals') && second) {
+        try { symbol = decodeURIComponent(second).toUpperCase().replace(/[^A-Z0-9&_.-]/g, ''); }
+        catch { symbol = second.toUpperCase().replace(/[^A-Z0-9&_.-]/g, ''); }
+      }
       return { route: first, sub: '', symbol };
     }
     if (first === 'settings') {

@@ -28,7 +28,7 @@ class CostModel:
         return base * self.multiplier
 
     def buy_cost(self, notional: float, avg_turnover_inr: float = 1e8) -> float:
-        if notional <= 0:
+        if not math.isfinite(notional) or notional <= 0:
             return 0.0
         brok = notional * (self.brokerage_bps * self.multiplier) / 1e4
         exch = notional * self.exchange_bps / 1e4
@@ -40,7 +40,7 @@ class CostModel:
         return brok + exch + sebi + stt + stamp + gst + slip
 
     def sell_cost(self, notional: float, avg_turnover_inr: float = 1e8) -> float:
-        if notional <= 0:
+        if not math.isfinite(notional) or notional <= 0:
             return 0.0
         brok = notional * (self.brokerage_bps * self.multiplier) / 1e4
         exch = notional * self.exchange_bps / 1e4
@@ -52,7 +52,7 @@ class CostModel:
         return brok + exch + sebi + stt + gst + slip + dp
 
     def round_trip_bps(self, notional: float, avg_turnover_inr: float = 1e8) -> float:
-        if notional <= 0:
+        if not math.isfinite(notional) or notional <= 0:
             return 0.0
         return (self.buy_cost(notional, avg_turnover_inr) + self.sell_cost(notional, avg_turnover_inr)) / notional * 1e4
 

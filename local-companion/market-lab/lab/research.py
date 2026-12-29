@@ -241,7 +241,7 @@ def build(sym):
         de_s = None if de is None else (10 if de < .3 else 8 if de < .6 else 6 if de < 1 else 3.5 if de < 2 else 1)
         icr_s = None          # NSE's coverage field is unreliable; debt/equity and profit record decide
         sc["Financial health"] = round(np.nanmean([x for x in (de_s, icr_s, cons) if x is not None]), 1) if any(x is not None for x in (de_s, icr_s, cons)) else None
-    if pe and pe > 0 and spe:
+    if pe is not None and pe > 0 and spe:
         r = pe / spe
         v = 9 if r <= .7 else 7.5 if r <= .9 else 6 if r <= 1.1 else 4.5 if r <= 1.4 else 3 if r <= 2 else 1.5
         if g_pat is not None and g_pat > 25 and r < 1.6:
@@ -291,14 +291,14 @@ def build(sym):
     size_word = "very large" if mcap_cr >= 100000 else "large" if mcap_cr >= 50000 else "mid-sized" if mcap_cr >= 15000 else "small" if mcap_cr >= 3000 else "very small"
     lines = [f"{q.get('name') or sym}: {what}",
              f"It is a {size_word} company: the market values the whole business at about ₹{mcap_cr:,.0f} crore."]
-    if ttm_inc:
+    if ttm_inc is not None and ttm_pat is not None:
         lines.append(f"In the last 12 months it brought in ₹{ttm_inc:,.0f} crore and kept ₹{ttm_pat:,.0f} crore as profit"
                      + (f", about ₹{margin:.1f} of profit on every ₹100 of sales." if margin is not None else "."))
     if g_inc is not None or g_pat is not None:
         lines.append(("Compared with the same quarters a year earlier, " if n_pairs < 4 else "Compared with the 12 months before, ") + ", ".join(x for x in (
             f"income is {'up' if g_inc >= 0 else 'down'} {abs(g_inc):.0f}%" if g_inc is not None else None,
             f"profit is {'up' if g_pat >= 0 else 'down'} {abs(g_pat):.0f}%" if g_pat is not None else None) if x) + ".")
-    if pe and pe > 0:
+    if pe is not None and pe > 0:
         cmp_ = "" if not spe else (" — cheaper than" if pe < .9 * spe else " — more expensive than" if pe > 1.1 * spe else " — about the same as") + f" its sector (~{spe:.0f}×)"
         lines.append(f"At today's price you pay about {pe:.0f}× one year's profit{cmp_}.")
     out = {"sym": sym, "name": q.get("name"), "built": int(time.time()), "macro": macro_name, "sector": q.get("sector"),
@@ -317,9 +317,16 @@ def build(sym):
 
 
 def report(sym, fresh=False):
-    p = DIR / f"{sym}.json"
+    sym = str(sym or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9&._-]{0,39}", sym) or ".." in sym:
+        raise ValueError("Invalid symbol")
+    base = DIR.resolve()
+    p = (base / f"{sym}.json").resolve()
+    if not p.is_relative_to(base):
+        raise ValueError("Invalid symbol path")
     if not fresh and p.exists() and time.time() - p.stat().st_mtime < 12 * 3600:
         return json.loads(p.read_text())
     r = build(sym)
+    p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(r, default=float))
     return r

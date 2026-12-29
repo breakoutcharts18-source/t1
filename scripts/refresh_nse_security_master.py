@@ -255,8 +255,8 @@ def download_security_master(expected_date: str, session: requests.Session | Non
                 _get_nse_response(s, "https://www.nseindia.com/all-reports", 25)
             response = _get_nse_response(s, API_URL, 25)
             if response.status_code in (401, 403):
-                s.get("https://www.nseindia.com/all-reports", timeout=25)
-                response = s.get(API_URL, timeout=25)
+                _get_nse_response(s, "https://www.nseindia.com/all-reports", 25)
+                response = _get_nse_response(s, API_URL, 25)
             response.raise_for_status()
             reports = response.json()
             report = select_security_report(reports, expected_date)
@@ -267,7 +267,14 @@ def download_security_master(expected_date: str, session: requests.Session | Non
             file_response = _get_nse_response(s, url, 40)
             file_response.raise_for_status()
             compressed = file_response.content
-            raw = gzip.decompress(compressed) if compressed[:2] == b"\x1f\x8b" else compressed
+            if compressed[:2] == b"\x1f\x8b":
+                import io as _io
+                with gzip.GzipFile(fileobj=_io.BytesIO(compressed)) as gz:
+                    raw = gz.read(16_000_001)
+                if len(raw) > 16_000_000:
+                    raise ValueError("Decompressed NSE security master exceeds 16 MB")
+            else:
+                raw = compressed
             decoded = raw.decode("utf-8-sig", errors="replace")
             rows = parse_security_master_text(decoded)
             metadata = {

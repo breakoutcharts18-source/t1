@@ -33,15 +33,19 @@ def stats(r, ts=None):
 
 def score(t, split_frac=0.67, min_n=60):
     t = t.sort_values("ts")
-    days = np.sort(t.ts.unique())
-    cut = days[int(len(days) * split_frac)] if len(days) else 0
+    t_dates = pd.to_datetime(t.ts, unit="s").dt.date
+    days = np.sort(t_dates.unique())
+    cut_day = days[int(len(days) * split_frac)] if len(days) else None
     out = []
     for fname, fn in FILTERS.items():
         tf = t[fn(t)]
+        tf_dates = pd.to_datetime(tf.ts, unit="s").dt.date
         for (strat, trend), g in tf.groupby(["strat", "trend"]):
+            g_dates = tf_dates.loc[g.index]
             for m in MODES:
                 net = g[m] - g.cost_r
-                ins, oos = net[g.ts < cut], net[g.ts >= cut]
+                ins = net[g_dates < cut_day] if cut_day is not None else net.iloc[0:0]
+                oos = net[g_dates >= cut_day] if cut_day is not None else net.iloc[0:0]
                 if len(ins) < min_n * split_frac or len(oos) < min_n * (1 - split_frac):
                     continue
                 a, b = stats(ins), stats(oos)

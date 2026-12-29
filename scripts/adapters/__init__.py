@@ -236,7 +236,7 @@ def _quarter_from_ended_month_year(yr_s: str, mo: int, kind_word: str) -> str:
     return ""
 
 
-_REPORTING_CATS = frozenset({"results", "board_outcome", "presentation", "concall_audio", "transcript", "shareholding"})
+_REPORTING_CATS = frozenset({"results", "board_outcome", "board_meeting_notice", "presentation", "concall_audio", "transcript", "shareholding"})
 
 
 def _previous_quarter_if_reporting_window(date_iso: str, category: str) -> str:
@@ -262,9 +262,9 @@ def _previous_quarter_if_reporting_window(date_iso: str, category: str) -> str:
 def infer_period_from_text(text: str, fallback_date: str, category: str = "") -> str:
     """Extract explicit Q[1-4] FY[YY] / H1 / 9M / period-ended dates when unambiguous."""
     s = str(text or "")
-    # 1. Explicit Q[1-4] FY2026-27 or Q[1-4] FY26-27 (always take ENDING fiscal year!)
-    m_span = re.search(r"\bQ([1-4])\s*[-/]?\s*FY\s*['`’]?\s*(?:20)?(\d{2})\s*[-/]\s*(?:20)?(\d{2})\b", s, re.I)
-    if m_span:
+    # 1. Explicit Q[1-4] FY2026-27 or Q[1-4] FY26-27 (always take ENDING fiscal year, never match ISO dates like FY2026-09-30!)
+    m_span = re.search(r"\bQ([1-4])\s*[-/]?\s*FY\s*['`’]?\s*(?:20)?(\d{2})\s*[-/]\s*(?:20)?(\d{2})\b(?!-\d{2}\b)", s, re.I)
+    if m_span and int(m_span.group(3)) == (int(m_span.group(2)) + 1) % 100:
         return f"Q{m_span.group(1)} FY{int(m_span.group(3)):02d}"
     # 2. Explicit Q[1-4] FY27 or Q[1-4] FY2027
     m = re.search(r"\bQ([1-4])\s*[-/]?\s*FY\s*['`’]?\s*(?:20)?(\d{2})\b", s, re.I)

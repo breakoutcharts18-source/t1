@@ -88,11 +88,11 @@
   function ensureServerGroups(snap) {
     if (snap.isDemo) return;
     const ver = remoteVer();
-    if (_srv.data && (!ver || _srv.version === ver)) return;
-    if (_srv.loading || (_srv.failed && _srv.version === ver)) return;
+    if (_srv.data && (!ver || _srv.data.version === ver || _srv.requestedVersion === ver)) return;
+    if (_srv.loading || (_srv.failed && _srv.requestedVersion === ver)) return;
     if (typeof fetch !== 'function') return;
     _srv.loading = true;
-    _srv.version = ver;
+    _srv.requestedVersion = ver;
     fetch('./eod/groups.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
@@ -116,10 +116,10 @@
   function ensureServerBreadth(snap) {
     if (snap.isDemo || _breadthSrv.loading || typeof fetch !== 'function') return;
     const ver = remoteVer();
-    if (_breadthSrv.data && (!ver || _breadthSrv.version === ver)) return;
-    if (_breadthSrv.failed && _breadthSrv.version === ver) return;
+    if (_breadthSrv.data && (!ver || _breadthSrv.version === ver || _breadthSrv.requestedVersion === ver)) return;
+    if (_breadthSrv.failed && _breadthSrv.requestedVersion === ver) return;
     _breadthSrv.loading = true;
-    _breadthSrv.version = ver;
+    _breadthSrv.requestedVersion = ver;
     fetch('./eod/breadth.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
@@ -143,9 +143,9 @@
   function ensureServerHealth(snap) {
     if (snap.isDemo || _healthSrv.loading || typeof fetch !== 'function') return;
     const ver = remoteVer();
-    if (_healthSrv.data && (!ver || _healthSrv.version === ver)) return;
-    if (_healthSrv.failed && _healthSrv.version === ver) return;
-    _healthSrv.loading = true; _healthSrv.version = ver;
+    if (_healthSrv.data && (!ver || _healthSrv.version === ver || _healthSrv.requestedVersion === ver)) return;
+    if (_healthSrv.failed && _healthSrv.requestedVersion === ver) return;
+    _healthSrv.loading = true; _healthSrv.requestedVersion = ver;
     fetch('./eod/market-health.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
@@ -162,9 +162,9 @@
   function ensureServerScan(snap) {
     if (snap.isDemo || _scanSrv.loading || typeof fetch !== 'function') return;
     const ver = remoteVer();
-    if (_scanSrv.data && (!ver || _scanSrv.version === ver)) return;
-    if (_scanSrv.failed && _scanSrv.version === ver) return;
-    _scanSrv.loading = true; _scanSrv.version = ver;
+    if (_scanSrv.data && (!ver || _scanSrv.version === ver || _scanSrv.requestedVersion === ver)) return;
+    if (_scanSrv.failed && _scanSrv.requestedVersion === ver) return;
+    _scanSrv.loading = true; _scanSrv.requestedVersion = ver;
     fetch('./eod/scan.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
@@ -244,15 +244,16 @@
   function ensureModalCharts(syms, host) {
     const ver = remoteVer() || _srv.version;
     if (!ver || typeof fetch !== 'function') return;
-    const todo = syms.filter(s => !_chartCache.has(s) && !_chartInFlight.has(s)).slice(0, 6);
+    if (_chartCache._ver !== ver) { _chartCache.clear(); _chartCache._ver = ver; }
+    const todo = syms.filter(s => !_chartCache.has(s) && !_chartInFlight.has(ver + ':' + s)).slice(0, 6);
     if (!todo.length) return;
-    todo.forEach(s => _chartInFlight.add(s));
+    todo.forEach(s => _chartInFlight.add(ver + ':' + s));
     Promise.all(todo.map(sym =>
       fetch(`./eod/${ver}/charts/${encodeURIComponent(sym)}.json`, { cache: 'force-cache' })
         .then(r => (r.ok ? r.json() : null))
-        .then(rows => { if (Array.isArray(rows) && rows.length) _chartCache.set(sym, rows); else _chartCache.set(sym, []); })
-        .catch(() => { _chartCache.set(sym, []); })
-        .finally(() => { _chartInFlight.delete(sym); })
+        .then(rows => { if (_chartCache._ver !== ver) return; if (Array.isArray(rows) && rows.length) _chartCache.set(sym, rows); else _chartCache.set(sym, []); })
+        .catch(() => { if (_chartCache._ver === ver) _chartCache.set(sym, []); })
+        .finally(() => { _chartInFlight.delete(ver + ':' + sym); })
     )).then(() => {
       if (state.modalGroup && state.modalTab === 'charts' && window.BCHub?.current?.() === 'groups') render(host);
     });
@@ -276,9 +277,9 @@
       return _srv.data;
     }
     const tax = G.getTaxonomy();
-    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${tax ? tax.count : 0}`;
-    if (_cache.key === key && _cache.data) return _cache.data;
     const mc = BC.getMcSnapshot();
+    const key = `${snap.mode}|${snap.latest}|${snap.active.length}|${tax ? tax.count : 0}|${mc?.date || ''}|${Object.keys(mc?.m || {}).length}`;
+    if (_cache.key === key && _cache.data) return _cache.data;
     const secLookup = new Map();
     for (const s of (snap.sectors || [])) for (const m of (s.members || [])) secLookup.set(m.symbol, s.name);
     const enriched = snap.active.map(x => {
@@ -740,7 +741,9 @@
     const mapRange = state.mapRange;
     const medOf = k => {
       const vals = data.matrix.stocks.map(s => s[k]).filter(BC.finite).sort((a, b) => a - b);
-      return vals.length ? vals[vals.length >> 1] : 0;
+      if (!vals.length) return 0;
+      const mid = vals.length >> 1;
+      return vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
     };
     const baseMove = medOf(mapRange);
 
@@ -755,7 +758,7 @@
       return 'Industrials & PSU';
     };
 
-    const items = data.sectors.map(s => ({
+    const items = data.sectors.filter(s => BC.finite(s[mapRange])).map(s => ({
       ...s,
       macroGroup: bucketGroup(s.name),
       move: BC.finite(s[mapRange]) ? s[mapRange] : 0,
@@ -824,7 +827,7 @@
             <text x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="${col}">${BC.fmtSigned(mvVal, 1, '%')}</text>
           </g>`;
         }).join('');
-        const movers = [...sec.members].sort((a, b) => (b[mapRange] ?? -99) - (a[mapRange] ?? -99));
+        const movers = [...sec.members].sort((a, b) => (BC.finite(b[mapRange]) ? b[mapRange] : -Infinity) - (BC.finite(a[mapRange]) ? a[mapRange] : -Infinity));
         return `<section class="bc-panel">
           <div class="bc-panel-head">
             <div><button type="button" class="bc-btn sm" id="ssMapBack">← All Sectors</button> <strong style="font-size:16px;margin-left:8px">${BC.esc(sec.name)}</strong> <span class="bc-pill">Rank #${sec.rank}</span></div>
@@ -919,7 +922,7 @@
     }).join('');
 
     const sortedItems = [...items].sort((a, b) => b.move - a.move);
-    const beatingThemes = data.groups.filter(g => BC.finite(g[mapRange]) && g[mapRange] > baseMove).slice(0, 8);
+    const beatingThemes = data.groups.filter(g => BC.finite(g[mapRange]) && g[mapRange] > baseMove).sort((a, b) => b[mapRange] - a[mapRange]).slice(0, 8);
 
     return `<div class="ss-map-layout">
       <section class="bc-panel" style="min-width:0">
@@ -1115,7 +1118,7 @@
     const ticks = [1, 5, 10, 20, 50, 100, 197].filter(t => t <= maxR);
     const step = Math.max(1, Math.floor(pts.length / 6));
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
-      ${ticks.map(t => `<line x1="${pl}" y1="${yLog(t).toFixed(1)}" x2="${W - pr}" y2="${yLog(t).toFixed(1)}" stroke="${t === 20 ? 'var(--bc-pos)' : t === 177 ? 'var(--bc-neg)' : 'var(--bc-line)'}" stroke-dasharray="${t === 20 || t === 177 ? '4,3' : '2,3'}" stroke-opacity="0.65"/><text x="${pl - 6}" y="${(yLog(t) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">${t}</text>`).join('')}
+      ${ticks.map(t => `<line x1="${pl}" y1="${yLog(t).toFixed(1)}" x2="${W - pr}" y2="${yLog(t).toFixed(1)}" stroke="${t === 20 ? 'var(--bc-pos)' : 'var(--bc-line)'}" stroke-dasharray="${t === 20 ? '4,3' : '2,3'}" stroke-opacity="0.65"/><text x="${pl - 6}" y="${(yLog(t) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--bc-muted)">${t}</text>`).join('')}
       <polyline points="${line}" fill="none" stroke="var(--ss-primary,#7b93ff)" stroke-width="2" stroke-linejoin="round"/>
       ${pts.map((p, i) => {
         const isLast = i === pts.length - 1;
@@ -1202,7 +1205,7 @@
                 <td>${G.priceSparklineSVG(m.bars || m.p30)}</td>
                 <td>${G.rsBarSparklineSVG(m.bars || m.p30)}</td>
                 <td class="num">${BC.fmt(m.close, 2)}</td>
-                <td class="num"><strong style="color:${m.rs >= 80 ? 'var(--bc-pos)' : m.rs <= 30 ? 'var(--bc-neg)' : 'var(--bc-ink)'}">${BC.fmt(m.rs, 0)}</strong></td>
+                <td class="num"><strong style="color:${!BC.finite(m.rs) ? 'var(--bc-muted)' : m.rs >= 80 ? 'var(--bc-pos)' : m.rs <= 30 ? 'var(--bc-neg)' : 'var(--bc-ink)'}">${BC.fmt(m.rs, 0)}</strong></td>
                 <td class="num ${BC.clsSign(m.r21)}">${BC.fmtSigned(m.r21, 1, '%')}</td>
                 <td class="num ${BC.clsSign(m.r63)}">${BC.fmtSigned(m.r63, 1, '%')}</td>
                 <td class="num">${mr && BC.finite(mr[2]) ? BC.fmt(mr[2], 1) + '×' : '—'}</td>
@@ -1395,7 +1398,7 @@
       if (!p?.history) return;
       const keys = ['date','advancing','declining','unchanged','up4','down4','ratio5','ratio10','t2108','newHigh52','newLow52','atrExtension10x','up25Month','down25Month','up50Month','down50Month','up13_34','down13_34','up25Quarter','down25Quarter'];
       const lines = [keys.join(','), ...p.history.slice().reverse().map(r => keys.map(k => r[k] ?? '').join(','))];
-      BC.downloadFile('t1-india-breadth-' + p.latest + '.csv', lines.join('\\n'), 'text/csv');
+      BC.downloadFile('t1-india-breadth-' + p.latest + '.csv', lines.join('\n'), 'text/csv');
       BC.toast('Breadth history CSV exported');
     });
 
@@ -1412,7 +1415,7 @@
     host.querySelector('#ssRrgMin')?.addEventListener('change', e => { state.rrgRankMin = Math.max(1, +e.target.value || 1); render(host); });
     host.querySelector('#ssRrgMax')?.addEventListener('change', e => { state.rrgRankMax = Math.max(state.rrgRankMin, +e.target.value || 999); render(host); });
     const rrgSr = host.querySelector('#ssRrgSearch');
-    if (rrgSr) rrgSr.oninput = () => { state.rrgSearch = rrgSr.value; clearTimeout(rrgSr._t); rrgSr._t = setTimeout(() => { render(host); const n = host.querySelector('#ssRrgSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
+    if (rrgSr) rrgSr.oninput = () => { state.rrgSearch = rrgSr.value; clearTimeout(rrgSr._t); rrgSr._t = setTimeout(() => { if (window.BCHub?.current() !== 'groups') return; render(host); const n = host.querySelector('#ssRrgSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };
 
     // RRG hover dimming + click + drag-to-zoom
     host.querySelectorAll('[data-rrg-name]').forEach(el => {
@@ -1437,18 +1440,22 @@
     if (wrap && svg && brush) {
       let drag = null;
       const toSvg = e => {
+        const ctm = svg.getScreenCTM();
+        if (!ctm) return null;
         const pt = svg.createSVGPoint();
         pt.x = e.clientX; pt.y = e.clientY;
-        return pt.matrixTransform(svg.getScreenCTM().inverse());
+        return pt.matrixTransform(ctm.inverse());
       };
       svg.addEventListener('mousedown', e => {
         if (e.button !== 0) return;
         const p = toSvg(e);
+        if (!p) return;
         drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
       });
       svg.addEventListener('mousemove', e => {
         if (!drag) return;
         const p = toSvg(e);
+        if (!p) return;
         drag.x1 = p.x; drag.y1 = p.y;
         brush.setAttribute('x', Math.min(drag.x0, drag.x1));
         brush.setAttribute('y', Math.min(drag.y0, drag.y1));
@@ -1456,6 +1463,8 @@
         brush.setAttribute('height', Math.abs(drag.y1 - drag.y0));
         brush.setAttribute('visibility', 'visible');
       });
+      const endDrag = () => { if (drag) { brush.setAttribute('visibility', 'hidden'); drag = null; } };
+      svg.addEventListener('mouseleave', endDrag);
       svg.addEventListener('mouseup', () => {
         if (!drag) return;
         brush.setAttribute('visibility', 'hidden');
@@ -1493,7 +1502,7 @@
       state.drawerStock = null; state.drawerList = { title: 'Matching Stocks', stocks: m.matched }; render(host);
     });
     const mxSr = host.querySelector('#ssMxSearch');
-    if (mxSr) mxSr.oninput = () => { state.matrixSearch = mxSr.value; clearTimeout(mxSr._t); mxSr._t = setTimeout(() => { render(host); const n = host.querySelector('#ssMxSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
+    if (mxSr) mxSr.oninput = () => { state.matrixSearch = mxSr.value; clearTimeout(mxSr._t); mxSr._t = setTimeout(() => { if (window.BCHub?.current() !== 'groups') return; render(host); const n = host.querySelector('#ssMxSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180); };
     host.querySelectorAll('[data-mxtier]').forEach(b => b.onclick = () => {
       const id = b.dataset.mxtier;
       if (state.matrixTiers.has(id)) state.matrixTiers.delete(id); else state.matrixTiers.add(id);

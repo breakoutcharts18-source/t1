@@ -27,7 +27,7 @@ def extract_record(path: Path, commit: str, as_of_fy: int):
     bases = data.get("b")
     if not isinstance(years, list) or not isinstance(bases, dict):
         raise ValueError(f"missing years or basis data: {symbol}")
-    if any(not isinstance(y, int) for y in years) or years != sorted(set(years)):
+    if any(not isinstance(y, int) or isinstance(y, bool) for y in years) or years != sorted(set(years)):
         raise ValueError(f"invalid annual year axis: {symbol}")
     selected = None
     for basis in ("consolidated", "standalone"):
@@ -36,7 +36,7 @@ def extract_record(path: Path, commit: str, as_of_fy: int):
         eps = key.get("eps") if isinstance(key, dict) else None
         if not isinstance(eps, list) or len(eps) != len(years):
             continue
-        flagged = set(block.get("o") or [])
+        flagged = {y for y in (block.get("o") or []) if isinstance(y, int) and not isinstance(y, bool) and y <= as_of_fy}
         by_year = {year: value for year, value in zip(years, eps)
                    if year <= as_of_fy and year not in flagged and finite(value)}
         pairs = [year for year in by_year if year - 1 in by_year]

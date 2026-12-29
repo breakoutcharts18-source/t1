@@ -375,7 +375,7 @@ var ChartDesk=(()=>{
     if(cfg.shade&&cfg.tf==='D'){
       for(let i=Math.max(4,start);i<end;i++){
         const a5=bars.slice(i-4,i+1),hh=Math.max(...a5.map(b=>b[2])),ll=Math.min(...a5.map(b=>b[3]));
-        if(hh/ll<=1.04&&item.volume[i]>0&&a5.reduce((s,b)=>s+b[5],0)/5<=item.volume[i]*.65)
+        if(hh/ll<=1.04&&i>=5&&item.volume[i-5]>0&&a5.reduce((s,b)=>s+b[5],0)/5<=item.volume[i-5]*.65)
           rect(x(i)-step/2,y(hh)-4,step,y(ll)-y(hh)+8,note,.16);
       }
     }

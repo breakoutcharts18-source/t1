@@ -97,7 +97,7 @@ def inspect(bars, rs_rank=None):
     pause = _pause(rows, i)
     emas = {n: _ema(closes, n) for n in (10, 20, 50, 150, 200)}
     strength = _rsi(closes)
-    last_n_volume = sum(r[5] for r in rows[-9:])
+    last_n_volume = sum(r[5] for r in rows[-10:-1])
     volume_ratio = 9.0 * rows[-1][5] / last_n_volume if last_n_volume > 0 else None
     weeks = _weekly(rows)
     current_week = date.fromisoformat(rows[-1][0]).isocalendar()[:2]
@@ -127,7 +127,7 @@ def inspect(bars, rs_rank=None):
         result.update(pause)
     if not pause:
         return result
-    prior_ema200 = _ema(closes[:-20], 200) if len(closes) > 220 else None
+    prior_ema200 = _ema(closes[:-20], 200) if len(closes) >= 220 else None
     rising200 = prior_ema200 is not None and emas[200] > prior_ema200
     high252 = max(r[2] for r in rows[-252:]) if len(rows) >= 252 else None
     up_volume = down_volume = 0.0
@@ -181,9 +181,10 @@ def scan_market(series, sessions, rs_by_symbol=None, eligible_symbols=None, limi
         if result.get("match"):
             result["symbol"] = symbol
             candidates.append(result)
-    candidates.sort(key=lambda x: (bool(x.get("pro_match")), x.get("rs_rank") or -1,
-                                   x.get("rally_volume_multiple") or 0,
-                                   -(x.get("pause_range_pct") or 999)), reverse=True)
+    candidates.sort(key=lambda x: (bool(x.get("pro_match")),
+                                   x["rs_rank"] if x.get("rs_rank") is not None else -1,
+                                   x["rally_volume_multiple"] if x.get("rally_volume_multiple") is not None else 0,
+                                   -(x["pause_range_pct"] if x.get("pause_range_pct") is not None else 999)), reverse=True)
     return {
         "status": "ACTIVE" if candidates else "EMPTY", "as_of": latest,
         "eligible_symbols": eligible, "base_matches": len(candidates),

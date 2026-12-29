@@ -3,6 +3,7 @@ for every Nifty 500 / F&O stock and the main indices, cached on disk. Plain poli
 at a time; on HTTP 429 we wait, we do not work around it."""
 import csv
 import io
+import re
 import sys
 import time
 import urllib.parse
@@ -52,7 +53,14 @@ def download(sym, tf):
 
 
 def path(sym, tf):
-    return ROOT / tf / f"{sym}.pkl"
+    sym = str(sym or "").strip().upper()
+    if tf not in RANGE or not re.fullmatch(r"[A-Z0-9][A-Z0-9&._-]{0,39}", sym) or ".." in sym:
+        raise ValueError(f"Invalid bar path parameters: {sym!r}, {tf!r}")
+    base = (ROOT / tf).resolve()
+    p = (base / f"{sym}.pkl").resolve()
+    if not p.is_relative_to(base):
+        raise ValueError("Invalid bar path")
+    return p
 
 
 def save(sym, tf, df):

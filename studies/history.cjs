@@ -16,7 +16,7 @@ function spaced(rows,key,state,index){
     // even if its outcome is subsequently missing.
     next=t+H;
     const results=picks.map(p=>R.measure(p,t,0,H,dates,index));
-    if(results.some(r=>typeof r!=='object'||r.excess==null)){invalid++;continue}
+    if(results.some(r=>!r||typeof r!=='object'||r.excess==null)){invalid++;continue}
     total++;
     net+=results.reduce((a,r)=>a+r.net,0)/results.length;
     edge+=results.reduce((a,r)=>a+r.excess,0)/results.length;

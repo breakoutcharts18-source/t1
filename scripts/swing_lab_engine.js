@@ -32,9 +32,9 @@
     const stamp = 0.00015;
     const txn = 2 * 0.0000297;
     const sebi = 2 * 0.000001;
-    const dp = 15.93 / Math.max(1, notional);
+    const dp = 15.93 / Math.max(1, notional); // ₹15.93 already includes 18% GST
     const slip = 0.001;
-    const gst = 0.18 * (brok + txn + sebi + dp);
+    const gst = 0.18 * (brok + txn + sebi);
     return brok + stt + stamp + txn + sebi + dp + gst + slip; // ~0.003399 (~0.340%)
   }
   const COST = deliveryCostFrac(100000);
@@ -236,7 +236,7 @@
 
     const g2 = rmaArr(gains, 2), ls2 = rmaArr(losses, 2);
     const rsi2 = new Float64Array(n);
-    for (let i = 0; i < n; i++) rsi2[i] = 100 - 100 / (1 + g2[i] / Math.max(ls2[i], 1e-12));
+    for (let i = 0; i < n; i++) rsi2[i] = (g2[i] === 0 && ls2[i] === 0) ? 50 : 100 - 100 / (1 + g2[i] / Math.max(ls2[i], 1e-12));
 
     const sma5 = smaArr(c, 5);
     const sma20 = smaArr(c, 20);
@@ -361,7 +361,7 @@
     { key: 'hammer', name: 'Hammer @MA', kind: 'trend', desc: 'Hammer candle at EMA20/SMA50 in uptrend · Stop: L − 0.3×ATR',
       fn: (f, i) => ({ ok: f.hammer[i] && (f.l[i] <= f.sma50[i] * 1.01 || f.l[i] <= f.ema20[i]) && f.uptrend[i], stop: f.l[i] - 0.3 * f.atr[i] }) },
     { key: 'pocket', name: 'Pocket pivot', kind: 'trend', desc: 'Up-day volume > max down-vol in 10D, above EMA10 near SMA50 · Stop: C − 2×ATR',
-      fn: (f, i) => ({ ok: i > 0 && f.c[i] > f.c[i - 1] && finite(f.downVolMax10[i]) && f.v[i] > f.downVolMax10[i] && f.c[i] > f.ema10[i] && f.uptrend[i] && f.l[i] <= f.sma50[i] * 1.05, stop: f.c[i] - 2 * f.atr[i] }) },
+      fn: (f, i) => ({ ok: i > 0 && f.c[i] > f.c[i - 1] && finite(f.downVolMax10[i]) && f.downVolMax10[i] > 0 && f.v[i] > f.downVolMax10[i] && f.c[i] > f.ema10[i] && f.uptrend[i] && f.l[i] <= f.sma50[i] * 1.05, stop: f.c[i] - 2 * f.atr[i] }) },
     { key: 'gap_go', name: 'Earnings-style gap & go', kind: 'trend', desc: 'Gap > 3%, vol > 2.5× 50D avg, green close above SMA50 · Stop: L − 0.3×ATR',
       fn: (f, i) => ({ ok: f.gap[i] > 3 && f.v[i] > 2.5 * f.vavg[i] && f.c[i] > f.o[i] && f.c[i] > f.sma50[i], stop: f.l[i] - 0.3 * f.atr[i] }) },
     { key: 'vcp', name: 'VCP tightening break', kind: 'trend', desc: '10D range < 3.6×ATR, ≥92% of 52W hi, vol > 1.3× avg, breaks HH10 · Stop: LL10 − 0.3×ATR',
@@ -400,7 +400,7 @@
         st = Math.max(st, peak - mode.trail * f.atr[j]);
       }
     }
-    return { j: lastIdx, px: f.c[lastIdx], reason: mode.maxd + 'D Time' };
+    return { j: lastIdx, px: f.c[lastIdx], reason: mode.maxd + 'D Time', open: lastIdx === f.n - 1 && (ie + mode.maxd - 1) >= f.n };
   }
 
   /* ---------- Backtest Single Symbol & Strategy ---------- */
@@ -421,7 +421,7 @@
       let bad = false;
       for (let k = Math.max(0, i - 5); k <= ie; k++) if (Math.abs(f.chg[k]) > 35) { bad = true; break; }
       if (bad) continue;
-      const { j, px, reason } = followExit(f, ie, sig.stop, exitKey);
+      const { j, px, reason, open: isOpen } = followExit(f, ie, sig.stop, exitKey);
       for (let k = ie; k <= j; k++) if (Math.abs(f.chg[k]) > 35) { bad = true; break; }
       if (bad) continue;
       const gross = px / e - 1;
@@ -452,6 +452,7 @@
         rs63: finite(f.rs63[i]) ? f.rs63[i] : 0,
         roc126: finite(f.roc126[i]) ? f.roc126[i] : 0,
         val_cr: valCr,
+        open: !!isOpen,
       });
       busy = j;
     }
@@ -544,7 +545,7 @@
       const d = allDates[di];
       // Exits first
       for (const [sym, p] of [...pos.entries()]) {
-        if (p.d_out <= d) {
+        if (p.d_out < d) {
           const px = p.entry * (1 + p.gross / 100);
           cash += p.sh * px - p.sh * p.entry * COST;
           pos.delete(sym);
@@ -555,7 +556,7 @@
       if (cands.length) {
         if (!useRegime || mktUp) {
           let val = cash;
-          for (const [sym, p] of pos) val += p.sh * (closeLookup.get(sym)?.get(d)?.[1] ?? p.entry);
+          for (const [sym, p] of pos) val += p.sh * (openLookup.get(sym)?.get(d)?.[0] ?? p.entry);
           for (const t of cands) {
             if (pos.size >= k) break;
             if (pos.has(t.sym)) continue;
@@ -736,7 +737,7 @@
           yrsPos,
           yrsTotal: years.length,
           years,
-          working: mean(excesses) >= 0.25 && (!oosTrades.length || mean(oosTrades.map(t => t.net)) > 0) && mean(ts.map(t => t.net)) > 0,
+          working: mean(excesses) >= 0.25 && oosTrades.length > 0 && mean(oosTrades.map(t => t.net)) > 0 && mean(ts.map(t => t.net)) > 0,
         });
       }
     }
@@ -757,7 +758,7 @@
     const candFiltered = candTrades.filter(t => t.mkt_up);
     const lastDate = allDates.at(-1) || '';
     for (const t of candFiltered) {
-      if (t.d_out >= lastDate && t.d_in <= lastDate) openTrades.push(t);
+      if (t.open && t.d_in <= lastDate) openTrades.push(t);
     }
     openTrades.sort((a, b) => b.d_in.localeCompare(a.d_in));
 

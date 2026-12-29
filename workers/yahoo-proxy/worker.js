@@ -70,6 +70,7 @@ async function fetchYahooJson(paths) {
       const resp = await fetch(url, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
         cf: { cacheTtl: 0 },
+        signal: AbortSignal.timeout(5000),
       });
       if (resp.ok) return { ok: true, data: await resp.json() };
       lastStatus = resp.status;
@@ -119,7 +120,9 @@ function parseSparkChunk(payload, indices, quotes) {
       rec.push(INDEX_LABELS[rawSym]);
       indices[rawSym] = rec;
     } else {
-      quotes[rawSym.replace(/\.(NS|BO)$/, '')] = rec;
+      const base = rawSym.replace(/\.(NS|BO)$/, '');
+      if (rawSym.endsWith('.BO') && Object.hasOwn(quotes, base)) continue;
+      quotes[base] = rec;
     }
   }
 }
@@ -140,7 +143,7 @@ export default {
     const url = new URL(request.url);
     const marketOpen = isNseCashOpen();
     const cache = caches.default;
-    const cacheKey = new Request(url.toString(), { method: 'GET' });
+    let cacheKey = new Request(url.toString(), { method: 'GET' });
 
     if (url.pathname === '/health') {
       return jsonResp(
@@ -157,11 +160,14 @@ export default {
         .split(',')
         .map(normalizeSymbol)
         .filter(Boolean);
-      const unique = [...new Set(rawList)].slice(0, 40);
+      const unique = [...new Set(rawList)].sort().slice(0, 40);
       if (!unique.length) {
         return jsonResp({ error: 'Provide ?symbols=RELIANCE.NS,TCS.NS (max 40)' }, 400, request);
       }
 
+      const canonUrl = new URL(url.origin + url.pathname);
+      canonUrl.searchParams.set('symbols', unique.join(','));
+      cacheKey = new Request(canonUrl.toString(), { method: 'GET' });
       const ttl = marketOpen ? 180 : 1800;
       const hit = await cache.match(cacheKey);
       if (hit) {
@@ -201,8 +207,9 @@ export default {
         indices,
         quotes,
       };
-      const response = jsonResp(payload, 200, request, ttl);
-      ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      const responseTtl = failedChunks > 0 ? 0 : ttl;
+      const response = jsonResp(payload, 200, request, responseTtl);
+      if (responseTtl > 0) ctx.waitUntil(cache.put(cacheKey, response.clone()));
       return response;
     }
 

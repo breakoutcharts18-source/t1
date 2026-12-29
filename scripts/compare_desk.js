@@ -158,14 +158,14 @@
       { label: 'ROCE %', fn: s => mc.m[s]?.[6], fmt: v => BC.fmt(v, 1) + '%', best: 'max' },
       { label: 'Debt / Equity', fn: s => mc.m[s]?.[7], fmt: v => BC.fmt(v, 2), best: 'min' },
       { label: 'Sales YoY %', fn: s => {
-        const q = (mc.q?.[s] || []).filter(r => r && r[0]).sort((a, b) => b[0].localeCompare(a[0]));
+        const q = (mc.q?.[s] || []).filter(r => Array.isArray(r) && typeof r[0] === 'string' && r[0].length >= 7).sort((a, b) => b[0].localeCompare(a[0]));
         const yoy = q[0] ? q.find(r => r[0].slice(0, 7) === `${Number(q[0][0].slice(0, 4)) - 1}${q[0][0].slice(4, 7)}`) : null;
-        return q[0] && yoy && yoy[1] > 0 ? ((q[0][1] / yoy[1]) - 1) * 100 : NaN;
+        return q[0] && yoy && BC.finite(q[0][1]) && BC.finite(yoy[1]) && yoy[1] > 0 ? ((q[0][1] / yoy[1]) - 1) * 100 : NaN;
       }, fmt: v => BC.fmtSigned(v, 1, '%'), best: 'max', sign: true },
       { label: 'PAT YoY %', fn: s => {
-        const q = (mc.q?.[s] || []).filter(r => r && r[0]).sort((a, b) => b[0].localeCompare(a[0]));
+        const q = (mc.q?.[s] || []).filter(r => Array.isArray(r) && typeof r[0] === 'string' && r[0].length >= 7).sort((a, b) => b[0].localeCompare(a[0]));
         const yoy = q[0] ? q.find(r => r[0].slice(0, 7) === `${Number(q[0][0].slice(0, 4)) - 1}${q[0][0].slice(4, 7)}`) : null;
-        return q[0] && yoy && yoy[2] > 0 ? ((q[0][2] / yoy[2]) - 1) * 100 : NaN;
+        return q[0] && yoy && BC.finite(q[0][2]) && BC.finite(yoy[2]) && yoy[2] > 0 ? ((q[0][2] / yoy[2]) - 1) * 100 : NaN;
       }, fmt: v => BC.fmtSigned(v, 1, '%'), best: 'max', sign: true },
       { label: 'RSI (14)', fn: s => indMap.get(s)?.rsi14, fmt: v => BC.fmt(v, 1), best: null },
       { label: 'MFI (14)', fn: s => indMap.get(s)?.mfi14, fmt: v => BC.fmt(v, 1), best: null },
@@ -180,13 +180,14 @@
       { label: 'FII % (Δ QoQ)', fn: s => own.get(s)?.current, fmt: (v, s) => BC.finite(v) ? BC.fmt(v, 2) + '% (' + BC.fmtSigned(own.get(s)?.change, 2) + ')' : '—', best: null },
       { label: 'DII % (Δ QoQ)', fn: s => own.get(s)?.diiCurrent, fmt: (v, s) => BC.finite(v) ? BC.fmt(v, 2) + '% (' + BC.fmtSigned(own.get(s)?.dii, 2) + ')' : '—', best: null },
       { label: 'Promoter Holding %', fn: s => {
-        const h = Array.isArray(mc.h?.[s]) ? mc.h[s] : [];
+        const h = (Array.isArray(mc.h?.[s]) ? mc.h[s] : []).filter(r => Array.isArray(r) && r[0]).sort((a, b) => String(b[0]).localeCompare(String(a[0])));
         const v = h[0]?.[1];
-        return v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : NaN;
+        return v !== null && v !== undefined && typeof v !== 'boolean' && String(v).trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : NaN;
       }, fmt: v => BC.fmt(v, 2) + '%', best: 'max' },
       { label: 'Promoter Pledge %', fn: s => {
         const pl = mc.pledge?.[s];
-        return Array.isArray(pl) && Number.isFinite(Number(pl[1])) ? Number(pl[1]) : NaN;
+        const v = Array.isArray(pl) ? pl[1] : null;
+        return v !== null && v !== undefined && typeof v !== 'boolean' && String(v).trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : NaN;
       }, fmt: v => BC.fmt(v, 2) + '%', best: 'min' },
       { label: 'Red-Flag Risk Score', fn: s => {
         if (!window.BCRedFlags?.analyze) return NaN;
