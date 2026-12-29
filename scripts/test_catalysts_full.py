@@ -352,6 +352,21 @@ class TestCatalystEngine(unittest.TestCase):
         self.assertFalse(eng._is_circuit_stretched(c_bars, c_dates, 1))
         self.assertTrue(eng._is_circuit_stretched(c_bars, c_dates, 2))
 
+        # 4. Non-catalyst Reacted event still receives SVG reaction window
+        nc_ev = [{"event_id": "EV-NC", "company_id": "C1", "symbol": "TESTCO", "type": "transcript", "status": "confirmed", "date_ist": t0, "time_ist": "10:00:00", "fiscal_quarter": "Q2 FY27", "headline": "Transcript", "is_catalyst": False}]
+        eng.assess_company_events("TESTCO", nc_ev, "2026-12-29")
+        self.assertEqual(nc_ev[0]["assessment"]["label"], "Reacted")
+        self.assertGreater(len(nc_ev[0]["assessment"].get("window") or []), 10)
+
+        # 5. Historical quarter due before feed_floor_date is marked missing, not false overdue
+        cl_old = build_quarter_checklists(
+            events=[{"event_id": "E-Q1", "type": "transcript", "status": "confirmed", "date_ist": "2026-07-15", "fiscal_quarter": "Q1 FY27"}],
+            has_concall_history=True, board_type="mainboard", today="2026-12-29",
+            rules=rules, calendar=cal, feed_floor_date="2026-09-30",
+        )
+        self.assertEqual(cl_old[0]["results"]["state"], "missing")
+        self.assertIn("2026-09-30", cl_old[0]["results"]["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -651,12 +651,12 @@ class CatalystEngine:
                 and z_tmp is not None and vr_tmp is not None
                 and abs(z_tmp) >= self.z_min and vr_tmp >= self.vol_min
             )
-            want_win = is_cat_ev and (is_reacted_tmp or ev.get("type") == "results" or win_emitted < 12) and win_emitted < win_cap
+            want_win = (is_cat_ev or is_reacted_tmp) and (is_reacted_tmp or ev.get("type") == "results" or win_emitted < 12) and win_emitted < win_cap
             if want_win:
                 m = self._compute_metrics_at(sym_u, idx, include_window=True)
                 if m.get("window"):
                     win_emitted += 1
-            win_omitted_cap = is_cat_ev and not m.get("window")
+            win_omitted_cap = (is_cat_ev or is_reacted_tmp) and not m.get("window")
 
             rs_d = dt.date.fromisoformat(rs)
             nearby = {

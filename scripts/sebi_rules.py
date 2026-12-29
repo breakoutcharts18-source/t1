@@ -331,6 +331,7 @@ def build_quarter_checklists(
     rules: dict[str, Any],
     calendar: TradingCalendar,
     listing_date: str | None = None,
+    feed_floor_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build per-quarter pipeline: notice -> results -> deck -> audio -> transcript -> reaction."""
     quarters = sorted(
@@ -383,10 +384,19 @@ def build_quarter_checklists(
                 }
             if not_app:
                 return {"state": "not_applicable", "reason": not_app, "event_id": None, "date_ist": None, "url": None}
-            if is_equity_known and not pre_listing and due_date and due_date < today:
-                return {"state": "overdue", "due_date": due_date, "event_id": fallback_id, "date_ist": None, "url": None}
             if pre_listing:
                 return {"state": "not_applicable", "reason": "Before NSE listing date", "event_id": None, "date_ist": None, "url": None}
+            if is_equity_known and due_date and due_date < today:
+                if feed_floor_date and due_date < feed_floor_date:
+                    return {
+                        "state": "missing",
+                        "due_date": due_date,
+                        "reason": f"Due date predates the fetched feed window (since {feed_floor_date}); verify on exchange.",
+                        "event_id": fallback_id,
+                        "date_ist": None,
+                        "url": None,
+                    }
+                return {"state": "overdue", "due_date": due_date, "event_id": fallback_id, "date_ist": None, "url": None}
             if qe_iso and qe_iso > today:
                 return {"state": "pending", "due_date": due_date, "event_id": fallback_id, "date_ist": None, "url": None}
             return {"state": "missing", "due_date": due_date, "event_id": fallback_id, "date_ist": None, "url": None}

@@ -484,6 +484,83 @@ class TestDedupRescheduleAndPilot10(unittest.TestCase):
         self.assertEqual(sum(1 for p in picked if p["status"] == "overdue"), 5)
         self.assertEqual(sum(1 for p in picked if p.get("catalyst_label") == "Reacted"), 5)
 
+    def test_cached_shard_self_heal_and_xbrl_pdf_merge(self):
+        with tempfile.TemporaryDirectory() as td:
+            prev_sh = Path(td) / "shards"
+            prev_sh.mkdir(parents=True)
+            (prev_sh / "T.json").write_text(json.dumps({
+                "companies": {
+                    "TCS": {
+                        "filings": [
+                            {
+                                "id": "FIL-STALE-BM",
+                                "adapter": "ekdost_nse_events",
+                                "symbol": "TCS",
+                                "exchange": "NSE",
+                                "category": "board_meeting_notice",
+                                "event_group": "results",
+                                "headline": "Financial Results/Dividend: To consider and approve the audited financial results of the Company for the period ended December 31, 2026",
+                                "summary": "Financial Results/Dividend: To consider and approve the audited financial results of the Company for the period ended December 31, 2026",
+                                "url": None,
+                                "date_ist": "2027-01-12",
+                                "time_ist": None,
+                                "disseminated_at_ist": None,
+                                "status_hint": "confirmed",
+                                "fiscal_quarter": "Q4 FY27",
+                            },
+                            {
+                                "id": "FIL-STALE-RES",
+                                "adapter": "fundamentals_desk_announcements",
+                                "symbol": "TCS",
+                                "exchange": "NSE",
+                                "category": "results",
+                                "event_group": "results",
+                                "headline": "Outcome of Board Meeting",
+                                "summary": "Submitted financial results for the period ended September 30, 2026.",
+                                "url": "https://nsearchives.nseindia.com/corporate/TCS_Q2.pdf",
+                                "date_ist": "2026-10-08",
+                                "time_ist": "16:10:00",
+                                "disseminated_at_ist": "2026-10-08T16:10:00+05:30",
+                                "status_hint": "confirmed",
+                                "fiscal_quarter": "Q3 FY27",
+                            },
+                        ]
+                    }
+                }
+            }), encoding="utf-8")
+            loaded = store._load_previous_filings(Path(td))["TCS"]
+            self.assertEqual(loaded[0]["fiscal_quarter"], "Q3 FY27")
+            self.assertEqual(loaded[1]["fiscal_quarter"], "Q2 FY27")
+
+            xbrl = {
+                "id": "FIL-XBRL-Q2",
+                "adapter": "nse_xbrl_seeded",
+                "symbol": "TCS",
+                "exchange": "NSE",
+                "category": "results",
+                "event_group": "results",
+                "headline": "Q2 FY27 financial results (Consolidated, NSE XBRL)",
+                "summary": "Official NSE XBRL financial results for quarter ended 2026-09-30.",
+                "url": "https://nsearchives.nseindia.com/corporate/ixbrl/TCS_Q2.html",
+                "date_ist": "2026-10-08",
+                "time_ist": "22:08:10",
+                "disseminated_at_ist": "2026-10-08T22:08:10+05:30",
+                "status_hint": "confirmed",
+                "fiscal_quarter": "Q2 FY27",
+            }
+            _, evs = store.build_company_events("CMP-TCS", [loaded[1], xbrl])
+            self.assertEqual(len(evs), 1)
+            self.assertEqual(evs[0]["fiscal_quarter"], "Q2 FY27")
+            self.assertEqual(evs[0]["time_ist"], "16:10:00")
+            self.assertEqual(len(evs[0]["filing_ids"]), 2)
+
+            # Tie-breaker prefers fresh incoming record over stale cached row
+            stale = dict(loaded[1], fiscal_quarter="Q3 FY27")
+            fresh = dict(loaded[1], fiscal_quarter="Q2 FY27")
+            deduped = store._dedupe_filings([stale, fresh])
+            self.assertEqual(len(deduped), 1)
+            self.assertEqual(deduped[0]["fiscal_quarter"], "Q2 FY27")
+
 
 if __name__ == "__main__":
     unittest.main()

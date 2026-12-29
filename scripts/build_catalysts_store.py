@@ -28,12 +28,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from adapters import (
     canonical_url_key,
     fiscal_quarter,
+    infer_period_from_text,
     shard_for_symbol,
     short_id,
     valid_date,
 )
 from adapters import concalls_adapter, ekdost_adapter, fundamentals_desk_adapter, unavailable_adapters
-from catalyst_classifier import CATALYST_WORTHY_TYPES, EVENT_TYPE_LABELS, GROUP_LABELS
+from catalyst_classifier import CATALYST_WORTHY_TYPES, EVENT_TYPE_LABELS, GROUP_LABELS, classify_event, detect_status_hint
 from catalyst_engine import CatalystEngine, extract_delivery_from_bhav_dir
 from sebi_rules import (
     DEFAULT_CONFIG_PATH,
@@ -172,7 +173,7 @@ def _dedupe_filings(raw_filings: list[dict[str, Any]]) -> list[dict[str, Any]]:
             prev_has_time = bool(prev.get("disseminated_at_ist"))
             cur_has_time = bool(f.get("disseminated_at_ist"))
             if (cur_has_time and not prev_has_time) or (
-                cur_has_time == prev_has_time and len(f.get("summary") or "") > len(prev.get("summary") or "")
+                cur_has_time == prev_has_time and len(f.get("summary") or "") >= len(prev.get("summary") or "")
             ):
                 merged = dict(f)
                 if not merged.get("bse_code") and prev.get("bse_code"):
@@ -242,6 +243,14 @@ def build_company_events(company_id: str, filings: list[dict[str, Any]]) -> tupl
                 if _jaccard(f_toks, ref_toks) >= 0.5:
                     matched_group = g
                     break
+            if (
+                f["category"] in {"results", "shareholding"}
+                and same_q
+                and ddiff <= 7
+                and (f.get("adapter") == "nse_xbrl_seeded" or any(x.get("adapter") == "nse_xbrl_seeded" for x in g))
+            ):
+                matched_group = g
+                break
         if matched_group is not None:
             matched_group.append(f)
         else:
@@ -380,9 +389,24 @@ def _load_previous_filings(previous_dir: Path | None) -> dict[str, list[dict[str
             continue
         for sym, block in cos.items():
             if isinstance(block, dict) and isinstance(block.get("filings"), list):
-                out.setdefault(sym.upper(), []).extend(
-                    [f for f in block["filings"] if isinstance(f, dict) and f.get("id")]
-                )
+                cleaned: list[dict[str, Any]] = []
+                for f in block["filings"]:
+                    if not isinstance(f, dict) or not f.get("id"):
+                        continue
+                    item = dict(f)
+                    if item.get("adapter") not in ("nse_xbrl_seeded", "bse_concall_index"):
+                        hl = str(item.get("headline") or "")
+                        sm = str(item.get("summary") or "")
+                        url = str(item.get("url") or "")
+                        cat, grp = classify_event(hl, sm, url=url)
+                        item["category"] = cat
+                        item["event_group"] = grp
+                        item["status_hint"] = detect_status_hint(hl, sm)
+                        item["fiscal_quarter"] = infer_period_from_text(
+                            f"{hl} {sm}", str(item.get("date_ist") or ""), category=cat
+                        )
+                    cleaned.append(item)
+                out.setdefault(sym.upper(), []).extend(cleaned)
     return out
 
 
@@ -847,6 +871,7 @@ def build_store(
         latest_result, sym_unexplained = engine.assess_company_events(sym, events, today)
         unexplained_all.extend(sym_unexplained)
 
+        feed_floor = (dt.date.fromisoformat(today) - dt.timedelta(days=90)).isoformat()
         checklists = build_quarter_checklists(
             events=events,
             has_concall_history=has_cc,
@@ -855,6 +880,7 @@ def build_store(
             rules=rules,
             calendar=calendar,
             listing_date=listing_date,
+            feed_floor_date=feed_floor,
         )
 
         events.sort(key=lambda e: (e["date_ist"], e.get("time_ist") or "", e["event_id"]), reverse=True)
@@ -967,6 +993,7 @@ def build_store(
             "with_time_ist": sum(1 for f in entry["filings"] if f.get("time_ist")),
             "cross_exchange": sum(1 for e in evs if len(e.get("exchanges") or []) > 1),
             "reacted": sum(1 for e in evs if (e.get("assessment") or {}).get("label") == "Reacted"),
+            "overdue": sum(1 for e in evs if e.get("status") == "overdue"),
             "quarters": sorted({e["fiscal_quarter"] for e in evs if e.get("fiscal_quarter")}, reverse=True)[:4],
         })
     _atomic_write_json(out_dir / "pilot-10-report.json", {"schema": SCHEMA_PILOT, "generated_at_utc": now_utc, "companies": pilot_rows})
