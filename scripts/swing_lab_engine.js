@@ -744,7 +744,7 @@
     leaderboard.sort((a, b) => (b.excess - a.excess) || (b.net - a.net));
 
     // VCP Forming-pattern Radar
-    const forming = [], signals = [], openTrades = [];
+    const forming = [], signals = [], openTrades = [], closedTrades = [];
     for (const [sym, f] of featMap) {
       const st = vcpState(f);
       if (st.state === 'FORMING') forming.push({ sym, sector: sectorOf ? sectorOf(sym) : '', ...st });
@@ -759,8 +759,10 @@
     const lastDate = allDates.at(-1) || '';
     for (const t of candFiltered) {
       if (t.open && t.d_in <= lastDate) openTrades.push(t);
+      else if (!t.open && t.d_out && t.d_out <= lastDate) closedTrades.push(t);
     }
     openTrades.sort((a, b) => b.d_in.localeCompare(a.d_in));
+    closedTrades.sort((a, b) => b.d_out.localeCompare(a.d_out) || b.d_in.localeCompare(a.d_in));
 
     // Best stocks for VCP (or top working combo if VCP has few trades on small/demo sets)
     const profileTrades = candFiltered.length >= 10 ? candFiltered : (tradesByCombo.get(leaderboard[0]?.key) || []);
@@ -795,6 +797,7 @@
       forming,
       signals,
       openTrades,
+      closedTrades,
       bestStocks,
       profiles,
       simCombo,

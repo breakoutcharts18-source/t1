@@ -28,6 +28,8 @@ const files = [
   'scripts/research_hub.js',
   'scripts/alerts_briefing.js',
   'scripts/alpha_view.js',
+  'scripts/swing_lab_view.js',
+  'scripts/entry_monitor.js',
   'scripts/smart_money.js',
   'scripts/smart_radar.js',
   'scripts/intel_desks.js',
@@ -43,6 +45,7 @@ for (const f of files) {
 }
 execFileSync(process.execPath, ['--test', path.join(root, 'scripts/test_swing_board.cjs'),
   path.join(root, 'scripts/test_swing_evidence.cjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, [path.join(root, 'scripts/test_entry_monitor.cjs')], { stdio: 'inherit' });
 // Minimal navigation keeps core workspaces visible and moves secondary tools into More.
 const shellSrc = fs.readFileSync(path.join(root, 'scripts/upgrade_shell.js'), 'utf8');
 for (const route of ['today', 'sectors', 'groups', 'radar', 'alerts', 'hub', 'scan', 'smartmoney', 'flows', 'events', 'briefing', 'genesis', 'alpha', 'compare', 'assistant', 'swinglab', 'portfolio', 'brokers', 'datahealth']) {

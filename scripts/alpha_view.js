@@ -9,8 +9,20 @@
   let picksError = '';
   let loadError = '';
   let loading = false;
+  let listenerBound = false;
+  let activeHost = null;
+
+  function ensureMonitorListener() {
+    if (listenerBound || typeof window === 'undefined') return;
+    listenerBound = true;
+    window.addEventListener('bc-entry-monitor-updated', () => {
+      if (activeHost && window.BCHub?.current?.() === 'alpha') render(activeHost);
+    });
+  }
 
   async function ensureReport(host) {
+    activeHost = host;
+    ensureMonitorListener();
     if (cachedReport || loading) return;
     loading = true;
     try {
@@ -36,6 +48,8 @@
         if (p && p.schema === 2) {
           cachedPicks = p;
           window.BCRegime?.setPrimaryFromPicks?.(p);
+          window.BCEntryMonitor?.setPicksPayload?.(p);
+          window.BCEntryMonitor?.refresh?.(false);
           picksError = '';
         } else picksError = 'Unsupported daily discovery data format';
       } else {
@@ -51,6 +65,8 @@
   }
 
   function render(host) {
+    activeHost = host;
+    ensureMonitorListener();
     if (!cachedReport && !loadError) {
       host.innerHTML = `<div class="bc-page">
         <div class="bc-page-head"><div><div class="bc-eyebrow">Project ALPHA · 2013–2023 Empirical Lab</div><h1>ALPHA · Multibagger Discovery</h1></div></div>
@@ -77,6 +93,8 @@
     const d = cachedReport;
     const h = cachedHealth;
     const p = cachedPicks;
+    const EM = window.BCEntryMonitor;
+    const monSnap = EM?.getSnapshot?.() || null;
     const confluence = p?.high_confluence?.picks || [];
     const emerging = p?.emerging_before_breakout || [];
     const invalidated = p?.recently_invalidated || [];
@@ -93,35 +111,72 @@
     });
     const boSymbols = boRows.map(x => x.symbol);
     const smcRows = p?.three_patti?.as_of === bo?.latest ? p?.three_patti?.candidates || [] : [];
+    const getLiveQ = sym => (window.BCLive?.getConfig?.()?.enabled !== false ? window.BCLive?.getQuote?.(sym) : null);
     const boCards = boRows.slice(0, 8).map(x => {
       const smc = smcRows.find(r => r.symbol === x.symbol)?.smc || {};
       const fvg = smc.fvg ? (smc.fvg.type + ' FVG · ' + smc.fvg.status) : 'No recent FVG';
       const liquidity = Number.isFinite(smc.liquidity?.distance_pct)
         ? ('Nearest confirmed liquidity ' + BC.fmt(smc.liquidity.distance_pct, 2) + '% away')
         : 'Confirmed liquidity level unavailable';
-      return `<button type="button" class="alpha-candidate" data-alpha-stock="${BC.esc(x.symbol)}" data-alpha-group="3bo">
-        <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="bc-pill ${x.pro ? 'pos' : ''}">${x.pro ? '3BO Pro' : '3BO'}</span></span>
-        <span class="alpha-candidate-name">₹${BC.fmt(x.close, 2)} · Rally +${BC.fmt(x.gain, 1)}% · ${x.age} sessions ago</span>
-        <span class="alpha-candidate-why">Rally volume ${BC.fmt(x.multiple, 2)}× · Pause range ${BC.fmt(x.range, 1)}% · RSI ${x.rsi} · 3BO RS ${x.rs ?? '—'}</span>
-        <span class="alpha-candidate-evidence">EMA200 ₹${BC.fmt(x.averages[3], 2)} · Prior-week pivot ₹${BC.fmt(x.pivot, 2)}</span>
+      const q = getLiveQ(x.symbol);
+      const qNorm = q ? { price: q.price, tsIso: q.timestamp instanceof Date ? q.timestamp.toISOString() : '' } : null;
+      const boDist = x.pivot > 0 && x.close > 0 ? (((x.pivot / x.close) - 1) * 100) : null;
+      const boLiveTriggered = !!(qNorm && x.pivot > 0 && qNorm.price >= x.pivot && (!EM?.isQuoteEligibleForTrigger || EM.isQuoteEligibleForTrigger(qNorm, bo?.latest || '')));
+      const boStatus = boLiveTriggered ? '<span class="bc-pill pos">Live ≥ Pivot</span>' : (x.close >= x.pivot ? '<span class="bc-pill pos">Above Pivot</span>' : '<span class="bc-pill warn">Watch</span>');
+      return `<button type="button" class="alpha-candidate em-card" data-alpha-stock="${BC.esc(x.symbol)}" data-alpha-group="3bo">
+        <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span>${boStatus} <span class="bc-pill ${x.pro ? 'pos' : ''}">${x.pro ? '3BO Pro' : '3BO'}</span></span></span>
+        <span class="em-levels">
+          <span><small>Close</small><b>₹${BC.fmt(x.close, 2)}</b></span>
+          <span><small>Entry Pivot</small><b>₹${BC.fmt(x.pivot, 2)}</b></span>
+          <span><small>To Pivot</small><b>${boDist !== null ? (boDist > 0 ? '+' : '') + BC.fmt(boDist, 1) + '%' : '—'}</b></span>
+          <span><small>Live (Delayed)</small><b>${q ? '₹' + BC.fmt(q.price, 2) : '—'}</b></span>
+        </span>
+        <span class="alpha-candidate-why">Rally +${BC.fmt(x.gain, 1)}% (${x.age}d ago) · Vol ${BC.fmt(x.multiple, 2)}× · Pause ${BC.fmt(x.range, 1)}% · RSI ${x.rsi} · RS ${x.rs ?? '—'}</span>
+        <span class="alpha-candidate-evidence">Entry rule: break above prior-week pivot ₹${BC.fmt(x.pivot, 2)} with volume expansion · EMA200 ₹${BC.fmt(x.averages[3], 2)}</span>
         ${smc.bias ? `<span class="alpha-candidate-evidence">SMC ${BC.esc(smc.bias)} · ${BC.esc(fvg)} · ${BC.esc(liquidity)}</span>` : ''}
       </button>`;
     }).join('');
     const asOf = p?.session_date || '—';
     const healthAge = p?.data_health?.age_days;
     const freshness = p?.data_status || 'UNAVAILABLE';
-    const candidateCards = candidateRows.slice(0, 6).map((x, i) => {
+    const candidateCards = candidateRows.slice(0, 6).map(x => {
+      const sym = String(x.symbol || '').toUpperCase();
+      const q = getLiveQ(sym);
+      const plan = EM?.classifyAlphaPick ? EM.classifyAlphaPick(x, asOf, q) : null;
+      const stMeta = plan && EM?.statusBadgeMeta ? EM.statusBadgeMeta(plan.status) : { label: x.lifecycle || 'Watch', cls: '' };
+      const swingMatch = monSnap?.swingMap?.get?.(sym) || null;
+      const bothBadge = plan?.entered && swingMatch?.entered
+        ? '<span class="bc-pill pos em-both-pill">BOTH LABS</span>'
+        : swingMatch
+          ? '<span class="bc-pill info">In Swing Lab</span>'
+          : '';
       const ev = x.historical_evidence || {};
       const evidence = Number.isFinite(ev.hit_100_252d) ? `${BC.fmt(ev.hit_100_252d, 1)}% historical +100% touch rate` : 'Historical analogue evidence unavailable';
       const n = Number.isFinite(ev.n) ? ` · n=${ev.n.toLocaleString('en-IN')}` : '';
-      return `<button type="button" class="alpha-candidate" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
-        <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="bc-pill">${BC.esc(x.primary_setup || x.lifecycle || 'Candidate')}</span></span>
-        <span class="alpha-candidate-name">${BC.esc(x.name || x.symbol)} · ${BC.fmtINR(x.close, 2)}</span>
-        <span class="alpha-candidate-why">${BC.esc(x.why || x.why_now || 'Qualified by the current ALPHA research filters.')}</span>
+      const distTxt = plan?.distToPivotPct != null
+        ? (plan.close >= plan.pivot ? `+${BC.fmt(Math.abs(plan.eodGapPct || 0), 1)}% above` : `${BC.fmt(plan.distToPivotPct, 1)}% below`)
+        : '';
+      const liveTxt = plan?.liveQuote
+        ? `${EM.fmtPx(plan.liveQuote.price)} (${plan.liveQuote.vsPivotPct != null ? (plan.liveQuote.vsPivotPct >= 0 ? '+' : '') + BC.fmt(plan.liveQuote.vsPivotPct, 1) + '% vs piv' : EM.fmtPct(plan.liveQuote.changePct, true, 1)})`
+        : '—';
+      return `<button type="button" class="alpha-candidate em-card" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
+        <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="em-card-pills">${bothBadge}<span class="bc-pill ${stMeta.cls}">${BC.esc(stMeta.label)}</span><span class="bc-pill">${BC.esc(x.primary_setup || x.lifecycle || 'Candidate')}</span></span></span>
+        <span class="alpha-candidate-name">${BC.esc(x.name || x.symbol)} · ${BC.esc(x.lifecycle || '—')}${plan?.liveQuote ? ` · Live ${BC.esc(liveTxt)}` : ''}</span>
+        <span class="em-levels">
+          <span><small>EOD Close</small><b>${BC.fmtINR(x.close, 2)}</b></span>
+          <span><small>Entry Pivot</small><b>${plan?.pivot != null ? EM.fmtPx(plan.pivot) : '—'}</b>${distTxt ? `<em>${BC.esc(distTxt)}</em>` : ''}</span>
+          <span><small>Stop Loss</small><b>${plan?.stop != null ? EM.fmtPx(plan.stop) : '—'}</b>${plan?.riskPct != null ? `<em>−${BC.fmt(plan.riskPct, 1)}% risk</em>` : ''}</span>
+          <span><small>Max Chase (+3%)</small><b>${plan?.maxChasePx != null ? EM.fmtPx(plan.maxChasePx) : '—'}</b></span>
+        </span>
+        <span class="em-rule"><strong>Entry:</strong> ${BC.esc(plan?.entryRule || 'Backtest fills next-day open after signal close.')}</span>
+        <span class="em-rule"><strong>Exit:</strong> ${BC.esc(plan?.exitRule || 'Hold ~20D or close < SMA20; avoid tight 2R caps.')}</span>
+        <span class="alpha-candidate-why">${BC.esc(x.why_now || x.why || 'Qualified by the current ALPHA research filters.')}</span>
         <span class="alpha-candidate-evidence">${evidence}${n}</span>
         <span class="alpha-candidate-risk">Invalidation: ${BC.esc(x.invalidation || 'Review chart structure and latest filings.')}</span>
       </button>`;
     }).join('');
+    const asOfLine = EM?.renderMonitorPanel ? EM.renderMonitorPanel({ id: 'alphaEntryMonitor' }) : '';
+    const alphaPreTrade = EM?.renderPreTradePanel && EM?.getPreTradeQueues ? EM.renderPreTradePanel('ALPHA', EM.getPreTradeQueues().alpha, { id: 'alphaPreTrade' }) : '';
     const rb = d.random_baseline_val_30_runs || {};
     const fb = d.false_breakout_model || {};
     const pillCls = s => s === 'PROMISING' ? 'pos' : s === 'REJECTED' ? 'neg' : s === 'WEAK_OR_NOISE' ? 'warn' : '';
@@ -143,9 +198,11 @@
       </div>
 
       <div class="bc-note info"><strong>Research integrity:</strong> ${BC.esc(d.holdout_status)}. Historical research is evidence, not a forecast or a promise of multibagger returns.</div>
+      ${asOfLine}
+      ${alphaPreTrade}
       <section class="bc-panel alpha-live">
         <div class="alpha-live-head">
-          <div><div class="bc-eyebrow">LIVE DISCOVERY · ALL-NSE CASH EQUITIES</div><h2>Today's highest-confluence candidates</h2><p class="bc-sub">Plain-English shortlist combining technical structure, fundamentals, market regime and historical analogues. This is a research queue, not a buy list.</p></div>
+          <div><div class="bc-eyebrow">LIVE DISCOVERY · ALL-NSE CASH EQUITIES</div><h2>Today's highest-confluence candidates</h2><p class="bc-sub">Executable entry cards combining technical pivot/stop levels, entry &amp; exit rules, fundamentals, market regime and historical analogues. Backtest fills occur at next-day open after signal close.</p></div>
           <div class="alpha-live-status"><span class="bc-pill ${freshness === 'FRESH' ? 'pos' : 'warn'}">${BC.esc(freshness)}</span><strong>${BC.esc(asOf)}</strong><small>${Number.isFinite(healthAge) ? `Data age ${healthAge} day(s)` : 'Data age unavailable'}</small></div>
         </div>
         ${p ? `<div class="alpha-regime-grid">
@@ -340,6 +397,9 @@
       </details>
     </div>`;
 
+    EM?.bindMonitorPanel?.(host, () => render(host), symbol => {
+      BC.openStock(symbol, { list: [symbol], label: 'Dual-Lab Monitor', originRoute: 'alpha', originTitle: 'ALPHA Discovery', targetRoute: 'hub' });
+    });
     host.querySelector('#bcOpenEdgeLab')?.addEventListener('click', () => document.getElementById('labBtn')?.click());
     host.querySelector('#bcAlphaOpenDiscovery')?.addEventListener('click', () => window.BCHub?.open('genesis'));
     host.querySelector('#bcAlphaOpenScanner')?.addEventListener('click', () => window.BCHub?.open('genesis'));

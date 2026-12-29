@@ -181,6 +181,7 @@ function buildSite({ outDir, mode }) {
     'scripts/research_centre_engine.js',
     'scripts/intelligent_alerts.js',
     'scripts/live_overlay.js',
+    'scripts/entry_monitor.js',
     'scripts/core/chart_host.js',
     'scripts/core/fundamentals_runtime.js',
     ...syncScripts,

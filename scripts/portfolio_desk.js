@@ -5,9 +5,26 @@
   const KEY = 'breakouts-portfolio-v1';
   const MULTI_KEY = 'breakouts-portfolios-v2';
   const defaultStore = () => ({ capital: 500000, positions: [], closed: [] });
+  const VIRTUAL_ALPHA = '__lab_alpha__';
+  const VIRTUAL_SWING = '__lab_swing__';
   let tab = 'positions';
   let activePortId = null;
+  let viewPortId = ''; // '' = active real portfolio; or VIRTUAL_ALPHA / VIRTUAL_SWING (read-only)
+  let labFilter = 'all';
+  let labQuery = '';
+  let labListenerBound = false;
+  let labHost = null;
   let sizer = { symbol: '', riskPct: 1, entry: '', stop: '', target: '', charges: true };
+
+  function ensureLabListener() {
+    if (labListenerBound || typeof window === 'undefined') return;
+    labListenerBound = true;
+    window.addEventListener('bc-entry-monitor-updated', () => {
+      if (labHost && window.BCHub?.current?.() === 'portfolio' && (viewPortId === VIRTUAL_ALPHA || viewPortId === VIRTUAL_SWING)) {
+        render(labHost);
+      }
+    });
+  }
 
   function loadAllPortfolios() {
     const multi = BC.readStore(MULTI_KEY, null);
@@ -629,13 +646,249 @@
     </div>`;
   }
 
+  function renderLabBook(book) {
+    const isAlpha = book.id === VIRTUAL_ALPHA;
+    const stats = book.stats || {};
+    const q = labQuery.trim().toUpperCase();
+    const matchQ = r => !q || String(r.symbol || '').includes(q) || String(r.setup || '').toUpperCase().includes(q) || String(r.reason || r.source || '').toUpperCase().includes(q);
+    const openRows = (book.open || []).filter(matchQ);
+    const closedRows = (book.closed || []).filter(matchQ);
+    const showOpen = labFilter === 'all' || labFilter === 'open';
+    const showClosed = labFilter === 'all' || labFilter === 'closed';
+
+    // Build chronological cumulative return % curve (assume ₹100 base per closed trade sequence for simple visual)
+    const chron = [...(book.closed || [])].filter(c => BC.finite(c.netPct)).sort((a, b) => String(a.exitDate || '').localeCompare(String(b.exitDate || '')));
+    let eq = 100000, peak = 100000;
+    const eqVals = [eq];
+    const ddVals = [0];
+    for (const c of chron) {
+      eq *= (1 + c.netPct / 1000); // 10% equal-slot illustrative scaling
+      if (eq > peak) peak = eq;
+      eqVals.push(eq);
+      ddVals.push(peak > 0 ? ((eq / peak) - 1) * 100 : 0);
+    }
+    const rVals = (book.closed || []).map(c => c.r).filter(BC.finite);
+
+    const openHtml = !openRows.length
+      ? `<div class="bc-empty">${book.open?.length ? 'No open trades match your filter.' : (isAlpha ? 'No active ALPHA Lab trades recorded yet. Check back after the next EOD refresh or live pivot trigger.' : 'No open Swing Lab VCP trades on the latest snapshot.')}</div>`
+      : `<div class="bc-table-wrap"><table class="bc-table compact">
+          <thead><tr>
+            <th>Symbol</th><th>Setup / Source</th><th>Entry Date</th><th class="num">Entry ₹</th><th class="num">LTP ₹</th><th class="num">Stop ₹</th><th class="num">Target ₹</th><th class="num">Unreal %</th><th class="num">Open R</th><th class="num">Days</th><th class="num">Action</th>
+          </tr></thead>
+          <tbody>${openRows.map((r, i) => `<tr>
+            <td><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}"><strong>${BC.esc(r.symbol)}</strong></button> <span class="bc-pill ${r.status === 'New Signal' || r.status === 'Live ≥ Pivot' ? 'pos' : 'info'}" style="font-size:9.2px;padding:1px 5px">${BC.esc(r.status)}</span></td>
+            <td><strong>${BC.esc(r.setup)}</strong><div class="muted" style="font-size:9.8px">${BC.esc(r.source)}</div></td>
+            <td class="smr-nowrap">${BC.esc(r.entryDate || '—')}</td>
+            <td class="num">${BC.finite(r.entry) ? BC.fmt(r.entry, 2) : '—'}</td>
+            <td class="num">${BC.finite(r.ltp) ? BC.fmt(r.ltp, 2) : '—'}<div class="muted" style="font-size:9.4px">${r.isLive ? 'delayed live' : r.hasQuote ? 'EOD' : 'at cost'}</div></td>
+            <td class="num">${BC.finite(r.stop) && r.stop > 0 ? BC.fmt(r.stop, 2) : '—'}</td>
+            <td class="num">${BC.finite(r.target) && r.target > 0 ? BC.fmt(r.target, 2) : '—'}</td>
+            <td class="num ${BC.clsSign(r.netPct)}">${BC.finite(r.netPct) ? BC.fmtSigned(r.netPct, 2, '%') : '—'}</td>
+            <td class="num ${BC.clsSign(r.r)}">${BC.finite(r.r) ? BC.fmtSigned(r.r, 2, 'R') : '—'}</td>
+            <td class="num">${BC.finite(r.days) ? r.days : '—'}</td>
+            <td class="num"><button type="button" class="bc-btn sm" data-copy-real="${i}">Copy to Real</button></td>
+          </tr>`).join('')}</tbody>
+        </table></div>`;
+
+    const closedHtml = !closedRows.length
+      ? `<div class="bc-empty">${book.closed?.length ? 'No closed trades match your filter.' : (isAlpha ? 'No closed ALPHA Lab forward trades yet. Recorded picks auto-close here on Failed Breakout / Invalidated, Stop Hit, or 20D Time Exit.' : 'No closed Swing Lab trades exported yet — rebuild eod/swinglab.json to populate historical closed VCP trades.')}</div>`
+      : `<div class="bc-table-wrap"><table class="bc-table compact">
+          <thead><tr>
+            <th>Symbol</th><th>Setup</th><th>Entry → Exit</th><th class="num">Entry ₹ → Exit ₹</th><th class="num">Stop ₹</th><th>Reason</th><th class="num">Days</th><th class="num">Net %</th><th class="num">R</th><th>Result</th>
+          </tr></thead>
+          <tbody>${closedRows.slice(0, 200).map(r => {
+            const win = BC.finite(r.netPct) && r.netPct > 0;
+            const loss = BC.finite(r.netPct) && r.netPct < 0;
+            return `<tr>
+              <td><button type="button" class="bc-link-sym" data-open="${BC.esc(r.symbol)}"><strong>${BC.esc(r.symbol)}</strong></button></td>
+              <td><strong>${BC.esc(r.setup)}</strong><div class="muted" style="font-size:9.6px">${BC.esc(r.source || '')}</div></td>
+              <td class="smr-nowrap">${BC.esc(r.entryDate || '—')} → ${BC.esc(r.exitDate || '—')}</td>
+              <td class="num smr-nowrap">${BC.finite(r.entry) ? BC.fmt(r.entry, 2) : '—'} → ${BC.finite(r.exit) ? BC.fmt(r.exit, 2) : '—'}</td>
+              <td class="num">${BC.finite(r.stop) && r.stop > 0 ? BC.fmt(r.stop, 2) : '—'}</td>
+              <td><small>${BC.esc(r.reason || '—')}</small></td>
+              <td class="num">${BC.finite(r.days) ? r.days : '—'}</td>
+              <td class="num ${BC.clsSign(r.netPct)}"><strong>${BC.finite(r.netPct) ? BC.fmtSigned(r.netPct, 2, '%') : '—'}</strong></td>
+              <td class="num ${BC.clsSign(r.r)}">${BC.finite(r.r) ? BC.fmtSigned(r.r, 2, 'R') : '—'}</td>
+              <td><span class="bc-pill ${win ? 'pos' : loss ? 'neg' : ''}">${win ? 'Win' : loss ? 'Loss' : 'Flat'}</span></td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>`;
+
+    const noteText = isAlpha
+      ? `Read-only auto book forward-tracked from <code>data/daily_picks.json</code> + local session history (<code>bc-alpha-paper-v1</code>). Entries are recorded from Breakout/Retest, live delayed pivot triggers, and dated confluence/technical selections; exits trigger automatically on Failed BO / Invalidated, Stop Hit, or 20D Time Exit. Your real portfolio is untouched.`
+      : `Read-only auto book from <strong>Swing Lab</strong> (<code>eod/swinglab.json</code> — filtered VCP <code>3R / 40D</code> strategy${book.costPct ? `, ~${BC.fmt(book.costPct, 2)}% round-trip Indian delivery costs` : ''}). Open trades mark live using delayed Yahoo quotes when fresh. Your real portfolio is untouched.`;
+
+    return {
+      openRows,
+      html: `
+        <div class="bc-note info" style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <span><strong>${BC.esc(book.name)}</strong> · ${noteText}</span>
+            <span class="bc-controls">
+              <button type="button" class="bc-btn sm" id="bcLabRefresh">Refresh</button>
+              <button type="button" class="bc-btn sm" id="bcLabOpenRoute">Open ${isAlpha ? 'ALPHA Lab' : 'Swing Lab'} ↗</button>
+            </span>
+          </div>
+        </div>
+
+        <div class="bc-kpis">
+          <div class="bc-kpi"><small>Current / Open</small><strong>${stats.openCount ?? 0}</strong><span>As of ${BC.esc(book.asOf || '—')}</span></div>
+          <div class="bc-kpi"><small>Closed Trades</small><strong>${stats.closedCount ?? 0}</strong><span>All tracked exits</span></div>
+          <div class="bc-kpi"><small>Win Rate</small><strong class="${stats.winPct == null ? '' : stats.winPct >= 50 ? 'bc-pos' : 'bc-neg'}">${stats.winPct != null ? BC.fmt(stats.winPct, 1) + '%' : '—'}</strong><span>Closed trades only</span></div>
+          <div class="bc-kpi"><small>Avg Net / Trade</small><strong class="${BC.clsSign(stats.avgNetPct)}">${stats.avgNetPct != null ? BC.fmtSigned(stats.avgNetPct, 2, '%') : '—'}</strong><span>${isAlpha ? 'Forward gross mark' : 'Net of delivery costs'}</span></div>
+          <div class="bc-kpi"><small>Avg R / PF</small><strong class="${BC.clsSign(stats.avgR)}">${stats.avgR != null ? BC.fmtSigned(stats.avgR, 2, 'R') : '—'}</strong><span>PF ${stats.pf != null ? BC.fmt(stats.pf, 2) : '—'}</span></div>
+        </div>
+
+        <section class="bc-panel" style="padding:10px 14px">
+          <div class="bc-controls" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <div class="ss-seg">
+              <button type="button" class="${labFilter === 'all' ? 'active' : ''}" data-labfilter="all">All (${(book.open?.length || 0) + (book.closed?.length || 0)})</button>
+              <button type="button" class="${labFilter === 'open' ? 'active' : ''}" data-labfilter="open">Current / Open (${book.open?.length || 0})</button>
+              <button type="button" class="${labFilter === 'closed' ? 'active' : ''}" data-labfilter="closed">Closed / Past (${book.closed?.length || 0})</button>
+            </div>
+            <input class="bc-input" id="bcLabSearch" placeholder="Filter symbol, setup, or exit reason…" value="${BC.esc(labQuery)}" style="max-width:260px;height:30px">
+          </div>
+        </section>
+
+        ${showOpen ? `<section class="bc-panel">
+          <div class="bc-panel-head"><h2>Current / Open Trades (${openRows.length})</h2><span class="bc-panel-meta">Live MTM uses delayed quotes when fresh</span></div>
+          ${openHtml}
+        </section>` : ''}
+
+        ${showClosed ? `<section class="bc-panel">
+          <div class="bc-panel-head"><h2>All Closed / Past Trades (${closedRows.length})</h2><span class="bc-panel-meta">Newest exit first${closedRows.length > 200 ? ' · showing latest 200' : ''}</span></div>
+          ${closedHtml}
+        </section>` : ''}
+
+        ${chron.length >= 2 ? `<div class="bc-grid-2">
+          <section class="bc-panel"><div class="bc-panel-head"><h2>Illustrative Equity Curve (10% Equal Slot)</h2><span class="bc-panel-meta">Scaled from ₹1L base · Max DD ${BC.fmt(Math.min(...ddVals), 1)}%</span></div>${equitySVG(eqVals, 'Lab Equity', 'var(--bc-pos)')}</section>
+          <section class="bc-panel"><div class="bc-panel-head"><h2>R-Multiple Distribution</h2><span class="bc-panel-meta">${rVals.length} trade(s) with stop recorded</span></div>${rHistSVG(rVals)}</section>
+        </div>` : ''}
+      `,
+    };
+  }
+
   function render(host) {
+    labHost = host;
+    ensureLabListener();
     const multi = loadAllPortfolios();
     const store = multi.list.find(p => p.id === activePortId) || multi.list[0];
+    const isLabView = viewPortId === VIRTUAL_ALPHA || viewPortId === VIRTUAL_SWING;
+    const EM = window.BCEntryMonitor;
+    if (EM && !EM.getSnapshot()?.alphaDate && !EM.getSnapshot()?.swingDate) {
+      EM.refresh?.(false);
+    }
+    const labBooks = EM?.getLabBooks ? EM.getLabBooks() : null;
+    const alphaBook = labBooks?.alpha || { id: VIRTUAL_ALPHA, name: 'ALPHA Lab — Auto Book', asOf: '', open: [], closed: [], stats: { openCount: 0, closedCount: 0 } };
+    const swingBook = labBooks?.swing || { id: VIRTUAL_SWING, name: 'Swing Lab — Auto Book', asOf: '', open: [], closed: [], stats: { openCount: 0, closedCount: 0 } };
+    const activeLabBook = viewPortId === VIRTUAL_ALPHA ? alphaBook : viewPortId === VIRTUAL_SWING ? swingBook : null;
+
     const snap = BC.snapshot();
-    if (tab === 'risk' && !Object.keys(window.__bcMc?.mc?.m || {}).length && typeof window.__t1EnsureBaselineMetrics === 'function') {
+    if (!isLabView && tab === 'risk' && !Object.keys(window.__bcMc?.mc?.m || {}).length && typeof window.__t1EnsureBaselineMetrics === 'function') {
       window.__t1EnsureBaselineMetrics();
     }
+
+    const selectHtml = `<select class="bc-select" id="bcPortPick" style="min-width:210px">
+      ${multi.list.map(p => `<option value="${BC.esc(p.id)}" ${!isLabView && p.id === store.id ? 'selected' : ''}>${BC.esc(p.name)} (${p.positions.length} open)</option>`).join('')}
+      <optgroup label="Lab Auto Books (Read-Only)">
+        <option value="${VIRTUAL_ALPHA}" ${viewPortId === VIRTUAL_ALPHA ? 'selected' : ''}>ALPHA Lab — Auto (${alphaBook.open.length} open · ${alphaBook.closed.length} closed)</option>
+        <option value="${VIRTUAL_SWING}" ${viewPortId === VIRTUAL_SWING ? 'selected' : ''}>Swing Lab — Auto (${swingBook.open.length} open · ${swingBook.closed.length} closed)</option>
+      </optgroup>
+    </select>`;
+
+    if (isLabView && activeLabBook) {
+      const renderedLab = renderLabBook(activeLabBook);
+      host.innerHTML = `<div class="bc-page">
+        <div class="bc-page-head">
+          <div>
+            <div class="bc-eyebrow">Risk &amp; Execution · Read-Only Lab Tracking</div>
+            <h1>Portfolio Intelligence &amp; Risk Desk</h1>
+            <p class="bc-sub">Inspect every current and closed trade taken by ALPHA Lab and Swing Lab alongside your personal portfolios — completely isolated from real capital and stop-loss heat.</p>
+          </div>
+          <div class="bc-head-actions">
+            <button class="bc-btn sm" id="bcPortExport">Export JSON</button>
+          </div>
+        </div>
+
+        <section class="bc-panel" style="padding:10px 14px">
+          <div class="bc-controls" style="justify-content:space-between">
+            <div class="bc-controls">
+              <span style="font-size:11px;font-weight:600;color:var(--bc-muted);text-transform:uppercase;letter-spacing:0.04em">Portfolio</span>
+              ${selectHtml}
+              <button type="button" class="bc-btn sm" id="bcPortNew">+ New</button>
+            </div>
+            <span class="bc-pill info">Read-only · Real book untouched</span>
+          </div>
+        </section>
+
+        ${renderedLab.html}
+      </div>`;
+
+      host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
+      host.querySelector('#bcPortPick')?.addEventListener('change', e => {
+        const val = e.target.value;
+        if (val === VIRTUAL_ALPHA || val === VIRTUAL_SWING) {
+          viewPortId = val;
+          labQuery = '';
+          EM?.refresh?.(false);
+        } else {
+          viewPortId = '';
+          activePortId = val;
+          multi.activeId = activePortId;
+          saveAllPortfolios(multi);
+        }
+        render(host);
+      });
+      host.querySelector('#bcPortNew')?.addEventListener('click', () => {
+        const name = prompt('New portfolio name:', 'Swing Book ' + (multi.list.length + 1));
+        if (!name || !name.trim()) return;
+        const id = 'pf-' + Date.now();
+        multi.list.push({ id, name: name.trim(), capital: 500000, positions: [], closed: [] });
+        viewPortId = '';
+        multi.activeId = activePortId = id;
+        saveAllPortfolios(multi);
+        render(host);
+      });
+      host.querySelector('#bcPortExport')?.addEventListener('click', () => {
+        const fname = viewPortId === VIRTUAL_ALPHA ? 'alpha-lab-auto-book.json' : 'swing-lab-auto-book.json';
+        BC.downloadFile(fname, JSON.stringify(activeLabBook, null, 2), 'application/json');
+        BC.toast('Lab book exported');
+      });
+      host.querySelector('#bcLabRefresh')?.addEventListener('click', () => {
+        Promise.allSettled([
+          window.BCLive?.refresh ? window.BCLive.refresh(true) : Promise.resolve(),
+          EM?.refresh ? EM.refresh(true) : Promise.resolve(),
+        ]).finally(() => render(host));
+      });
+      host.querySelector('#bcLabOpenRoute')?.addEventListener('click', () => {
+        window.BCHub?.open?.(viewPortId === VIRTUAL_ALPHA ? 'alpha' : 'swinglab');
+      });
+      host.querySelectorAll('[data-labfilter]').forEach(b => b.onclick = () => {
+        labFilter = b.dataset.labfilter || 'all';
+        render(host);
+      });
+      host.querySelector('#bcLabSearch')?.addEventListener('input', e => {
+        labQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        render(host);
+        const inp = host.querySelector('#bcLabSearch');
+        if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+      });
+      host.querySelectorAll('[data-copy-real]').forEach(b => b.onclick = () => {
+        const row = renderedLab.openRows[+b.dataset.copyReal];
+        if (!row) return;
+        sizer.symbol = row.symbol;
+        sizer.entry = BC.finite(row.entry) ? String(row.entry) : '';
+        sizer.stop = BC.finite(row.stop) && row.stop > 0 ? String(row.stop) : '';
+        sizer.target = BC.finite(row.target) && row.target > 0 ? String(row.target) : '';
+        viewPortId = '';
+        tab = 'sizer';
+        BC.toast(`Copied ${row.symbol} into ${store.name} Position Sizer`);
+        render(host);
+      });
+      return;
+    }
+
     const posSyms = [...new Set(store.positions.map(p => p.symbol))].slice(0, 5);
     let corrNote = '';
     if (posSyms.length >= 2) {
@@ -670,7 +923,7 @@
         <div class="bc-controls" style="justify-content:space-between">
           <div class="bc-controls">
             <span style="font-size:11px;font-weight:600;color:var(--bc-muted);text-transform:uppercase;letter-spacing:0.04em">Portfolio</span>
-            <select class="bc-select" id="bcPortPick" style="min-width:170px">${multi.list.map(p => `<option value="${BC.esc(p.id)}" ${p.id === store.id ? 'selected' : ''}>${BC.esc(p.name)} (${p.positions.length} open)</option>`).join('')}</select>
+            ${selectHtml}
             <button type="button" class="bc-btn sm" id="bcPortNew">+ New</button>
             ${multi.list.length > 1 ? '<button type="button" class="bc-btn sm danger" id="bcPortDel">Delete</button>' : ''}
           </div>
@@ -693,9 +946,17 @@
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
     host.querySelectorAll('[data-pf-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.pfHub, { targetRoute: 'hub' }));
     host.querySelector('#bcPortPick')?.addEventListener('change', e => {
-      activePortId = e.target.value;
-      multi.activeId = activePortId;
-      saveAllPortfolios(multi);
+      const val = e.target.value;
+      if (val === VIRTUAL_ALPHA || val === VIRTUAL_SWING) {
+        viewPortId = val;
+        labQuery = '';
+        EM?.refresh?.(false);
+      } else {
+        viewPortId = '';
+        activePortId = val;
+        multi.activeId = activePortId;
+        saveAllPortfolios(multi);
+      }
       render(host);
     });
     host.querySelector('#bcPortNew')?.addEventListener('click', () => {
