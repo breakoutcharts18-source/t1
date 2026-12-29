@@ -740,12 +740,15 @@
         ? `<div style="display:flex;flex-direction:column;gap:14px">${qSvg || ''}${qTable}${annualCard}</div>`
         : ddSubTab === 'ownership'
         ? `<div class="bc-grid-even"><div><div class="td-subhead">Shareholding History</div>${hTable}${dealsCard ? `<div style="margin-top:14px"><div class="td-subhead">NSE Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}</div><div><div class="td-subhead">Industry Peers${ind ? ` · ${BC.esc(ind)}` : ''}</div>${pTable}</div></div>`
+        : ddSubTab === 'catalysts'
+        ? (window.BCCatalysts?.renderCompanyTab ? window.BCCatalysts.renderCompanyTab({ sym, isin, filings, symCalls }, () => rerenderIfActive()) : '<div class="bc-empty">Events &amp; Catalysts module is still loading…</div>')
         : ddSubTab === 'filings'
         ? `${callsBlock}${dealsCard ? `<div style="margin-bottom:14px"><div class="td-subhead">NSE Bulk &amp; Block Deals (${symDeals.length})</div>${dealsCard}</div>` : ''}<div class="td-subhead">Exchange Announcements (${filings.length})</div>${fList}`
         : `${plainNoteHtml || '<div class="bc-empty">Plain-language research note module unavailable.</div>'}
           ${overviewCallsBlock}
           ${annualCard}
           <div class="bc-controls" style="margin-top:12px">
+            <button type="button" class="bc-btn sm" data-ddsub="catalysts">Events &amp; Catalysts →</button>
             <button type="button" class="bc-btn sm" data-ddsub="financials">Quarterly &amp; Annual (${qRows.length}) →</button>
             <button type="button" class="bc-btn sm" data-ddsub="ownership">Ownership, Deals &amp; Peers (${peers.length}) →</button>
             <button type="button" class="bc-btn sm" data-ddsub="filings">Filings &amp; Concalls (${filings.length + symCalls.length}) →</button>
@@ -810,6 +813,7 @@
 
       <div class="bc-tabs" style="margin-bottom:14px" role="tablist">
         <button type="button" class="${isOverview ? 'active' : ''}" data-ddsub="overview">Overview</button>
+        <button type="button" class="${ddSubTab === 'catalysts' ? 'active' : ''}" data-ddsub="catalysts">Events &amp; Catalysts</button>
         <button type="button" class="${ddSubTab === 'financials' ? 'active' : ''}" data-ddsub="financials">Quarterly &amp; Annual (${qRows.length})</button>
         <button type="button" class="${ddSubTab === 'ownership' ? 'active' : ''}" data-ddsub="ownership">Ownership, Deals &amp; Peers (${peers.length})</button>
         <button type="button" class="${ddSubTab === 'filings' ? 'active' : ''}" data-ddsub="filings">Filings &amp; Concalls (${filings.length + symCalls.length})</button>
@@ -1141,6 +1145,10 @@
       window.BCApexFundamentals.bindInteractions(host, lastApexCtx, () => render(host));
     }
     host.querySelectorAll('[data-ddsub]').forEach(b => b.onclick = () => { ddSubTab = b.dataset.ddsub; render(host); });
+    if (tab === 'company' && ddSubTab === 'catalysts' && window.BCCatalysts?.bindCompanyTab) {
+      const activeDeepSym = (state.company || (typeof selected !== 'undefined' ? selected : '') || snap.active[0]?.symbol || '').toUpperCase();
+      window.BCCatalysts.bindCompanyTab(host, activeDeepSym, () => render(host));
+    }
     host.querySelectorAll('[data-sigsub]').forEach(b => b.onclick = () => { sigSubTab = b.dataset.sigsub; state.limit = 60; render(host); });
     host.querySelectorAll('[data-htag]').forEach(b => b.onclick = () => { state.tag = b.dataset.htag; state.limit = 60; render(host); });
     host.querySelectorAll('[data-dfilt]').forEach(b => b.onclick = () => { state.dealFilter = b.dataset.dfilt; state.limit = 60; render(host); });

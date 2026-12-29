@@ -1,0 +1,119 @@
+{
+  "schema": "t1-sebi-rules-v1",
+  "rule_version": "cat-v1",
+  "last_verified": "2026-12-29",
+  "source_note": "Based on SEBI (LODR) Regulations, 2015 including the Dec 2024 amendment timelines (secondary compliance summary; re-verify primary gazette text on sebi.gov.in).",
+  "source_url": "https://www.sebi.gov.in/legal/regulations/",
+  "fiscal_year_start_month": 4,
+  "timezone": "Asia/Kolkata",
+  "market_session": {
+    "pre_open_start_ist": "09:00:00",
+    "open_ist": "09:15:00",
+    "close_ist": "15:30:00",
+    "post_close_cutoff_ist": "15:30:00"
+  },
+  "trading_holidays_2026": [
+    "2026-01-15",
+    "2026-01-26",
+    "2026-03-03",
+    "2026-03-26",
+    "2026-03-31",
+    "2026-04-03",
+    "2026-04-14",
+    "2026-05-01",
+    "2026-05-28",
+    "2026-06-26",
+    "2026-09-14",
+    "2026-10-02",
+    "2026-10-20",
+    "2026-11-10",
+    "2026-11-24",
+    "2026-12-25"
+  ],
+  "trading_holidays_2027": [
+    "2027-01-26"
+  ],
+  "special_trading_sessions": [],
+  "filing_rules": {
+    "board_meeting_notice": {
+      "label": "Board meeting notice for results",
+      "offset_type": "working_days_before",
+      "offset": 2,
+      "applies_to": ["mainboard", "sme"],
+      "source_ref": "SEBI LODR Reg 29 (2 working days prior intimation; verify on sebi.gov.in)"
+    },
+    "results_q1_q3": {
+      "label": "Quarterly financial results (Q1–Q3)",
+      "offset_type": "calendar_days_after_quarter_end",
+      "offset": 45,
+      "applies_to": ["mainboard"],
+      "source_ref": "SEBI LODR Reg 33(3)(a)"
+    },
+    "results_q4_fy": {
+      "label": "Q4 & annual audited financial results",
+      "offset_type": "calendar_days_after_quarter_end",
+      "offset": 60,
+      "applies_to": ["mainboard", "sme"],
+      "source_ref": "SEBI LODR Reg 33(3)(d)"
+    },
+    "results_sme_h1": {
+      "label": "SME half-yearly results (H1)",
+      "offset_type": "calendar_days_after_quarter_end",
+      "offset": 45,
+      "applies_to": ["sme"],
+      "source_ref": "SEBI LODR Reg 33(5)"
+    },
+    "board_outcome_minutes": {
+      "label": "Board meeting outcome",
+      "offset_type": "minutes_after_meeting",
+      "offset": 30,
+      "after_market_extended_minutes": 180,
+      "applies_to": ["mainboard", "sme"],
+      "source_ref": "SEBI LODR Reg 30 / Schedule III (30 min; up to 3 hrs in specified after-market cases)"
+    },
+    "concall_schedule": {
+      "label": "Earnings call / investor meet schedule",
+      "offset_type": "working_days_before",
+      "offset": 2,
+      "applies_to": ["mainboard", "sme"],
+      "source_ref": "SEBI LODR Schedule III Part A Para A(15)"
+    },
+    "concall_audio": {
+      "label": "Concall audio / video recording",
+      "offset_type": "before_next_session_or_hours",
+      "hours": 24,
+      "applies_to": ["mainboard", "sme"],
+      "source_ref": "SEBI LODR Schedule III (before next trading day or within 24 hours, whichever is earlier)"
+    },
+    "transcript": {
+      "label": "Concall transcript",
+      "offset_type": "working_days_after",
+      "offset": 5,
+      "applies_to": ["mainboard", "sme"],
+      "source_ref": "SEBI LODR Schedule III"
+    },
+    "shareholding": {
+      "label": "Shareholding pattern",
+      "offset_type": "calendar_days_after_quarter_end",
+      "offset": 21,
+      "applies_to": ["mainboard", "sme"],
+      "source_ref": "SEBI LODR Reg 31(1)(b)"
+    }
+  },
+  "catalyst_thresholds": {
+    "rule_version": "cat-v1",
+    "abs_z_score_min": 2.0,
+    "volume_ratio_min": 2.0,
+    "volume_median_window": 20,
+    "z_score_window": 120,
+    "z_score_min_obs": 60,
+    "return_windows": [1, 3, 5, 20],
+    "multi_cause_window_days": 1,
+    "peer_basket_min_peers": 5,
+    "one_off_exc_pbt_ratio": 0.1,
+    "one_off_oi_pbt_ratio": 0.25,
+    "circuit_range_pct_max": 0.2,
+    "circuit_abs_ret_pct_min": 4.5,
+    "circuit_consecutive_days": 2
+  }
+}

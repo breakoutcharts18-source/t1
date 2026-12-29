@@ -558,6 +558,47 @@ jobs:
           node -e "const b=require('./scripts/breadth_engine.js'); const p=JSON.parse(require('fs').readFileSync('_site/eod/breadth.json')); if(p.revision!==b.REVISION||p.latest!==JSON.parse(require('fs').readFileSync('_site/eod/radar.json')).latest) process.exit(1); console.log('Validated breadth snapshot',p.latest,p.coverage)"
           test -s _site/eod/swinglab.json
           test -s _site/eod/smarttape.json
+          echo "Building Events & Catalysts store (Phases 2–4, rolling 8 quarters + EOD/DELIV_PER/XBRL)..."
+          mkdir -p _site/data/catalysts /tmp/t1-prev-catalysts/shards
+          curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/data/catalysts/companies.json" --output /tmp/t1-prev-catalysts/companies.json || rm -f /tmp/t1-prev-catalysts/companies.json
+          for sh in 0 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
+            curl --fail --location --silent --retry 1 "https://breakoutcharts18-source.github.io/t1/data/catalysts/shards/${sh}.json" --output "/tmp/t1-prev-catalysts/shards/${sh}.json" || rm -f "/tmp/t1-prev-catalysts/shards/${sh}.json"
+          done
+          python3 -u scripts/build_company_master_v2.py \
+            --company-master _site/data/company-master.json \
+            --taxonomy data/india-taxonomy.json \
+            --listing-dates _site/data/listing-dates.json \
+            --concalls _site/data/concall-index.json \
+            --symbol-history _site/data/nse-symbol-history.json \
+            --previous /tmp/t1-prev-catalysts/companies.json \
+            --output _site/data/catalysts/companies.json || echo "::warning::company master v2 build failed"
+          timeout 240s python3 -u scripts/build_catalysts_store.py \
+            --companies _site/data/catalysts/companies.json \
+            --concalls _site/data/concall-index.json \
+            --previous-dir /tmp/t1-prev-catalysts \
+            --eod-input _site/eod-input.json \
+            --nifty500 _site/eod/nifty500.json \
+            --bhav-dir public-market/bhav \
+            --fundamentals _site/data/live-fundamentals.json \
+            --rules data/sebi-rules.json \
+            --out-dir _site/data/catalysts \
+            --max-quarters 8 \
+            --max-desk-days 45 \
+            --fetch-live || echo "::warning::Events & Catalysts store refresh failed; site deploy continues."
+          if [ -s _site/data/catalysts/source-status.json ]; then
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          base = Path("_site/data/catalysts")
+          co = json.loads((base / "companies.json").read_text())
+          st = json.loads((base / "source-status.json").read_text())
+          assert co.get("schema") == "t1-catalyst-companies-v1" and co.get("count", 0) >= 2000
+          assert st.get("schema") == "t1-catalyst-sources-v1"
+          assert (base / "sebi-rules.json").is_file()
+          assert (base / "unexplained-moves.json").is_file()
+          print("Validated Events & Catalysts store:", st["companies_with_events"], "cos;", st["total_events"], "events;", st["reacted_events"], "reacted;", st["overdue_events"], "overdue;", st["unexplained_moves"], "unexplained;", st["delivery_symbols"], "deliv syms")
+          PY
+          fi
           rm -f _site/eod-raw-input.json _site/eod-input.json
 
       - name: Generate autonomous daily stock selections

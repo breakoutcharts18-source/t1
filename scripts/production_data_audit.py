@@ -181,6 +181,26 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     else:
         items["corporate_events"] = dataset("unavailable", notes=["live-events.json missing or invalid."])
 
+    cat_status = read_json(data / "catalysts" / "source-status.json")
+    if cat_status and cat_status.get("schema") == "t1-catalyst-sources-v1":
+        cat_cos = int(cat_status.get("companies_with_events") or 0)
+        cat_evs = int(cat_status.get("total_events") or 0)
+        items["events_catalysts"] = dataset(
+            "healthy" if cat_cos > 0 and cat_evs > 0 else "partial",
+            companies=cat_cos,
+            filings=int(cat_status.get("total_filings") or 0),
+            events=cat_evs,
+            cross_exchange=int(cat_status.get("cross_exchange_events") or 0),
+            reacted=int(cat_status.get("reacted_events") or 0),
+            overdue=int(cat_status.get("overdue_events") or 0),
+            unexplained_moves=int(cat_status.get("unexplained_moves") or 0),
+            rule_version=cat_status.get("rule_version"),
+            delivery_symbols=int(cat_status.get("delivery_symbols") or 0),
+            notes=["Computed peer-basket / Nifty 500 AR used; no licensed consensus estimates."],
+        )
+    else:
+        items["events_catalysts"] = dataset("unavailable", notes=["data/catalysts/source-status.json not yet built."])
+
     calls = read_json(data / "concall-index.json")
     if calls:
         companies = calls.get("companies") or {}

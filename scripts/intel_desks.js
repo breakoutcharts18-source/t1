@@ -8,149 +8,282 @@
   const BC = window.BC;
   const I = window.BCIntel;
 
-  /* ================= 1. Corporate Events & Earnings Calendar (#events) ================= */
-  const evState = { view: 'calendar', month: '', userPickedMonth: false, cat: 'All', watchOnly: false, search: '', limit: 80 };
-  const CATS = ['All', 'Results', 'Dividend', 'Bonus / Split', 'Rights / Buyback', 'Board Meeting', 'Shareholding', 'Order Win', 'Capex', 'Announcement'];
+  /* ================= 1. Corporate Events & Catalysts Calendar (#events) ================= */
+  const evState = { view: 'upcoming', month: '', selectedDay: '', userPickedMonth: false, cat: 'All', watchOnly: false, search: '', limit: 80 };
+  const CATS = ['All', 'Results', 'Investor comm', 'Business', 'Capital', 'Ownership', 'Risk', 'External', 'Dividend', 'Bonus / Split', 'Rights / Buyback', 'Board Meeting', 'Shareholding', 'Order Win', 'Capex', 'Announcement'];
+
+  function _istTodayIso() {
+    return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+  function _addDaysIso(baseIso, days) {
+    const ms = Date.parse(baseIso + 'T00:00:00Z');
+    return Number.isFinite(ms) ? new Date(ms + days * 86400000).toISOString().slice(0, 10) : baseIso;
+  }
 
   function renderEvents(host) {
     BC.ensureLiveOverlays?.();
+    const Cat = window.BCCatalysts;
+    const rerender = () => { if (window.BCHub?.current() === 'events') renderEvents(host); };
+    Cat?.ensureBase?.(rerender);
+    Cat?.ensureIndex?.(rerender);
+    Cat?.ensureUnexplained?.(rerender);
+
     const lmEv = BC.getLiveMeta?.()?.events;
     const snap = BC.snapshot();
+    const todayIso = _istTodayIso();
+    const weekEndIso = _addDaysIso(todayIso, 7);
+    const next30Iso = _addDaysIso(todayIso, 30);
+    const lastVisitIso = Cat?.getLastVisit?.() || null;
+
+    const catIdx = Cat?.getIndexData?.();
     const raw = BC.getModule('hub')?.loadEvents?.().events || [];
     const deals = (BC.getModule('flows')?.getAllDeals?.() || []).map(d => ({
       date: d.date,
       symbol: d.symbol,
       summary: `${d.side.toUpperCase()} ₹${BC.fmt(d.valueCr, 1)} cr — ${d.investor} (${d.exchange})`,
       category: 'Bulk / Block Deal',
+      status: 'confirmed',
       url: '',
       source: 'Baseline deals seed',
+      time_ist: null,
+      catalyst_label: null,
+      ar_1d: null,
+      ingested_at_utc: '',
     }));
-    const enriched = [
-      ...raw.map(e => ({ ...e, category: I?.categorizeEvent ? I.categorizeEvent(e) : 'Announcement', source: e.source || 'Exchange Filing' })),
-      ...deals,
-    ].filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date)).sort((a, b) => b.date.localeCompare(a.date));
+
+    const groupLbl = g => g === 'results' ? 'Results' : g === 'investor_comm' ? 'Investor comm' : g === 'business' ? 'Business' : g === 'capital' ? 'Capital' : g === 'ownership' ? 'Ownership' : g === 'risk' ? 'Risk' : g === 'external' ? 'External' : 'Announcement';
+    const primaryRows = (catIdx?.events?.length)
+      ? catIdx.events.map(e => ({
+          event_id: e.event_id,
+          date: e.date_ist,
+          time_ist: e.time_ist || null,
+          symbol: e.symbol,
+          summary: e.headline || e.type_label || 'Exchange event',
+          category: groupLbl(e.group),
+          status: e.status || 'confirmed',
+          url: e.primary_url || '',
+          source: (e.exchanges || []).join(' + ') || 'SEBI Est.',
+          catalyst_label: e.catalyst_label || null,
+          ar_1d: Number.isFinite(e.ar_1d) ? e.ar_1d : null,
+          vol_ratio_20d: Number.isFinite(e.vol_ratio_20d) ? e.vol_ratio_20d : null,
+          z_score_1d: Number.isFinite(e.z_score_1d) ? e.z_score_1d : null,
+          ingested_at_utc: e.ingested_at_utc || '',
+          multi_cause_possible: !!e.multi_cause_possible,
+          is_catalyst: !!e.is_catalyst,
+        }))
+      : raw.map(e => ({
+          ...e,
+          category: I?.categorizeEvent ? I.categorizeEvent(e) : 'Announcement',
+          status: 'confirmed',
+          source: e.source || 'Exchange Filing',
+          time_ist: null,
+          catalyst_label: null,
+          ar_1d: null,
+          ingested_at_utc: '',
+        }));
+    const manualRows = (Cat?.getManualEvents?.() || []).map(e => ({
+      event_id: e.event_id,
+      date: e.date_ist,
+      time_ist: e.time_ist || null,
+      symbol: e.symbol,
+      summary: e.headline || e.summary || 'Manual event',
+      category: groupLbl(e.group),
+      status: e.status || 'confirmed',
+      url: e.primary_url || '',
+      source: 'Manual upload',
+      catalyst_label: null,
+      ar_1d: null,
+      ingested_at_utc: '',
+    }));
+
+    const enriched = [...primaryRows, ...manualRows, ...deals]
+      .filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date))
+      .sort((a, b) => b.date.localeCompare(a.date) || String(b.time_ist || '').localeCompare(String(a.time_ist || '')));
 
     const catCounts = new Map();
     for (const e of enriched) catCounts.set(e.category, (catCounts.get(e.category) || 0) + 1);
-    const months = [...new Set(enriched.map(e => e.date.slice(0, 7)))].sort().reverse().slice(0, 12);
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const months = [...new Set(enriched.map(e => e.date.slice(0, 7)))].sort().reverse().slice(0, 14);
     const curYm = todayIso.slice(0, 7);
     if (!evState.userPickedMonth || !evState.month || !months.includes(evState.month)) {
       evState.month = months.includes(curYm)
         ? curYm
         : (enriched.find(e => e.date <= todayIso)?.date?.slice(0, 7) || enriched[0]?.date?.slice(0, 7) || curYm);
     }
+
     const q = evState.search.trim().toLowerCase();
-    const filtered = enriched.filter(e => {
+    const baseFiltered = enriched.filter(e => {
       if (evState.cat !== 'All' && e.category !== evState.cat) return false;
       if (evState.watchOnly && !snap.watchlist.has(e.symbol)) return false;
-      if (q && !(e.symbol + ' ' + (e.summary || '') + ' ' + e.category).toLowerCase().includes(q)) return false;
+      if (q && !(e.symbol + ' ' + (e.summary || '') + ' ' + e.category + ' ' + (e.catalyst_label || '')).toLowerCase().includes(q)) return false;
       return true;
     });
 
+    const todayRows = baseFiltered.filter(e => e.date === todayIso);
+    const weekRows = baseFiltered.filter(e => e.date >= todayIso && e.date <= weekEndIso);
+    const next30Rows = baseFiltered.filter(e => e.date >= todayIso && e.date <= next30Iso);
+    const newSinceRows = lastVisitIso
+      ? baseFiltered.filter(e => e.ingested_at_utc && e.ingested_at_utc > lastVisitIso)
+      : baseFiltered.filter(e => e.date >= _addDaysIso(todayIso, -2));
+    const unexplainedRows = (Cat?.getUnexplainedData?.()?.moves || []).filter(m => !evState.watchOnly || snap.watchlist.has(m.symbol));
+
+    const stMeta = s => (Cat?.STATUS_META?.[s]) || { label: s || 'Confirmed', cls: 'cat-st-confirmed' };
+    const renderTimelineRows = list => list.length
+      ? `<div class="bc-timeline">${list.slice(0, evState.limit).map(e => {
+          const url = /^https:\/\//i.test(e.url || '') ? e.url : '';
+          const sm = stMeta(e.status);
+          return `<article class="bc-event cat-ev-row ${sm.cls}">
+            <div class="bc-event-date">${BC.esc(e.date)}${e.time_ist ? `<div class="muted" style="font-size:10px">${BC.esc(e.time_ist.slice(0, 5))} IST</div>` : ''}</div>
+            <div>
+              <div class="bc-event-tags">
+                <button type="button" class="bc-link-sym" data-ev-hub="${BC.esc(e.symbol)}">${BC.esc(e.symbol)}</button>
+                <span class="cat-status ${sm.cls}">${BC.esc(sm.label)}</span>
+                <span class="bc-pill info">${BC.esc(e.category)}</span>
+                ${e.catalyst_label ? `<span class="bc-pill ${e.catalyst_label === 'Reacted' ? 'pos' : e.catalyst_label === 'Important but no reaction' ? 'warn' : ''}">${BC.esc(e.catalyst_label)}${Number.isFinite(e.ar_1d) ? ` ${e.ar_1d > 0 ? '+' : ''}${e.ar_1d.toFixed(1)}%` : ''}</span>` : ''}
+                ${e.multi_cause_possible ? '<span class="bc-pill warn">Multi-cause</span>' : ''}
+                <span class="bc-panel-meta">${BC.esc(e.source)}</span>
+              </div>
+              <div class="bc-event-title">${BC.esc(e.summary || e.title || '—')}</div>
+            </div>
+            <div class="bc-event-actions">
+              <button type="button" class="bc-btn sm" data-open="${BC.esc(e.symbol)}">Chart ↗</button>
+              ${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">PDF ↗</a>` : ''}
+            </div>
+          </article>`;
+        }).join('')}</div>${list.length > evState.limit ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="evMore">Show more</button></div>` : ''}`
+      : '<div class="bc-empty">No events match the active filters for this window.</div>';
+
     let body = '';
-    if (evState.view === 'calendar') {
+    if (evState.view === 'upcoming') {
+      body = `<div class="bc-grid-even" style="gap:12px">
+        <section class="bc-panel"><div class="bc-panel-head"><h2>Today (${todayIso})</h2><span class="bc-panel-meta">${todayRows.length}</span></div>${renderTimelineRows(todayRows.slice(0, 20))}</section>
+        <section class="bc-panel"><div class="bc-panel-head"><h2>This Week (7D)</h2><span class="bc-panel-meta">${weekRows.length}</span></div>${renderTimelineRows(weekRows.slice(0, 25))}</section>
+      </div>
+      <section class="bc-panel" style="margin-top:12px"><div class="bc-panel-head"><h2>Next 30 Days (${todayIso} → ${next30Iso})</h2><span class="bc-panel-meta">${next30Rows.length} confirmed &amp; ~estimated</span></div>${renderTimelineRows(next30Rows)}</section>`;
+    } else if (evState.view === 'new') {
+      body = `<section class="bc-panel">
+        <div class="bc-panel-head">
+          <h2>New Since Last Visit</h2>
+          <div class="bc-controls">
+            <span class="bc-panel-meta">${lastVisitIso ? `Since ${BC.esc(lastVisitIso.slice(0, 16).replace('T', ' '))} UTC` : 'First visit — showing last 2 days'}</span>
+            <button type="button" class="bc-btn sm primary" id="evMarkSeen">Mark all seen</button>
+          </div>
+        </div>
+        ${renderTimelineRows(newSinceRows)}
+      </section>`;
+    } else if (evState.view === 'unexplained') {
+      body = `<section class="bc-panel">
+        <div class="bc-panel-head"><h2>Unexplained Moves (|z| ≥ 2 &amp; Vol ≥ 2×, no filing in 2d)</h2><span class="bc-panel-meta">${unexplainedRows.length} detected</span></div>
+        ${unexplainedRows.length ? `<div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Date</th><th>Symbol</th><th class="num">1D AR</th><th class="num">Z-score</th><th class="num">Vol / 20D</th><th class="num">Deliv %</th><th>Reason</th></tr></thead>
+          <tbody>${unexplainedRows.slice(0, 100).map(m => `<tr>
+            <td>${BC.esc(m.date_ist)}</td>
+            <td><button type="button" class="bc-link-sym" data-ev-hub="${BC.esc(m.symbol)}">${BC.esc(m.symbol)}</button></td>
+            <td class="num ${BC.clsSign(m.ar_1d)}"><strong>${BC.fmtSigned(m.ar_1d, 2, '%')}</strong></td>
+            <td class="num">${BC.fmtSigned(m.z_score_1d, 2)}</td>
+            <td class="num">${BC.fmt(m.vol_ratio_20d, 2)}×</td>
+            <td class="num">${Number.isFinite(m.delivery_pct) ? BC.fmt(m.delivery_pct, 1) + '%' : '—'}</td>
+            <td style="font-size:11px">${BC.esc(m.explanation || '')}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>` : '<div class="bc-empty">No unexplained moves detected in the current EOD archive (or catalyst store not yet built).</div>'}
+      </section>`;
+    } else if (evState.view === 'calendar') {
       const [yr, mo] = evState.month.split('-').map(Number);
       const firstDow = new Date(Date.UTC(yr, mo - 1, 1)).getUTCDay();
       const daysInMonth = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
       const byDay = new Map();
-      for (const e of filtered) {
+      for (const e of baseFiltered) {
         if (e.date.startsWith(evState.month)) {
           const day = Number(e.date.slice(8, 10));
           if (!byDay.has(day)) byDay.set(day, []);
           byDay.get(day).push(e);
         }
       }
+      const selDayNum = evState.selectedDay && evState.selectedDay.startsWith(evState.month) ? Number(evState.selectedDay.slice(8, 10)) : null;
       const cells = [];
       for (let i = 0; i < firstDow; i++) cells.push('<div class="ev-cell ev-empty"></div>');
       for (let d = 1; d <= daysInMonth; d++) {
         const list = byDay.get(d) || [];
-        cells.push(`<div class="ev-cell ${list.length ? 'has-ev' : ''}">
+        const iso = `${evState.month}-${String(d).padStart(2, '0')}`;
+        cells.push(`<div class="ev-cell ${list.length ? 'has-ev' : ''} ${selDayNum === d ? 'ev-day-selected' : ''}" data-ev-day="${BC.esc(iso)}">
           <div class="ev-day">${d}${list.length ? `<span>${list.length}</span>` : ''}</div>
-          ${list.slice(0, 3).map(x => `<button type="button" class="ev-chip" data-open="${BC.esc(x.symbol)}" title="${BC.esc(x.summary)}"><b>${BC.esc(x.symbol)}</b> ${BC.esc(x.category)}</button>`).join('')}
+          ${list.length ? `<div class="ev-mobile-dots">${list.slice(0, 4).map(x => `<span class="ev-dot ${x.status === 'estimated' ? 'est' : x.status === 'overdue' ? 'ovd' : ''}"></span>`).join('')}</div>` : ''}
+          ${list.slice(0, 3).map(x => `<button type="button" class="ev-chip ${x.status === 'estimated' ? 'cat-st-estimated' : ''}" data-ev-hub="${BC.esc(x.symbol)}" title="${BC.esc(x.summary)}"><b>${BC.esc(x.symbol)}</b> ${BC.esc(x.category)}</button>`).join('')}
           ${list.length > 3 ? `<div class="ev-more">+${list.length - 3} more</div>` : ''}
         </div>`);
       }
+      const dayItems = selDayNum ? (byDay.get(selDayNum) || []) : [];
       body = `<section class="bc-panel">
         <div class="bc-panel-head">
           <h2>${BC.esc(evState.month)} Calendar</h2>
-          <div class="bc-controls">
-            <select class="bc-select" id="evMonth">${months.map(m => `<option value="${m}" ${m === evState.month ? 'selected' : ''}>${m}</option>`).join('')}</select>
-          </div>
+          <div class="bc-controls"><select class="bc-select" id="evMonth">${months.map(m => `<option value="${m}" ${m === evState.month ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
         </div>
         <div class="ev-dow"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>
         <div class="ev-grid">${cells.join('')}</div>
+        ${selDayNum ? `<div class="ev-agenda"><h4>${BC.esc(evState.selectedDay)} (${dayItems.length})</h4>${dayItems.length ? renderTimelineRows(dayItems) : '<div class="cat-muted">No events on this date.</div>'}</div>` : '<p class="cat-muted" style="margin:8px 0 0">Tap any date to inspect that day’s events (mobile &amp; desktop).</p>'}
       </section>`;
     } else {
       body = `<section class="bc-panel">
-        <div class="bc-panel-head"><h2>Chronological Feed (${filtered.length})</h2><span class="bc-panel-meta">Showing latest ${Math.min(evState.limit, filtered.length)}</span></div>
-        <div class="bc-timeline">
-          ${filtered.slice(0, evState.limit).map(e => {
-            const url = /^https:\/\//i.test(e.url || '') ? e.url : '';
-            return `<article class="bc-event">
-              <div class="bc-event-date">${BC.esc(e.date)}</div>
-              <div>
-                <div class="bc-event-tags">
-                  <button type="button" class="bc-link-sym" data-open="${BC.esc(e.symbol)}">${BC.esc(e.symbol)}</button>
-                  <span class="bc-pill info">${BC.esc(e.category)}</span>
-                  <span class="bc-panel-meta">${BC.esc(e.source)}</span>
-                </div>
-                <div class="bc-event-title">${BC.esc(e.summary || e.title || '—')}</div>
-              </div>
-              <div class="bc-event-actions">${url ? `<a class="bc-btn sm" href="${BC.esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Filing PDF ↗</a>` : ''}</div>
-            </article>`;
-          }).join('') || '<div class="bc-empty">No events match the active filters.</div>'}
-        </div>
-        ${filtered.length > evState.limit ? `<div style="text-align:center;margin-top:10px"><button type="button" class="bc-btn sm" id="evMore">Show more</button></div>` : ''}
+        <div class="bc-panel-head"><h2>Chronological Feed (${baseFiltered.length})</h2><span class="bc-panel-meta">Showing latest ${Math.min(evState.limit, baseFiltered.length)}</span></div>
+        ${renderTimelineRows(baseFiltered)}
       </section>`;
     }
 
-    const latestFiling = raw[0]?.date || '—';
-    const liveNote = lmEv
-      ? `Live through ${BC.esc(lmEv.latest_date || latestFiling)} · Exchange filings + Archive`
-      : `Archive baseline through ${BC.esc(latestFiling)}`;
+    const latestFiling = enriched[0]?.date || '—';
+    const liveNote = catIdx?.events?.length
+      ? `Catalyst index active (${catIdx.count.toLocaleString('en-IN')} events) · Latest ${BC.esc(latestFiling)}`
+      : lmEv
+        ? `Live through ${BC.esc(lmEv.latest_date || latestFiling)} · Exchange filings + Archive`
+        : `Archive baseline through ${BC.esc(latestFiling)}`;
 
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Corporate Events &amp; Disclosures · ${liveNote}</div>
+          <div class="bc-eyebrow">Events &amp; Catalysts Calendar · ${liveNote}</div>
           <h1>Events &amp; Earnings Calendar</h1>
-          <p class="bc-sub">Categorized exchange filings (${raw.length.toLocaleString('en-IN')} events) and recorded institutional bulk/block deals with direct filing PDFs. Only exchange-published dates — zero fabricated forecasts.</p>
+          <p class="bc-sub">Combined calendar for all NSE stocks &amp; your watchlist: confirmed filings, SEBI-rule ~estimated deadlines, cross-exchange dedup, reaction scores, and unexplained moves. Zero fabricated forecasts.</p>
         </div>
-        <div class="bc-tabs">
-          <button type="button" class="${evState.view === 'calendar' ? 'active' : ''}" data-evv="calendar">Calendar Grid</button>
-          <button type="button" class="${evState.view === 'list' ? 'active' : ''}" data-evv="list">List View</button>
+        <div class="bc-tabs" role="tablist">
+          <button type="button" class="${evState.view === 'upcoming' ? 'active' : ''}" data-evv="upcoming">Upcoming</button>
+          <button type="button" class="${evState.view === 'new' ? 'active' : ''}" data-evv="new">New (${newSinceRows.length})</button>
+          <button type="button" class="${evState.view === 'calendar' ? 'active' : ''}" data-evv="calendar">Calendar</button>
+          <button type="button" class="${evState.view === 'list' ? 'active' : ''}" data-evv="list">All (${baseFiltered.length})</button>
+          <button type="button" class="${evState.view === 'unexplained' ? 'active' : ''}" data-evv="unexplained">Unexplained (${unexplainedRows.length})</button>
         </div>
       </div>
 
-      <div class="bc-kpis">
-        <div class="bc-kpi"><small>Total Events</small><strong>${enriched.length.toLocaleString('en-IN')}</strong><span>Filings + Deals</span></div>
-        <div class="bc-kpi"><small>Results / Concalls</small><strong>${(catCounts.get('Results') || 0).toLocaleString('en-IN')}</strong><span>Earnings disclosures</span></div>
-        <div class="bc-kpi"><small>Dividends &amp; Actions</small><strong>${((catCounts.get('Dividend') || 0) + (catCounts.get('Bonus / Split') || 0) + (catCounts.get('Rights / Buyback') || 0)).toLocaleString('en-IN')}</strong><span>Div / Bonus / Split / BB</span></div>
-        <div class="bc-kpi"><small>Orders &amp; Capex</small><strong class="bc-pos">${((catCounts.get('Order Win') || 0) + (catCounts.get('Capex') || 0)).toLocaleString('en-IN')}</strong><span>Growth catalysts</span></div>
+      ${Cat?.renderSourceStrip ? Cat.renderSourceStrip() : ''}
+
+      <div class="bc-kpis" style="margin-top:10px">
+        <div class="bc-kpi"><small>Today / This Week</small><strong>${todayRows.length} / ${weekRows.length}</strong><span>${todayIso}</span></div>
+        <div class="bc-kpi"><small>Next 30 Days</small><strong>${next30Rows.length}</strong><span>Confirmed &amp; ~estimated</span></div>
+        <div class="bc-kpi"><small>New Since Visit</small><strong style="color:var(--bc-info)">${newSinceRows.length}</strong><span>${lastVisitIso ? 'Since last check' : 'Last 48h'}</span></div>
+        <div class="bc-kpi"><small>Unexplained Moves</small><strong class="bc-neg">${unexplainedRows.length}</strong><span>|z| ≥ 2 &amp; Vol ≥ 2×</span></div>
       </div>
 
       <section class="bc-panel">
-        <div class="bc-controls" style="justify-content:space-between;margin-bottom:8px">
+        <div class="bc-controls" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap">
           <div class="bc-controls">
-            <input class="bc-input" id="evSearch" value="${BC.esc(evState.search)}" placeholder="Search symbol or event…" style="width:220px">
-            <button type="button" class="bc-btn sm ${evState.watchOnly ? 'active' : ''}" id="evWatch">Watchlist Only (${snap.watchlist.size})</button>
+            <input class="bc-input" id="evSearch" value="${BC.esc(evState.search)}" placeholder="Search symbol, event, label…" style="width:220px">
+            <button type="button" class="bc-btn sm ${evState.watchOnly ? 'active' : ''}" id="evWatch">★ Watchlist Only (${snap.watchlist.size})</button>
           </div>
-          <span class="bc-panel-meta">${filtered.length} matching</span>
+          <span class="bc-panel-meta">${baseFiltered.length} matching</span>
         </div>
         <div class="smr-chip-row">
-          ${[...CATS, 'Bulk / Block Deal'].map(c => `<button type="button" class="smr-chip ${evState.cat === c ? 'active' : ''}" data-evc="${BC.esc(c)}">${BC.esc(c)}${c !== 'All' ? ` (${catCounts.get(c) || 0})` : ''}</button>`).join('')}
+          ${[...CATS, 'Bulk / Block Deal'].filter(c => c === 'All' || (catCounts.get(c) || 0) > 0).map(c => `<button type="button" class="smr-chip ${evState.cat === c ? 'active' : ''}" data-evc="${BC.esc(c)}">${BC.esc(c)}${c !== 'All' ? ` (${catCounts.get(c) || 0})` : ''}</button>`).join('')}
         </div>
       </section>
 
       ${body}
     </div>`;
 
-    host.querySelectorAll('[data-evv]').forEach(b => b.onclick = () => { evState.view = b.dataset.evv; renderEvents(host); });
+    host.querySelectorAll('[data-evv]').forEach(b => b.onclick = () => { evState.view = b.dataset.evv; evState.limit = 80; renderEvents(host); });
     host.querySelectorAll('[data-evc]').forEach(b => b.onclick = () => { evState.cat = b.dataset.evc; evState.limit = 80; renderEvents(host); });
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = () => BC.openStock(b.dataset.open));
-    host.querySelector('#evMonth')?.addEventListener('change', e => { evState.month = e.target.value; evState.userPickedMonth = true; renderEvents(host); });
+    host.querySelectorAll('[data-ev-hub]').forEach(b => b.onclick = () => BC.openStock(b.dataset.evHub, { targetRoute: 'hub' }));
+    host.querySelectorAll('[data-ev-day]').forEach(c => c.onclick = e => { if (!e.target.closest('button')) { evState.selectedDay = c.dataset.evDay; renderEvents(host); } });
+    host.querySelector('#evMonth')?.addEventListener('change', e => { evState.month = e.target.value; evState.selectedDay = ''; evState.userPickedMonth = true; renderEvents(host); });
     host.querySelector('#evWatch')?.addEventListener('click', () => { evState.watchOnly = !evState.watchOnly; renderEvents(host); });
+    host.querySelector('#evMarkSeen')?.addEventListener('click', () => { Cat?.markVisitedNow?.(); BC.toast('Marked all events seen'); renderEvents(host); });
     host.querySelector('#evMore')?.addEventListener('click', () => { evState.limit += 80; renderEvents(host); });
     const sr = host.querySelector('#evSearch');
     if (sr) sr.oninput = () => { evState.search = sr.value; clearTimeout(sr._t); sr._t = setTimeout(() => { renderEvents(host); const n = host.querySelector('#evSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 160); };

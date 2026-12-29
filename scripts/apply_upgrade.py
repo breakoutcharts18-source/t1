@@ -25,6 +25,7 @@ ASSETS_JS = [
     'flows_desk.js',
     'red_flags.js',
     'apex_fundamentals.js',
+    'catalysts_store.js',
     'research_hub.js',
     'alerts_briefing.js',
     'three_bo_view.js',

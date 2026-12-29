@@ -101,6 +101,19 @@
       const hit = evs.find(e => window.BCRedFlags?.isRiskFiling?.(e));
       return { triggered: !!hit, note: hit ? `${hit.date || ''} ${(hit.summary || hit.title || '').slice(0, 72)}` : 'No risk filings found' };
     }
+    if (a.type === 'catalyst_reacted') {
+      const evs = (window.BCCatalysts?.getIndexData?.()?.events || []).filter(e => e.symbol === a.symbol && e.catalyst_label === 'Reacted');
+      const hit = evs[0];
+      return { triggered: !!hit, note: hit ? `${hit.date_ist} ${hit.type_label}: AR ${Number.isFinite(hit.ar_1d) ? (hit.ar_1d > 0 ? '+' : '') + hit.ar_1d.toFixed(1) + '%' : '—'} (${hit.headline.slice(0, 48)})` : 'No recent Reacted catalyst' };
+    }
+    if (a.type === 'unexplained_move') {
+      const hit = (window.BCCatalysts?.getUnexplainedData?.()?.moves || []).find(m => m.symbol === a.symbol);
+      return { triggered: !!hit, note: hit ? `${hit.date_ist}: ${hit.ar_1d > 0 ? '+' : ''}${hit.ar_1d.toFixed(1)}% (z=${hit.z_score_1d}, vol=${hit.vol_ratio_20d}×) — no filing` : 'No unexplained moves' };
+    }
+    if (a.type === 'filing_overdue') {
+      const hit = (window.BCCatalysts?.getIndexData?.()?.events || []).find(e => e.symbol === a.symbol && e.status === 'overdue');
+      return { triggered: !!hit, note: hit ? `${hit.headline}` : 'No overdue SEBI filings' };
+    }
     if (a.type === 'net_bulk_buy') {
       const dSum = BC.getDealSummary?.(a.symbol, 30);
       const ok = !!(dSum && dSum.netCr >= (th ?? 5) && dSum.dirBuyCount > 0);
@@ -558,6 +571,9 @@
               <option value="obv_60d_div">OBV 60D High Divergence</option>
               <option value="ext_atr_above">Extended vs SMA50 ≥ (ATR)</option>
               <option value="risk_filing">Risk / Governance Filing</option>
+              <option value="catalyst_reacted">Catalyst Reacted (|z| ≥ 2 &amp; Vol ≥ 2×)</option>
+              <option value="unexplained_move">Unexplained Move (no filing in 2d)</option>
+              <option value="filing_overdue">SEBI Filing Overdue</option>
               <option value="bulk_deal">Bulk / Block Deal ≥ ₹ cr</option>
               <option value="net_bulk_buy">Net Bulk/Block Buy ≥ ₹ cr (30D, net of flips)</option>
               <option value="matched_block">Matched Block Transfer ≥ ₹ cr (30D, buyer ≈ seller)</option>
@@ -710,7 +726,7 @@
     });
 
     const alType = host.querySelector('#alType');
-    const noValTypes = new Set(['screen', 'pivot_cross', 'breakdown_20d', 'macd_bull', 'macd_bear', 'ma_cross_up', 'ma_cross_dn', 'squeeze_on', 'squeeze_release', 'pocket_pivot', 'obv_60d_div', 'risk_filing']);
+    const noValTypes = new Set(['screen', 'pivot_cross', 'breakdown_20d', 'macd_bull', 'macd_bear', 'ma_cross_up', 'ma_cross_dn', 'squeeze_on', 'squeeze_release', 'pocket_pivot', 'obv_60d_div', 'risk_filing', 'catalyst_reacted', 'unexplained_move', 'filing_overdue']);
     if (alType) alType.onchange = () => {
       const isScr = alType.value === 'screen';
       host.querySelector('#alSymWrap').hidden = isScr;

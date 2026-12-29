@@ -928,6 +928,9 @@
       'breakouts-alerts-v1',
       'breakouts-alert-history-v1',
       't1-swing-board-v1',
+      'bc-catalysts-manual-v1',
+      'bc-catalysts-notes-v1',
+      'bc-catalysts-last-visit-v1',
       'breakouts-swing-v1:' + location.pathname.replace(/index\.html$/, '') + 'plans-actual',
     ];
     function exportWorkspaceBackup() {
