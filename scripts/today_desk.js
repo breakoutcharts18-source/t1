@@ -415,7 +415,7 @@
       host.innerHTML = `<div class="bc-page">
         <div class="bc-page-head"><div><div class="bc-eyebrow">Overview · Project ALPHA</div><h1>Market Overview</h1></div>${actions}</div>
         <div id="t1SwingBoard"></div>
-        <div class="bc-note warn"><strong>Automated daily picks unavailable (${BC.esc(loadErr)}).</strong> Zero synthetic placeholder picks are shown. The scheduled GitHub Actions workflow generates <code>data/daily_picks.json</code> after market hours. Browse Chart, Radar, Markets, or Research using loaded data.</div>
+        <div class="bc-note warn"><strong>Automated daily picks unavailable (${BC.esc(loadErr)}).</strong> Zero synthetic placeholder picks are shown. Daily selections refresh automatically after market hours. Browse Chart, Radar, Markets, or Research using loaded data.</div>
       </div>`;
       bindNav(host);
       return;

@@ -267,10 +267,15 @@
           tacWeather,
           { slotsFree: swingSlotsFree }
         );
+        const thesis = LB.buildStockThesis
+          ? LB.buildStockThesis(sym, { setup: item?.setup || 'VCP', pivot, trigger: pivot, stop, close: item?.close, riskPct }, enriched, decision, tacWeather, brainCtx.analogues)
+          : null;
         return {
           enriched,
           decision,
+          thesis,
           badgesHtml: LB.renderBrainBadgesHTML(enriched, decision),
+          thesisHtml: thesis && LB.renderThesisBlockHTML ? LB.renderThesisBlockHTML(thesis, { compact: true }) : '',
         };
       };
       const getLiveQ = sym => (window.BCLive?.getConfig?.()?.enabled !== false ? window.BCLive?.getQuote?.(sym) : null);
@@ -322,6 +327,7 @@
           upcomingPlan?.risk_pct ?? upcomingPlan?.risk ?? null,
           getLiveQ(state.modalSym)?.price ?? null
         );
+        const modalThesisHtml = modalBrain?.thesis && LB?.renderThesisBlockHTML ? LB.renderThesisBlockHTML(modalBrain.thesis) : '';
         let modalPlanHTML = '';
         if (Array.isArray(bars) && bars.length >= 20 && window.BCTradePlanner?.buildTradePlan) {
           const tp = window.BCTradePlanner.buildTradePlan({
@@ -345,12 +351,11 @@
                 <div><small>Est. Costs + Slip</small><strong>₹${Math.round(costTot).toLocaleString('en-IN')}</strong><span>Stat ₹${Math.round(tp.estChargesAndSlippage?.statutoryCharges || 0)} · Slip ₹${Math.round(tp.estChargesAndSlippage?.roundTripSlippageRs || 0)}</span></div>
               </div>
               ${modalBrain?.badgesHtml || ''}
-              ${modalBrain?.enriched?.earningsSummary?.driver ? `<div class="em-pt-why" style="margin-top:4px"><strong>Earnings driver:</strong> ${BC.esc(modalBrain.enriched.earningsSummary.driver)}</div>` : ''}
-              ${(modalBrain?.enriched?.trapFlags?.length || tp.reasonsToAvoid?.length) ? `<div class="em-pt-warn" style="margin-top:4px"><strong>Checks:</strong> ${BC.esc([...(modalBrain?.enriched?.trapFlags || []), ...(tp.reasonsToAvoid || [])].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 4).join(' · '))}</div>` : ''}
+              ${modalThesisHtml}
             </div>`;
           }
-        } else if (modalBrain?.badgesHtml) {
-          modalPlanHTML = `<div class="lb-modal-plan">${modalBrain.badgesHtml}</div>`;
+        } else if (modalBrain?.badgesHtml || modalThesisHtml) {
+          modalPlanHTML = `<div class="lb-modal-plan">${modalBrain?.badgesHtml || ''}${modalThesisHtml}</div>`;
         }
         const planBanner = upcomingPlan
           ? `<div class="bc-note warn" style="margin-bottom:8px"><strong>Upcoming VCP Plan (dashed lines on right):</strong> Trigger <strong>₹${BC.fmt(upcomingPlan.trigger, 2)}</strong> · Stop <strong>₹${BC.fmt(upcomingPlan.stop, 2)}</strong> · 3R Target <strong>₹${BC.fmt(upcomingPlan.target, 2)}</strong>${openModalTrade ? ` · <strong>Note:</strong> An earlier unfiltered trade is already <strong>OPEN since ${BC.esc(openModalTrade.d_in)}</strong> (blue/red/green box).` : ' · Boxes labeled <strong>PAST</strong> are older closed trades.'}</div>`

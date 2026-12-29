@@ -189,6 +189,46 @@ assert.equal(LB.evaluateAutoTradeDecision({ status: 'READY', pivot: 500, stop: 4
 assert.equal(LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', pivot: 500, stop: 472.5 }, cleanEnr, wStrong, { slotsFree: 0 }).decision, 'WAIT_SLOT');
 assert.equal(LB.evaluateAutoTradeDecision({ status: 'READY', pivot: 500, stop: 472.5 }, cleanEnr, wStrong, { slotsFree: 5 }).decision, 'ARMED_TRIGGER');
 
+assert.equal(LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', pivot: 500, stop: 472.5 }, cleanEnr, wStrong, { slotsFree: 5, sectorOpenCount: 3, maxPerSector: 3 }).decision, 'WAIT_SECTOR');
+
+// 5b. lookupAnalogue (aliases + unknown returns null)
+const anTight = LB.lookupAnalogue('ALPHA-TIGHT10', 'Strong', mockAnalogues);
+assert.ok(anTight && anTight.setup === 'TIGHT10' && anTight.lift === 6.0);
+assert.equal(LB.lookupAnalogue('NON_EXISTENT_XYZ', 'Strong', mockAnalogues), null);
+
+// 5c. synthesizeMarketBrief (flow quadrant, early warning, distributionWatch)
+const wDeteriorating = LB.computeMarketWeather({
+  picks: { ...strongPicks, market_regime: { label: 'Mixed', pct_abv20: 40, pct_abv50: 46, pct_abv200: 50, chg_abv20_5d_pp: -9.5 } },
+  analogues: mockAnalogues,
+  fiiDii: { rows: [{ date: '2026-12-18', fii_net_cr: -1500, dii_net_cr: 2200 }] },
+  dealsRows: dealRows,
+  benchmark: {},
+});
+const briefDet = LB.synthesizeMarketBrief(wDeteriorating);
+assert.match(briefDet.regimeShift, /Early Warning.*-9\.5 pp/);
+assert.match(briefDet.flowNarrative, /Domestic Absorption/);
+assert.equal(briefDet.distributionWatch[0].symbol, 'BETA');
+
+// 5d. buildStockThesis (high alignment + Devil's Advocate contradictions + playbook)
+const cleanThesis = LB.buildStockThesis('ALPHA', { setup: 'ALPHA-TIGHT10', pivot: 500, stop: 472.5, close: 503, riskPct: 5.5 }, cleanEnr, decAuto, wStrong, mockAnalogues);
+assert.equal(cleanThesis.verdictTone, 'pos');
+assert.match(cleanThesis.playbook, /paper size \d+ sh/i);
+assert.match(cleanThesis.whyNow, /TIGHT10/);
+const trapThesis = LB.buildStockThesis('BETA', { setup: 'DELIV_ACCUM', pivot: 400, stop: 350, close: 425, riskPct: 12.5 }, trapEnr, { decision: 'AUTO_ENTER', blockReasons: [], sizing: null }, wStrong, mockAnalogues);
+assert.ok(trapThesis.devilsAdvocate.some(x => x.includes('Smart-money conflict')), 'should flag chart vs net deal selling');
+assert.ok(trapThesis.devilsAdvocate.some(x => x.includes('Chase risk')), 'should flag extended entry');
+
+// 5e. computeCrossLabBrief
+const clBrief = LB.computeCrossLabBrief({
+  combined: [
+    { symbol: 'ALPHA', alpha: { entered: true }, swing: { entered: true }, bothEntered: true, bothPresent: true },
+    { symbol: 'BETA', alpha: { entered: true }, swing: null, bothEntered: false, bothPresent: false },
+  ],
+}, { ...ctx, weather: wStrong });
+assert.deepEqual(clBrief.dualEntered, ['ALPHA']);
+assert.ok(clBrief.divergenceAlerts.some(x => x.includes('BETA') && x.includes('selling')));
+assert.equal(clBrief.sectorCounts['Capital Goods'], 1);
+
 // 6. syncAlphaPaperLedger gating integration (clean enters with sizing; blocked logged in skipped; unloaded defers)
 const prevPaper = { open: [], closed: [], skipped: [] };
 const alphaItems = [
@@ -202,21 +242,48 @@ assert.equal(gated.ledger.open.length, 1);
 assert.equal(gated.ledger.open[0].symbol, 'ALPHA');
 assert.ok(gated.ledger.open[0].qty > 0);
 assert.ok(gated.ledger.open[0].estCharges > 0);
+assert.equal(gated.ledger.open[0].sector, 'Capital Goods');
 assert.equal(gated.ledger.skipped.length, 1);
 assert.equal(gated.ledger.skipped[0].symbol, 'RESCO');
 assert.match(gated.ledger.skipped[0].reason, /Results blackout/);
 
 // 7. HTML rendering smoke checks (no undefined/NaN, distinct panels)
 const weatherHtml = LB.renderMarketWeatherHTML(wStrong, { id: 'alphaWeather' });
+const briefHtml = LB.renderAnalystBriefHTML(briefDet, clBrief, { id: 'alphaAnalystBrief' });
+const thesisHtml = LB.renderThesisBlockHTML(cleanThesis);
 const tacHtml = LB.renderTacticalGateHTML(wStrong, { id: 'swingTacGate', mktUpNow: true });
 const badgesHtml = LB.renderBrainBadgesHTML(cleanEnr, decAuto);
-for (const html of [weatherHtml, tacHtml, badgesHtml]) {
+for (const html of [weatherHtml, briefHtml, thesisHtml, tacHtml, badgesHtml]) {
   assert.ok(html && html.length > 40);
   assert.ok(!html.includes('NaN') && !html.includes('undefined'), 'HTML must not contain NaN or undefined');
 }
-assert.ok(weatherHtml.includes('id="alphaWeather"') && weatherHtml.includes('Triple-Check Theme Rotation') && weatherHtml.includes('data-lb-stock="ALPHA"'));
-assert.ok(tacHtml.includes('id="swingTacGate"') && tacHtml.includes('TACTICAL REGIME GATE') && !tacHtml.includes('Triple-Check Theme Rotation'));
+assert.ok(weatherHtml.includes('id="alphaWeather"') && weatherHtml.includes('Triple-Check Theme Rotation') && weatherHtml.includes('data-lb-stock="ALPHA"') && weatherHtml.includes('is-sell'));
+assert.ok(briefHtml.includes('id="alphaAnalystBrief"') && briefHtml.includes('Domestic Absorption') && briefHtml.includes('Active Conflict Alerts'));
+assert.ok(thesisHtml.includes('Playbook:') && thesisHtml.includes('TIGHT10'));
+assert.ok(tacHtml.includes('id="swingTacGate"') && tacHtml.includes('TACTICAL REGIME GATE') && tacHtml.includes('lb-tac-read') && !tacHtml.includes('Triple-Check Theme Rotation'));
 assert.ok(badgesHtml.includes('AUTO ENTER (Paper)') && badgesHtml.includes('CLEAN') && badgesHtml.includes('Deals +₹15 cr'));
+
+// 7b. Visible third-party site name hygiene across EOD trading surfaces
+const cleanFiles = [
+  'scripts/entry_monitor.js',
+  'scripts/portfolio_desk.js',
+  'scripts/eod_client.js',
+  'scripts/intel_desks.js',
+  'scripts/today_desk.js',
+  'scripts/research_hub.js',
+  'scripts/alpha_view.js',
+  'scripts/swing_lab_view.js',
+  'scripts/lab_brain.js',
+];
+for (const rel of cleanFiles) {
+  const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  assert.ok(!txt.includes('Delayed Yahoo quote'), `${rel} must not leak Yahoo quote tooltip`);
+  assert.ok(!txt.includes('delayed Yahoo quotes'), `${rel} must not leak Yahoo quote note`);
+  assert.ok(!txt.includes('TWO MATCHING GITHUB MIRRORS'), `${rel} must not leak GitHub mirror label`);
+  assert.ok(!txt.includes('GITHUB-PUBLISHED EOD MIRROR'), `${rel} must not leak GitHub mirror label`);
+  assert.ok(!txt.includes('GitHub Actions workflow generates'), `${rel} must not leak workflow label`);
+  assert.ok(!txt.includes('GitHub Actions concall index'), `${rel} must not leak workflow label`);
+}
 
 // 8. Real repo data smoke check
 const realPicks = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/daily_picks.json'), 'utf8'));
@@ -226,4 +293,5 @@ const wReal = LB.computeMarketWeather({ picks: realPicks, analogues: realAnalogu
 assert.ok(wReal.stance && wReal.regimeLabel);
 assert.ok(wReal.baseRegime && wReal.baseRegime.n > 0);
 assert.ok(wReal.bestSetups.length > 0);
+assert.ok(LB.synthesizeMarketBrief(wReal).headline.length > 20);
 console.log(`test_lab_brain.cjs: OK (${wReal.regimeLabel} -> ${wReal.stance}, ${wReal.exposureCapPct}% cap, base n=${wReal.baseRegime.n}, top setup=${wReal.bestSetups[0].setup})`);

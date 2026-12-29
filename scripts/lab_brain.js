@@ -523,6 +523,8 @@
     const alreadyOpen = !!candidate?.alreadyOpen;
     const isFreshSignal = candidate?.status === 'ENTERED_EOD' || candidate?.status === 'ENTERED_NEW' || candidate?.status === 'LIVE_TRIGGER';
     const slotsFree = opts.slotsFree;
+    const maxPerSector = finite(opts.maxPerSector) ? Number(opts.maxPerSector) : 3;
+    const sectorOpenCount = finite(opts.sectorOpenCount) ? Number(opts.sectorOpenCount) : 0;
     const riskPctBudget = weather ? weather.riskPerTradePct : 0.5;
 
     let decision = 'HOLD_WATCH';
@@ -549,6 +551,10 @@
       decision = 'WAIT_SLOT';
       tone = 'warn';
       blockReasons.push(`All ${weather?.maxSlots ?? 10} slots occupied`);
+    } else if (enriched?.sector && sectorOpenCount >= maxPerSector) {
+      decision = 'WAIT_SECTOR';
+      tone = 'warn';
+      blockReasons.push(`Sector cap reached (${sectorOpenCount}/${maxPerSector} open in ${enriched.sector})`);
     } else if (isFreshSignal) {
       decision = 'AUTO_ENTER';
       tone = 'pos';
@@ -576,8 +582,9 @@
       : decision === 'ARMED_TRIGGER' ? 'ARMED IF TRIGGER'
         : decision === 'ALREADY_OPEN' ? 'ALREADY OPEN'
           : decision === 'WAIT_SLOT' ? 'WAIT SLOT'
-            : decision === 'SKIP_BLOCKED' ? 'BLOCKED'
-              : 'WATCH';
+            : decision === 'WAIT_SECTOR' ? 'SECTOR CAP'
+              : decision === 'SKIP_BLOCKED' ? 'BLOCKED'
+                : 'WATCH';
 
     return {
       decision,
@@ -586,6 +593,230 @@
       blockReasons,
       sizing,
     };
+  }
+
+  /* ---------- 4. Deterministic Senior-Analyst Reasoning Engine (Zero AI) ---------- */
+  const SETUP_ALIAS_MAP = [
+    [/52W|HIGH52|52WH/, '52WH_BREAKOUT'],
+    [/DELIV/, 'DELIV_ACCUM'],
+    [/TIGHT/, 'TIGHT10'],
+    [/RETEST/, 'RETEST'],
+    [/EARLY/, 'EARLY_LEADER'],
+    [/PULL/, 'PULLBACK20'],
+    [/INSIDE/, 'INSIDE_BAR'],
+    [/FAIL/, 'FAILED_BD_REVERSAL'],
+    [/VCP/, 'VCP'],
+  ];
+
+  function lookupAnalogue(setupName, regimeLabel, analogues) {
+    const an = analogues || state.analogues;
+    if (!an?.by_setup_regime || !an?.base_rate_by_regime) return null;
+    const raw = String(setupName || '').toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+    const reg = an.base_rate_by_regime[regimeLabel] ? regimeLabel : 'Mixed';
+    const base = an.base_rate_by_regime[reg];
+    const candidates = [raw];
+    for (const [re, key] of SETUP_ALIAS_MAP) {
+      if (re.test(raw) && !candidates.includes(key)) candidates.push(key);
+    }
+    for (const key of candidates) {
+      const hit = an.by_setup_regime[`${key}|${reg}`];
+      if (hit && hit.n > 0) {
+        const lift = finite(hit.hit_20_60d) && finite(base?.hit_20_60d)
+          ? round1(hit.hit_20_60d - base.hit_20_60d)
+          : null;
+        return {
+          setup: key,
+          regime: reg,
+          n: hit.n,
+          hit20: num(hit.hit_20_60d),
+          hit50: num(hit.hit_50_120d),
+          hit100: num(hit.hit_100_252d),
+          med60: num(hit.med_ret_60d),
+          mae60: num(hit.med_mae_60d),
+          fail5: num(hit.fail_5d_pct),
+          lift,
+        };
+      }
+    }
+    return null;
+  }
+
+  function synthesizeMarketBrief(weather) {
+    if (!weather) return null;
+    const fii = weather.fiiNet5d;
+    const dii = weather.diiNet5d;
+    const chg = weather.chg20_5d;
+    const best = weather.bestSetups?.[0] || null;
+    const worst = weather.worstSetups?.[0] || null;
+    const topTheme = weather.topThemes?.[0] || null;
+    const topBuys = (weather.dealsAgg?.topBuys || []).slice(0, 3);
+    const topSells = (weather.dealsAgg?.topSells || []).slice(0, 3);
+
+    let headline = '';
+    if (weather.vixWarning) {
+      headline = `Elevated volatility (VIX ${weather.vix.toFixed(1)}) — cut risk per trade to ${weather.riskPerTradePct}% and wait for tight closes instead of chasing spikes.`;
+    } else if (weather.regimeLabel === 'Weak') {
+      headline = 'Breadth breakdown — cash preservation wins over breakouts. Monitor tight bases quietly for the next recovery thrust.';
+    } else if (weather.regimeLabel === 'EarlyRecovery') {
+      headline = 'Early recovery thrust — test leading high-delivery setups selectively with tight stops and partial deployment.';
+    } else if (weather.stance === 'FULL OFFENSE') {
+      headline = 'Broad risk-on regime — offense unlocked, prioritizing liquid high-delivery bases aligned with institutional flow.';
+    } else if (weather.regimeLabel === 'Strong') {
+      headline = 'Constructive uptrend with selective pullbacks — deploy steadily into tight pivots and avoid chasing extended leaders.';
+    } else if (chg !== null && chg <= -8) {
+      headline = 'Mixed tape with rapid 5D breadth deterioration — tighten stops, slash new risk, and demand bulk/delivery confirmation.';
+    } else {
+      headline = 'Selective, two-way market — skip average setups and only act where price, delivery, and institutional flow agree.';
+    }
+
+    let regimeShift = '';
+    if (chg !== null && chg <= -8) {
+      regimeShift = `Early Warning: 20-DMA breadth fell ${chg.toFixed(1)} pp in 5 sessions — stay alert for regime rollover.`;
+    } else if (chg !== null && chg >= 8) {
+      regimeShift = `Momentum Thrust: 20-DMA breadth jumped +${chg.toFixed(1)} pp in 5 sessions — breakouts have tailwind.`;
+    }
+
+    let flowNarrative = 'FII/DII 5D cash flow pending — relying on breadth and disclosed bulk/block deals.';
+    if (fii !== null && dii !== null) {
+      if (fii > 0 && dii > 0) flowNarrative = `Broad Institutional Bid: both FII (${fmtCr(fii)}) and DII (${fmtCr(dii)}) bought cash over the last 5 sessions.`;
+      else if (fii < 0 && dii > 0) flowNarrative = `Domestic Absorption: DII (${fmtCr(dii)}) is absorbing FII selling (${fmtCr(fii)}) — favor domestic-bid sectors over crowded FII exits.`;
+      else if (fii > 0 && dii < 0) flowNarrative = `Foreign-Led Bid: FII (${fmtCr(fii)}) buying while DII (${fmtCr(dii)}) trims — watch large-cap & index leaders.`;
+      else if (fii < 0 && dii < 0) flowNarrative = `Broad Cash Distribution: both FII (${fmtCr(fii)}) and DII (${fmtCr(dii)}) sold over 5D — raise entry bar sharply.`;
+    }
+
+    const setupPlaybook = best
+      ? `Empirically strongest in ${weather.regimeLabel}: ${best.setup.replace(/_/g, ' ')} (${best.lift !== null ? (best.lift >= 0 ? '+' : '') + best.lift + ' pp vs base' : 'top rank'}, med 60D ${best.med60 !== null ? (best.med60 >= 0 ? '+' : '') + best.med60 + '%' : '—'}, med MAE ${best.mae60 ?? '—'}%)${worst ? ` · weakest: ${worst.setup.replace(/_/g, ' ')} (${worst.lift !== null ? (worst.lift >= 0 ? '+' : '') + worst.lift + ' pp' : 'lagging'}).` : '.'}`
+      : 'Historical setup-vs-regime matrix loading.';
+
+    const nextActions = [];
+    if (!weather.allowNewEntries) {
+      nextActions.push('Pause new paper breakout entries (0% exposure cap) until breadth reclaims Mixed/EarlyRecovery.');
+      nextActions.push('Track high-delivery stocks holding near 52W highs so your next-cycle watchlist is ready.');
+    } else {
+      if (topTheme) nextActions.push(`Focus hunting in ${topTheme.name} (highest multi-signal alignment: ${topTheme.signals.slice(0, 2).join(', ')}).`);
+      nextActions.push(`Size each new paper trade at ≤ ${weather.riskPerTradePct}% risk (max ${weather.maxSlots} slots, ${weather.exposureCapPct}% cap, max 3/sector).`);
+      if (topBuys.length) nextActions.push(`Inspect net 30D accumulation: ${topBuys.map(x => `${x.symbol} (${fmtCr(x.netDirectionalCr)})`).join(', ')}.`);
+    }
+    if (topSells.length) {
+      nextActions.push(`Watch out for net institutional selling in: ${topSells.map(x => `${x.symbol} (${fmtCr(x.netDirectionalCr)})`).join(', ')}.`);
+    }
+
+    return {
+      headline,
+      regimeShift,
+      flowNarrative,
+      setupPlaybook,
+      distributionWatch: topSells,
+      nextActions: nextActions.slice(0, 4),
+    };
+  }
+
+  function buildStockThesis(sym, candidate, enriched, decision, weather, analogues) {
+    const clean = String(sym || '').trim().toUpperCase();
+    const setup = candidate?.setup || candidate?.primary_setup || '';
+    const regLbl = weather?.regimeLabel || 'Mixed';
+    const analogue = lookupAnalogue(setup, regLbl, analogues);
+    const pivot = num(candidate?.pivot ?? candidate?.trigger ?? candidate?.close);
+    const stop = num(candidate?.stop);
+    const maxChase = pivot > 0 ? round2(pivot * 1.03) : null;
+    const riskPct = pivot > 0 && stop > 0 && stop < pivot ? round1(((pivot - stop) / pivot) * 100) : num(candidate?.riskPct);
+
+    // Devil's Advocate: actively seek contradictions between technicals, flows, fundamentals, and regime
+    const devilsAdvocate = [];
+    if (enriched?.resultsBlackout) devilsAdvocate.push(`Binary gap risk: results due in ${enriched.resultsSoon.days}d (${enriched.resultsSoon.date}) — technical stops cannot protect against overnight gaps.`);
+    if (enriched?.dealNetCr !== null && enriched.dealNetCr < -5) devilsAdvocate.push(`Smart-money conflict: price looks constructive, yet net 30D bulk/block flow is ${fmtCr(enriched.dealNetCr)}.`);
+    if (enriched?.extAbovePivotPct !== null && enriched.extAbovePivotPct > 3.5) devilsAdvocate.push(`Chase risk: already +${enriched.extAbovePivotPct}% past pivot — buying late raises odds of a shakeout back toward ${fmtPx(pivot)}.`);
+    if (enriched?.delivDelta !== null && enriched.delivDelta <= -3) devilsAdvocate.push(`Participation fade: 20D delivery cooled ${enriched.delivDelta.toFixed(1)} pp — watch for low-conviction supply.`);
+    if (enriched?.turnCr !== null && enriched.turnCr < 5) devilsAdvocate.push(`Thin liquidity (₹${enriched.turnCr.toFixed(1)} cr/day) increases slippage and gap risk.`);
+    if (riskPct !== null && riskPct > 10) devilsAdvocate.push(`Wide base stop (−${riskPct.toFixed(1)}%) forces smaller share sizing to keep ₹ risk fixed.`);
+    if (enriched?.earningsSummary?.highSeverityCount > 0) devilsAdvocate.push(`${enriched.earningsSummary.highSeverityCount} high-severity earnings/governance warning(s) flagged.`);
+    if (weather?.chg20_5d !== null && weather.chg20_5d <= -8) devilsAdvocate.push(`Tape headwind: 20-DMA breadth dropped ${weather.chg20_5d.toFixed(1)} pp in 5D — breakouts fail faster in fading breadth.`);
+    if (enriched?.sector && !enriched.fpiMatch && !enriched.grpMatch && weather?.topThemes?.length) {
+      devilsAdvocate.push(`Solo name: ${enriched.sector} is not currently leading FPI inflows or RRG quadrants.`);
+    }
+    if (analogue?.fail5 !== null && analogue?.fail5 >= 25) {
+      devilsAdvocate.push(`Historical whip risk: ${analogue.setup.replace(/_/g, ' ')} saw ${analogue.fail5.toFixed(1)}% 5-day pivot failures in ${analogue.regime} regimes.`);
+    }
+
+    let verdict = 'Monitor setup';
+    let verdictTone = '';
+    if (decision?.decision === 'ALREADY_OPEN') { verdict = 'Already held — manage stop, do not add'; verdictTone = 'info'; }
+    else if (decision?.decision === 'SKIP_BLOCKED') { verdict = `Skip / Blocked — ${decision.blockReasons[0] || 'risk gate triggered'}`; verdictTone = 'neg'; }
+    else if (decision?.decision === 'WAIT_SECTOR' || decision?.decision === 'WAIT_SLOT') { verdict = `Wait — ${decision.blockReasons[0] || 'capacity cap'}`; verdictTone = 'warn'; }
+    else if (decision?.decision === 'AUTO_ENTER' && (enriched?.positives?.length || 0) >= 2 && devilsAdvocate.length <= 1) {
+      verdict = 'High-alignment breakout (paper-eligible)';
+      verdictTone = 'pos';
+    } else if (decision?.decision === 'AUTO_ENTER' && enriched?.dealNetCr !== null && enriched.dealNetCr < -5) {
+      verdict = 'Conflicted breakout — chart strong vs deal selling';
+      verdictTone = 'warn';
+    } else if (decision?.decision === 'AUTO_ENTER') {
+      verdict = 'Active signal — verify volume & follow stop';
+      verdictTone = 'pos';
+    } else if (decision?.decision === 'ARMED_TRIGGER') {
+      verdict = devilsAdvocate.length >= 2 ? 'Pre-breakout with caveats — stay selective' : 'Armed tight base — wait for clean trigger';
+      verdictTone = 'warn';
+    }
+
+    const whyBits = [];
+    if (enriched?.positives?.length) whyBits.push(enriched.positives.slice(0, 3).join('; '));
+    if (analogue) {
+      const liftTxt = analogue.lift !== null ? ` (${analogue.lift >= 0 ? '+' : ''}${analogue.lift} pp vs ${analogue.regime} base)` : '';
+      whyBits.push(`2013–23 ${analogue.setup.replace(/_/g, ' ')}: ${analogue.hit20 ?? '—'}% touched +20%/60d${liftTxt}, med MAE ${analogue.mae60 ?? '—'}% (n=${analogue.n})`);
+    }
+    if (enriched?.earningsSummary?.driver) whyBits.push(enriched.earningsSummary.driver);
+    const whyNow = whyBits.join(' · ') || 'Qualified by technical screen; awaiting additional smart-money/filing confirmation.';
+
+    let playbook = '';
+    if (decision?.decision === 'SKIP_BLOCKED' || decision?.decision === 'WAIT_SLOT' || decision?.decision === 'WAIT_SECTOR') {
+      playbook = `Hold off for now (${decision.blockReasons.join('; ')}). Re-evaluate once cleared.`;
+    } else if (pivot > 0 && stop > 0) {
+      const szTxt = decision?.sizing?.qty > 0
+        ? `paper size ${decision.sizing.qty.toLocaleString('en-IN')} sh (risk ₹${decision.sizing.riskRs.toLocaleString('en-IN')}${decision.sizing.estCharges ? `, est. costs ₹${Math.round(decision.sizing.estCharges)}` : ''})`
+        : 'check position size';
+      playbook = `If price confirms ≥ ${fmtPx(pivot)} (chase ≤ ${fmtPx(maxChase)}) → ${szTxt} · Invalid < ${fmtPx(stop)}${riskPct !== null ? ` (−${riskPct.toFixed(1)}%)` : ''}.`;
+    } else {
+      playbook = 'Wait for verified pivot and stop levels before sizing.';
+    }
+
+    return {
+      symbol: clean,
+      verdict,
+      verdictTone,
+      whyNow,
+      devilsAdvocate: devilsAdvocate.slice(0, 3),
+      playbook,
+      analogue,
+    };
+  }
+
+  function computeCrossLabBrief(monSnap, brainCtx) {
+    const dualEntered = [];
+    const dualWatching = [];
+    const divergenceAlerts = [];
+    const sectorCounts = {};
+    const dealsBySym = brainCtx?.dealsAgg?.bySymbol || new Map();
+    const events = brainCtx?.events || [];
+    const refDate = brainCtx?.weather?.asOf || '';
+
+    for (const r of (monSnap?.combined || [])) {
+      const d = dealsBySym.get?.(r.symbol);
+      const resSoon = findUpcomingResultsDays(r.symbol, events, refDate);
+      if (r.bothEntered) dualEntered.push(r.symbol);
+      else if (r.bothPresent) {
+        const aLbl = r.alpha?.entered ? 'ALPHA entered' : 'ALPHA watching';
+        const sLbl = r.swing?.entered ? 'Swing entered' : 'Swing waiting';
+        dualWatching.push({ symbol: r.symbol, note: `${aLbl} / ${sLbl}` });
+      }
+      if ((r.alpha?.entered || r.swing?.entered || r.bothPresent)) {
+        if (d && d.netDirectionalCr <= -5) divergenceAlerts.push(`${r.symbol}: Net bulk/block selling ${fmtCr(d.netDirectionalCr)}`);
+        else if (resSoon && resSoon.days <= 7) divergenceAlerts.push(`${r.symbol}: Results in ${resSoon.days}d (${resSoon.date})`);
+      }
+      if (r.alpha?.entered || r.swing?.entered) {
+        const sec = resolveSector(r.symbol, brainCtx?.taxonomy);
+        if (sec) sectorCounts[sec] = (sectorCounts[sec] || 0) + 1;
+      }
+    }
+    return { dualEntered, dualWatching: dualWatching.slice(0, 5), divergenceAlerts: divergenceAlerts.slice(0, 5), sectorCounts };
   }
 
   /* ---------- Async Loader ---------- */
@@ -659,6 +890,8 @@
     return {
       loaded: state.loaded,
       weather,
+      brief: synthesizeMarketBrief(weather),
+      analogues: state.analogues,
       dealsAgg: weather.dealsAgg,
       taxonomy: state.taxonomy,
       events,
@@ -702,8 +935,51 @@
     return bits.length ? `<div class="lb-badge-row">${bits.join('')}</div>` : '';
   }
 
+  function renderThesisBlockHTML(thesis, opts = {}) {
+    if (!thesis) return '';
+    const da = thesis.devilsAdvocate?.length
+      ? `<div class="lb-thesis-da"><strong>Devil's Advocate:</strong> ${esc(thesis.devilsAdvocate.join(' · '))}</div>`
+      : '';
+    return `<div class="lb-thesis${opts.compact ? ' is-compact' : ''}">
+      <div class="lb-thesis-verdict"><span class="bc-pill ${thesis.verdictTone || ''}">${esc(thesis.verdict)}</span></div>
+      ${opts.compact ? '' : `<div class="lb-thesis-line"><strong>Why:</strong> ${esc(thesis.whyNow)}</div>`}
+      ${da}
+      <div class="lb-thesis-play"><strong>Playbook:</strong> ${esc(thesis.playbook)}</div>
+    </div>`;
+  }
+
+  function renderAnalystBriefHTML(brief, crossLab = null, opts = {}) {
+    if (!brief) return '';
+    const actionsHtml = (brief.nextActions || []).map(a => `<li>${esc(a)}</li>`).join('');
+    const dualTxt = crossLab?.dualEntered?.length
+      ? `<span class="bc-pill pos">Dual-Lab Triggered: ${esc(crossLab.dualEntered.slice(0, 4).join(', '))}</span>`
+      : crossLab?.dualWatching?.length
+        ? `<span class="bc-pill info">Dual-Lab Overlap: ${crossLab.dualWatching.length} (${esc(crossLab.dualWatching.slice(0, 2).map(x => x.symbol).join(', '))})</span>`
+        : '';
+    const divHtml = crossLab?.divergenceAlerts?.length
+      ? `<div class="lb-brief-alert"><strong>Active Conflict Alerts:</strong> ${esc(crossLab.divergenceAlerts.join(' · '))}</div>`
+      : '';
+    return `<section class="bc-panel lb-brief" id="${esc(opts.id || 'lbAnalystBrief')}">
+      <div class="lb-brief-head">
+        <div>
+          <div class="bc-eyebrow">DETERMINISTIC ANALYST BRIEF · RULES + EMPIRICAL HISTORY (NO AI / NO GUESSING)</div>
+          <h3>${esc(brief.headline)}</h3>
+        </div>
+        ${dualTxt}
+      </div>
+      ${brief.regimeShift ? `<div class="lb-brief-shift">${esc(brief.regimeShift)}</div>` : ''}
+      <div class="lb-brief-grid">
+        <div><small>Institutional Flow Read</small><p>${esc(brief.flowNarrative)}</p></div>
+        <div><small>Historical Setup Edge</small><p>${esc(brief.setupPlaybook)}</p></div>
+        <div><small>Ranked Next Actions</small><ul>${actionsHtml}</ul></div>
+      </div>
+      ${divHtml}
+    </section>`;
+  }
+
   function renderTacticalGateHTML(weather, opts = {}) {
     if (!weather) return '';
+    const brief = opts.brief || synthesizeMarketBrief(weather);
     const fiiStr = weather.fiiNet5d !== null ? `FII 5D ${fmtCr(weather.fiiNet5d)}` : 'FII 5D —';
     const diiStr = weather.diiNet5d !== null ? `DII 5D ${fmtCr(weather.diiNet5d)}` : 'DII 5D —';
     const vixStr = weather.vix !== null ? `VIX ${weather.vix.toFixed(1)}${weather.vixBand ? ` (${weather.vixBand})` : ''}` : 'VIX —';
@@ -726,6 +1002,7 @@
           <span class="muted">${esc(weather.asOf || '—')}${esc(mktNote)}</span>
         </div>
       </div>
+      ${brief ? `<div class="lb-tac-read">${esc(brief.regimeShift ? brief.regimeShift + ' · ' : '')}${esc(brief.headline)}</div>` : ''}
     </section>`;
   }
 
@@ -736,6 +1013,7 @@
     const bestHtml = (weather.bestSetups || []).map(s => `<span class="bc-pill pos">${esc(s.setup.replace(/_/g, ' '))} ${s.lift !== null ? (s.lift >= 0 ? '+' : '') + s.lift + ' pp' : ''}</span>`).join(' ');
     const worstHtml = (weather.worstSetups || []).map(s => `<span class="bc-pill neg">${esc(s.setup.replace(/_/g, ' '))} ${s.lift !== null ? (s.lift >= 0 ? '+' : '') + s.lift + ' pp' : ''}</span>`).join(' ');
     const dealsChips = (weather.dealsAgg?.topBuys || []).slice(0, 5).map(d => `<button type="button" class="lb-deal-chip" data-lb-stock="${esc(d.symbol)}"><strong>${esc(d.symbol)}</strong> <span class="bc-pos">${fmtCr(d.netDirectionalCr)}</span></button>`).join('');
+    const sellChips = (weather.dealsAgg?.topSells || []).slice(0, 4).map(d => `<button type="button" class="lb-deal-chip is-sell" data-lb-stock="${esc(d.symbol)}"><strong>${esc(d.symbol)}</strong> <span class="bc-neg">${fmtCr(d.netDirectionalCr)}</span></button>`).join('');
     const themeRows = (weather.topThemes || []).slice(0, 5).map(t => `<div class="lb-theme-row">
       <strong>${esc(t.name)}</strong>
       <span class="lb-theme-sigs">${t.signals.map(s => `<span class="bc-pill">${esc(s)}</span>`).join(' ')}</span>
@@ -744,7 +1022,7 @@
     return `<section class="bc-panel lb-weather" id="${esc(opts.id || 'lbMarketWeather')}">
       <div class="bc-panel-head">
         <div>
-          <div class="bc-eyebrow">ZERO-AI SITUATIONAL WEATHER · ${esc(weather.asOf || '—')} · SIMULATED PAPER ENGINE</div>
+          <div class="bc-eyebrow">SITUATIONAL MARKET WEATHER · ${esc(weather.asOf || '—')} · SIMULATED PAPER ENGINE</div>
           <h2>${esc(weather.stance)} <span class="bc-pill ${weather.tone}">${weather.exposureCapPct}% Cap · Max ${weather.maxSlots} Slots · ${weather.riskPerTradePct}% Risk/Trade</span></h2>
           <p class="bc-sub">${esc(weather.reasons.join(' · ') || 'Evaluating breadth & institutional context…')}</p>
         </div>
@@ -764,9 +1042,10 @@
           <small class="muted" style="display:block;margin-top:4px">${esc(fiiTxt)}${weather.fpiDate ? ` · NSDL ${esc(weather.fpiDate)}` : ''}</small>
         </div>
         <div class="lb-w-card">
-          <h3>Live Bulk &amp; Block Accumulation (30D)</h3>
+          <h3>Bulk &amp; Block Flow (30D Net)</h3>
           <small class="muted">Cross-exchange dupes &amp; intraday flips stripped (${weather.dealsAgg?.mirroredRemoved || 0} dupes removed)</small>
           <div class="lb-deal-grid">${dealsChips || '<small class="muted">No net directional bulk/block buys loaded yet.</small>'}</div>
+          ${sellChips ? `<small class="muted" style="margin-top:4px">Net distribution (caution):</small><div class="lb-deal-grid">${sellChips}</div>` : ''}
           ${weather.dealsAgg?.latestDealDate ? `<small class="muted">Latest deal feed: ${esc(weather.dealsAgg.latestDealDate)}</small>` : ''}
         </div>
       </div>
@@ -774,15 +1053,21 @@
   }
 
   return {
-    REVISION: 't1-lab-brain-r2',
+    REVISION: 't1-lab-brain-r3',
     sectorMatches,
     getDealsAgg,
     computeMarketWeather,
     enrichStock,
     evaluateAutoTradeDecision,
+    lookupAnalogue,
+    synthesizeMarketBrief,
+    buildStockThesis,
+    computeCrossLabBrief,
     ensureLoaded,
     getContext,
     renderBrainBadgesHTML,
+    renderThesisBlockHTML,
+    renderAnalystBriefHTML,
     renderTacticalGateHTML,
     renderMarketWeatherHTML,
     fmtCr,

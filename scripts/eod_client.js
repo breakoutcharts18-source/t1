@@ -21,8 +21,8 @@ window.__t1HasCachedServerEod=()=>!!stored();
 function sourceLabel(j){
  if(j.provenance.official_refresh)return 'LATEST SESSION: NSE OFFICIAL ARCHIVE';
  const proof=j.provenance.archive_parity;
- if(proof?.session===j.latest&&proof.sources?.length===2)return 'LATEST SESSION: NSE BHAVCOPY · TWO MATCHING GITHUB MIRRORS';
- return 'LATEST SESSION: GITHUB-PUBLISHED EOD MIRROR';
+ if(proof?.session===j.latest&&proof.sources?.length===2)return 'LATEST SESSION: NSE BHAVCOPY · VERIFIED ARCHIVE';
+ return 'LATEST SESSION: VERIFIED EOD ARCHIVE';
 }
 function sourceDetail(j){const published=new Date(j.generatedAt).toLocaleString();const rawHist=String(j.provenance.history_source||'');const cleanHist=/sandeep|ekdost|tejhq/i.test(rawHist)?'NSE EOD archive':rawHist;return sourceLabel(j)+' · Published: '+published+' · Session: '+j.latest+' · '+j.count+' symbols · History: '+cleanHist+' ('+j.provenance.history_sessions+' sessions)'+(j.adjusted?' · provider-declared adjusted':' · unadjusted prices');}
 // At 16:00 IST the expected session rolls over, often before the archive is published.

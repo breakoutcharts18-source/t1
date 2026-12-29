@@ -119,19 +119,29 @@
         asOf: p?.session_date || '',
       }, brainCtx);
       const alreadyOpen = (alphaPaperState.open || []).some(o => o.symbol === sym);
+      const sectorOpenCount = enriched?.sector
+        ? (alphaPaperState.open || []).filter(o => o.sector && o.sector === enriched.sector).length
+        : 0;
       const decision = LB.evaluateAutoTradeDecision(
         { status, pivot, stop, close: rawPick?.close, alreadyOpen },
         enriched,
         weather,
-        { slotsFree: alphaSlotsFree }
+        { slotsFree: alphaSlotsFree, sectorOpenCount }
       );
+      const thesis = LB.buildStockThesis
+        ? LB.buildStockThesis(sym, { setup: rawPick?.primary_setup || rawPick?.setup || '', pivot, stop, close: rawPick?.close, riskPct }, enriched, decision, weather, brainCtx.analogues || cachedAnalogues)
+        : null;
       return {
         enriched,
         decision,
+        thesis,
         badgesHtml: LB.renderBrainBadgesHTML(enriched, decision),
+        thesisHtml: thesis && LB.renderThesisBlockHTML ? LB.renderThesisBlockHTML(thesis, { compact: true }) : '',
       };
     };
     const monSnap = EM?.getSnapshot?.() || null;
+    const crossLab = LB?.computeCrossLabBrief ? LB.computeCrossLabBrief(monSnap, brainCtx) : null;
+    const analystBriefHTML = LB?.renderAnalystBriefHTML && brainCtx?.brief ? LB.renderAnalystBriefHTML(brainCtx.brief, crossLab, { id: 'alphaAnalystBrief' }) : '';
     const confluence = p?.high_confluence?.picks || [];
     const emerging = p?.emerging_before_breakout || [];
     const invalidated = p?.recently_invalidated || [];
@@ -197,8 +207,7 @@
       const liveTxt = plan?.liveQuote
         ? `${EM.fmtPx(plan.liveQuote.price)} (${plan.liveQuote.vsPivotPct != null ? (plan.liveQuote.vsPivotPct >= 0 ? '+' : '') + BC.fmt(plan.liveQuote.vsPivotPct, 1) + '% vs piv' : EM.fmtPct(plan.liveQuote.changePct, true, 1)})`
         : '—';
-      const blockNote = brainInfo?.decision?.blockReasons?.length ? brainInfo.decision.blockReasons.join(' · ') : '';
-      const driverNote = brainInfo?.enriched?.earningsSummary?.driver || (brainInfo?.enriched?.positives?.slice(0, 2).join(' · ') || '');
+      const fullThesisHtml = brainInfo?.thesis && LB?.renderThesisBlockHTML ? LB.renderThesisBlockHTML(brainInfo.thesis) : '';
       return `<button type="button" class="alpha-candidate em-card${brainInfo?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
         <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="em-card-pills">${bothBadge}<span class="bc-pill ${stMeta.cls}">${BC.esc(stMeta.label)}</span><span class="bc-pill">${BC.esc(x.primary_setup || x.lifecycle || 'Candidate')}</span></span></span>
         ${brainInfo?.badgesHtml || ''}
@@ -209,11 +218,9 @@
           <span><small>Stop Loss</small><b>${plan?.stop != null ? EM.fmtPx(plan.stop) : '—'}</b>${plan?.riskPct != null ? `<em>−${BC.fmt(plan.riskPct, 1)}% risk</em>` : ''}</span>
           <span><small>Max Chase (+3%)</small><b>${plan?.maxChasePx != null ? EM.fmtPx(plan.maxChasePx) : '—'}</b></span>
         </span>
-        <span class="em-rule"><strong>Entry:</strong> ${BC.esc(plan?.entryRule || 'Backtest fills next-day open after signal close.')}</span>
-        <span class="em-rule"><strong>Exit:</strong> ${BC.esc(plan?.exitRule || 'Hold ~20D or close < SMA20; avoid tight 2R caps.')}</span>
-        <span class="alpha-candidate-why">${BC.esc(x.why_now || x.why || 'Qualified by the current ALPHA research filters.')}${driverNote ? ` · ${BC.esc(driverNote)}` : ''}</span>
+        ${fullThesisHtml}
+        <span class="alpha-candidate-why">${BC.esc(x.why_now || x.why || 'Qualified by the current ALPHA research filters.')}</span>
         <span class="alpha-candidate-evidence">${evidence}${n}</span>
-        ${blockNote ? `<span class="alpha-candidate-risk">Auto-Paper gate: ${BC.esc(blockNote)}</span>` : ''}
         <span class="alpha-candidate-risk">Invalidation: ${BC.esc(x.invalidation || 'Review chart structure and latest filings.')}</span>
       </button>`;
     }).join('');
@@ -242,14 +249,15 @@
     host.innerHTML = `<div class="bc-page">
       <div class="bc-page-head">
         <div>
-          <div class="bc-eyebrow">Project ALPHA · Zero-AI Macro &amp; Big-Winner Brain · Holdout 2024+ Sealed · Rev ${BC.esc(String(d.source_revision || '').slice(0, 10))}</div>
+          <div class="bc-eyebrow">Project ALPHA · Macro &amp; Big-Winner Brain · Holdout 2024+ Sealed · Rev ${BC.esc(String(d.source_revision || '').slice(0, 10))}</div>
           <h1>ALPHA · Regime &amp; Multibagger Lab</h1>
-          <p class="bc-sub">Multi-week big-winner intelligence combining live situational weather (NSDL FPI rotation, FII/DII cash flows, RRG groups, deduplicated bulk/block deals &amp; results blackout checks) with the 2013–2023 survivorship-free NSE liquid-500 archive. <strong>Simulated paper-trade decisions only — no real broker orders.</strong></p>
+          <p class="bc-sub">Multi-week big-winner intelligence fusing market breadth, NSDL FPI rotation, FII/DII cash flows, RRG groups, deduplicated bulk/block deals, results blackout checks &amp; the 2013–2023 survivorship-free NSE liquid-500 archive. <strong>Simulated paper-trade decisions only — no real broker orders.</strong></p>
         </div>
         ${headerActions}
       </div>
 
       ${weatherHTML}
+      ${analystBriefHTML}
       ${asOfLine}
       ${skippedHTML}
       <div class="bc-note info"><strong>Research integrity:</strong> ${BC.esc(d.holdout_status)}. Historical research is evidence, not a forecast or a promise of multibagger returns.</div>
@@ -309,7 +317,7 @@
         <div class="bc-panel-head"><h2>Phase 1 Data Health &amp; Integrity Gates</h2><span class="bc-pill ${h.all_gates_passed ? 'pos' : 'neg'}">${h.all_gates_passed ? 'ALL 7 GATES PASSED' : 'GATE FAILURE'}</span></div>
         <div class="bc-grid-2">
           <div>
-            <p class="td-meta"><strong>Provider:</strong> ${BC.esc(h.provider)} · Last verified: <strong>${BC.esc(h.coverage?.last_verified_session)}</strong> · EQ symbols: <strong>${h.coverage?.last_session_eq_symbols}</strong> (${h.coverage?.total_sessions} sessions)</p>
+            <p class="td-meta"><strong>Provider:</strong> ${BC.esc(/tejhq|ekdost|sandeep|github/i.test(h.provider || '') ? 'NSE cash-equity archive (EQ+BE+BZ)' : (h.provider || 'NSE archive'))} · Last verified: <strong>${BC.esc(h.coverage?.last_verified_session)}</strong> · EQ symbols: <strong>${h.coverage?.last_session_eq_symbols}</strong> (${h.coverage?.total_sessions} sessions)</p>
             <p class="td-meta" style="margin-top:6px"><strong>Delivery-%:</strong> ${BC.fmt(h.delivery?.eq_join_coverage_pct, 1)}% EQ join coverage · Bad pct rows: <strong>${h.delivery?.bad_pct_rows}</strong> · Bad qty: <strong>${h.delivery?.bad_qty_rows}</strong></p>
             <p class="td-meta" style="margin-top:6px"><strong>ISIN (2012+):</strong> ${BC.fmt(h.coverage?.isin_coverage_post2012_pct, 2)}% (missing pre-2012: ${h.coverage?.missing_isin_pre2012}) · Vanished/delisted liq-500 pre-2024: <strong>${h.coverage?.delisted_or_vanished_liq500_pre2024}</strong></p>
             <p class="td-meta" style="margin-top:6px"><strong>Anomalies audited:</strong> ${h.integrity?.pre2024_liq500_jumps_gt_40pct} liquid-500 jumps &gt;40% (${h.integrity?.pre2024_gap_driven_jumps} gap-driven), ${h.integrity?.pre2024_liq500_continuity_gaps_gt_14d} gaps &gt;14d, ${h.integrity?.thin_eq_dates?.length} thin dates (&lt;500 EQ).</p>

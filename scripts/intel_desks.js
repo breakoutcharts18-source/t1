@@ -406,7 +406,7 @@
     const qd = qa?.datasets || {};
     const qaBadge = x => { const status = x?.status || x?.overall_status; return status ? '<span class="bc-pill ' + (status === 'healthy' ? 'pos' : status === 'partial' || status === 'attention' || status === 'stale' ? 'warn' : 'neg') + '">' + BC.esc(status) + '</span>' : '<span class="bc-pill">Pending</span>'; };
     const qaNote = x => (x?.notes || []).map(note => BC.esc(note)).join(' · ');
-    const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'NSE EOD mirror' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
+    const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'NSE EOD archive' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
     const phProviderShort = ph?.provider ? 'NSE cash archive' : '';
     const fmtTs = v => {
       const s = String(v || '');

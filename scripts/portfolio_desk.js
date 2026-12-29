@@ -716,7 +716,7 @@
 
     const noteText = isAlpha
       ? `Read-only auto book forward-tracked from <code>data/daily_picks.json</code> + local session history (<code>bc-alpha-paper-v1</code>). Entries are recorded from Breakout/Retest, live delayed pivot triggers, and dated confluence/technical selections; exits trigger automatically on Failed BO / Invalidated, Stop Hit, or 20D Time Exit. Your real portfolio is untouched.`
-      : `Read-only auto book from <strong>Swing Lab</strong> (<code>eod/swinglab.json</code> — filtered VCP <code>3R / 40D</code> strategy${book.costPct ? `, ~${BC.fmt(book.costPct, 2)}% round-trip Indian delivery costs` : ''}). Open trades mark live using delayed Yahoo quotes when fresh. Your real portfolio is untouched.`;
+      : `Read-only auto book from <strong>Swing Lab</strong> (<code>eod/swinglab.json</code> — filtered VCP <code>3R / 40D</code> strategy${book.costPct ? `, ~${BC.fmt(book.costPct, 2)}% round-trip Indian delivery costs` : ''}). Open trades mark live using delayed market quotes when fresh. Your real portfolio is untouched.`;
 
     return {
       openRows,

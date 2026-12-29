@@ -606,15 +606,24 @@
           livePx: a.liveQuote?.price ?? null,
           asOf: sessionDate,
         }, brainCtx);
+        const sectorOpenCount = enriched?.sector && LB?.enrichStock
+          ? ledger.open.filter(o => {
+            if (!o.sector) return false;
+            return o.sector === enriched.sector;
+          }).length
+          : 0;
         const decision = LB.evaluateAutoTradeDecision(
           { ...a, pivot: entryPx, stop: a.stop, alreadyOpen: ledger.open.some(o => o.symbol === a.symbol) },
           enriched,
           brainCtx.weather,
-          { slotsFree: brainCtx.weather?.maxSlots > 0 ? Math.max(0, brainCtx.weather.maxSlots - ledger.open.length) : 0 }
+          {
+            slotsFree: brainCtx.weather?.maxSlots > 0 ? Math.max(0, brainCtx.weather.maxSlots - ledger.open.length) : 0,
+            sectorOpenCount,
+          }
         );
         evalRes = { enriched, decision };
       }
-      if (evalRes?.decision?.decision === 'SKIP_BLOCKED' || evalRes?.decision?.decision === 'WAIT_SLOT') {
+      if (evalRes?.decision?.decision === 'SKIP_BLOCKED' || evalRes?.decision?.decision === 'WAIT_SLOT' || evalRes?.decision?.decision === 'WAIT_SECTOR') {
         addSkipped({
           symbol: a.symbol,
           setup: a.setup || 'ALPHA',
@@ -638,6 +647,7 @@
           trapLevel: evalRes.enriched?.trapLevel || '',
           dealNetCr: evalRes.enriched?.dealNetCr ?? null,
           deliv20: evalRes.enriched?.deliv20 ?? null,
+          sector: evalRes.enriched?.sector || a.sector || '',
           stance: brainCtx?.weather?.stance || '',
         };
       }
@@ -1089,7 +1099,7 @@
       if (!r.liveQuote) return '';
       const t = fmtShortIst(r.liveQuote.tsIso);
       const vsPiv = finite(r.liveQuote.vsPivotPct) ? ` (${r.liveQuote.vsPivotPct >= 0 ? '+' : ''}${Number(r.liveQuote.vsPivotPct).toFixed(1)}% vs ${isAlpha ? 'piv' : 'trig'})` : '';
-      return `<span class="em-live-span" title="Delayed Yahoo quote${t ? ' at ' + t : ''}${vsPiv}">Live <b>${fmtPx(r.liveQuote.price)}</b>${t ? ` <small>${esc(t)}</small>` : ''}</span>`;
+      return `<span class="em-live-span" title="Delayed market quote${t ? ' at ' + t : ''}${vsPiv}">Live <b>${fmtPx(r.liveQuote.price)}</b>${t ? ` <small>${esc(t)}</small>` : ''}</span>`;
     };
     const enrichRow = typeof opts.enrichRow === 'function' ? opts.enrichRow : null;
     const renderGroup = (title, emptyText, rows, badgeCls) => `
@@ -1105,6 +1115,7 @@
             ...(info?.enriched?.trapFlags || []),
           ].filter((v, i, arr) => v && arr.indexOf(v) === i);
           const extraWhy = info?.enriched?.earningsSummary?.driver || (info?.enriched?.positives?.slice(0, 2).join(' · ') || '');
+          const thesisHtml = info?.thesisHtml || '';
           return `
           <button type="button" class="em-pt-card${info?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
             <div class="em-pt-top">
@@ -1123,8 +1134,8 @@
               ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : `<span>Chase ≤ <b>${r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—'}</b></span>`}
               ${renderLiveSpan(r)}
             </div>
-            <div class="em-pt-why"><strong>Why:</strong> ${esc(r.reasons.join(' · ') || 'Qualified by latest close screen.')}${extraWhy ? ` · ${esc(extraWhy)}` : ''}</div>
-            ${allWarns.length ? `<div class="em-pt-warn"><strong>Watch out:</strong> ${esc(allWarns.slice(0, 3).join(' · '))}</div>` : ''}
+            ${thesisHtml || `<div class="em-pt-why"><strong>Why:</strong> ${esc(r.reasons.join(' · ') || 'Qualified by latest close screen.')}${extraWhy ? ` · ${esc(extraWhy)}` : ''}</div>
+            ${allWarns.length ? `<div class="em-pt-warn"><strong>Watch out:</strong> ${esc(allWarns.slice(0, 3).join(' · '))}</div>` : ''}`}
           </button>`;
         }).join('')}</div>` : `<div class="td-meta" style="padding:6px 0">${esc(emptyText)}</div>`}
       </div>`;
