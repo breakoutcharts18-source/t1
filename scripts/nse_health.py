@@ -115,7 +115,8 @@ def main(argv: list[str]) -> int:
         try:
             proof = supplement(repo, dt.datetime.now(IST))
         except (ValueError, OSError, csv.Error, subprocess.SubprocessError) as exc:
-            print(f"::warning::Extra close unavailable ({type(exc).__name__}). Retaining the primary archive.")
+            detail = " ".join(str(exc).split())[:220]
+            print(f"::warning::Extra close unavailable ({type(exc).__name__}: {detail}). Retaining the primary archive.")
     report = build_report(repo, commit)
     if proof:
         if report["eq_digests"].get(proof["session"]) != proof["sha256"]:

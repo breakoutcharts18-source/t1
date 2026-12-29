@@ -16,8 +16,9 @@ from pathlib import Path
 from prepare_eod import read_csv
 
 MIRRORS = (
-    ("gangavijay/nse-bhavcopy", "data"),
-    ("Manraj2023/nse-stock-analyzer-data", "bhavcopy-raw/manual"),
+    ("gangavijay/nse-bhavcopy", "data/{filename}"),
+    ("Manraj2023/nse-stock-analyzer-data", "bhavcopy-raw/manual/{filename}"),
+    ("pratikm24/nse-delivery-mirror", "delivery/{iso}.csv"),
 )
 LIMIT = 2_000_000
 COLUMNS = ("SYMBOL SERIES DATE1 PREV_CLOSE OPEN_PRICE HIGH_PRICE LOW_PRICE LAST_PRICE "
@@ -99,17 +100,36 @@ def supplement(root, now, fetch=published):
     path = bhav / name
     if path.exists():
         return None
-    copies, sources = [], []
-    for repo, directory in MIRRORS:
-        relative = directory + "/" + name
-        revision, raw = fetch(repo, relative)
+    seen_by_digest: dict[str, tuple[bytes, dict[str, str]]] = {}
+    notes: list[str] = []
+    matched_raw = None
+    matched_sources = None
+    fetched_count = 0
+    for repo, template in MIRRORS:
+        relative = template.format(filename=name, iso=target)
+        try:
+            revision, raw = fetch(repo, relative)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            notes.append(f"{repo}={type(exc).__name__}")
+            continue
         if not re.fullmatch(r"[0-9a-f]{40}", revision):
             raise ValueError("Missing GitHub revision")
-        sources.append({"repository": repo, "commit": revision, "path": relative})
-        copies.append(raw)
-    if copies[0] != copies[1]:
-        raise ValueError("Published bhavcopies disagree")
-    raw = copies[0]
+        fetched_count += 1
+        source = {"repository": repo, "commit": revision, "path": relative}
+        digest = hashlib.sha256(raw).hexdigest()
+        notes.append(f"{repo}=ok({digest[:8]})")
+        if digest in seen_by_digest and seen_by_digest[digest][0] == raw:
+            matched_raw = raw
+            matched_sources = [seen_by_digest[digest][1], source]
+            break
+        seen_by_digest[digest] = (raw, source)
+    if matched_raw is None:
+        detail = ", ".join(notes)
+        if fetched_count >= 2:
+            raise ValueError(f"Published bhavcopies disagree ({detail})")
+        raise ValueError(f"Only {fetched_count}/{len(MIRRORS)} mirrors ready for {target} ({detail})")
+    raw = matched_raw
+    sources = matched_sources
     count, matching = verify(raw, target, (bhav / filename(previous)).read_bytes(), previous)
     proof = {"session": target, "previous": previous, "sha256": hashlib.sha256(raw).hexdigest(),
              "eq_symbols": count, "matched_previous_closes": matching, "sources": sources}

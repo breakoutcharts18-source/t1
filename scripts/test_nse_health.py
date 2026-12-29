@@ -90,12 +90,32 @@ class PublishedCloseTests(unittest.TestCase):
                         b"\n".join(self.data.splitlines()[:1030])):
             with self.assertRaises(ValueError):
                 self.supplement(self.root, self.after, lambda *_: ("a" * 40, damaged))
-        copies = iter([self.data, self.data + b"\n"])
+        copies = iter([self.data, self.data + b"\n", self.data + b"\r\n"])
         with self.assertRaisesRegex(ValueError, "disagree"):
             self.supplement(self.root, self.after, lambda *_: ("b" * 40, next(copies)))
         self.assertEqual(self.index.read_bytes(), old_index)
         self.assertEqual(self.prior.read_bytes(), old_prices)
         self.assertFalse(self.new.exists())
+
+    def test_falls_back_to_third_automated_mirror_when_manual_missing(self):
+        seen = []
+        def fetch(repo, path):
+            seen.append((repo, path))
+            if repo == "Manraj2023/nse-stock-analyzer-data":
+                raise OSError("HTTP 404")
+            return ("c" if "gangavijay" in repo else "d") * 40, self.data
+        proof = self.supplement(self.root, self.after, fetch)
+        self.assertEqual([r for r, _ in seen], [
+            "gangavijay/nse-bhavcopy",
+            "Manraj2023/nse-stock-analyzer-data",
+            "pratikm24/nse-delivery-mirror",
+        ])
+        self.assertEqual(seen[2][1], "delivery/2026-12-28.csv")
+        self.assertEqual(len(proof["sources"]), 2)
+        self.assertEqual({s["repository"] for s in proof["sources"]}, {
+            "gangavijay/nse-bhavcopy",
+            "pratikm24/nse-delivery-mirror",
+        })
 
 
 if __name__ == "__main__":
