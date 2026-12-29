@@ -103,12 +103,13 @@ html:not([data-theme=dark]) .desk header #mode.demo{color:#9a5d0a;border-color:r
 .xTrends small{grid-column:1/-1}
 .xTrends svg{display:block;width:100%;height:46px}
 @media(min-width:761px){
- .desk{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
- .desk .workspace{display:grid;grid-template-columns:clamp(254px,20vw,310px) minmax(0,1fr) clamp(350px,28vw,450px);grid-template-rows:minmax(0,1fr);flex:1;min-height:0;overflow:hidden}
- .desk .panel,.desk .panel.side,.desk .panel.right{height:100%;max-height:none;min-height:0;align-self:stretch}
- .desk .panel.center{display:flex;flex-direction:column;overflow:auto}
- .desk .panel.right{display:flex;flex-direction:column;overflow:hidden}
- .desk #researchBody{min-height:0;overflow:auto}
+ .desk{min-height:100dvh;display:flex;flex-direction:column}
+ .desk .workspace{display:grid;grid-template-columns:clamp(254px,20vw,310px) minmax(0,1fr) clamp(350px,28vw,450px);flex:1;min-height:calc(100dvh - 120px);overflow:visible}
+ .desk .panel,.desk .panel.right{min-height:0;align-self:stretch}
+ .desk .panel.side{position:sticky;top:88px;max-height:calc(100dvh - 96px);overflow:hidden;align-self:start}
+ .desk .panel.center{display:flex;flex-direction:column;overflow:visible}
+ .desk .panel.right{display:flex;flex-direction:column;overflow:visible}
+ .desk #researchBody{min-height:0;overflow:visible}
  .desk[data-view=scan] .workspace{grid-template-columns:clamp(270px,21vw,330px) minmax(0,1fr)}
  .desk[data-view=scan] .panel.right{display:none}
 }

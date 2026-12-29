@@ -193,7 +193,9 @@ var ChartDesk=(()=>{
     const g=geom;
     if(!g||!point)return null;
     let i;if(g.edges&&g.edges.length===g.n+1){i=g.start;for(let k=0;k<g.n;k++){if(point.x>=g.edges[k]&&point.x<g.edges[k+1]){i=g.start+k;break}if(point.x>=g.edges[k+1])i=g.start+k}}else i=Math.floor((point.x-g.l)/g.step)+g.start;i=clamp(i,0,liveBars.length-1);
-    return {date:liveBars[i][0],price:g.hi-(point.y-g.top)*(g.hi-g.lo)/(g.bottom-g.top),i};
+    const tY=(point.y-g.top)/(g.bottom-g.top);
+    const px=g.useLog&&g.hi>0&&g.lo>0?Math.exp(Math.log(g.hi)-tY*(Math.log(g.hi)-Math.log(g.lo))):g.hi-tY*(g.hi-g.lo);
+    return {date:liveBars[i][0],price:px,i};
   }
   const distance=()=>{const [a,b]=[...touches.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
   canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.15:.86,coords(e).x)},{passive:false});
@@ -314,12 +316,13 @@ var ChartDesk=(()=>{
     if(cfg.kc&&ind?.sqz?.kc){
       for(let i=start;i<end;i++){if(finite(ind.sqz.kc.upper[i]))high=Math.max(high,ind.sqz.kc.upper[i]);if(finite(ind.sqz.kc.lower[i]))low=Math.min(low,ind.sqz.kc.lower[i])}
     }
-    const pad=(high-low||high*.04)*(exporting?.083:.095),hi=high+pad,lo=low-pad;
-    const totalW=r-l-space;let edges=null;if(cfg.equivol&&n>0){const rawW=visible.map(row=>Math.max(0.25,Math.sqrt(Math.max(0,row[5]||0))));const medW=rawW.slice().sort((p,q)=>p-q)[Math.floor(rawW.length/2)]||1;const clamped=rawW.map(v=>clamp(v/medW,0.4,3.2));const sumW=clamped.reduce((s,v)=>s+v,0)||n;edges=[l];for(let k=0;k<n;k++)edges.push(edges[k]+(clamped[k]/sumW)*totalW);}const x=i=>{const k=i-start;return edges&&k>=0&&k<n?(edges[k]+edges[k+1])/2:l+(k+.5)*step};const barStep=i=>{const k=i-start;return edges&&k>=0&&k<n?(edges[k+1]-edges[k]):step};const y=p=>bottom-(p-lo)/(hi-lo)*(bottom-top);
-    if(!exporting)geom={l,r,hi,lo,top,bottom,n,step,start,edges};
+    const wantLog=Boolean(typeof window!=='undefined'&&window.__bcChartLogScale&&low>0&&high>0),padPct=exporting?.083:.095,lSpan=wantLog?(Math.log(high)-Math.log(low)||0.04)*padPct:0,pad=(high-low||high*.04)*padPct,hi=wantLog?Math.exp(Math.log(high)+lSpan):high+pad,lo=wantLog?Math.exp(Math.log(low)-lSpan):low-pad,useLog=wantLog&&lo>0&&hi>lo;
+    const totalW=r-l-space;let edges=null;if(cfg.equivol&&n>0){const rawW=visible.map(row=>Math.max(0.25,Math.sqrt(Math.max(0,row[5]||0))));const medW=rawW.slice().sort((p,q)=>p-q)[Math.floor(rawW.length/2)]||1;const clamped=rawW.map(v=>clamp(v/medW,0.4,3.2));const sumW=clamped.reduce((s,v)=>s+v,0)||n;edges=[l];for(let k=0;k<n;k++)edges.push(edges[k]+(clamped[k]/sumW)*totalW);}const x=i=>{const k=i-start;return edges&&k>=0&&k<n?(edges[k]+edges[k+1])/2:l+(k+.5)*step};const barStep=i=>{const k=i-start;return edges&&k>=0&&k<n?(edges[k+1]-edges[k]):step};const y=useLog?p=>bottom-(Math.log(Math.max(p,1e-6))-Math.log(lo))/(Math.log(hi)-Math.log(lo))*(bottom-top):p=>bottom-(p-lo)/(hi-lo)*(bottom-top);
+    if(!exporting)geom={l,r,hi,lo,top,bottom,n,step,start,edges,useLog};
     const ticks=Math.max(3,Math.floor((bottom-top)/(exporting?45:58)));
     const raw=(hi-lo)/ticks,mag=Math.pow(10,Math.floor(Math.log10(raw))),inc=([1,2,2.5,5,10].find(k=>k*mag>=raw)||10)*mag;
-    for(let p=Math.ceil(lo/inc)*inc;p<hi;p+=inc){
+    if(useLog){const lg0=Math.log(lo),lg1=Math.log(hi),seen=new Set();for(let k=1;k<ticks;k++){const p=Math.exp(lg0+(lg1-lg0)*k/ticks),d=p>=100?0:p>=10?1:2,txt=fmt(p,d);if(seen.has(txt))continue;seen.add(txt);const yy=Math.round(y(p))+.5;line(l,yy,r,yy,grid);if(!exporting||Math.abs(yy-y(lastBar[4]))>18)label(txt,r+8,yy);}}
+    else for(let p=Math.ceil(lo/inc)*inc;p<hi;p+=inc){
       const yy=Math.round(y(p))+.5;line(l,yy,r,yy,grid);
       if(!exporting||Math.abs(yy-y(lastBar[4]))>18)label(fmt(p,inc<1?2:inc%1?1:0),r+8,yy);
     }
@@ -672,4 +675,5 @@ var ChartDesk=(()=>{
   else if(typeof window!=='undefined')window.addEventListener('breakouts-theme-change',()=>draw());
   return {draw,snapshot,position,setTrades(v){trades=v;draw()},plan(entry,stop){planning={id:id(),entry,stop};draw()}};
 })();
-if(typeof window!=='undefined')window.proChart=ChartDesk;
+if(typeof window!=='undefined'){window.proChart=ChartDesk;window.ChartDesk=ChartDesk;}
+if(typeof document!=='undefined')document.dispatchEvent(new CustomEvent('bc-chart-ready'));

@@ -5,6 +5,13 @@ html, body {
   color: var(--bc-ink);
 }
 
+body.desk:not(.focusChart) {
+  height: auto !important;
+  min-height: 100dvh;
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+}
+
 #bcShellLayout {
   display: flex;
   flex-direction: column;
