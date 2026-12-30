@@ -905,6 +905,34 @@ def _compute_technicals(market: dict, analogues: dict) -> dict:
         poor_deliv = r['deliv_delta'] is not None and r['deliv_delta'] <= -5.0
         wide_risk = (risk_from_pivot_pct is not None and risk_from_pivot_pct > 10.0) or (risk_from_close_pct is not None and risk_from_close_pct > 9.5)
         weak_close = r['clv'] < 0.40 and lifecycle in ('Breakout', 'Retest')
+        research_only_lane = primary in ('EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR')
+        quality_tier = 'RESEARCH_ONLY' if research_only_lane else ('HIGH' if (quality_score >= 70.0 and not below_base_flag) else 'STANDARD')
+        readiness = (
+            'CONFIRMED_CLOSE' if (lifecycle == 'Breakout' and cl >= r['piv20'] and not weak_close)
+            else 'RETEST_HOLD' if (lifecycle == 'Retest' and cl >= r['piv20'])
+            else 'PRE_BREAKOUT' if lifecycle == 'Pre-breakout'
+            else 'CONTRACTING' if lifecycle == 'Contracting'
+            else 'EMERGING' if lifecycle in ('Emerging', 'Forming')
+            else 'EXTENDED' if lifecycle == 'Extended'
+            else 'BLOCKED'
+        )
+        if research_only_lane:
+            entry_permission = 'RESEARCH_ONLY'
+        elif regime == 'Weak' or adaptive_state == 'High-volatility instability':
+            entry_permission = 'BLOCKED_REGIME'
+        elif below_base_flag:
+            entry_permission = 'BLOCKED_BELOW_BASELINE'
+        elif poor_deliv or wide_risk or weak_close or not inst_liquid:
+            entry_permission = 'BLOCKED_RISK'
+        elif r['ext_piv'] > 3.0:
+            entry_permission = 'BLOCKED_EXTENDED'
+        elif readiness in ('CONFIRMED_CLOSE', 'RETEST_HOLD'):
+            entry_permission = 'PENDING_NEXT_OPEN'
+        else:
+            entry_permission = 'WATCH'
+        card['quality_tier'] = quality_tier
+        card['readiness'] = readiness
+        card['entry_permission'] = entry_permission
         if any(s in ('VCP', 'TIGHT10', '52WH_BREAKOUT', 'RETEST', 'INSIDE_BAR') for s in setups) and rs >= 75.0 and inst_liquid and near_pivot and not below_base_flag and not poor_deliv and not wide_risk and not weak_close:
             breakout_ready.append(card)
         if ('EARLY_LEADER' in setups or ('DELIV_ACCUM' in setups and rs >= 75.0)) and r['off_hi252'] >= -10.0 and inst_liquid and rs >= 80.0 and not below_base_flag:
@@ -1159,10 +1187,13 @@ def _update_selection_history(
                 key = (latest, bucket, p['symbol'])
                 if key in seen_keys:
                     continue
+                now_utc = datetime.now(timezone.utc).isoformat()
                 an = p.get('historical_evidence') or {}
                 existing['records'].append({
                     'date': latest,
-                    'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+                    'recorded_at_utc': now_utc,
+                    'first_published_at_utc': now_utc,
+                    'backfilled': False,
                     'bucket': bucket,
                     'symbol': p['symbol'],
                     'entry_ref_close': px,
@@ -1171,6 +1202,9 @@ def _update_selection_history(
                     'risk_from_close_pct': p.get('risk_from_close_pct', p.get('risk_pct')),
                     'risk_from_pivot_pct': p.get('risk_from_pivot_pct'),
                     'quality_score': p.get('quality_score'),
+                    'quality_tier': p.get('quality_tier'),
+                    'readiness': p.get('readiness'),
+                    'entry_permission': p.get('entry_permission'),
                     'analogue_bucket': an.get('bucket'),
                     'analogue_hit20': an.get('hit_20_60d'),
                     'regime': regime_label,
@@ -1183,35 +1217,48 @@ def _update_selection_history(
 
     # Evaluate forward returns ONLY for dates strictly after original signal date (never alter entry_ref_close!)
     horizon_stats: dict[str, list[float]] = {f'{h}d': [] for h in HORIZONS}
+    by_ver_pairs: dict[str, dict[tuple[str, str], dict]] = {}
     for rec in existing['records']:
+        if 'first_published_at_utc' not in rec:
+            rec['first_published_at_utc'] = rec.get('recorded_at_utc') or ''
+            rec['backfilled'] = not bool(rec.get('recorded_at_utc'))
         outcomes = rec.setdefault('outcomes', {})
         for h in HORIZONS:
             hk = f'{h}d'
             if hk in outcomes and isinstance(outcomes[hk], (int, float)) and math.isfinite(outcomes[hk]):
                 horizon_stats[hk].append(outcomes[hk])
         if read_only:
-            continue
-        d0 = rec['date']
-        if d0 not in s_idx:
-            continue
-        i0 = s_idx[d0]
-        p0 = rec['entry_ref_close']
-        if not p0 or p0 <= 0:
-            continue
-        sym = rec['symbol']
-        for h in HORIZONS:
-            hk = f'{h}d'
-            if hk in outcomes:
-                continue
-            if i0 + h < len(sessions):
-                if any((sym, sessions[k]) in reset_dates for k in range(i0 + 1, i0 + h + 1)):
-                    continue
-                dh = sessions[i0 + h]
-                ph = close_by_date.get(dh, {}).get(sym)
-                if ph and ph > 0:
-                    ret = round((ph / p0 - 1.0) * 100.0, 2)
-                    outcomes[hk] = ret
-                    horizon_stats[hk].append(ret)
+            pass
+        else:
+            d0 = rec['date']
+            if d0 in s_idx:
+                i0 = s_idx[d0]
+                p0 = rec['entry_ref_close']
+                if p0 and p0 > 0:
+                    sym = rec['symbol']
+                    for h in HORIZONS:
+                        hk = f'{h}d'
+                        if hk in outcomes:
+                            continue
+                        if i0 + h < len(sessions):
+                            if any((sym, sessions[k]) in reset_dates for k in range(i0 + 1, i0 + h + 1)):
+                                continue
+                            dh = sessions[i0 + h]
+                            ph = close_by_date.get(dh, {}).get(sym)
+                            if ph and ph > 0:
+                                ret = round((ph / p0 - 1.0) * 100.0, 2)
+                                outcomes[hk] = ret
+                                horizon_stats[hk].append(ret)
+        ver = str(rec.get('model_version') or 'unknown')
+        pair_key = (str(rec.get('symbol') or ''), str(rec.get('date') or ''))
+        # Deduplicate (symbol, date) within each model_version so technical+confluence never double-count
+        bucket_map = by_ver_pairs.setdefault(ver, {})
+        if pair_key not in bucket_map:
+            bucket_map[pair_key] = {'outcomes': dict(outcomes), 'buckets': {str(rec.get('bucket') or '')}}
+        else:
+            bucket_map[pair_key]['buckets'].add(str(rec.get('bucket') or ''))
+            for hk, val in outcomes.items():
+                bucket_map[pair_key]['outcomes'].setdefault(hk, val)
 
     if history_path and not read_only:
         history_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1227,12 +1274,31 @@ def _update_selection_history(
                 'median_ret_pct': round(statistics.median(vals), 2),
                 'hit_pos_pct': round(100.0 * sum(1 for v in vals if v > 0) / len(vals), 1),
             }
+    by_version = {}
+    for ver, pmap in sorted(by_ver_pairs.items()):
+        v_hor = {}
+        for h in HORIZONS:
+            hk = f'{h}d'
+            vals = [v['outcomes'][hk] for v in pmap.values() if isinstance(v['outcomes'].get(hk), (int, float)) and math.isfinite(v['outcomes'][hk])]
+            if vals:
+                v_hor[hk] = {
+                    'n': len(vals),
+                    'median_ret_pct': round(statistics.median(vals), 2),
+                    'hit_pos_pct': round(100.0 * sum(1 for x in vals if x > 0) / len(vals), 1),
+                }
+        by_version[ver] = {
+            'unique_pairs': len(pmap),
+            'signal_dates': len({d for _, d in pmap.keys() if d}),
+            'horizons': v_hor,
+        }
     return {
         'total_recorded': len(existing['records']),
         'dates_tracked': len({r['date'] for r in existing['records']}),
         'horizons': perf,
+        'by_version': by_version,
+        'blend_warning': 'Do not compare mixed model versions; evaluate each model_version separately via by_version (deduped by symbol/date).',
         'recent': existing['records'][-15:][::-1],
-        'policy': 'Immutable append-only forward ledger. Past picks & reference closes are never modified.',
+        'policy': 'Immutable append-only forward ledger. Past picks, first_published_at_utc & reference closes are never modified.',
     }
 
 
@@ -1324,6 +1390,9 @@ def generate_daily_picks(
                 'risk_from_close_pct': t.get('risk_from_close_pct'),
                 'risk_from_pivot_pct': t.get('risk_from_pivot_pct'),
                 'quality_score': t.get('quality_score'),
+                'quality_tier': t.get('quality_tier'),
+                'readiness': t.get('readiness'),
+                'entry_permission': t.get('entry_permission'),
                 'score_breakdown': t.get('score_breakdown'),
                 'sales_yoy_pct': f['sales_yoy_pct'],
                 'pat_yoy_pct': f['pat_yoy_pct'],
@@ -1403,6 +1472,15 @@ def generate_daily_picks(
             'weakening': fund['sectors_weakening'],
             'fundamentals_as_of': fund.get('as_of', ''),
             'note': 'Industry classification feed not yet integrated; no sector rankings are fabricated.',
+        },
+        'decision_funnel': {
+            'eligible_universe': tech.get('liquid_count', 0) if tech['ok'] else 0,
+            'shortlisted': len(tech_picks),
+            'below_baseline_held': len(below_baseline_excluded),
+            'failed_excluded': len(failed),
+            'confluence': len(confluence),
+            'pending_next_open': sum(1 for x in tech_picks if x.get('entry_permission') == 'PENDING_NEXT_OPEN'),
+            'exposure_cap_pct': regime.get('exposure_cap_pct'),
         },
         'selection_history': history_summary,
         'data_health': {

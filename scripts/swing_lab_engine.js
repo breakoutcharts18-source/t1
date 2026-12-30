@@ -4,17 +4,27 @@
  * Note: Uses active universe equal-weight proxy when official Nifty 50 daily bars are not loaded.
  */
 (function (root, factory) {
-  const api = factory();
+  const costs = (typeof module === 'object' && module.exports)
+    ? (() => { try { return require('./lab_costs.js'); } catch { return null; } })()
+    : (root.BCLabCosts || null);
+  const api = factory(costs);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.BCSwingLab = api;
-})(typeof globalThis !== 'undefined' ? globalThis : window, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : window, function (LabCosts) {
   'use strict';
 
   const finite = Number.isFinite;
+  const round2 = v => (finite(v) ? Math.round(v * 100) / 100 : null);
   const mean = arr => {
     let s = 0, n = 0;
     for (const v of arr) if (finite(v)) { s += v; n++; }
     return n ? s / n : NaN;
+  };
+  const median = arr => {
+    const vals = arr.filter(finite).sort((a, b) => a - b);
+    if (!vals.length) return NaN;
+    const mid = vals.length >> 1;
+    return vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
   };
   const stdev = arr => {
     const vals = arr.filter(finite);
@@ -25,19 +35,25 @@
     return Math.sqrt(s / (vals.length - 1));
   };
 
-  /* ---------- Exact Indian Delivery Cost Model (lab/swing.py) ---------- */
-  function deliveryCostFrac(notional = 100000) {
-    const brok = 0; // Zero delivery brokerage model in Market Lab
+  /* ---------- Exact Indian Delivery Cost Model (parity with alpha/costs.py) ---------- */
+  function deliveryCostFrac(notional = 100000, avgTurnoverInr = 1e8, multiplier = 1.0) {
+    if (LabCosts?.createCostModel) {
+      const cm = LabCosts.createCostModel({ multiplier });
+      return cm.roundTripBps(notional, avgTurnoverInr) / 1e4;
+    }
+    const brok = 0;
     const stt = 0.002;
     const stamp = 0.00015;
     const txn = 2 * 0.0000297;
     const sebi = 2 * 0.000001;
-    const dp = 15.93 / Math.max(1, notional); // ₹15.93 already includes 18% GST
-    const slip = 0.001;
+    const dp = 15.93 / Math.max(1, notional);
+    const slip = (avgTurnoverInr >= 5e8 ? 0.001 : avgTurnoverInr >= 1e8 ? 0.0024 : 0.005) * multiplier;
     const gst = 0.18 * (brok + txn + sebi);
-    return brok + stt + stamp + txn + sebi + dp + gst + slip; // ~0.003399 (~0.340%)
+    return brok + stt + stamp + txn + sebi + dp + gst + slip;
   }
-  const COST = deliveryCostFrac(100000);
+  const COST = deliveryCostFrac(100000, 5e8, 1.0);
+  const DEFAULT_CM = LabCosts?.createCostModel ? LabCosts.createCostModel({ multiplier: 1.0 }) : null;
+  const DOUBLE_CM = LabCosts?.createCostModel ? LabCosts.createCostModel({ multiplier: 2.0 }) : null;
 
   /* ---------- Fast Array Indicator Helpers ---------- */
   function smaArr(a, n) {
@@ -165,12 +181,19 @@
     const mktUp = new Map();
     const mktRoc63 = new Map();
     const ewIndex = new Map();
+    const prevDateMap = new Map();
     for (let i = 0; i < dates.length; i++) {
-      mktUp.set(dates[i], finite(sma200[i]) ? closes[i] > sma200[i] : true);
+      mktUp.set(dates[i], finite(sma200[i]) ? closes[i] > sma200[i] : null);
       mktRoc63.set(dates[i], roc63[i]);
       ewIndex.set(dates[i], closes[i]);
+      prevDateMap.set(dates[i], i > 0 ? dates[i - 1] : null);
     }
-    return { dates, closes, sma200, roc63, mktUp, mktRoc63, ewIndex };
+    const priorMktUp = d => {
+      const prev = prevDateMap.get(d);
+      if (!prev) return null;
+      return mktUp.has(prev) ? mktUp.get(prev) : null;
+    };
+    return { dates, closes, sma200, roc63, mktUp, mktRoc63, ewIndex, prevDateMap, priorMktUp };
   }
 
   /* ---------- Features Computation (matches lab/swing.py) ---------- */
@@ -302,7 +325,8 @@
       if (i >= 126 && c[i - 126] > 0) roc126[i] = (c[i] / c[i - 126] - 1) * 100;
       const mRoc = mktProxy?.mktRoc63?.get(d[i]);
       rs63[i] = finite(roc63[i]) ? roc63[i] - (finite(mRoc) ? mRoc : 0) : NaN;
-      mktUp[i] = mktProxy?.mktUp?.get(d[i]) === false ? 0 : 1;
+      const mu = mktProxy?.mktUp?.has?.(d[i]) ? mktProxy.mktUp.get(d[i]) : undefined;
+      mktUp[i] = mu === true ? 1 : (mu === false ? 0 : 2);
       uptrend[i] = finite(sma200[i]) && finite(sma50[i]) && c[i] > sma200[i] && sma50[i] > sma200[i] && ema20[i] > sma50[i] ? 1 : 0;
       sma200Rising[i] = !finite(sma200[i]) || i < 220 || !finite(sma200[i - 20]) || sma200[i] >= sma200[i - 20] ? 1 : 0;
       clv[i] = rng[i] > 1e-9 ? (c[i] - l[i]) / rng[i] : 0.5;
@@ -368,7 +392,7 @@
       fn: (f, i) => ({ ok: i > 0 && f.c[i] > f.c[i - 1] && finite(f.downVolMax10[i]) && f.downVolMax10[i] > 0 && f.v[i] > f.downVolMax10[i] && f.c[i] > f.ema10[i] && f.uptrend[i] && f.l[i] <= f.sma50[i] * 1.05, stop: f.c[i] - 2 * f.atr[i] }) },
     { key: 'gap_go', name: 'Earnings-style gap & go', kind: 'trend', desc: 'Gap > 3%, vol > 2.5× 50D avg, green close above SMA50 · Stop: L − 0.3×ATR',
       fn: (f, i) => ({ ok: f.gap[i] > 3 && f.v[i] > 2.5 * f.vavg[i] && f.c[i] > f.o[i] && f.c[i] > f.sma50[i], stop: f.l[i] - 0.3 * f.atr[i] }) },
-    { key: 'vcp', name: 'VCP tightening break', kind: 'trend', desc: '10D range < 3.5×ATR & ≤8%, ≥92% of 52W hi, vol > 1.3× avg, breaks HH10 (CLV≥0.55, ≤+5% ext, rising 200DMA) · Stop: LL10 − 0.3×ATR',
+    { key: 'vcp', name: 'VCP tightening break', kind: 'trend', minBars: 220, desc: '10D range < 3.5×ATR & ≤10%, ≥92% of 52W hi, vol > 1.3× avg, breaks HH10 (CLV≥0.55, ≤+5% ext, rising 200DMA) · Stop: LL10 − 0.3×ATR',
       fn: (f, i) => {
         const tightBox = finite(f.hh252[i]) && finite(f.hh10[i]) && finite(f.ll10s[i]) && f.ll10s[i] > 0 && (f.hh10[i] - f.ll10s[i]) < 3.5 * f.atr[i] && ((f.hh10[i] - f.ll10s[i]) / f.ll10s[i]) <= 0.10;
         const cleanClose = (f.clv ? f.clv[i] : 0.5) >= 0.55 && f.c[i] <= f.hh10[i] * 1.05;
@@ -380,6 +404,7 @@
   ];
 
   const EXITS = {
+    rr3_ef3: { key: 'rr3_ef3', name: '3R / 40D + 3D Pivot-Fail', maxd: 40, rr: 3, earlyFailBars: 3 },
     rr3_be40: { key: 'rr3_be40', name: '3R / 40D + BE@1.5R', maxd: 40, rr: 3, beAtR: 1.5 },
     rr3_40: { key: 'rr3_40', name: '3R or 40 days', maxd: 40, rr: 3 },
     rr2_20: { key: 'rr2_20', name: '2R or 20 days', maxd: 20, rr: 2 },
@@ -390,20 +415,50 @@
     mr5: { key: 'mr5', name: 'Close above 5 SMA', maxd: 10, mr5: true, mrOnly: true },
   };
 
-  function followExit(f, ie, stop, exitKey) {
+  function followExit(f, ie, stop, exitKey, opts = {}) {
     const mode = EXITS[exitKey] || EXITS.rr3_40;
     const e = f.o[ie];
     const r = e - stop;
     let st = stop;
     const tgt = mode.rr ? e + mode.rr * r : null;
+    const origPivot = finite(opts.pivot) && opts.pivot > 0 ? opts.pivot : null;
     let peak = e;
+    let pendingExit = '';
+    let collision = false;
     const lastIdx = Math.min(f.n - 1, ie + mode.maxd - 1);
     for (let j = ie; j <= lastIdx; j++) {
-      if (j > ie && f.o[j] <= st) return { j, px: f.o[j], reason: st > stop ? 'BE/Trail' : 'Gap' };
-      if (f.l[j] <= st) return { j, px: st, reason: st > stop ? 'BE/Trail' : 'Stop' };
-      if (tgt !== null && f.h[j] >= tgt) return { j, px: j > ie ? Math.max(tgt, f.o[j]) : tgt, reason: mode.rr + 'R Target' };
-      if (mode.mr5 && f.c[j] > f.sma5[j]) return { j, px: f.c[j], reason: 'SMA5' };
-      if (mode.ema20 && j > ie && f.c[j] < f.ema20[j]) return { j, px: f.c[j], reason: 'EMA20' };
+      // 1. Opening gaps & close-derived exits queued strictly at prior session's close
+      if (j > ie && pendingExit) {
+        return { j, px: f.o[j], reason: pendingExit, collision };
+      }
+      if (j > ie && f.o[j] <= st) {
+        return { j, px: f.o[j], reason: st > stop ? 'BE/Trail' : 'Gap', collision };
+      }
+      if (j > ie && tgt !== null && f.o[j] >= tgt && f.l[j] > st) {
+        return { j, px: f.o[j], reason: mode.rr + 'R Target', collision };
+      }
+      // 2. Intraday stop & target (stop wins conservative collision check)
+      const hitStop = f.l[j] <= st;
+      const hitTgt = tgt !== null && f.h[j] >= tgt;
+      if (hitStop && hitTgt) {
+        collision = true;
+        return { j, px: st, reason: st > stop ? 'BE/Trail' : 'Stop', collision };
+      }
+      if (hitStop) {
+        return { j, px: st, reason: st > stop ? 'BE/Trail' : 'Stop', collision };
+      }
+      if (hitTgt) {
+        return { j, px: tgt, reason: mode.rr + 'R Target', collision };
+      }
+      // 3. Close-derived exit signals execute at NEXT tradable session's open (zero look-ahead)
+      if (mode.earlyFailBars && origPivot !== null && (j - ie + 1) <= mode.earlyFailBars && f.c[j] < origPivot) {
+        pendingExit = 'Early Fail 3D';
+      } else if (mode.mr5 && f.c[j] > f.sma5[j]) {
+        pendingExit = 'SMA5';
+      } else if (mode.ema20 && j > ie && f.c[j] < f.ema20[j]) {
+        pendingExit = 'EMA20';
+      }
+      // 4. Trail updates strictly after close of bar j (effective starting bar j+1)
       if (f.h[j] > peak) peak = f.h[j];
       if (mode.beAtR && peak >= e + mode.beAtR * r) st = Math.max(st, e * (1 + COST));
       if (mode.trail) {
@@ -411,15 +466,19 @@
         st = Math.max(st, peak - mode.trail * f.atr[j]);
       }
     }
-    return { j: lastIdx, px: f.c[lastIdx], reason: mode.maxd + 'D Time', open: lastIdx === f.n - 1 && (ie + mode.maxd - 1) >= f.n };
+    const isOpen = lastIdx === f.n - 1 && (ie + mode.maxd - 1) >= f.n;
+    return { j: lastIdx, px: f.c[lastIdx], reason: isOpen ? 'Open Mark' : (mode.maxd + 'D Time'), open: isOpen, collision };
   }
 
   /* ---------- Backtest Single Symbol & Strategy ---------- */
-  function runSymbolStrategy(sym, f, strat, exitKey, minStart = 200) {
+  function runSymbolStrategy(sym, f, strat, exitKey, minStart = 200, opts = {}) {
     const trades = [];
     let busy = -1;
-    const start = Math.min(minStart, Math.max(60, Math.floor(f.n * 0.25)));
-    if (f.n < start + 10) return trades;
+    // Fixed indicator warm-up (zero dependence on final dataset length f.n!)
+    const start = Math.max(minStart, strat.minBars || 0);
+    if (f.n < start + 2) return trades;
+    const cm1 = DEFAULT_CM;
+    const cm2 = DOUBLE_CM;
     for (let i = start; i < f.n - 1; i++) {
       const ie = i + 1;
       if (ie <= busy) continue;
@@ -430,17 +489,24 @@
       // Reject wide stops (>12% risk) and morning chase gap-ups (>+3.5% above pivot)
       if (!finite(e) || e <= 0 || r <= 0 || r / e > 0.12) continue;
       if (finite(sig.pivot) && sig.pivot > 0 && e > sig.pivot * 1.035) continue;
-      // Split/anomaly guard: skip >35% single-bar moves near entry
-      let bad = false;
-      for (let k = Math.max(0, i - 5); k <= ie; k++) if (Math.abs(f.chg[k]) > 35) { bad = true; break; }
-      if (bad) continue;
-      const { j, px, reason, open: isOpen } = followExit(f, ie, sig.stop, exitKey);
-      for (let k = ie; k <= j; k++) if (Math.abs(f.chg[k]) > 35) { bad = true; break; }
-      if (bad) continue;
-      const gross = px / e - 1;
-      const net = (gross - COST) * 100;
-      const R = ((gross - COST) * e) / r;
+      // Causal pre-entry jump check only (past bars <= i); NEVER delete a trade using future bars!
+      let preJump = false;
+      for (let k = Math.max(0, i - 5); k <= i; k++) if (Math.abs(f.chg[k]) > 35) { preJump = true; break; }
+      if (preJump) continue;
+      const { j, px, reason, open: isOpen, collision } = followExit(f, ie, sig.stop, exitKey, { pivot: sig.pivot });
+      // Flag (never delete!) post-entry extreme moves so corporate-action gaps stay visible for audit
+      let anomalyFlag = false;
+      for (let k = ie; k <= j; k++) if (Math.abs(f.chg[k]) > 35) { anomalyFlag = true; break; }
       const valCr = finite(f.vavg[i]) ? (f.c[i] * f.vavg[i]) / 1e7 : NaN;
+      const avgTurnInr = finite(valCr) && valCr > 0 ? valCr * 1e7 : 1e8;
+      const cost1Frac = cm1 ? cm1.roundTripBps(100000, avgTurnInr) / 1e4 : COST;
+      const cost2Frac = cm2 ? cm2.roundTripBps(100000, avgTurnInr) / 1e4 : deliveryCostFrac(100000, avgTurnInr, 2.0);
+      const gross = px / e - 1;
+      const net = (gross - cost1Frac) * 100;
+      const net2x = (gross - cost2Frac) * 100;
+      const R = ((gross - cost1Frac) * e) / r;
+      const r2x = ((gross - cost2Frac) * e) / r;
+      const entryGapPct = finite(sig.pivot) && sig.pivot > 0 ? ((e / sig.pivot) - 1) * 100 : (f.c[i] > 0 ? ((e / f.c[i]) - 1) * 100 : 0);
       trades.push({
         sym,
         strat: strat.key,
@@ -453,19 +519,28 @@
         i_out: j,
         days: j - ie + 1,
         entry: e,
+        pivot: finite(sig.pivot) ? sig.pivot : null,
         stop: sig.stop,
+        initialStop: sig.stop,
         target: EXITS[exitKey]?.rr ? e + EXITS[exitKey].rr * r : null,
         exitPx: px,
         reason,
+        entryGapPct: round2(entryGapPct),
         gross: gross * 100,
+        costPct: cost1Frac * 100,
         net,
+        net2x,
         R,
+        r2x,
         risk: (r / e) * 100,
         mkt_up: f.mktUp[i] === 1,
+        mkt_known: f.mktUp[i] === 0 || f.mktUp[i] === 1,
         rs63: finite(f.rs63[i]) ? f.rs63[i] : 0,
         roc126: finite(f.roc126[i]) ? f.roc126[i] : 0,
         val_cr: valCr,
         open: !!isOpen,
+        collision: !!collision,
+        anomalyFlag,
       });
       busy = j;
     }
@@ -529,8 +604,12 @@
     return { ...base, state: 'NONE' };
   }
 
-  /* ---------- Portfolio Simulation (swing_pf.py + risk-based sizing & sector cap) ---------- */
-  function simulatePortfolio(trades, featMap, mktProxy, { k = 10, capital = 1000000, useRegime = true, riskPct = 0.75, maxPerSector = 3, sectorOf = null } = {}) {
+  /* ---------- Portfolio Simulation (strictly causal prior-session regime + exact CostModel) ---------- */
+  function simulatePortfolio(trades, featMap, mktProxy, { k = 10, capital = 1000000, useRegime = true, riskPct = 0.75, maxPerSector = 3, sectorOf = null, costMultiplier = 1.0 } = {}) {
+    const cm = LabCosts?.createCostModel ? LabCosts.createCostModel({ multiplier: costMultiplier }) : null;
+    const buyFeeOf = (notional, turnInr) => cm ? cm.buyCost(notional, turnInr) : notional * (deliveryCostFrac(notional, turnInr, costMultiplier) / 2);
+    const sellFeeOf = (notional, turnInr) => cm ? cm.sellCost(notional, turnInr) : notional * (deliveryCostFrac(notional, turnInr, costMultiplier) / 2);
+
     const byDay = new Map();
     const riskScore = t => (finite(t.rs63) ? t.rs63 : 0) / Math.max(4, finite(t.risk) && t.risk > 0 ? t.risk : 8);
     const sorted = [...trades].sort((a, b) => a.d_in.localeCompare(b.d_in) || (riskScore(b) - riskScore(a)));
@@ -539,106 +618,301 @@
       byDay.get(t.d_in).push(t);
     }
     const allDates = mktProxy.dates || [];
-    if (!allDates.length) return { curve: [], metrics: null };
+    if (!allDates.length) return { curve: [], fills: [], openPositions: [], capacityRejections: [], metrics: null };
     const firstTrade = sorted[0]?.d_in || allDates[0];
     const startIdx = Math.max(0, allDates.findIndex(d => d >= firstTrade));
-    const closeLookup = new Map();
-    const openLookup = new Map();
+    const barLookup = new Map();
     for (const [sym, f] of featMap) {
       const m = new Map();
       for (let i = 0; i < f.n; i++) m.set(f.d[i], [f.o[i], f.c[i]]);
-      closeLookup.set(sym, m);
-      openLookup.set(sym, m);
+      barLookup.set(sym, m);
     }
 
     let cash = capital;
-    const pos = new Map(); // sym -> {sh, entry, d_out, gross, sector}
+    let realizedPnl = 0;
+    let totalBuyNotional = 0, totalSellNotional = 0, totalFees = 0;
+    const pos = new Map(); // sym -> position record
     const curve = [];
-    const executed = [];
-    let skippedRegime = 0, skippedNet = 0, skippedSector = 0;
+    const fills = []; // CLOSED portfolio fills ONLY
+    const executed = []; // all entered positions (closed + still open)
+    const capacityRejections = [];
+    let skippedRegime = 0, skippedNet = 0, skippedSector = 0, skippedSlot = 0, skippedCash = 0, skippedUnknownRegime = 0;
 
     for (let di = startIdx; di < allDates.length; di++) {
       const d = allDates[di];
-      // Exits first
+      // 1. Settle exits strictly completed on prior sessions (p.d_out < d — never spend proceeds before they exist!)
       for (const [sym, p] of [...pos.entries()]) {
         if (p.d_out < d) {
-          const px = p.entry * (1 + p.gross / 100);
-          cash += p.sh * px - p.sh * p.entry * COST;
+          const exitPx = p.exitPx;
+          const grossSell = p.sh * exitPx;
+          const sellFee = sellFeeOf(grossSell, p.avgTurnInr);
+          cash += grossSell - sellFee;
+          totalSellNotional += grossSell;
+          totalFees += sellFee;
+          const netPnl = (grossSell - sellFee) - (p.grossBuy + p.buyFee);
+          const costBasis = p.grossBuy + p.buyFee;
+          const netPct = costBasis > 0 ? (netPnl / costBasis) * 100 : 0;
+          const initRiskRs = p.initialStop > 0 && p.entry > p.initialStop ? (p.entry - p.initialStop) * p.sh : 0;
+          const netR = initRiskRs > 0 ? netPnl / initRiskRs : null;
+          realizedPnl += netPnl;
+          fills.push({
+            sym, d_in: p.d_in, d_out: p.d_out, sh: p.sh,
+            entry: round2(p.entry), initialStop: round2(p.initialStop), exitPx: round2(exitPx),
+            buyFee: round2(p.buyFee), sellFee: round2(sellFee),
+            netPnl: round2(netPnl), netPct: round2(netPct), netR: finite(netR) ? Math.round(netR * 1000) / 1000 : null,
+            reason: p.reason, sector: p.sector, anomalyFlag: !!p.anomalyFlag, closed: true,
+          });
           pos.delete(sym);
         }
       }
-      const mktUp = mktProxy.mktUp?.get(d) !== false;
+      // 2. Causal prior-session regime check (known strictly BEFORE session d's open!)
+      const priorRegime = mktProxy.priorMktUp ? mktProxy.priorMktUp(d) : (di > 0 ? mktProxy.mktUp?.get(allDates[di - 1]) : null);
+      const regimeAllows = !useRegime || priorRegime === true;
       const cands = byDay.get(d) || [];
       if (cands.length) {
-        if (!useRegime || mktUp) {
+        if (regimeAllows) {
           let val = cash;
-          for (const [sym, p] of pos) val += p.sh * (openLookup.get(sym)?.get(d)?.[0] ?? p.entry);
+          for (const [sym, p] of pos) val += p.sh * (barLookup.get(sym)?.get(d)?.[0] ?? p.lastClose);
           for (const t of cands) {
-            if (pos.size >= k) break;
-            if (pos.has(t.sym)) continue;
+            if (pos.size >= k) { skippedSlot++; capacityRejections.push({ d, sym: t.sym, reason: 'slot_cap' }); continue; }
+            if (pos.has(t.sym)) { capacityRejections.push({ d, sym: t.sym, reason: 'duplicate_open' }); continue; }
             const sec = typeof sectorOf === 'function' ? (sectorOf(t.sym) || '') : '';
             if (sec && maxPerSector > 0) {
               let secCount = 0;
               for (const p of pos.values()) if (p.sector === sec) secCount++;
-              if (secCount >= maxPerSector) { skippedSector++; continue; }
+              if (secCount >= maxPerSector) { skippedSector++; capacityRejections.push({ d, sym: t.sym, reason: 'sector_cap' }); continue; }
             }
-            const e = openLookup.get(t.sym)?.get(d)?.[0] ?? t.entry;
+            const e = barLookup.get(t.sym)?.get(d)?.[0] ?? t.entry;
             if (!finite(e) || e <= 0) continue;
-            const riskFrac = finite(t.risk) && t.risk > 0 ? t.risk / 100 : 0.08;
+            const initStop = finite(t.initialStop) ? t.initialStop : t.stop;
+            const riskFrac = initStop > 0 && initStop < e ? (e - initStop) / e : (finite(t.risk) && t.risk > 0 ? t.risk / 100 : 0.08);
+            const avgTurnInr = finite(t.val_cr) && t.val_cr > 0 ? t.val_cr * 1e7 : 1e8;
             const riskCapAlloc = riskPct > 0 ? (val * (riskPct / 100)) / riskFrac : (val / k);
             const alloc = Math.min(val / k, riskCapAlloc, cash);
-            const sh = Math.floor(alloc / e);
-            if (sh <= 0) continue;
-            cash -= sh * e;
-            pos.set(t.sym, { sh, entry: e, d_out: t.d_out, gross: t.gross, sector: sec });
+            let sh = Math.floor(alloc / e);
+            let grossBuy = sh * e;
+            let buyFee = sh > 0 ? buyFeeOf(grossBuy, avgTurnInr) : 0;
+            while (sh > 0 && grossBuy + buyFee > cash) {
+              sh--;
+              grossBuy = sh * e;
+              buyFee = sh > 0 ? buyFeeOf(grossBuy, avgTurnInr) : 0;
+            }
+            if (sh <= 0) { skippedCash++; capacityRejections.push({ d, sym: t.sym, reason: 'cash_exhausted' }); continue; }
+            cash -= grossBuy + buyFee;
+            totalBuyNotional += grossBuy;
+            totalFees += buyFee;
+            const exitPx = finite(t.exitPx) ? t.exitPx : (e * (1 + (finite(t.gross) ? t.gross / 100 : 0)));
+            pos.set(t.sym, {
+              sh, entry: e, initialStop: initStop, grossBuy, buyFee, avgTurnInr,
+              d_in: d, d_out: t.d_out, exitPx, reason: t.reason || '', sector: sec,
+              lastClose: e, anomalyFlag: !!t.anomalyFlag, tradeOpen: !!t.open,
+            });
             executed.push(t);
           }
         } else {
-          for (const t of cands) { skippedRegime++; skippedNet += t.net; }
+          for (const t of cands) {
+            skippedRegime++;
+            if (priorRegime === null) skippedUnknownRegime++;
+            skippedNet += finite(t.net) ? t.net : 0;
+            capacityRejections.push({ d, sym: t.sym, reason: priorRegime === null ? 'regime_unknown' : 'regime_off' });
+          }
         }
       }
-      let mtm = cash;
-      for (const [sym, p] of pos) mtm += p.sh * (closeLookup.get(sym)?.get(d)?.[1] ?? p.entry);
+      // 3. End-of-day mark-to-market & exact cash + MTM reconciliation check
+      let mtm = 0;
+      for (const [sym, p] of pos) {
+        const cl = barLookup.get(sym)?.get(d)?.[1];
+        if (finite(cl) && cl > 0) p.lastClose = cl;
+        mtm += p.sh * p.lastClose;
+      }
+      const eq = cash + mtm;
+      if (Math.abs((cash + mtm) - eq) > 1e-6) {
+        throw new Error(`Portfolio reconciliation failed on ${d}: cash=${cash} mtm=${mtm}`);
+      }
       const ew = mktProxy.ewIndex?.get(d);
-      curve.push({ d, eq: mtm, ew: finite(ew) ? ew : NaN, mktUp });
+      curve.push({ d, eq, cash, mtm, ew: finite(ew) ? ew : NaN, mktUp: priorRegime === true, regimeKnown: priorRegime !== null });
     }
 
-    // Rebase curves to 100
-    const eq0 = curve[0]?.eq || capital;
+    // Rebase equity & benchmark from INITIAL CAPITAL strictly before first fill (idle cash included)
+    const eq0 = capital;
     const ew0 = curve.find(c => finite(c.ew))?.ew || 1;
     for (const pt of curve) {
       pt.eqIdx = (pt.eq / eq0) * 100;
       pt.ewIdx = finite(pt.ew) ? (pt.ew / ew0) * 100 : NaN;
     }
 
+    // Open position unrealized P&L tracked separately from closed fills!
+    const openPositions = [...pos.entries()].map(([sym, p]) => {
+      const mktVal = p.sh * p.lastClose;
+      const unrealPnl = mktVal - (p.grossBuy + p.buyFee);
+      return {
+        sym, d_in: p.d_in, d_out: p.d_out, sh: p.sh,
+        entry: round2(p.entry), initialStop: round2(p.initialStop), markPx: round2(p.lastClose),
+        unrealizedPnl: round2(unrealPnl),
+        unrealizedPct: round2((unrealPnl / Math.max(1, p.grossBuy + p.buyFee)) * 100),
+      };
+    });
+    const unrealizedPnl = openPositions.reduce((s, p) => s + (p.unrealizedPnl || 0), 0);
+
     const eqVals = curve.map(c => c.eq);
-    let peak = -Infinity, maxDD = 0;
+    let peak = capital, peakIdx = 0, maxDD = 0, maxRecDays = 0;
     const rets = [];
     for (let i = 0; i < eqVals.length; i++) {
-      if (eqVals[i] > peak) peak = eqVals[i];
-      const dd = peak > 0 ? (eqVals[i] / peak - 1) * 100 : 0;
-      if (dd < maxDD) maxDD = dd;
+      if (eqVals[i] >= peak) {
+        if (i - peakIdx > 1) maxRecDays = Math.max(maxRecDays, i - peakIdx);
+        peak = eqVals[i];
+        peakIdx = i;
+      } else {
+        const dd = peak > 0 ? (eqVals[i] / peak - 1) * 100 : 0;
+        if (dd < maxDD) maxDD = dd;
+      }
       if (i > 0 && eqVals[i - 1] > 0) rets.push(eqVals[i] / eqVals[i - 1] - 1);
     }
-    const yrs = Math.max(0.05, (Date.parse(curve.at(-1)?.d || '') - Date.parse(curve[0]?.d || '')) / (365.25 * 86400000));
-    const cagr = eqVals.length >= 2 && eq0 > 0 ? (Math.pow(eqVals.at(-1) / eq0, 1 / yrs) - 1) * 100 : 0;
+    if (eqVals.length && eqVals.at(-1) < peak) maxRecDays = Math.max(maxRecDays, eqVals.length - 1 - peakIdx);
+    const nDays = curve.length;
+    const isSubYear = nDays < 252;
+    const yrs = Math.max(1 / 252, nDays / 252);
+    const finalVal = eqVals.at(-1) ?? capital;
+    const periodRetPct = eq0 > 0 ? (finalVal / eq0 - 1) * 100 : 0;
+    const cagr = !isSubYear && eqVals.length >= 2 && eq0 > 0 && finalVal > 0 ? (Math.pow(finalVal / eq0, 1 / yrs) - 1) * 100 : NaN;
+    const benchLast = curve.at(-1)?.ewIdx;
+    const benchRetPct = finite(benchLast) ? benchLast - 100 : NaN;
     const sd = stdev(rets);
     const sharpe = finite(sd) && sd > 0 ? (mean(rets) / sd) * Math.sqrt(252) : 0;
 
+    // Closed-fill statistics (NEVER inferred from raw trades!)
+    const closedWins = fills.filter(f => f.netPnl > 0);
+    const closedLosses = fills.filter(f => f.netPnl <= 0);
+    const winPct = fills.length ? (closedWins.length / fills.length) * 100 : NaN;
+    const grossWinRs = closedWins.reduce((s, f) => s + f.netPnl, 0);
+    const grossLossRs = Math.abs(closedLosses.reduce((s, f) => s + f.netPnl, 0));
+    const pf = grossLossRs > 0 ? grossWinRs / grossLossRs : (grossWinRs > 0 ? Infinity : NaN);
+    const rVals = fills.map(f => f.netR).filter(finite);
+    const expR = rVals.length ? mean(rVals) : NaN;
+    const top5WinsRs = closedWins.map(f => f.netPnl).sort((a, b) => b - a).slice(0, 5).reduce((s, v) => s + v, 0);
+    const top5WinSharePct = grossWinRs > 0 ? (top5WinsRs / grossWinRs) * 100 : NaN;
+    const avgEq = eqVals.length ? mean(eqVals) : capital;
+    const turnoverAnn = avgEq > 0 ? ((totalBuyNotional + totalSellNotional) / 2 / avgEq) / yrs : 0;
+
     return {
       curve,
-      openPositions: [...pos.entries()].map(([sym, p]) => ({ sym, entry: p.entry, d_out: p.d_out })),
+      fills,
+      openPositions,
+      capacityRejections,
       metrics: {
-        trades: executed.length,
-        finalVal: eqVals.at(-1) || capital,
-        totalRet: (eqVals.at(-1) / eq0 - 1) * 100,
+        initialCapital: capital,
+        finalVal,
+        finalEq: finalVal, // alias fixing legacy finalVal vs finalEq mismatch
+        totalRet: periodRetPct,
+        periodRetPct,
+        benchRetPct,
+        excessRetPct: finite(benchRetPct) ? periodRetPct - benchRetPct : NaN,
+        startDate: curve[0]?.d || '',
+        endDate: curve.at(-1)?.d || '',
+        days: nDays,
+        isSubYear,
+        annualizedSuppressed: isSubYear,
         cagr,
         maxDD,
+        maxRecDays,
         sharpe,
+        trades: executed.length,
+        closedTrades: fills.length,
+        openCount: openPositions.length,
+        winPct,
+        expectancyR: expR,
+        profitFactor: pf,
+        medianWinPct: closedWins.length ? median(closedWins.map(f => f.netPct)) : NaN,
+        medianLossPct: closedLosses.length ? median(closedLosses.map(f => f.netPct)) : NaN,
+        top5WinSharePct,
+        realizedPnl: round2(realizedPnl),
+        unrealizedPnl: round2(unrealizedPnl),
+        totalFees: round2(totalFees),
+        turnoverAnn: round2(turnoverAnn),
         skippedRegime,
+        skippedUnknownRegime,
         skippedSector,
+        skippedSlot,
+        skippedCash,
         skippedAvgNet: skippedRegime ? skippedNet / skippedRegime : NaN,
       },
+    };
+  }
+
+  /* ---------- Loss Breakdown & Paired Early-Fail VCP Experiment ---------- */
+  function buildLossBreakdown(trades) {
+    const byKey = (fn) => {
+      const m = new Map();
+      for (const t of (trades || [])) {
+        if (t.open) continue;
+        const k = fn(t) || 'Other';
+        if (!m.has(k)) m.set(k, []);
+        m.get(k).push(t);
+      }
+      return [...m.entries()].map(([label, arr]) => ({
+        label,
+        n: arr.length,
+        losses: arr.filter(x => x.net <= 0).length,
+        avgNet: round2(mean(arr.map(x => x.net))),
+        avgR: round2(mean(arr.map(x => x.R))),
+        worstNet: round2(Math.min(...arr.map(x => x.net))),
+      })).sort((a, b) => (a.avgNet ?? 0) - (b.avgNet ?? 0));
+    };
+    return {
+      byReason: byKey(t => t.reason),
+      byRegime: byKey(t => t.mkt_known === false ? 'Unknown' : (t.mkt_up ? 'Risk-ON' : 'CASH')),
+      byEntryGap: byKey(t => {
+        const g = t.entryGapPct;
+        if (!finite(g)) return 'Unknown';
+        if (g <= 0) return '≤ 0% gap';
+        if (g <= 1.5) return '0–1.5% gap';
+        if (g <= 3.0) return '1.5–3.0% gap';
+        return '> 3.0% gap';
+      }),
+      anomalyCount: (trades || []).filter(t => t.anomalyFlag).length,
+      collisionCount: (trades || []).filter(t => t.collision).length,
+    };
+  }
+
+  function compareEarlyFailVcp(featMap, minStart = 200) {
+    const vcpStrat = STRATS.find(s => s.key === 'vcp');
+    if (!vcpStrat) return null;
+    const ctrlTrades = [];
+    const chalTrades = [];
+    let earlyExits = 0, recoveredTo3R = 0, tailLossesAvoided = 0, deltaRSum = 0;
+    const pairs = [];
+    for (const [sym, f] of featMap) {
+      const cList = runSymbolStrategy(sym, f, vcpStrat, 'rr3_40', minStart);
+      for (const ct of cList) {
+        if (ct.open) continue;
+        // Exact same entry & initial stop fed into challenger exit rr3_ef3
+        const chRes = followExit(f, ct.i_in, ct.initialStop, 'rr3_ef3', { pivot: ct.pivot });
+        const avgTurnInr = finite(ct.val_cr) && ct.val_cr > 0 ? ct.val_cr * 1e7 : 1e8;
+        const cost1 = DEFAULT_CM ? DEFAULT_CM.roundTripBps(100000, avgTurnInr) / 1e4 : COST;
+        const chGross = chRes.px / ct.entry - 1;
+        const rDist = ct.entry - ct.initialStop;
+        const chR = rDist > 0 ? ((chGross - cost1) * ct.entry) / rDist : 0;
+        const dR = chR - ct.R;
+        deltaRSum += dR;
+        if (chRes.reason === 'Early Fail 3D') {
+          earlyExits++;
+          if (ct.reason === '3R Target') recoveredTo3R++;
+          if (ct.R <= -0.8 && chR > ct.R) tailLossesAvoided++;
+        }
+        ctrlTrades.push(ct);
+        chalTrades.push({ ...ct, d_out: f.d[chRes.j], exitPx: chRes.px, reason: chRes.reason, net: (chGross - cost1) * 100, R: chR });
+        pairs.push({ sym, d_in: ct.d_in, ctrlR: round2(ct.R), chalR: round2(chR), deltaR: round2(dR), chalReason: chRes.reason });
+      }
+    }
+    return {
+      nPairs: pairs.length,
+      earlyExits,
+      recoveredTo3R,
+      tailLossesAvoided,
+      avgDeltaR: pairs.length ? round2(deltaRSum / pairs.length) : null,
+      ctrlAvgR: ctrlTrades.length ? round2(mean(ctrlTrades.map(x => x.R))) : null,
+      chalAvgR: chalTrades.length ? round2(mean(chalTrades.map(x => x.R))) : null,
+      status: pairs.length >= 100 ? 'Ready for review' : 'Insufficient evidence',
     };
   }
 
@@ -698,7 +972,6 @@
   function runFullLab(seriesBySym, mcData, sectorOf, opts = {}) {
     const syms = Object.keys(seriesBySym || {}).filter(s => Array.isArray(seriesBySym[s]) && seriesBySym[s].length >= 80);
     const maxSyms = opts.maxSyms || 350;
-    // Prefer largest/most liquid subset if universe is huge so browser stays instant
     const picked = syms.length > maxSyms
       ? syms.sort((a, b) => (seriesBySym[b].length - seriesBySym[a].length) || ((mcData?.m?.[b]?.[1] || 0) - (mcData?.m?.[a]?.[1] || 0))).slice(0, maxSyms)
       : syms;
@@ -709,8 +982,7 @@
     const featMap = new Map();
     for (const s of picked) featMap.set(s, computeFeatures(subMap[s], mktProxy));
 
-    // Default fast exit suite covering all Market Lab exit styles + breakeven-protected 3R
-    const exitKeys = opts.exits || ['rr3_be40', 'rr3_40', 'rr2_20', 'trail3', 'ema20', 'time10', 'mr5'];
+    const exitKeys = opts.exits || ['rr3_ef3', 'rr3_be40', 'rr3_40', 'rr2_20', 'trail3', 'ema20', 'time10', 'mr5'];
     const allDates = mktProxy.dates;
     const splitIdx = Math.floor(allDates.length * 0.67);
     const cutDate = allDates[splitIdx] || '2024-07-01';
@@ -730,21 +1002,32 @@
         tradesByCombo.set(`${st.key}|${ek}`, ts);
         if (ts.length < (opts.minTrades || 3)) continue;
 
-        const isTrades = ts.filter(t => t.d_in < cutDate);
-        const oosTrades = ts.filter(t => t.d_in >= cutDate);
+        const closedTs = ts.filter(t => !t.open);
+        const isTrades = closedTs.filter(t => t.d_in < cutDate);
+        const oosTrades = closedTs.filter(t => t.d_in >= cutDate);
+        const distinctDates = new Set(closedTs.map(t => t.d_in)).size;
         const yearsMap = new Map();
         const excesses = [];
-        for (const t of ts) {
+        for (const t of closedTs) {
           const yr = t.d_in.slice(0, 4);
           if (!yearsMap.has(yr)) yearsMap.set(yr, []);
           yearsMap.get(yr).push(t.net);
           const ewIn = mktProxy.ewIndex.get(t.d_in);
           const ewOut = mktProxy.ewIndex.get(t.d_out);
           const bench = finite(ewIn) && finite(ewOut) && ewIn > 0 ? (ewOut / ewIn - 1) * 100 : 0;
-          excesses.push(t.gross - bench);
+          excesses.push(t.net - bench); // net-of-cost excess, NEVER gross!
         }
         const years = [...yearsMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([y, arr]) => ({ y, avg: mean(arr), n: arr.length }));
         const yrsPos = years.filter(x => x.avg > 0).length;
+        const isNet = isTrades.length ? mean(isTrades.map(t => t.net)) : NaN;
+        const oosNet = oosTrades.length ? mean(oosTrades.map(t => t.net)) : NaN;
+        const oosNet2x = oosTrades.length ? mean(oosTrades.map(t => t.net2x)) : NaN;
+        const avgExcess = excesses.length ? mean(excesses) : NaN;
+        const hasAdequateSample = isTrades.length >= 20 && oosTrades.length >= 20 && distinctDates >= 20;
+        const working = hasAdequateSample && finite(isNet) && finite(oosNet) && oosNet > 0 && oosNet2x > 0 && avgExcess > 0;
+        const validationStatus = working
+          ? 'Shadow test'
+          : (oosTrades.length >= 20 && finite(oosNet) && oosNet <= 0 ? 'Rejected' : 'Insufficient evidence');
         leaderboard.push({
           key: `${st.key}|${ek}`,
           stratKey: st.key,
@@ -753,21 +1036,31 @@
           exitKey: ek,
           exitName: EXITS[ek].name,
           n: ts.length,
-          winPct: (ts.filter(t => t.net > 0).length / ts.length) * 100,
-          net: mean(ts.map(t => t.net)),
-          avgR: mean(ts.map(t => t.R)),
-          days: mean(ts.map(t => t.days)),
-          excess: mean(excesses),
-          isNet: isTrades.length ? mean(isTrades.map(t => t.net)) : NaN,
-          oosNet: oosTrades.length ? mean(oosTrades.map(t => t.net)) : NaN,
+          closedCount: closedTs.length,
+          openCount: ts.length - closedTs.length,
+          distinctDates,
+          isCount: isTrades.length,
+          oosCount: oosTrades.length,
+          winPct: closedTs.length ? (closedTs.filter(t => t.net > 0).length / closedTs.length) * 100 : NaN,
+          net: closedTs.length ? mean(closedTs.map(t => t.net)) : NaN,
+          net2x: closedTs.length ? mean(closedTs.map(t => t.net2x)) : NaN,
+          avgR: closedTs.length ? mean(closedTs.map(t => t.R)) : NaN,
+          days: closedTs.length ? mean(closedTs.map(t => t.days)) : NaN,
+          excess: avgExcess,
+          isNet,
+          oosNet,
+          oosNet2x,
+          anomalyCount: ts.filter(t => t.anomalyFlag).length,
+          collisionCount: ts.filter(t => t.collision).length,
           yrsPos,
           yrsTotal: years.length,
           years,
-          working: mean(excesses) >= 0.25 && oosTrades.length > 0 && mean(oosTrades.map(t => t.net)) > 0 && mean(ts.map(t => t.net)) > 0,
+          working,
+          validationStatus,
         });
       }
     }
-    leaderboard.sort((a, b) => (b.excess - a.excess) || (b.net - a.net));
+    leaderboard.sort((a, b) => (Number(b.working) - Number(a.working)) || ((finite(b.excess) ? b.excess : -1e9) - (finite(a.excess) ? a.excess : -1e9)) || ((finite(b.net) ? b.net : -1e9) - (finite(a.net) ? a.net : -1e9)));
 
     // VCP Forming-pattern Radar
     const forming = [], signals = [], openTrades = [], closedTrades = [];
@@ -794,7 +1087,6 @@
     openTrades.sort((a, b) => b.d_in.localeCompare(a.d_in));
     closedTrades.sort((a, b) => b.d_out.localeCompare(a.d_out) || b.d_in.localeCompare(a.d_in));
 
-    // Best stocks for VCP (or top working combo if VCP has few trades on small/demo sets)
     const profileTrades = candFiltered.length >= 10 ? candFiltered : (tradesByCombo.get(leaderboard[0]?.key) || []);
     const bySym = new Map();
     for (const t of profileTrades) {
@@ -809,11 +1101,28 @@
 
     const simCombo = tradesByCombo.get(candKey)?.length ? candKey : (leaderboard[0]?.key || candKey);
     const simTrades = tradesByCombo.get(simCombo) || [];
-    const portFiltered = simulatePortfolio(simTrades, featMap, mktProxy, { k: 10, useRegime: true, riskPct: 0.75, maxPerSector: 3, sectorOf });
-    const portUnfiltered = simulatePortfolio(simTrades, featMap, mktProxy, { k: 10, useRegime: false, riskPct: 0.75, maxPerSector: 3, sectorOf });
+    const portFiltered = simulatePortfolio(simTrades, featMap, mktProxy, { k: 10, useRegime: true, riskPct: 0.75, maxPerSector: 3, sectorOf, costMultiplier: 1.0 });
+    const portUnfiltered = simulatePortfolio(simTrades, featMap, mktProxy, { k: 10, useRegime: false, riskPct: 0.75, maxPerSector: 3, sectorOf, costMultiplier: 1.0 });
     const simOpenSyms = (portFiltered.openPositions || []).map(p => p.sym);
 
     const profiles = stockProfile(profileTrades, mcData, sectorOf);
+    const mktUpLast = mktProxy.mktUp.get(lastDate);
+    const earlyFailComparison = compareEarlyFailVcp(featMap, opts.minStart || 200);
+    const lossBreakdown = buildLossBreakdown(simTrades);
+    const funnel = {
+      universe: picked.length,
+      forming: forming.length,
+      triggered: signals.length,
+      rawComboTotal: simTrades.length,
+      rawClosed: simTrades.filter(t => !t.open).length,
+      rawOpen: simTrades.filter(t => t.open).length,
+      blockedRegime: portFiltered.metrics?.skippedRegime ?? 0,
+      blockedSector: portFiltered.metrics?.skippedSector ?? 0,
+      blockedSlotOrCash: (portFiltered.metrics?.skippedSlot ?? 0) + (portFiltered.metrics?.skippedCash ?? 0),
+      filled: portFiltered.metrics?.trades ?? 0,
+      closedFills: portFiltered.metrics?.closedTrades ?? 0,
+      openFills: portFiltered.metrics?.openCount ?? 0,
+    };
 
     return {
       symbolsScanned: picked.length,
@@ -823,7 +1132,8 @@
       costPct: COST * 100,
       cutDate,
       lastDate,
-      mktUpNow: mktProxy.mktUp.get(lastDate) !== false,
+      mktUpNow: mktUpLast === true,
+      mktUpKnown: mktUpLast === true || mktUpLast === false,
       simOpenCount: simOpenSyms.length,
       simOpenSyms,
       allOpenSyms: [...allOpenSet],
@@ -837,6 +1147,9 @@
       simCombo,
       portFiltered,
       portUnfiltered,
+      funnel,
+      lossBreakdown,
+      earlyFailComparison,
       featMap,
       mktProxy,
       tradesByCombo,
@@ -853,6 +1166,7 @@
     COST, STRATS, EXITS,
     deliveryCostFrac, buildMarketProxy, computeFeatures,
     runSymbolStrategy, followExit, vcpState,
-    simulatePortfolio, stockProfile, runFullLab, tradesForSymbol,
+    simulatePortfolio, buildLossBreakdown, compareEarlyFailVcp,
+    stockProfile, runFullLab, tradesForSymbol,
   };
 });

@@ -101,8 +101,14 @@
     LB?.ensureLoaded?.();
     const brainCtx = LB?.getContext ? LB.getContext(p) : null;
     const weather = brainCtx?.weather || null;
-    const alphaPaperState = EM?.getAlphaPaper ? EM.getAlphaPaper() : { open: [], skipped: [] };
-    const alphaSlotsFree = weather?.maxSlots > 0 ? Math.max(0, weather.maxSlots - (alphaPaperState.open?.length || 0)) : 0;
+    const alphaPaperState = EM?.getAlphaPaper ? EM.getAlphaPaper() : { open: [], pending: [], skipped: [] };
+    const alphaOpenCount = (alphaPaperState.open?.length || 0) + (alphaPaperState.pending?.length || 0);
+    const alphaEffRegime = LB?.resolveEffectiveRegime
+      ? LB.resolveEffectiveRegime(weather, { capital: 1000000, openCount: alphaOpenCount })
+      : null;
+    const alphaSlotsFree = alphaEffRegime
+      ? alphaEffRegime.effectiveSlotsFree
+      : (weather?.maxSlots > 0 ? Math.max(0, weather.maxSlots - alphaOpenCount) : 0);
     const enrichAlphaRow = (sym, rawPick, status, pivot, stop, riskPct, livePx) => {
       if (!LB?.enrichStock || !LB?.evaluateAutoTradeDecision || !brainCtx) return null;
       const enriched = LB.enrichStock(sym, {
@@ -123,10 +129,10 @@
         ? (alphaPaperState.open || []).filter(o => o.sector && o.sector === enriched.sector).length
         : 0;
       const decision = LB.evaluateAutoTradeDecision(
-        { status, pivot, stop, close: rawPick?.close, alreadyOpen },
+        { status, originalPivot: pivot, execPx: pivot ?? rawPick?.close, stop, close: rawPick?.close, alreadyOpen },
         enriched,
         weather,
-        { slotsFree: alphaSlotsFree, sectorOpenCount }
+        { openCount: alphaOpenCount, slotsFree: alphaSlotsFree, sectorOpenCount }
       );
       const thesis = LB.buildStockThesis
         ? LB.buildStockThesis(sym, { setup: rawPick?.primary_setup || rawPick?.setup || '', pivot, stop, close: rawPick?.close, riskPct }, enriched, decision, weather, brainCtx.analogues || cachedAnalogues)
@@ -234,26 +240,52 @@
       : '';
     const alphaBook = EM?.getLabBooks ? EM.getLabBooks().alpha : null;
     const bookOpen = alphaBook?.open || [];
+    const bookPending = alphaBook?.pendingOrders || [];
     const bookClosed = alphaBook?.closed || [];
     const bookWatch = alphaBook?.watchlist || [];
     const skippedList = Array.isArray(alphaPaperState.skipped) ? alphaPaperState.skipped : [];
+    const byVer = p?.selection_history?.by_version || null;
+    const funnelObj = p?.decision_funnel || null;
+    const verSummaryHtml = byVer && Object.keys(byVer).length
+      ? `<div class="bc-note info" style="margin-top:8px"><strong>Version-isolated forward ledger (deduped symbol/date, never blended):</strong> ${Object.entries(byVer).map(([v, info]) => `<code>${BC.esc(v)}</code>: ${info.unique_pairs || 0} uniq (${info.horizons?.['5d'] ? `5D n=${info.horizons['5d'].n}, med ${BC.fmtSigned(info.horizons['5d'].median_ret_pct, 2, '%')}` : '0 mature 5D'})`).join(' · ')}</div>`
+      : '';
+    const funnelHtml = funnelObj
+      ? `<div class="td-meta" style="margin-top:6px"><strong>Funnel:</strong> Liquid ${funnelObj.eligible_universe ?? '—'} → Shortlisted ${funnelObj.shortlisted ?? '—'} → Below-baseline held ${funnelObj.below_baseline_held ?? '—'} → Failed excl. ${funnelObj.failed_excluded ?? '—'} → Confluence ${funnelObj.confluence ?? '—'}</div>`
+      : '';
+    const effLine = alphaEffRegime
+      ? `${alphaEffRegime.exposureCapPct}% cap · Max ${alphaEffRegime.maxSlots} slots · ₹${alphaEffRegime.maxExposureRs.toLocaleString('en-IN')} / ₹${alphaEffRegime.maxRiskPerTradeRs.toLocaleString('en-IN')} risk${alphaEffRegime.overrideReasons?.length ? ` (${alphaEffRegime.overrideReasons.join(' · ')})` : ''}`
+      : (p?.market_regime?.guidance || '');
     const alphaBookHTML = `<section class="bc-panel" id="alphaPaperBook">
       <div class="bc-panel-head">
         <div>
           <div class="bc-eyebrow">ALPHA AUTO-PAPER TRADE BOOK · SIMULATED ONLY (NO REAL ORDERS)</div>
           <h2>Trades Entered &amp; Tracked</h2>
-          <p class="bc-sub">Only confirmed <strong>Breakout/Retest</strong> closes (≥ pivot) or live delayed triggers within <strong>+3% chase</strong> that pass regime, results-blackout, bulk-selling, liquidity, trap &amp; sector-cap checks enter Open Trades. Open trades trail to breakeven at <strong>+1.5R</strong>, exit on SMA20 trend break (≥7d) / 20D time, and deduct ~0.34% delivery costs. Rejected lanes stay out.</p>
+          <p class="bc-sub">Close-confirmed <strong>Breakout/Retest</strong> signals queue as <strong>Pending Next Open</strong> and only promote to <strong>Open</strong> on a verified next tradable session open (≤+3% chase). Open trades trail to breakeven at <strong>+1.5R</strong>, exit on SMA20 trend break (≥7 sessions) or 20 NSE trading sessions, and reconcile statutory Indian delivery costs in paise. Rejected lanes stay out.</p>
         </div>
         <button type="button" class="bc-btn sm" id="bcAlphaOpenPortfolio">Open in Portfolio ↗</button>
       </div>
       <div class="bc-kpis" style="margin-bottom:10px">
-        <div class="bc-kpi"><small>Open Triggered</small><strong>${bookOpen.length}</strong><span>Active paper trades</span></div>
-        <div class="bc-kpi"><small>Closed Exits</small><strong>${bookClosed.length}</strong><span>${alphaBook?.stats?.winPct != null ? BC.fmt(alphaBook.stats.winPct, 1) + '% win' : 'Auto-exit on stop/20D'}</span></div>
+        <div class="bc-kpi"><small>Filled Open</small><strong>${bookOpen.length}</strong><span>Verified next-open fills</span></div>
+        <div class="bc-kpi"><small>Pending Next Open</small><strong class="${bookPending.length ? 'bc-warn' : ''}">${bookPending.length}</strong><span>Awaiting verified bar</span></div>
+        <div class="bc-kpi"><small>Closed Exits</small><strong>${bookClosed.length}</strong><span>${alphaBook?.stats?.winPct != null ? BC.fmt(alphaBook.stats.winPct, 1) + '% win' : 'Auto-exit on stop/20 sess'}</span></div>
         <div class="bc-kpi"><small>Blocked / Guarded</small><strong class="${skippedList.length ? 'bc-warn' : ''}">${skippedList.length}</strong><span>Skipped by risk checks</span></div>
         <div class="bc-kpi"><small>Watchlist Snapshots</small><strong>${bookWatch.length}</strong><span>Not entered (EOD log)</span></div>
       </div>
+      ${bookPending.length ? `<div class="bc-table-wrap" style="margin-bottom:8px"><table class="bc-table compact">
+        <thead><tr><th>Symbol</th><th>State / Setup</th><th>Signal Date</th><th class="num">Orig Pivot ₹</th><th class="num">Max Entry ₹</th><th class="num">Init Stop ₹</th><th class="num">Qty / Risk</th><th>Status</th></tr></thead>
+        <tbody>${bookPending.map(r => `<tr>
+          <td><button type="button" class="bc-link-sym" data-alpha-stock="${BC.esc(r.symbol)}"><strong>${BC.esc(r.symbol)}</strong></button></td>
+          <td><strong>${BC.esc(r.setup)}</strong><div class="muted" style="font-size:9.4px">${BC.esc(r.source || '')}</div></td>
+          <td class="smr-nowrap">${BC.esc(r.signalDate || r.entryDate || '—')}</td>
+          <td class="num">${BC.finite(r.originalPivot ?? r.entry) ? BC.fmt(r.originalPivot ?? r.entry, 2) : '—'}</td>
+          <td class="num">${BC.finite(r.originalPivot) ? BC.fmt(r.originalPivot * 1.03, 2) : '—'}</td>
+          <td class="num">${BC.finite(r.stop) && r.stop > 0 ? BC.fmt(r.stop, 2) : '—'}</td>
+          <td class="num">${BC.finite(r.qty) && r.qty > 0 ? `${r.qty} sh` : '—'}${BC.finite(r.riskRs) ? `<div class="muted" style="font-size:9px">₹${Math.round(r.riskRs)} risk</div>` : ''}</td>
+          <td><span class="bc-pill warn">${BC.esc(r.status || 'PENDING_NEXT_OPEN')}</span></td>
+        </tr>`).join('')}</tbody>
+      </table></div>` : ''}
       ${bookOpen.length ? `<div class="bc-table-wrap"><table class="bc-table compact">
-        <thead><tr><th>Symbol</th><th>Setup / Source</th><th>Entry Date</th><th class="num">Entry ₹</th><th class="num">LTP ₹</th><th class="num">Stop ₹</th><th class="num">Qty / Risk</th><th class="num">Unreal %</th><th class="num">R</th><th class="num">Days</th><th>Gate</th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Setup / Source</th><th>Fill Date</th><th class="num">Fill ₹</th><th class="num">LTP ₹</th><th class="num">Stop ₹</th><th class="num">Qty / Risk</th><th class="num">Unreal %</th><th class="num">R</th><th class="num">Sess</th><th>Gate</th></tr></thead>
         <tbody>${bookOpen.map(r => `<tr>
           <td><button type="button" class="bc-link-sym" data-alpha-stock="${BC.esc(r.symbol)}"><strong>${BC.esc(r.symbol)}</strong></button></td>
           <td><strong>${BC.esc(r.setup)}</strong><div class="muted" style="font-size:9.4px">${BC.esc(r.source || '')}</div></td>
@@ -265,24 +297,25 @@
           <td class="num ${BC.clsSign(r.netPct)}">${BC.finite(r.netPct) ? BC.fmtSigned(r.netPct, 2, '%') : '—'}</td>
           <td class="num ${BC.clsSign(r.r)}">${BC.finite(r.r) ? BC.fmtSigned(r.r, 2, 'R') : '—'}</td>
           <td class="num">${BC.finite(r.days) ? r.days : '—'}</td>
-          <td><span class="bc-pill ${r.trapLevel === 'CLEAN' ? 'pos' : r.trapLevel === 'CAUTION' ? 'warn' : ''}">${BC.esc(r.trapLevel || r.status || 'Open')}</span></td>
+          <td><span class="bc-pill ${r.trapLevel === 'CLEAN' ? 'pos' : r.trapLevel === 'CAUTION' ? 'warn' : ''}">${BC.esc(r.trapLevel || r.status || 'OPEN')}</span></td>
         </tr>`).join('')}</tbody>
-      </table></div>` : `<div class="bc-note info" style="margin-bottom:8px"><strong>0 triggered ALPHA paper trades open right now.</strong> Current picks are still <em>Pre-breakout</em>, <em>Contracting</em>, or research-only (<code>PULLBACK20</code> / <code>EARLY_LEADER</code>) — waiting for a confirmed entry trigger before booking a trade.</div>`}
+      </table></div>` : `<div class="bc-note info" style="margin-bottom:8px"><strong>No eligible open fills right now.</strong> ${bookPending.length ? `${bookPending.length} signal(s) queued for next verified open.` : 'Unlock condition: confirmed Breakout/Retest close clearing regime, delivery, deal-flow, results-blackout, and slot caps, followed by a tradable next-session open.'}</div>`}
       ${bookClosed.length ? `<details class="alpha-failures" style="margin-top:8px"><summary>Closed / Past Trades · ${bookClosed.length}</summary><div class="bc-table-wrap" style="margin-top:6px"><table class="bc-table compact">
-        <thead><tr><th>Symbol</th><th>Setup</th><th>Entry → Exit</th><th class="num">Entry ₹ → Exit ₹</th><th>Reason</th><th class="num">Net %</th><th class="num">R</th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Setup</th><th>Entry → Exit</th><th class="num">Entry ₹ → Exit ₹</th><th>Reason</th><th class="num">Fees ₹</th><th class="num">Net %</th><th class="num">R</th></tr></thead>
         <tbody>${bookClosed.slice(0, 40).map(r => `<tr>
           <td><button type="button" class="bc-link-sym" data-alpha-stock="${BC.esc(r.symbol)}"><strong>${BC.esc(r.symbol)}</strong></button></td>
           <td>${BC.esc(r.setup)}</td>
           <td class="smr-nowrap">${BC.esc(r.entryDate || '—')} → ${BC.esc(r.exitDate || '—')}</td>
           <td class="num smr-nowrap">${BC.finite(r.entry) ? BC.fmt(r.entry, 2) : '—'} → ${BC.finite(r.exit) ? BC.fmt(r.exit, 2) : '—'}</td>
           <td><small>${BC.esc(r.reason || '—')}</small></td>
+          <td class="num">${BC.finite(r.estCharges) ? BC.fmt(r.estCharges, 2) : '—'}</td>
           <td class="num ${BC.clsSign(r.netPct)}"><strong>${BC.finite(r.netPct) ? BC.fmtSigned(r.netPct, 2, '%') : '—'}</strong></td>
           <td class="num ${BC.clsSign(r.r)}">${BC.finite(r.r) ? BC.fmtSigned(r.r, 2, 'R') : '—'}</td>
         </tr>`).join('')}</tbody>
       </table></div></details>` : ''}
-      ${skippedList.length ? `<details class="alpha-failures lb-skipped-drawer"><summary>Auto-Paper Guard · ${skippedList.length} entry(s) blocked by situational checks</summary><div class="alpha-failure-list">${skippedList.slice(0, 10).map(s => `<button type="button" data-alpha-stock="${BC.esc(s.symbol)}"><strong>${BC.esc(s.symbol)}</strong><span>${BC.esc(s.entryDate)} · ${BC.esc(s.reason)}</span></button>`).join('')}</div></details>` : ''}
+      ${skippedList.length ? `<details class="alpha-failures lb-skipped-drawer"><summary>Auto-Paper Guard · ${skippedList.length} entry(s) blocked/expired by checks</summary><div class="alpha-failure-list">${skippedList.slice(0, 10).map(s => `<button type="button" data-alpha-stock="${BC.esc(s.symbol)}"><strong>${BC.esc(s.symbol)}</strong><span>${BC.esc(s.entryDate)} · ${BC.esc(s.reason)}</span></button>`).join('')}</div></details>` : ''}
       ${bookWatch.length ? `<details class="alpha-failures" style="margin-top:8px"><summary>Dated Forward Watchlist Snapshots (${bookWatch.length}) — Not Entered Trades</summary><p class="td-meta" style="margin:6px 0">Immutable dated EOD snapshots (including un-triggered or research-only <code>PULLBACK20</code> / <code>EARLY_LEADER</code> picks). Day-0 entries show 0.00% when mark matches snapshot EOD close.</p><div class="bc-table-wrap"><table class="bc-table compact">
-        <thead><tr><th>Symbol</th><th>Setup / Lane</th><th>Recorded</th><th class="num">Ref ₹</th><th class="num">Mark ₹</th><th class="num">Stop ₹</th><th class="num">Since Snap</th><th class="num">Days</th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Setup / Lane</th><th>Recorded</th><th class="num">Ref ₹</th><th class="num">Mark ₹</th><th class="num">Stop ₹</th><th class="num">Since Snap</th><th class="num">Sess</th></tr></thead>
         <tbody>${bookWatch.slice(0, 40).map(w => `<tr>
           <td><button type="button" class="bc-link-sym" data-alpha-stock="${BC.esc(w.symbol)}"><strong>${BC.esc(w.symbol)}</strong></button></td>
           <td>${BC.esc(w.setup)} <span class="muted">${BC.esc(w.source || '')}</span></td>
@@ -319,7 +352,7 @@
       ${analystBriefHTML}
       ${asOfLine}
       ${alphaBookHTML}
-      <div class="bc-note info"><strong>Research integrity:</strong> ${BC.esc(d.holdout_status)}. Historical research is evidence, not a forecast or a promise of multibagger returns.</div>
+      <div class="bc-note info"><strong>Research integrity:</strong> ${BC.esc(d.holdout_status)}. False-breakout model remains <strong>diagnostic only</strong> (AUC ${BC.fmt(fb.test_auc, 3)}, Brier ${BC.fmt(fb.test_brier, 4)} vs baseline ${BC.fmt(fb.base_brier, 4)} — does not block trades).</div>
       ${alphaPreTrade}
       <section class="bc-panel alpha-live">
         <div class="alpha-live-head">
@@ -327,13 +360,13 @@
           <div class="alpha-live-status"><span class="bc-pill ${freshness === 'FRESH' ? 'pos' : 'warn'}">${BC.esc(freshness)}</span><strong>${BC.esc(asOf)}</strong><small>${Number.isFinite(healthAge) ? `Data age ${healthAge} day(s)` : 'Data age unavailable'}</small></div>
         </div>
         ${p ? `<div class="alpha-regime-grid">
-          <div><small>Market regime</small><strong>${BC.esc(p.market_regime?.label || '—')}</strong><span>${BC.esc(p.market_regime?.guidance || '')}</span></div>
+          <div><small>Effective regime</small><strong>${BC.esc(alphaEffRegime?.stance || p.market_regime?.label || '—')}</strong><span>${BC.esc(effLine)}</span></div>
           <div><small>Above 50-day average</small><strong>${BC.fmt(p.market_regime?.pct_abv50, 1)}%</strong><span>Market breadth</span></div>
           <div><small>High-confluence</small><strong>${confluence.length}</strong><span>Technical + fundamental</span></div>
           <div><small>Early discovery</small><strong>${emerging.length}</strong><span>Before breakout</span></div>
           <div><small>Recently invalidated</small><strong>${invalidated.length}</strong><span>Failure tracking matters</span></div>
-          <div><small>Forward records</small><strong>${Number(p.selection_history?.total_recorded || 0).toLocaleString('en-IN')}</strong><span>Immutable dated selections</span></div>
-        </div>` : `<div class="bc-note warn">Live daily shortlist unavailable (${BC.esc(picksError)}). Advanced historical research remains available below. No stale candidate list is presented as live.</div>`}
+          <div><small>Forward records</small><strong>${Number(p.selection_history?.total_recorded || 0).toLocaleString('en-IN')}</strong><span>Version-isolated ledger</span></div>
+        </div>${funnelHtml}${verSummaryHtml}` : `<div class="bc-note warn">Live daily shortlist unavailable (${BC.esc(picksError)}). Advanced historical research remains available below. No stale candidate list is presented as live.</div>`}
         ${p && candidateCards ? `<div class='alpha-candidate-grid'>${candidateCards}</div>` : ''}
         ${p && invalidated.length ? `<details class="alpha-failures"><summary>Failed / invalidated setups · ${invalidated.length} · inspect what did not work</summary><div class="alpha-failure-list">${invalidated.slice(0, 8).map(x => `<button type="button" data-alpha-stock="${BC.esc(x.symbol)}"><strong>${BC.esc(x.symbol)}</strong><span>${BC.esc(x.reason || 'Setup invalidated')}</span></button>`).join('')}</div></details>` : ''}
         ${p ? `<div class="alpha-live-foot"><span>Selection model ${BC.esc(p.model_version || '—')} · ${Number(p.sessions_loaded || 0).toLocaleString('en-IN')} sessions · ${Number(p.eq_symbols_latest || 0).toLocaleString('en-IN')} EQ symbols</span><button type="button" class="bc-btn sm" id="bcAlphaOpenScanner">Open full 5-pillar scanner →</button></div>` : ''}

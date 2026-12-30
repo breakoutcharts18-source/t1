@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Load real upstream engines into globalThis before lab_brain & entry_monitor
+globalThis.BCLabCosts = require('./lab_costs.js');
 globalThis.BCInstitutional = require('./institutional_engine.js');
 globalThis.BCTradePlanner = require('./trade_planner_engine.js');
 const LB = require('./lab_brain.js');
@@ -177,7 +178,8 @@ assert.ok(trapEnr.trapFlags.length >= 4);
 // 5. evaluateAutoTradeDecision (sizing + statutory charges + all branches)
 const decAuto = LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', pivot: 500, stop: 472.5, close: 503 }, cleanEnr, wStrong, { capital: 1000000, slotsFree: 5 });
 assert.equal(decAuto.decision, 'AUTO_ENTER');
-assert.equal(decAuto.label, 'AUTO ENTER (Paper)');
+assert.equal(decAuto.canonicalState, 'PENDING_NEXT_OPEN');
+assert.equal(decAuto.label, 'PENDING NEXT OPEN');
 assert.ok(decAuto.sizing && decAuto.sizing.qty > 0);
 assert.ok(decAuto.sizing.estCharges > 0, 'estCharges should use real BCTradePlanner.estimateDeliveryCharges({ buyVal, sellVal })');
 assert.ok(decAuto.sizing.positionVal <= 100000, 'slot cap at 100% / 10 slots = ₹1,00,000');
@@ -237,12 +239,15 @@ const alphaItems = [
 ];
 const deferred = EM.syncAlphaPaperLedger(strongPicks, alphaItems, prevPaper, () => null, () => null, { brainCtx: { ...ctx, loaded: false } });
 assert.equal(deferred.ledger.open.length, 0, 'unloaded brain context defers live/EOD auto-entries');
+assert.equal(deferred.ledger.pending.length, 0);
 const gated = EM.syncAlphaPaperLedger(strongPicks, alphaItems, prevPaper, () => null, () => null, { brainCtx: { ...ctx, loaded: true } });
-assert.equal(gated.ledger.open.length, 1);
-assert.equal(gated.ledger.open[0].symbol, 'ALPHA');
-assert.ok(gated.ledger.open[0].qty > 0);
-assert.ok(gated.ledger.open[0].estCharges > 0);
-assert.equal(gated.ledger.open[0].sector, 'Capital Goods');
+assert.equal(gated.ledger.open.length, 0, 'close-confirmed signal must NOT book directly as filled open at signal close');
+assert.equal(gated.ledger.pending.length, 1);
+assert.equal(gated.ledger.pending[0].symbol, 'ALPHA');
+assert.equal(gated.ledger.pending[0].state, 'PENDING_NEXT_OPEN');
+assert.ok(gated.ledger.pending[0].qty > 0);
+assert.ok(gated.ledger.pending[0].estCharges > 0);
+assert.equal(gated.ledger.pending[0].sector, 'Capital Goods');
 assert.equal(gated.ledger.skipped.length, 1);
 assert.equal(gated.ledger.skipped[0].symbol, 'RESCO');
 assert.match(gated.ledger.skipped[0].reason, /Results blackout/);
@@ -261,7 +266,7 @@ assert.ok(weatherHtml.includes('id="alphaWeather"') && weatherHtml.includes('Tri
 assert.ok(briefHtml.includes('id="alphaAnalystBrief"') && briefHtml.includes('Domestic Absorption') && briefHtml.includes('Active Conflict Alerts'));
 assert.ok(thesisHtml.includes('Playbook:') && thesisHtml.includes('TIGHT10'));
 assert.ok(tacHtml.includes('id="swingTacGate"') && tacHtml.includes('TACTICAL REGIME GATE') && tacHtml.includes('lb-tac-read') && !tacHtml.includes('Triple-Check Theme Rotation'));
-assert.ok(badgesHtml.includes('AUTO ENTER (Paper)') && badgesHtml.includes('CLEAN') && badgesHtml.includes('Deals +₹15 cr'));
+assert.ok(badgesHtml.includes('PENDING NEXT OPEN') && badgesHtml.includes('CLEAN') && badgesHtml.includes('Deals +₹15 cr'));
 
 // 7b. Visible third-party site name hygiene across EOD trading surfaces
 const cleanFiles = [
@@ -314,4 +319,33 @@ assert.ok(wReal.bestSetups.length > 0);
 assert.ok(!wReal.bestSetups.some(s => ['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR', 'FAILED_BD_REVERSAL'].includes(s.setup)), `bestSetups must exclude rejected lanes; got ${wReal.bestSetups.map(s => s.setup).join(',')}`);
 assert.equal(wReal.bestSetups[0].setup, 'DELIV_ACCUM', 'In Strong regime, DELIV_ACCUM must rank #1 among validated setups');
 assert.ok(LB.synthesizeMarketBrief(wReal).headline.length > 20);
+// 9. r5 canonical effective regime, legacy excess (7 > 3), buildDecisionRecord, originalPivot preservation
+const repro = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/repro_0eb7291_2026-12-29.json'), 'utf8'));
+const wRepro = LB.computeMarketWeather({ picks: repro.daily_picks, analogues: realAnalogues, taxonomy: realTax });
+const effRepro = LB.resolveEffectiveRegime(wRepro, { capital: 1000000, openCount: 0 });
+assert.equal(effRepro.exposureCapPct, 25, '2026-12-29 Deteriorating market must resolve to 25% cap, never 50%');
+assert.equal(effRepro.maxSlots, 3);
+assert.equal(effRepro.riskPerTradePct, 0.35);
+assert.equal(effRepro.maxExposureRs, 250000);
+assert.equal(effRepro.maxRiskPerTradeRs, 3500);
+assert.ok(effRepro.overrideReasons.length >= 1);
+
+const effExcess = LB.resolveEffectiveRegime(wRepro, { capital: 1000000, openCount: 7 });
+assert.equal(effExcess.legacyExcess, true, '7 open positions > 3 slot limit must trigger legacyExcess');
+assert.equal(effExcess.effectiveSlotsFree, 0);
+assert.equal(effExcess.allowNewEntries, false);
+const decExcess = LB.evaluateAutoTradeDecision({ status: 'ENTERED_EOD', originalPivot: 100, execPx: 102, stop: 95 }, cleanEnr, wRepro, { capital: 1000000, openCount: 7 });
+assert.equal(decExcess.canonicalState, 'BLOCKED');
+assert.equal(decExcess.reasonCode, 'LEGACY_EXCESS_SLOTS');
+assert.equal(decExcess.originalPivot, 100, 'originalPivot must stay separate from execPx');
+assert.equal(decExcess.latestAcceptableEntry, 103);
+
+const rec1 = LB.buildDecisionRecord({ lab: 'ALPHA', symbol: 'DIVISLAB', signalDate: '2026-12-29', strategy: '52WH_BREAKOUT', state: 'PENDING_NEXT_OPEN', originalPivot: 13040, initialStop: 12060.23 });
+assert.equal(rec1.id, 'ALPHA|paper|52WH_BREAKOUT|20d_sma20_be15r|na|2026-12-29|DIVISLAB');
+assert.equal(rec1.transitions.length, 1);
+const rec2 = LB.buildDecisionRecord({ ...rec1, state: 'BLOCKED', reasonCode: 'CAUTION_REGIME_STRICT', reason: 'Caution regime' });
+assert.equal(rec2.transitions.length, 2);
+assert.equal(rec2.transitions[1].from, 'PENDING_NEXT_OPEN');
+assert.equal(rec2.transitions[1].to, 'BLOCKED');
+
 console.log(`test_lab_brain.cjs: OK (${wReal.regimeLabel} -> ${wReal.stance}, ${wReal.exposureCapPct}% cap, base n=${wReal.baseRegime.n}, top setup=${wReal.bestSetups[0].setup})`);

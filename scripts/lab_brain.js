@@ -182,6 +182,8 @@
 
     const regimeObj = picks?.market_regime || {};
     const regimeLabel = String(regimeObj.label || 'Mixed');
+    const adaptiveState = String(regimeObj.adaptive_state || '');
+    const explicitCapPct = num(regimeObj.exposure_cap_pct);
     const abv20 = num(regimeObj.pct_abv20);
     const abv50 = num(regimeObj.pct_abv50);
     const abv200 = num(regimeObj.pct_abv200);
@@ -190,7 +192,8 @@
     const medRet5 = num(regimeObj.med_ret5_pct);
     const asOf = String(picks?.session_date || '');
 
-    // Situational stance & dynamic auto-trading parameters
+    // Situational stance & dynamic auto-trading parameters (SINGLE source of truth!)
+    const overrideReasons = [];
     let stance = 'SELECTIVE';
     let tone = 'warn';
     let exposureCapPct = 50;
@@ -216,12 +219,22 @@
       maxSlots = 0;
       riskPerTradePct = 0;
       allowNewEntries = false;
-    } else if (chg20_5d !== null && chg20_5d <= -8) {
+      overrideReasons.push('Weak breadth regime (0% cap)');
+    } else if ((chg20_5d !== null && chg20_5d <= -8) || /deteriorat/i.test(adaptiveState)) {
       stance = 'DETERIORATING · CAUTION';
       tone = 'warn';
       exposureCapPct = 25;
       maxSlots = 3;
       riskPerTradePct = 0.35;
+      overrideReasons.push(chg20_5d !== null && chg20_5d <= -8 ? `20-DMA breadth 5D Δ ${chg20_5d.toFixed(1)} pp` : `Adaptive state: ${adaptiveState}`);
+    }
+    // Never loosen past picker's explicit exposure_cap_pct override
+    if (explicitCapPct !== null && explicitCapPct < exposureCapPct) {
+      exposureCapPct = explicitCapPct;
+      if (exposureCapPct === 0) { maxSlots = 0; riskPerTradePct = 0; allowNewEntries = false; stance = 'DEFENSIVE · CASH'; tone = 'neg'; }
+      else if (exposureCapPct <= 25) { maxSlots = Math.min(maxSlots, 3); riskPerTradePct = Math.min(riskPerTradePct, 0.35); stance = 'DETERIORATING · CAUTION'; tone = 'warn'; }
+      else if (exposureCapPct <= 50) { maxSlots = Math.min(maxSlots, 6); riskPerTradePct = Math.min(riskPerTradePct, 0.5); }
+      overrideReasons.push(`Picker cap override: ${exposureCapPct}%`);
     }
 
     // FII/DII recent net cash flow (last 1 & 5 sessions)
@@ -275,6 +288,7 @@
       riskPerTradePct = Math.min(riskPerTradePct, 0.35);
       stance = 'ELEVATED VIX · CAUTION';
       tone = 'warn';
+      overrideReasons.push(`India VIX ${vix.toFixed(1)} ≥ 22`);
     }
 
     // Deals aggregation & sector deal flow
@@ -380,6 +394,9 @@
     return {
       asOf,
       regimeLabel,
+      adaptiveState: adaptiveState || regimeLabel,
+      overrideReasons,
+      modelVersion: String(picks?.model_version || ''),
       stance,
       tone,
       exposureCapPct,
@@ -549,98 +566,296 @@
     };
   }
 
+  /* ---------- 2b. Canonical Effective Regime & Budget Resolver ---------- */
+  function resolveEffectiveRegime(weather, opts = {}) {
+    const capital = finite(opts.capital) ? Number(opts.capital) : 1000000;
+    const openCount = finite(opts.openCount) ? Number(opts.openCount) : 0;
+    const openExposureRs = finite(opts.openExposureRs) ? Number(opts.openExposureRs) : null;
+    const mktUpNow = opts.mktUpNow; // false = Swing 200-DMA proxy CASH override; undefined/true = no override
+    const baseLabel = String(weather?.regimeLabel || 'Unknown');
+    const adaptiveState = String(weather?.adaptiveState || baseLabel);
+    const overrideReasons = Array.isArray(weather?.overrideReasons) ? [...weather.overrideReasons] : [];
+    let stance = String(weather?.stance || 'SELECTIVE');
+    let tone = String(weather?.tone || 'warn');
+    let exposureCapPct = weather && finite(weather.exposureCapPct) ? Number(weather.exposureCapPct) : 50;
+    let maxSlots = weather && finite(weather.maxSlots) ? Number(weather.maxSlots) : 6;
+    let riskPerTradePct = weather && finite(weather.riskPerTradePct) ? Number(weather.riskPerTradePct) : 0.5;
+    let allowNewEntries = weather ? weather.allowNewEntries !== false : true;
+
+    if (mktUpNow === false) {
+      exposureCapPct = 0;
+      maxSlots = 0;
+      riskPerTradePct = 0;
+      allowNewEntries = false;
+      stance = 'CASH · ≤200 DMA';
+      tone = 'neg';
+      if (!overrideReasons.some(r => /200-DMA|200 DMA/i.test(r))) {
+        overrideReasons.push('Swing 200-DMA proxy is CASH (≤200 DMA)');
+      }
+    }
+
+    const maxExposureRs = Math.round((capital * exposureCapPct) / 100);
+    const maxRiskPerTradeRs = Math.round((capital * riskPerTradePct) / 100);
+    const legacyExcess = maxSlots >= 0 && openCount > maxSlots;
+    const effectiveSlotsFree = allowNewEntries ? Math.max(0, maxSlots - openCount) : 0;
+    const remainingExposureRs = openExposureRs !== null ? Math.max(0, maxExposureRs - openExposureRs) : maxExposureRs;
+    const exposureExhausted = openExposureRs !== null && openExposureRs >= maxExposureRs * 0.98 && maxExposureRs > 0;
+    const blockedByCapacity = allowNewEntries && (effectiveSlotsFree === 0 || exposureExhausted);
+    let legacyExcessMsg = '';
+    if (legacyExcess) {
+      allowNewEntries = false;
+      legacyExcessMsg = `${openCount} existing open position(s) exceed the ${maxSlots}-slot limit — 0 new entries allowed; manage existing stops/exits only.`;
+      overrideReasons.push(legacyExcessMsg);
+    }
+
+    return {
+      baseLabel,
+      adaptiveState,
+      stance,
+      tone,
+      overrideReasons,
+      capital,
+      exposureCapPct,
+      maxSlots,
+      riskPerTradePct,
+      maxExposureRs,
+      maxRiskPerTradeRs,
+      openCount,
+      effectiveSlotsFree,
+      openExposureRs,
+      remainingExposureRs,
+      legacyExcess,
+      legacyExcessMsg,
+      blockedByCapacity,
+      allowNewEntries,
+      asOf: String(weather?.asOf || ''),
+    };
+  }
+
+  /* ---------- 2c. Canonical Shared Decision Object ---------- */
+  const CANONICAL_STATES = Object.freeze([
+    'WATCH',
+    'AWAITING_TRIGGER',
+    'PENDING_NEXT_OPEN',
+    'BLOCKED',
+    'EXPIRED',
+    'OPEN',
+    'CLOSED',
+  ]);
+
+  function buildDecisionRecord(input = {}) {
+    const lab = String(input.lab || 'ALPHA').toUpperCase();
+    const book = String(input.book || 'paper').toLowerCase();
+    const strategy = String(input.strategy || input.setup || 'UNSPECIFIED');
+    const exitPolicy = String(input.exitPolicy || (lab === 'SWING' ? 'rr3_40' : '20d_sma20_be15r'));
+    const modelVersion = String(input.modelVersion || '');
+    const dataVersion = String(input.dataVersion || '');
+    const signalDate = String(input.signalDate || '');
+    const symbol = String(input.symbol || '').trim().toUpperCase();
+    const id = `${lab}|${book}|${strategy}|${exitPolicy}|${modelVersion || 'na'}|${signalDate || 'na'}|${symbol}`;
+    const stateVal = CANONICAL_STATES.includes(input.state) ? input.state : 'WATCH';
+    const prevTransitions = Array.isArray(input.transitions) ? input.transitions : [];
+    const lastTr = prevTransitions[prevTransitions.length - 1];
+    const transitions = lastTr && lastTr.to === stateVal
+      ? prevTransitions
+      : [...prevTransitions, {
+        at: input.at || new Date().toISOString(),
+        from: lastTr?.to || null,
+        to: stateVal,
+        code: String(input.reasonCode || stateVal),
+        reason: String(input.reason || ''),
+      }];
+    const originalPivot = num(input.originalPivot ?? input.pivot);
+    const initialStop = num(input.initialStop ?? input.stop);
+    const latestAcceptableEntry = originalPivot > 0 ? round2(originalPivot * 1.03) : null;
+    return {
+      id,
+      symbol,
+      signalDate,
+      lab,
+      book,
+      strategy,
+      exitPolicy,
+      modelVersion,
+      dataVersion,
+      state: stateVal,
+      transitions,
+      originalPivot,
+      initialStop,
+      latestAcceptableEntry,
+      invalidation: String(input.invalidation || (initialStop > 0 ? `Close below ${fmtPx(initialStop)}` : '')),
+      exitRule: String(input.exitRule || ''),
+      expirySessions: finite(input.expirySessions) ? Number(input.expirySessions) : 3,
+      resultsDate: String(input.resultsDate || ''),
+      strongestPassReason: String(input.strongestPassReason || ''),
+      positionSizing: input.positionSizing || null,
+      reasons: Array.isArray(input.reasons) ? input.reasons : [],
+      blockReasons: Array.isArray(input.blockReasons) ? input.blockReasons : [],
+    };
+  }
+
   /* ---------- 3. Situational Auto-Paper-Trade Decision ---------- */
   function evaluateAutoTradeDecision(candidate, enriched, weather, opts = {}) {
     const capital = finite(opts.capital) ? Number(opts.capital) : 1000000;
-    const entryPx = num(candidate?.pivot ?? candidate?.trigger ?? candidate?.close);
-    const stopPx = num(candidate?.stop);
+    const originalPivot = num(candidate?.originalPivot ?? candidate?.pivot ?? candidate?.trigger);
+    const execPx = num(candidate?.execPx ?? candidate?.fillPx ?? originalPivot ?? candidate?.close);
+    const stopPx = num(candidate?.initialStop ?? candidate?.stop);
     const alreadyOpen = !!candidate?.alreadyOpen;
     const isFreshSignal = candidate?.status === 'ENTERED_EOD' || candidate?.status === 'ENTERED_NEW' || candidate?.status === 'LIVE_TRIGGER';
     const slotsFree = opts.slotsFree;
     const maxPerSector = finite(opts.maxPerSector) ? Number(opts.maxPerSector) : 3;
     const sectorOpenCount = finite(opts.sectorOpenCount) ? Number(opts.sectorOpenCount) : 0;
+    const openCount = finite(opts.openCount) ? Number(opts.openCount) : undefined;
     const openExposureRs = finite(opts.openExposureRs) ? Number(opts.openExposureRs) : null;
-    const riskPctBudget = weather ? weather.riskPerTradePct : 0.5;
-    const capRs = weather && finite(weather.exposureCapPct) ? (capital * weather.exposureCapPct) / 100 : capital;
+    const eff = resolveEffectiveRegime(weather, { capital, openCount: openCount ?? 0, openExposureRs, mktUpNow: opts.mktUpNow });
+    const riskPctBudget = weather ? eff.riskPerTradePct : 0.5;
+    const capRs = weather ? eff.maxExposureRs : capital;
+    const latestAcceptableEntry = originalPivot > 0 ? round2(originalPivot * 1.03) : null;
 
     let decision = 'HOLD_WATCH';
+    let canonicalState = 'WATCH';
+    let reasonCode = 'WATCH';
     let tone = '';
     const blockReasons = [];
 
     if (alreadyOpen) {
       decision = 'ALREADY_OPEN';
+      canonicalState = 'OPEN';
+      reasonCode = 'ALREADY_OPEN';
       tone = 'info';
       blockReasons.push('Position already open (no duplicate add)');
+    } else if (candidate?.status === 'EXPIRED') {
+      decision = 'SKIP_BLOCKED';
+      canonicalState = 'EXPIRED';
+      reasonCode = 'SIGNAL_EXPIRED';
+      tone = '';
+      blockReasons.push('Signal expired before executable fill');
     } else if (candidate?.status === 'EXTENDED') {
       decision = 'SKIP_BLOCKED';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'EXTENDED_CHASE';
       tone = 'neg';
       blockReasons.push('Extended >3% past pivot — skip chase');
     } else if (enriched?.resultsBlackout) {
       decision = 'SKIP_BLOCKED';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'RESULTS_BLACKOUT';
       tone = 'neg';
       blockReasons.push(`Results blackout (${enriched.resultsSoon.days}d away)`);
-    } else if (weather && !weather.allowNewEntries) {
+    } else if (weather && weather.allowNewEntries === false) {
       decision = 'SKIP_BLOCKED';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'REGIME_OFF';
       tone = 'neg';
       blockReasons.push(`Regime ${weather.regimeLabel} (0% cap — cash preservation)`);
+    } else if (eff.legacyExcess && openCount !== undefined) {
+      decision = 'WAIT_SLOT';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'LEGACY_EXCESS_SLOTS';
+      tone = 'warn';
+      blockReasons.push(eff.legacyExcessMsg);
     } else if (enriched?.trapLevel === 'TRAP RISK') {
       decision = 'SKIP_BLOCKED';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'TRAP_RISK';
       tone = 'neg';
       const primaryBlocks = enriched.hardBlockFlags?.length ? enriched.hardBlockFlags : enriched.trapFlags;
       blockReasons.push(`Trap Risk (${primaryBlocks.slice(0, 2).join('; ')})`);
-    } else if (weather && weather.exposureCapPct <= 25 && enriched?.trapLevel === 'CAUTION') {
+    } else if (weather && eff.exposureCapPct <= 25 && enriched?.trapLevel === 'CAUTION') {
       decision = 'SKIP_BLOCKED';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'CAUTION_REGIME_STRICT';
       tone = 'warn';
-      blockReasons.push(`Cautious regime (${weather.stance}) requires CLEAN setup (${enriched.trapFlags.slice(0, 2).join('; ')})`);
-    } else if (slotsFree === 0) {
+      blockReasons.push(`Cautious regime (${eff.stance}) requires CLEAN setup (${enriched.trapFlags.slice(0, 2).join('; ')})`);
+    } else if (slotsFree === 0 || (openCount !== undefined && eff.effectiveSlotsFree === 0)) {
       decision = 'WAIT_SLOT';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'SLOT_CAP';
       tone = 'warn';
-      blockReasons.push(`All ${weather?.maxSlots ?? 10} slots occupied`);
+      blockReasons.push(`All ${eff.maxSlots} slots occupied`);
     } else if (openExposureRs !== null && openExposureRs >= capRs * 0.98) {
       decision = 'WAIT_SLOT';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'EXPOSURE_CAP';
       tone = 'warn';
-      blockReasons.push(`Exposure cap reached (${weather?.exposureCapPct ?? 100}%)`);
+      blockReasons.push(`Exposure cap reached (${eff.exposureCapPct}%)`);
     } else if (enriched?.sector && sectorOpenCount >= maxPerSector) {
       decision = 'WAIT_SECTOR';
+      canonicalState = 'BLOCKED';
+      reasonCode = 'SECTOR_CAP';
       tone = 'warn';
       blockReasons.push(`Sector cap reached (${sectorOpenCount}/${maxPerSector} open in ${enriched.sector})`);
     } else if (isFreshSignal) {
       decision = 'AUTO_ENTER';
+      canonicalState = candidate?.status === 'LIVE_TRIGGER' ? 'AWAITING_TRIGGER' : 'PENDING_NEXT_OPEN';
+      reasonCode = candidate?.status === 'LIVE_TRIGGER' ? 'QUOTE_CROSSED_OBSERVATION' : 'SIGNAL_CONFIRMED_PENDING_OPEN';
       tone = 'pos';
     } else if (candidate?.status === 'READY') {
       decision = 'ARMED_TRIGGER';
+      canonicalState = 'AWAITING_TRIGGER';
+      reasonCode = 'ARMED_NEAR_PIVOT';
       tone = 'warn';
     }
 
-    // Situation-aware sizing (simulated paper trade shares & risk ₹)
+    // Situation-aware sizing (uses canonical BCLabCosts when present for Python/JS parity!)
     let sizing = null;
-    if (entryPx > 0 && stopPx > 0 && stopPx < entryPx && riskPctBudget > 0 && decision !== 'SKIP_BLOCKED') {
+    if (execPx > 0 && stopPx > 0 && stopPx < execPx && riskPctBudget > 0 && decision !== 'SKIP_BLOCKED' && canonicalState !== 'BLOCKED') {
       const riskRs = (capital * riskPctBudget) / 100;
-      const rPerShare = entryPx - stopPx;
-      const capPerSlot = weather?.maxSlots > 0 ? capRs / weather.maxSlots : capital * 0.1;
+      const rPerShare = execPx - stopPx;
+      const capPerSlot = eff.maxSlots > 0 ? capRs / eff.maxSlots : capital * 0.1;
       const availCap = openExposureRs !== null ? Math.max(0, capRs - openExposureRs) : capPerSlot;
       const qtyByRisk = Math.floor(riskRs / rPerShare);
-      const qtyBySlot = Math.floor(Math.min(capPerSlot, availCap) / entryPx);
+      const qtyBySlot = Math.floor(Math.min(capPerSlot, availCap) / execPx);
       const qty = Math.max(0, Math.min(qtyByRisk, qtyBySlot));
-      const estCharges = qty > 0 && root.BCTradePlanner?.estimateDeliveryCharges
-        ? root.BCTradePlanner.estimateDeliveryCharges({ buyVal: entryPx * qty, sellVal: entryPx * qty }).total
+      const Costs = root.BCLabCosts;
+      const turnInr = (num(enriched?.turnCr) || 10) * 1e7;
+      const estCharges = qty > 0
+        ? (Costs?.roundTripSummary
+          ? Costs.roundTripSummary(execPx, execPx, qty, turnInr, stopPx).totalFees
+          : (root.BCTradePlanner?.estimateDeliveryCharges
+            ? root.BCTradePlanner.estimateDeliveryCharges({ buyVal: execPx * qty, sellVal: execPx * qty }).total
+            : 0))
         : 0;
-      sizing = { qty, positionVal: Math.round(qty * entryPx), riskRs: Math.round(qty * rPerShare), riskPctBudget, estCharges };
+      sizing = {
+        qty,
+        positionVal: Math.round(qty * execPx),
+        riskRs: Math.round(qty * rPerShare),
+        riskPctBudget,
+        estCharges,
+      };
     }
 
-    const label = decision === 'AUTO_ENTER' ? 'AUTO ENTER (Paper)'
-      : decision === 'ARMED_TRIGGER' ? 'ARMED IF TRIGGER'
+    const label = decision === 'AUTO_ENTER' ? (canonicalState === 'PENDING_NEXT_OPEN' ? 'PENDING NEXT OPEN' : 'TRIGGER OBSERVED')
+      : decision === 'ARMED_TRIGGER' ? 'AWAITING TRIGGER'
         : decision === 'ALREADY_OPEN' ? 'ALREADY OPEN'
-          : decision === 'WAIT_SLOT' ? 'WAIT SLOT'
+          : decision === 'WAIT_SLOT' ? (eff.legacyExcess ? 'SLOT LIMIT' : 'WAIT SLOT')
             : decision === 'WAIT_SECTOR' ? 'SECTOR CAP'
               : decision === 'SKIP_BLOCKED' ? 'BLOCKED'
                 : 'WATCH';
 
+    const strongestPassReason = blockReasons[0]
+      || (enriched?.trapFlags?.[0] || '')
+      || '';
+
     return {
       decision,
+      canonicalState,
+      reasonCode,
       label,
       tone,
       blockReasons,
+      strongestPassReason,
+      originalPivot,
+      latestAcceptableEntry,
+      effectiveBudget: {
+        stance: eff.stance,
+        exposureCapPct: eff.exposureCapPct,
+        maxSlots: eff.maxSlots,
+        riskPerTradePct: eff.riskPerTradePct,
+        maxExposureRs: eff.maxExposureRs,
+        maxRiskPerTradeRs: eff.maxRiskPerTradeRs,
+        overrideReasons: eff.overrideReasons,
+      },
       sizing,
     };
   }
@@ -1104,10 +1319,13 @@
   }
 
   return {
-    REVISION: 't1-lab-brain-r4',
+    REVISION: 't1-lab-brain-r5',
+    CANONICAL_STATES,
     sectorMatches,
     getDealsAgg,
     computeMarketWeather,
+    resolveEffectiveRegime,
+    buildDecisionRecord,
     enrichStock,
     evaluateAutoTradeDecision,
     lookupAnalogue,

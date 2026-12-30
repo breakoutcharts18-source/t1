@@ -250,6 +250,60 @@ class DailyPickerTests(unittest.TestCase):
         ci = wilson_ci_95(20.8, 197)
         self.assertTrue(ci and 15.0 <= ci[0] <= 16.5 and 26.0 <= ci[1] <= 27.5)
 
+    def test_decision_funnel_state_separation_and_version_isolated_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            _write_synthetic_market(t / 'pm', weak_regime=False, include_failed=True, n_days=260)
+            _write_fake_index(t / 'index.html')
+            hist = t / 'history.json'
+            # Seed mixed legacy versions with duplicate (symbol, date) across buckets
+            hist.write_text(json.dumps({
+                'schema': 2,
+                'model_version': 'ALPHA-PICKER-v2.0',
+                'records': [
+                    {'date': '2026-12-01', 'bucket': 'technical', 'symbol': 'DUPCO', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {'5d': 4.0}},
+                    {'date': '2026-12-01', 'bucket': 'confluence', 'symbol': 'DUPCO', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {'5d': 4.0}},
+                    {'date': '2026-12-02', 'bucket': 'technical', 'symbol': 'OTHCO', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.1', 'outcomes': {'5d': -2.0}},
+                ],
+            }), encoding='utf-8')
+            rep = generate_daily_picks(t / 'pm', t / 'index.html', t / 'out.json', hist, None)
+            self.assertIn('decision_funnel', rep)
+            self.assertGreater(rep['decision_funnel']['eligible_universe'], 0)
+            for p in rep['technical_alpha']['picks']:
+                self.assertIn(p.get('quality_tier'), {'HIGH', 'STANDARD', 'RESEARCH_ONLY'})
+                self.assertIn(p.get('readiness'), {'CONFIRMED_CLOSE', 'RETEST_HOLD', 'PRE_BREAKOUT', 'CONTRACTING', 'EMERGING', 'EXTENDED', 'BLOCKED'})
+                self.assertIn(p.get('entry_permission'), {'PENDING_NEXT_OPEN', 'WATCH', 'BLOCKED_REGIME', 'BLOCKED_BELOW_BASELINE', 'BLOCKED_RISK', 'BLOCKED_EXTENDED', 'RESEARCH_ONLY'})
+            by_v = rep['selection_history']['by_version']
+            self.assertEqual(by_v['ALPHA-PICKER-v2.0']['unique_pairs'], 1, 'DUPCO across technical+confluence must dedupe to 1 pair')
+            self.assertEqual(by_v['ALPHA-PICKER-v2.0']['horizons']['5d']['n'], 1)
+            self.assertEqual(by_v['ALPHA-PICKER-v2.1']['horizons']['5d']['n'], 1)
+            self.assertIn('first_published_at_utc', rep['selection_history']['recent'][0])
+            self.assertIn('backfilled', rep['selection_history']['recent'][0])
+
+    def test_experiment_harness_holdout_seal_and_synthetic_run(self):
+        exp_dir = Path(__file__).resolve().parent / 'experiments'
+        sys.path.insert(0, str(exp_dir))
+        import run_experiments as RE
+        # Must abort on 2024+ holdout rows
+        with self.assertRaises(ValueError):
+            RE.assert_pre_holdout([{'date': '2024-01-01'}], 'date')
+        with self.assertRaises(ValueError):
+            RE.run_alpha_exp_001([{'signal_date': '2024-02-01'}], pit_fund_available=False)
+        # Missing PIT filings must return Insufficient evidence honestly
+        res_no_pit = RE.run_alpha_exp_001([], pit_fund_available=False)
+        self.assertEqual(res_no_pit['status'], 'Insufficient evidence')
+        # Paired synthetic fixture runs cleanly
+        alpha_rows, swing_pairs = RE.make_synthetic_fixtures()
+        res_a = RE.run_alpha_exp_001(alpha_rows, pit_fund_available=True)
+        self.assertEqual(res_a['status'], 'Shadow test')
+        res_s = RE.run_swing_exp_001_paired(swing_pairs)
+        self.assertEqual(res_s['n_pairs'], 110)
+        self.assertEqual(res_s['status'], 'Shadow test')
+        # Gate rejects negative 2x expectancy when n >= 100
+        self.assertEqual(RE.gate_label(120, 60, 3, 0.1, -0.05), 'Rejected')
+        self.assertEqual(RE.gate_label(40, 20, 3, 0.2, 0.1), 'Insufficient evidence')
+        self.assertEqual(RE.gate_label(120, 60, 3, 0.1, 0.05, 60, 30), 'Ready for review')
+
 
 if __name__ == '__main__':
     unittest.main()

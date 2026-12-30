@@ -589,24 +589,84 @@ const secBySym = new Map();
 for (const s of full.matrix.stocks) secBySym.set(s.symbol, s.sector);
 const lab = SW.runFullLab(liqSeries, { m: mcM }, sym => secBySym.get(sym) || '', { maxSyms: 260, minStart: 180 });
 
-const slimPort = pf => ({
-  metrics: {
-    cagr: sanitizeNum(pf?.metrics?.cagr, 2),
-    maxDD: sanitizeNum(pf?.metrics?.maxDD, 2),
-    sharpe: sanitizeNum(pf?.metrics?.sharpe, 2),
-    trades: pf?.metrics?.trades ?? 0,
-    skippedRegime: pf?.metrics?.skippedRegime ?? 0,
-    skippedSector: pf?.metrics?.skippedSector ?? 0,
-    winPct: sanitizeNum(pf?.metrics?.winPct, 1),
-    finalEq: sanitizeNum(pf?.metrics?.finalEq, 0),
-  },
-  curve: (pf?.curve || []).map(p => ({
-    d: p.d,
-    eqIdx: sanitizeNum(p.eqIdx, 2),
-    ewIdx: sanitizeNum(p.ewIdx, 2),
-    mktUp: !!p.mktUp,
-  })),
-});
+const slimPort = (pf, includeDetails = false) => {
+  const base = {
+    metrics: {
+      initialCapital: sanitizeNum(pf?.metrics?.initialCapital, 0),
+      cagr: sanitizeNum(pf?.metrics?.cagr, 2),
+      maxDD: sanitizeNum(pf?.metrics?.maxDD, 2),
+      maxRecDays: pf?.metrics?.maxRecDays ?? 0,
+      sharpe: sanitizeNum(pf?.metrics?.sharpe, 2),
+      trades: pf?.metrics?.trades ?? 0,
+      closedTrades: pf?.metrics?.closedTrades ?? 0,
+      openCount: pf?.metrics?.openCount ?? 0,
+      skippedRegime: pf?.metrics?.skippedRegime ?? 0,
+      skippedUnknownRegime: pf?.metrics?.skippedUnknownRegime ?? 0,
+      skippedSector: pf?.metrics?.skippedSector ?? 0,
+      skippedSlot: pf?.metrics?.skippedSlot ?? 0,
+      skippedCash: pf?.metrics?.skippedCash ?? 0,
+      winPct: sanitizeNum(pf?.metrics?.winPct, 1),
+      finalVal: sanitizeNum(pf?.metrics?.finalVal ?? pf?.metrics?.finalEq, 0),
+      finalEq: sanitizeNum(pf?.metrics?.finalEq ?? pf?.metrics?.finalVal, 0),
+      periodRetPct: sanitizeNum(pf?.metrics?.periodRetPct ?? pf?.metrics?.totalRet, 2),
+      benchRetPct: sanitizeNum(pf?.metrics?.benchRetPct, 2),
+      excessRetPct: sanitizeNum(pf?.metrics?.excessRetPct, 2),
+      startDate: pf?.metrics?.startDate || '',
+      endDate: pf?.metrics?.endDate || '',
+      days: pf?.metrics?.days ?? 0,
+      isSubYear: !!pf?.metrics?.isSubYear,
+      annualizedSuppressed: !!pf?.metrics?.annualizedSuppressed,
+      expectancyR: sanitizeNum(pf?.metrics?.expectancyR, 2),
+      profitFactor: Number.isFinite(pf?.metrics?.profitFactor) ? sanitizeNum(pf?.metrics?.profitFactor, 2) : null,
+      medianWinPct: sanitizeNum(pf?.metrics?.medianWinPct, 2),
+      medianLossPct: sanitizeNum(pf?.metrics?.medianLossPct, 2),
+      top5WinSharePct: sanitizeNum(pf?.metrics?.top5WinSharePct, 1),
+      realizedPnl: sanitizeNum(pf?.metrics?.realizedPnl, 0),
+      unrealizedPnl: sanitizeNum(pf?.metrics?.unrealizedPnl, 0),
+      totalFees: sanitizeNum(pf?.metrics?.totalFees, 0),
+      turnoverAnn: sanitizeNum(pf?.metrics?.turnoverAnn, 2),
+    },
+    curve: (pf?.curve || []).map(p => ({
+      d: p.d,
+      eqIdx: sanitizeNum(p.eqIdx, 2),
+      ewIdx: sanitizeNum(p.ewIdx, 2),
+      mktUp: !!p.mktUp,
+      regimeKnown: p.regimeKnown !== false,
+    })),
+  };
+  if (includeDetails) {
+    base.fills = (pf?.fills || []).slice(-100).map(f => ({
+      sym: f.sym,
+      d_in: f.d_in,
+      d_out: f.d_out,
+      sh: f.sh,
+      entry: sanitizeNum(f.entry, 2),
+      exitPx: sanitizeNum(f.exitPx, 2),
+      reason: f.reason || '',
+      netPct: sanitizeNum(f.netPct, 2),
+      netPnl: sanitizeNum(f.netPnl, 0),
+      netR: sanitizeNum(f.netR, 2),
+      fees: sanitizeNum(f.fees, 2),
+    }));
+    base.openPositions = (pf?.openPositions || []).slice(0, 40).map(p => ({
+      sym: p.sym,
+      d_in: p.d_in,
+      sh: p.sh,
+      entry: sanitizeNum(p.entry, 2),
+      initialStop: sanitizeNum(p.initialStop, 2),
+      markPx: sanitizeNum(p.markPx, 2),
+      unrealizedPnl: sanitizeNum(p.unrealizedPnl, 0),
+      unrealizedPct: sanitizeNum(p.unrealizedPct, 2),
+    }));
+    base.capacityRejections = (pf?.capacityRejections || []).slice(-100).map(r => ({
+      sym: r.sym,
+      d_in: r.d_in,
+      reason: r.reason || '',
+      detail: r.detail || '',
+    }));
+  }
+  return base;
+};
 
 // Precompute portfolio curves for every leaderboard row so switching rows in UI is instant!
 const comboCurves = {};
@@ -614,11 +674,11 @@ const sectorLookup = sym => secBySym.get(sym) || '';
 for (const row of lab.leaderboard) {
   const ts = lab.tradesByCombo.get(row.key) || [];
   if (row.key === lab.simCombo) {
-    comboCurves[row.key] = { f: slimPort(lab.portFiltered), u: slimPort(lab.portUnfiltered) };
+    comboCurves[row.key] = { f: slimPort(lab.portFiltered, false), u: slimPort(lab.portUnfiltered, false) };
   } else {
     comboCurves[row.key] = {
-      f: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: true, riskPct: 0.75, maxPerSector: 3, sectorOf: sectorLookup })),
-      u: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: false, riskPct: 0.75, maxPerSector: 3, sectorOf: sectorLookup })),
+      f: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: true, riskPct: 0.75, maxPerSector: 3, sectorOf: sectorLookup, costMultiplier: 1.0 }), false),
+      u: slimPort(SW.simulatePortfolio(ts, lab.featMap, lab.mktProxy, { k: 10, useRegime: false, riskPct: 0.75, maxPerSector: 3, sectorOf: sectorLookup, costMultiplier: 1.0 }), false),
     };
   }
 }
@@ -635,20 +695,31 @@ const swingPayload = {
   costPct: sanitizeNum(lab.costPct, 3),
   cutDate: lab.cutDate,
   lastDate: lab.lastDate,
-  mktUpNow: !!lab.mktUpNow,
+  mktUpNow: lab.mktUpNow === true,
+  mktUpKnown: lab.mktUpKnown === true,
   simOpenCount: Number.isFinite(lab.simOpenCount) ? lab.simOpenCount : (lab.portFiltered?.openPositions?.length ?? null),
   simOpenSyms: Array.isArray(lab.simOpenSyms) ? lab.simOpenSyms : (lab.portFiltered?.openPositions || []).map(x => x.sym),
   allOpenSyms: Array.isArray(lab.allOpenSyms) ? lab.allOpenSyms : [...new Set((lab.openTrades || []).map(x => x.sym))],
   simCombo: lab.simCombo,
   leaderboard: lab.leaderboard.map(r => ({
     ...r,
+    closedCount: r.closedCount ?? 0,
+    openCount: r.openCount ?? 0,
+    distinctDates: r.distinctDates ?? 0,
+    isCount: r.isCount ?? 0,
+    oosCount: r.oosCount ?? 0,
     winPct: sanitizeNum(r.winPct, 1),
     net: sanitizeNum(r.net, 2),
+    net2x: sanitizeNum(r.net2x, 2),
     avgR: sanitizeNum(r.avgR, 2),
     days: sanitizeNum(r.days, 1),
     excess: sanitizeNum(r.excess, 2),
     isNet: sanitizeNum(r.isNet, 2),
     oosNet: sanitizeNum(r.oosNet, 2),
+    oosNet2x: sanitizeNum(r.oosNet2x, 2),
+    anomalyCount: r.anomalyCount ?? 0,
+    collisionCount: r.collisionCount ?? 0,
+    validationStatus: r.validationStatus || (r.working ? 'Shadow test' : 'Insufficient evidence'),
     years: (r.years || []).map(y => ({ y: y.y, avg: sanitizeNum(y.avg, 2), n: y.n })),
   })),
   forming: (lab.forming || []).slice(0, 40).map(x => ({
@@ -664,7 +735,7 @@ const swingPayload = {
     from_high: sanitizeNum(x.from_high, 2),
     atr_pct: sanitizeNum(x.atr_pct, 2),
     rs63: sanitizeNum(x.rs63, 1),
-    mkt_up: x.mkt_up !== false,
+    mkt_up: x.mkt_up === true,
   })),
   signals: (lab.signals || []).slice(0, 30).map(x => ({
     sym: x.sym,
@@ -678,7 +749,7 @@ const swingPayload = {
     from_high: sanitizeNum(x.from_high, 2),
     atr_pct: sanitizeNum(x.atr_pct, 2),
     rs63: sanitizeNum(x.rs63, 1),
-    mkt_up: x.mkt_up !== false,
+    mkt_up: x.mkt_up === true,
   })),
   openTrades: (lab.openTrades || []).slice(0, 40).map(t => ({
     sym: t.sym,
@@ -708,7 +779,10 @@ const swingPayload = {
     reason: t.reason || '',
     risk: sanitizeNum(t.risk, 2),
     net: sanitizeNum(t.net, 2),
+    net2x: sanitizeNum(t.net2x, 2),
     R: sanitizeNum(t.R, 2),
+    anomalyFlag: !!t.anomalyFlag,
+    collision: !!t.collision,
   })),
   bestStocks: (lab.bestStocks || []).slice(0, 30).map(x => ({
     sym: x.sym,
@@ -720,8 +794,11 @@ const swingPayload = {
     name: dim.name,
     rows: (dim.rows || []).map(r => ({ label: r.label, n: r.n, avgNet: sanitizeNum(r.avgNet, 2) })),
   })),
-  portFiltered: comboCurves[lab.simCombo]?.f || slimPort(lab.portFiltered),
-  portUnfiltered: comboCurves[lab.simCombo]?.u || slimPort(lab.portUnfiltered),
+  funnel: lab.funnel || null,
+  lossBreakdown: lab.lossBreakdown || null,
+  earlyFailComparison: lab.earlyFailComparison || null,
+  portFiltered: slimPort(lab.portFiltered, true),
+  portUnfiltered: slimPort(lab.portUnfiltered, true),
   comboCurves,
 };
 const swingJson = JSON.stringify(swingPayload);

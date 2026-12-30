@@ -1,0 +1,173 @@
+{
+  "schema": "t1-experiment-plan-v1",
+  "plan_id": "T1-LAB-REFORM-2026-12-29",
+  "created_at_utc": "2026-12-30T03:15:00Z",
+  "baseline_source_revision": "0eb7291",
+  "holdout_policy": {
+    "sealed_from_inclusive": "2024-01-01",
+    "allowed_historical_discovery": "2013-01-01 to 2019-12-31",
+    "allowed_historical_diagnostic": "2020-01-01 to 2023-12-31",
+    "prospective_paper_only_from": "2026-12-29",
+    "rule": "Zero outcome queries, training, parameter selection, or indirect tuning on 2024+ archived data. Prospective observation is strictly forward-only."
+  },
+  "reproduction_inputs": {
+    "daily_picks_json": {
+      "url": "https://breakoutcharts18-source.github.io/t1/data/daily_picks.json",
+      "session_date": "2026-12-29",
+      "model_version": "ALPHA-PICKER-v2.4",
+      "bytes": 209418,
+      "sha256": "264cd4d62263d6929d6482dbdb74917e4f570847897b63942e1877fbee10dcb3"
+    },
+    "selection_ledger_json": {
+      "url": "https://breakoutcharts18-source.github.io/t1/data/selection-ledger.json",
+      "bytes": 67644,
+      "sha256": "b243fcd2fd70f88cf4a7713112a03ddcb812a856c1d74a55c699ef0cccbda18c"
+    },
+    "swinglab_json": {
+      "url": "https://breakoutcharts18-source.github.io/t1/eod/swinglab.json",
+      "last_date": "2026-12-29",
+      "snapshot_version": "6743a0d7d3702beff188976b",
+      "bytes": 1931277,
+      "sha256": "c2392d24fbda3f8802dcc40120f0f8203a9c64703d9331ec44000ae525d0dee2"
+    },
+    "discovery_summary_json": {
+      "url": "https://breakoutcharts18-source.github.io/t1/alpha/reports/discovery_summary.json",
+      "bytes": 61693,
+      "sha256": "e419a657eb49eb6036a39879ec3a2b7a78d8d98f37f507a66cf056ee8150d16a"
+    },
+    "analogues_index_json": {
+      "url": "https://breakoutcharts18-source.github.io/t1/alpha/reports/analogues_index.json",
+      "bytes": 84972,
+      "sha256": "0312ca616b8d0eedb8241b00c4843390bc2ca26a84b00441ddb3384a03b0bda2"
+    }
+  },
+  "cost_model": {
+    "source": "alpha/costs.py + scripts/lab_costs.js",
+    "brokerage_bps": 0.0,
+    "stt_buy_bps": 10.0,
+    "stt_sell_bps": 10.0,
+    "stamp_buy_bps": 1.5,
+    "exchange_bps": 0.297,
+    "sebi_bps": 0.01,
+    "gst_rate": 0.18,
+    "dp_sell_inr": 15.93,
+    "slip_large_bps_ge_50cr": 5.0,
+    "slip_mid_bps_10_to_50cr": 12.0,
+    "slip_small_bps_lt_10cr": 25.0,
+    "stress_multipliers": [1.0, 2.0]
+  },
+  "execution_rules": {
+    "signal_timing": "strictly end-of-day close of session D-1",
+    "entry_fill": "next tradable NSE session open D (never prior close, never stale quote)",
+    "regime_gate": "resolved strictly as of close of session D-1",
+    "intraday_collision": "stop before target when both hit inside one daily bar",
+    "gap_fill": "gaps through stop or target fill at session open (worse price for stop)",
+    "close_derived_exits": "SMA20, EMA20, MR5, BE@1.5R, ATR trail trigger next-session open/levels strictly after close",
+    "initial_stop": "immutable forever; trailing stops never rewrite initial risk denominator",
+    "anomalies": "never delete trades using future bars; quarantine and report unresolved cases separately",
+    "rounding": "paise (2 decimal places) for prices/cash/fees/PnL"
+  },
+  "benchmarks": [
+    "cash (0%)",
+    "equal-weight eligible universe (same dates, idle cash accounted)",
+    "simple 63-session momentum control (matched exposure where applicable)",
+    "30 exposure- and date-matched random pick runs (seed 1729)"
+  ],
+  "risk_limits": {
+    "initial_capital_inr": 1000000,
+    "max_positions_full_offense": 10,
+    "max_per_sector": 3,
+    "max_dd_limit_pct": 25.0,
+    "regime_caps": {
+      "Strong_full": { "exposure_cap_pct": 100, "max_slots": 10, "risk_per_trade_pct": 1.0 },
+      "Strong_selective": { "exposure_cap_pct": 75, "max_slots": 8, "risk_per_trade_pct": 0.75 },
+      "EarlyRecovery": { "exposure_cap_pct": 75, "max_slots": 7, "risk_per_trade_pct": 0.75 },
+      "Mixed": { "exposure_cap_pct": 50, "max_slots": 6, "risk_per_trade_pct": 0.5 },
+      "Deteriorating_or_VIX_ge_22": { "exposure_cap_pct": 25, "max_slots": 3, "risk_per_trade_pct": 0.35 },
+      "Weak_or_Vol_ge_50": { "exposure_cap_pct": 0, "max_slots": 0, "risk_per_trade_pct": 0.0 }
+    }
+  },
+  "random_seeds": {
+    "bootstrap": 1729,
+    "random_baseline": 20261229
+  },
+  "acceptance_gates_new_experiments": {
+    "min_closed_portfolio_trades": 100,
+    "min_distinct_entry_dates": 50,
+    "min_separated_eval_windows": 3,
+    "majority_windows_positive_delta": true,
+    "multiplicity_adjusted_lower_95_ci_gt_zero": true,
+    "nonnegative_expectancy_at_2x_costs": true,
+    "max_dd_not_breached": true,
+    "prospective_shadow_min_sessions": 60,
+    "prospective_shadow_min_closed_trades": 30,
+    "labels": ["Rejected", "Insufficient evidence", "Shadow test", "Ready for review"],
+    "auto_promotion": false
+  },
+  "trial_register": [
+    {
+      "id": "ALPHA-EXP-001",
+      "lab": "ALPHA",
+      "hypothesis": "Does adding fundamental confirmation (timely comparable filings) to the frozen top-ranked technical shortlist improve net portfolio return at matched exposure?",
+      "control": "Top 3 eligible technical-only names (subset with timely comparable filings), fixed entry/exit/risk/liquidity, unused slots in cash",
+      "challenger": "Top 3 in exact same rank order that also pass the fundamental gate",
+      "status": "Insufficient evidence",
+      "reason": "Private pre-2024 TejHQ archive and point-in-time historical filing publication timeline are not present in this environment. Track prospectively via shadow ledger."
+    },
+    {
+      "id": "ALPHA-EXP-002",
+      "lab": "ALPHA",
+      "hypothesis": "Does a 20-session NSE trading-day time exit outperform a longer SMA20 trend-following exit?",
+      "control": "20 NSE session time exit + 7% stop",
+      "challenger": "SMA20 close break (exit next open) + 7% stop",
+      "status": "Insufficient evidence",
+      "reason": "Awaiting private pre-2024 archive replay with corrected accounting; 2024+ holdout remains sealed."
+    },
+    {
+      "id": "ALPHA-FB-DIAG",
+      "lab": "ALPHA",
+      "hypothesis": "False-breakout logistic model (deliv20 + ext + breadth) calibration check",
+      "control": "Base-rate Brier 0.2288 / ext-only AUC 0.527",
+      "challenger": "Logistic AUC 0.553 / Brier 0.2444",
+      "status": "Rejected",
+      "reason": "Published Brier score 0.2444 is worse than baseline 0.2288. Kept diagnostic only; excluded from ranking."
+    },
+    {
+      "id": "SWING-EXP-001",
+      "lab": "SWING",
+      "hypothesis": "Does exiting failed VCP breakouts sooner (any of first 3 sessions incl. entry closes below original pivot -> next-open exit) improve net R and tail loss without killing too many 3R recoveries?",
+      "control": "VCP legacy 10% box + 3R/40D exit (exact same entries & quantities)",
+      "challenger": "VCP legacy 10% box + 3R/40D + early 3-session close-below-pivot next-open exit",
+      "status": "Insufficient evidence",
+      "reason": "Harness implemented and unit-tested on synthetic fixtures; live 260-stock EOD slice (~44 marks) has < 100 closed trades and cannot clear gates. Awaiting full pre-2024 archive replay."
+    },
+    {
+      "id": "SWING-EXP-002",
+      "lab": "SWING",
+      "hypothesis": "Compare 3 entry policies on the same VCP breakout cohort: next-open vs confirmed close/RVOL vs 5-session orderly retest.",
+      "status": "Insufficient evidence",
+      "reason": "Awaiting pre-2024 archive replay; definitions frozen in alpha/experiments/run_experiments.py."
+    },
+    {
+      "id": "SWING-EXP-003",
+      "lab": "SWING",
+      "hypothesis": "Compare fixed 3% chase limit vs volatility-adjusted chase limit min(5%, 0.75 * ATR%).",
+      "status": "Insufficient evidence",
+      "reason": "Awaiting pre-2024 archive replay; definitions frozen."
+    },
+    {
+      "id": "SWING-EXP-004",
+      "lab": "SWING",
+      "hypothesis": "With entries fixed, compare 3R/40D vs BE@1.5R (rr3_be40) vs 3x ATR trail (trail3) including large winners stopped out by breakeven.",
+      "status": "Insufficient evidence",
+      "reason": "Awaiting pre-2024 archive replay; 44-session live slice is far below 100 closed trades / 3 windows."
+    },
+    {
+      "id": "SWING-EXP-005",
+      "lab": "SWING",
+      "hypothesis": "Compare VCP 10% box legacy control vs tighter 8% box trial.",
+      "status": "Insufficient evidence",
+      "reason": "Kept separate from production control; radar/description aligned to actual 10% control."
+    }
+  ]
+}

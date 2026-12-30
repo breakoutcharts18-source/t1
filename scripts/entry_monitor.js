@@ -19,12 +19,181 @@
 
   const PREF_KEY = 'bc-entry-alerts-prefs-v1';
   const LOG_KEY = 'bc-entry-alerts-log-v1';
+  const EVENT_LOG_KEY = 'bc-lab-events-v1';
   const DEFAULT_MAX_CHASE_PCT = 3.0;
   const READY_DIST_PCT = 4.0;
   const REFRESH_COOLDOWN_MS = 60_000;
   const OPEN_POLL_MS = 3 * 60 * 1000;
   const CLOSED_POLL_MS = 15 * 60 * 1000;
   const MAX_LOG = 100;
+  const MAX_EVENTS = 1000;
+
+  // Documented major NSE cash-equity holidays (2025-2027) for weekday session counting; weekends always excluded.
+  const NSE_HOLIDAYS_DEFAULT = new Set([
+    '2025-01-26', '2025-02-26', '2025-03-14', '2025-03-31', '2025-04-10', '2025-04-14', '2025-04-18',
+    '2025-05-01', '2025-08-15', '2025-08-27', '2025-10-02', '2025-10-21', '2025-10-22', '2025-11-05', '2025-12-25',
+    '2026-01-26', '2026-03-03', '2026-03-26', '2026-04-03', '2026-04-14', '2026-05-01', '2026-05-28',
+    '2026-06-26', '2026-08-15', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
+    '2027-01-26', '2027-03-22', '2027-03-26', '2027-04-14', '2027-05-01', '2027-08-15', '2027-10-02', '2027-12-25',
+  ]);
+
+  function nseTradingDaysBetween(startDate, endDate, holidaySet = NSE_HOLIDAYS_DEFAULT) {
+    if (!startDate || !endDate || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return 0;
+    if (endDate <= startDate) return 0;
+    const h = holidaySet instanceof Set ? holidaySet : NSE_HOLIDAYS_DEFAULT;
+    let count = 0;
+    const cur = new Date(Date.parse(startDate + 'T00:00:00Z'));
+    const endMs = Date.parse(endDate + 'T00:00:00Z');
+    while (cur.getTime() < endMs) {
+      cur.setUTCDate(cur.getUTCDate() + 1);
+      const dow = cur.getUTCDay();
+      if (dow === 0 || dow === 6) continue;
+      const iso = cur.toISOString().slice(0, 10);
+      if (!h.has(iso)) count++;
+    }
+    return count;
+  }
+
+  function deterministicEventId(ev) {
+    const type = String(ev?.type || 'EVENT').toUpperCase();
+    const lab = String(ev?.lab || 'ALPHA').toUpperCase();
+    const sym = String(ev?.symbol || '').trim().toUpperCase();
+    const sess = String(ev?.sessionDate || 'na');
+    const strat = String(ev?.strategy || 'GEN').toUpperCase();
+    const ver = String(ev?.modelVersion || 'v1');
+    return `${type}|${lab}|${sym}|${sess}|${strat}|${ver}`;
+  }
+
+  function appendEvent(eventLog, ev) {
+    const list = Array.isArray(eventLog) ? eventLog : [];
+    const id = ev?.id || deterministicEventId(ev);
+    if (list.some(x => x.id === id)) return { events: list, appended: false, id };
+    const seq = list.length ? Math.max(...list.map(x => Number(x.seq) || 0)) + 1 : 1;
+    const entry = {
+      id,
+      seq,
+      schema: 'bc-lab-events-v1',
+      recordedAtUtc: ev?.recordedAtUtc || new Date().toISOString(),
+      type: String(ev?.type || 'EVENT').toUpperCase(),
+      lab: String(ev?.lab || 'ALPHA').toUpperCase(),
+      symbol: String(ev?.symbol || '').trim().toUpperCase(),
+      sessionDate: String(ev?.sessionDate || ''),
+      strategy: String(ev?.strategy || 'GEN'),
+      exitPolicy: String(ev?.exitPolicy || ''),
+      modelVersion: String(ev?.modelVersion || 'v1'),
+      dataVersion: String(ev?.dataVersion || ''),
+      state: String(ev?.state || ''),
+      reasonCode: String(ev?.reasonCode || ''),
+      payload: ev?.payload && typeof ev.payload === 'object' ? { ...ev.payload } : {},
+    };
+    return { events: [...list, entry].slice(-MAX_EVENTS), appended: true, id, entry };
+  }
+
+  function replayMissedSessions(eventLog, barsBySym = {}, opts = {}) {
+    let events = Array.isArray(eventLog) ? [...eventLog] : [];
+    const expirySessions = finite(opts.expirySessions) ? Number(opts.expirySessions) : 3;
+    const Costs = root.BCLabCosts;
+    const pendingById = new Map();
+    const resolvedIds = new Set();
+    for (const ev of events) {
+      if (ev.type === 'SIGNAL_PENDING' && ev.state === 'PENDING_NEXT_OPEN') pendingById.set(ev.id, ev);
+      if ((ev.type === 'FILL' || ev.type === 'EXPIRE' || ev.type === 'CANCEL') && ev.payload?.refEventId) {
+        resolvedIds.add(ev.payload.refEventId);
+      }
+    }
+    const newEvents = [];
+    for (const [pendId, pend] of pendingById) {
+      if (resolvedIds.has(pendId)) continue;
+      const sym = pend.symbol;
+      const bars = Array.isArray(barsBySym[sym]) ? [...barsBySym[sym]].sort((a, b) => String(a[0]).localeCompare(String(b[0]))) : [];
+      const sigDate = pend.sessionDate;
+      const origPivot = num(pend.payload?.originalPivot ?? pend.payload?.pivot);
+      const maxChase = origPivot > 0 ? round2(origPivot * 1.03) : null;
+      const pubDate = pend.payload?.publishedSessionDate || sigDate;
+      let sessionsSeen = 0;
+      let resolved = false;
+      for (const b of bars) {
+        const bd = String(b[0] || '');
+        if (!bd || bd <= sigDate || bd <= pubDate) continue; // never grant an earlier open than publication
+        const tradable = Costs?.isTradableBar ? Costs.isTradableBar(Number(b[1]), Number(b[2]), Number(b[3]), Number(b[4]), Number(b[5])) : (b[1] > 0 && b[5] > 0);
+        sessionsSeen++;
+        if (!tradable) {
+          if (sessionsSeen >= expirySessions) {
+            const r = appendEvent(events, {
+              type: 'EXPIRE',
+              lab: pend.lab,
+              symbol: sym,
+              sessionDate: bd,
+              strategy: pend.strategy,
+              modelVersion: pend.modelVersion,
+              state: 'EXPIRED',
+              reasonCode: 'UNTRADABLE_EXPIRED',
+              payload: { refEventId: pendId, signalDate: sigDate, sessionsSeen },
+            });
+            if (r.appended) { events = r.events; newEvents.push(r.entry); }
+            resolved = true;
+            break;
+          }
+          continue;
+        }
+        const openPx = Number(b[1]);
+        if (maxChase !== null && openPx > maxChase) {
+          const r = appendEvent(events, {
+            type: 'EXPIRE',
+            lab: pend.lab,
+            symbol: sym,
+            sessionDate: bd,
+            strategy: pend.strategy,
+            modelVersion: pend.modelVersion,
+            state: 'BLOCKED',
+            reasonCode: 'GAP_CHASE_EXCEEDED',
+            payload: { refEventId: pendId, signalDate: sigDate, openPx: round2(openPx), maxChase },
+          });
+          if (r.appended) { events = r.events; newEvents.push(r.entry); }
+          resolved = true;
+          break;
+        }
+        const r = appendEvent(events, {
+          type: 'FILL',
+          lab: pend.lab,
+          symbol: sym,
+          sessionDate: bd,
+          strategy: pend.strategy,
+          exitPolicy: pend.exitPolicy,
+          modelVersion: pend.modelVersion,
+          dataVersion: pend.dataVersion,
+          state: 'OPEN',
+          reasonCode: 'NEXT_OPEN_FILL',
+          payload: {
+            refEventId: pendId,
+            signalDate: sigDate,
+            fillPx: round2(openPx),
+            originalPivot: origPivot,
+            initialStop: num(pend.payload?.initialStop ?? pend.payload?.stop),
+            qty: num(pend.payload?.qty),
+          },
+        });
+        if (r.appended) { events = r.events; newEvents.push(r.entry); }
+        resolved = true;
+        break;
+      }
+      if (!resolved && sessionsSeen >= expirySessions) {
+        const r = appendEvent(events, {
+          type: 'EXPIRE',
+          lab: pend.lab,
+          symbol: sym,
+          sessionDate: sigDate,
+          strategy: pend.strategy,
+          modelVersion: pend.modelVersion,
+          state: 'EXPIRED',
+          reasonCode: 'TTL_EXPIRED',
+          payload: { refEventId: pendId, signalDate: sigDate, sessionsSeen },
+        });
+        if (r.appended) { events = r.events; newEvents.push(r.entry); }
+      }
+    }
+    return { events, newEvents };
+  }
 
   const ALPHA_SETUP_RULES = {
     VCP: 'Trend up (50>200) with contracting 10D ranges & volume dry-up (≤0.70× 50D). Wait for close/live break above pivot; backtest fills next-day open.',
@@ -495,10 +664,11 @@
   /* ---------- Browser State, Persistence & Polling ---------- */
   let prefs = { browserNotify: false, notifyScope: 'both' };
   let alertLog = [];
+  let labEventLog = [];
   let cachedPicks = null;
   let cachedSwing = null;
   const ALPHA_PAPER_KEY = 'bc-alpha-paper-v1';
-  let alphaPaper = { open: [], closed: [], skipped: [], watchlist: [] };
+  let alphaPaper = { open: [], pending: [], closed: [], skipped: [], watchlist: [] };
   let lastSnap = null;
   let lastFetchMs = 0;
   let fetching = false;
@@ -524,14 +694,20 @@
         const parsed = JSON.parse(lRaw);
         if (Array.isArray(parsed)) alertLog = parsed.slice(0, MAX_LOG);
       }
+      const eRaw = root.localStorage?.getItem(EVENT_LOG_KEY);
+      if (eRaw) {
+        const parsed = JSON.parse(eRaw);
+        if (Array.isArray(parsed)) labEventLog = parsed.slice(-MAX_EVENTS);
+      }
       const aRaw = root.localStorage?.getItem(ALPHA_PAPER_KEY);
       if (aRaw) {
         const parsed = JSON.parse(aRaw);
         if (parsed && Array.isArray(parsed.open) && Array.isArray(parsed.closed)) {
           alphaPaper = {
             open: parsed.open.slice(0, 120),
+            pending: Array.isArray(parsed.pending) ? parsed.pending.slice(0, 80) : [],
             closed: parsed.closed.slice(0, 300),
-            skipped: Array.isArray(parsed.skipped) ? parsed.skipped.slice(0, 40) : [],
+            skipped: Array.isArray(parsed.skipped) ? parsed.skipped.slice(0, 80) : [],
             watchlist: Array.isArray(parsed.watchlist) ? parsed.watchlist.slice(0, 120) : [],
           };
         }
@@ -547,6 +723,10 @@
     try { root.localStorage?.setItem(LOG_KEY, JSON.stringify(alertLog.slice(0, MAX_LOG))); } catch {}
   }
 
+  function saveEventLog() {
+    try { root.localStorage?.setItem(EVENT_LOG_KEY, JSON.stringify(labEventLog.slice(-MAX_EVENTS))); } catch {}
+  }
+
   function saveAlphaPaper() {
     try { root.localStorage?.setItem(ALPHA_PAPER_KEY, JSON.stringify(alphaPaper)); } catch {}
   }
@@ -556,7 +736,15 @@
       const m = root.BC?.snapshot?.()?.metricsMap?.get?.(String(sym || '').toUpperCase());
       if (!m || !finite(m.close) || m.close <= 0) return null;
       const sma20 = num(m.s20 ?? m.sma20);
-      return { close: Number(m.close), date: String(m.date || root.BC?.snapshot?.()?.latest || ''), ...(sma20 > 0 ? { sma20 } : {}) };
+      const open = num(m.open);
+      const vol = num(m.volume ?? m.vol);
+      return {
+        close: Number(m.close),
+        date: String(m.date || root.BC?.snapshot?.()?.latest || ''),
+        ...(open > 0 ? { open } : {}),
+        ...(vol !== null ? { volume: vol } : {}),
+        ...(sma20 > 0 ? { sma20 } : {}),
+      };
     } catch {
       return null;
     }
@@ -575,11 +763,16 @@
     const rawOpen = Array.isArray(prevLedger?.open) ? prevLedger.open.map(x => ({ ...x })) : [];
     const ledger = {
       open: [],
+      pending: Array.isArray(prevLedger?.pending) ? prevLedger.pending.map(x => ({ ...x })) : [],
       closed: Array.isArray(prevLedger?.closed) ? prevLedger.closed.map(x => ({ ...x })) : [],
       skipped: Array.isArray(prevLedger?.skipped) ? prevLedger.skipped.map(x => ({ ...x })) : [],
       watchlist: Array.isArray(prevLedger?.watchlist) ? prevLedger.watchlist.map(x => ({ ...x })) : [],
     };
+    let events = Array.isArray(opts.eventLog) ? [...opts.eventLog] : [];
     let changed = false;
+    const Costs = root.BCLabCosts;
+    const LB = root.BCLabBrain;
+    const modelVersion = String(picksPayload?.model_version || 'ALPHA');
     const seenWatch = new Set(ledger.watchlist.map(x => x.key));
     const addWatch = row => {
       if (!row.symbol || !(row.entry > 0) || !row.entryDate) return;
@@ -608,21 +801,20 @@
       }
     }
 
-    if (!picksPayload || typeof picksPayload !== 'object') return { ledger, changed };
+    if (!picksPayload || typeof picksPayload !== 'object') return { ledger, changed, eventLog: events };
     const sessionDate = String(picksPayload.session_date || '');
     const seenKeys = new Set([
       ...ledger.open.map(x => x.key),
       ...ledger.closed.map(x => x.key),
+      ...ledger.pending.map(x => x.key),
     ]);
     const seenSkipped = new Set(ledger.skipped.map(x => x.key));
+    const barsBySym = opts.barsBySym || {};
+    const expirySessions = finite(opts.expirySessions) ? Number(opts.expirySessions) : 3;
 
-    const addOpen = row => {
-      if (!row.symbol || !(row.entry > 0) || !row.entryDate) return;
-      const key = `${row.symbol}|${row.entryDate}`;
-      if (seenKeys.has(key)) return;
-      seenKeys.add(key);
-      ledger.open.unshift({ ...row, key });
-      changed = true;
+    const recordEv = ev => {
+      const r = appendEvent(events, { modelVersion, ...ev });
+      if (r.appended) { events = r.events; changed = true; }
     };
 
     const addSkipped = row => {
@@ -630,17 +822,141 @@
       if (!row.symbol || !row.entryDate || seenSkipped.has(key) || seenKeys.has(key)) return;
       seenSkipped.add(key);
       ledger.skipped.unshift({ ...row, key });
+      recordEv({
+        type: 'BLOCKED',
+        lab: 'ALPHA',
+        symbol: row.symbol,
+        sessionDate: row.entryDate,
+        strategy: row.setup,
+        state: row.state || 'BLOCKED',
+        reasonCode: row.decision || 'SKIP_BLOCKED',
+        payload: { reason: row.reason },
+      });
       changed = true;
     };
+
+    // 0. Promote queued PENDING_NEXT_OPEN orders ONLY on a verified tradable session bar strictly after signalDate
+    const stillPending = [];
+    for (const pend of ledger.pending) {
+      if (ledger.open.some(o => o.symbol === pend.symbol)) {
+        changed = true;
+        continue;
+      }
+      const sigDate = pend.signalDate || pend.entryDate || '';
+      const pubDate = pend.publishedSessionDate || sigDate;
+      const origPivot = num(pend.originalPivot ?? pend.pivot);
+      const maxChase = origPivot > 0 ? round2(origPivot * 1.03) : null;
+      const bars = Array.isArray(barsBySym[pend.symbol])
+        ? [...barsBySym[pend.symbol]].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+        : [];
+      let candidateBar = bars.find(b => String(b[0] || '') > sigDate && String(b[0] || '') > pubDate) || null;
+      if (!candidateBar) {
+        const eod = eodLookup(pend.symbol);
+        if (eod && eod.date && eod.date > sigDate && eod.date > pubDate && finite(eod.open) && eod.open > 0) {
+          const cPx = finite(eod.close) && eod.close > 0 ? eod.close : eod.open;
+          const hPx = finite(eod.high) && eod.high > 0 ? eod.high : Math.max(eod.open, cPx);
+          const lPx = finite(eod.low) && eod.low > 0 ? eod.low : Math.min(eod.open, cPx);
+          candidateBar = [eod.date, eod.open, hPx, lPx, cPx, eod.volume ?? 1000];
+        }
+      }
+      if (!candidateBar) {
+        const latestSeen = sessionDate || sigDate;
+        const waited = nseTradingDaysBetween(sigDate, latestSeen);
+        if (waited >= (pend.expirySessions || expirySessions)) {
+          addSkipped({
+            symbol: pend.symbol,
+            setup: pend.setup || 'ALPHA',
+            entryDate: sigDate,
+            decision: 'EXPIRED',
+            state: 'EXPIRED',
+            reason: `Expired after ${waited} session(s) without verified next-open fill`,
+          });
+        } else {
+          stillPending.push(pend);
+        }
+        continue;
+      }
+      const fillDate = String(candidateBar[0]);
+      const tradable = Costs?.isTradableBar ? Costs.isTradableBar(Number(candidateBar[1]), Number(candidateBar[2]), Number(candidateBar[3]), Number(candidateBar[4]), Number(candidateBar[5])) : (candidateBar[1] > 0 && (candidateBar[5] === undefined || candidateBar[5] > 0));
+      if (!tradable) {
+        const waited = nseTradingDaysBetween(sigDate, fillDate);
+        if (waited >= (pend.expirySessions || expirySessions)) {
+          addSkipped({
+            symbol: pend.symbol,
+            setup: pend.setup || 'ALPHA',
+            entryDate: sigDate,
+            decision: 'EXPIRED',
+            state: 'EXPIRED',
+            reason: `Untradable session(s) — expired on ${fillDate}`,
+          });
+        } else {
+          stillPending.push(pend);
+        }
+        continue;
+      }
+      const fillPx = round2(Number(candidateBar[1]));
+      if (maxChase !== null && fillPx > maxChase) {
+        addSkipped({
+          symbol: pend.symbol,
+          setup: pend.setup || 'ALPHA',
+          entryDate: fillDate,
+          decision: 'SKIP_BLOCKED',
+          state: 'BLOCKED',
+          reason: `Gap-chase exceeded at open ${fmtPx(fillPx)} > max ${fmtPx(maxChase)}`,
+        });
+        continue;
+      }
+      const initStop = num(pend.initialStop ?? pend.stop);
+      if (initStop > 0 && fillPx <= initStop) {
+        addSkipped({
+          symbol: pend.symbol,
+          setup: pend.setup || 'ALPHA',
+          entryDate: fillDate,
+          decision: 'SKIP_BLOCKED',
+          state: 'BLOCKED',
+          reason: `Opened at/below initial stop (${fmtPx(fillPx)} ≤ ${fmtPx(initStop)})`,
+        });
+        continue;
+      }
+      const openPos = {
+        ...pend,
+        key: `${pend.symbol}|${fillDate}`,
+        entryDate: fillDate,
+        signalDate: sigDate,
+        entry: fillPx,
+        originalPivot: origPivot,
+        stop: initStop,
+        initStop,
+        initialStop: initStop,
+        peakPx: fillPx,
+        beArmed: false,
+        state: 'OPEN',
+        source: `Next-Open Fill (sig ${sigDate})`,
+      };
+      ledger.open.unshift(openPos);
+      seenKeys.add(openPos.key);
+      recordEv({
+        type: 'FILL',
+        lab: 'ALPHA',
+        symbol: openPos.symbol,
+        sessionDate: fillDate,
+        strategy: openPos.setup,
+        state: 'OPEN',
+        reasonCode: 'NEXT_OPEN_FILL',
+        payload: { signalDate: sigDate, fillPx, originalPivot: origPivot, initialStop: initStop, qty: openPos.qty ?? null },
+      });
+      changed = true;
+    }
+    ledger.pending = stillPending;
 
     const ALPHA_REJECTED_LANES = new Set(['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR']);
     const brainCtx = opts.brainCtx || null;
     const decisionFn = typeof opts.decisionFn === 'function' ? opts.decisionFn : null;
     const brainLoaded = !brainCtx || brainCtx.loaded !== false;
-    const LB = root.BCLabBrain;
-    const roundTripCostPct = finite(opts.costPct) ? Number(opts.costPct) : 0;
+    const hasExplicitCostPct = finite(opts.costPct);
+    const roundTripCostPct = hasExplicitCostPct ? Number(opts.costPct) : 0.34;
 
-    // 1. Live/EOD triggered entries from current ALPHA snapshot (gated by situational brain when active)
+    // 1. Live/EOD triggered entries -> queue as PENDING_NEXT_OPEN (never book signal close as a fill!)
     for (const a of (alphaItems || [])) {
       if (!a.entered) continue;
       if (ALPHA_REJECTED_LANES.has(String(a.setup || '').toUpperCase())) {
@@ -649,22 +965,27 @@
           setup: a.setup || 'ALPHA',
           entryDate: a.sessionDate || sessionDate,
           decision: 'SKIP_BLOCKED',
+          state: 'BLOCKED',
           reason: `Rejected/research-only lane (${a.setup})`,
           trapLevel: 'TRAP RISK',
           stance: brainCtx?.weather?.stance || '',
         });
         continue;
       }
-      if (ledger.open.some(o => o.symbol === a.symbol)) continue;
+      if (ledger.open.some(o => o.symbol === a.symbol) || ledger.pending.some(p => p.symbol === a.symbol)) continue;
       if (!brainLoaded && !decisionFn) continue;
-      const entryPx = a.status === 'LIVE_TRIGGER' && a.liveQuote?.price > 0
+      const origPivot = num(a.pivot ?? a.close);
+      const refPx = a.status === 'LIVE_TRIGGER' && a.liveQuote?.price > 0
         ? a.liveQuote.price
-        : (a.close ?? a.pivot);
-      const entryDate = a.status === 'LIVE_TRIGGER' ? (quoteIstDate(a.liveQuote) || sessionDate) : sessionDate;
+        : (a.close ?? origPivot);
+      const sigDate = a.status === 'LIVE_TRIGGER' ? (quoteIstDate(a.liveQuote) || sessionDate) : (a.sessionDate || sessionDate);
+      const pendKey = `${a.symbol}|${sigDate}`;
+      if (seenKeys.has(pendKey)) continue;
+
       let brainMeta = {};
       let evalRes = null;
       if (decisionFn) {
-        evalRes = decisionFn(a, entryPx, entryDate);
+        evalRes = decisionFn(a, refPx, sigDate);
       } else if (brainCtx && LB?.enrichStock && LB?.evaluateAutoTradeDecision) {
         const enriched = LB.enrichStock(a.symbol, {
           sector: a.sector || '',
@@ -673,22 +994,23 @@
           delivDelta: a.delivDelta ?? undefined,
           turnCr: a.turnCr ?? undefined,
           riskPct: a.riskPct,
-          pivot: a.pivot,
+          pivot: origPivot,
           stop: a.stop,
           close: a.close,
           livePx: a.liveQuote?.price ?? null,
           asOf: sessionDate,
         }, brainCtx);
         const sectorOpenCount = enriched?.sector
-          ? ledger.open.filter(o => o.sector && o.sector === enriched.sector).length
+          ? [...ledger.open, ...ledger.pending].filter(o => o.sector && o.sector === enriched.sector).length
           : 0;
         const openExposureRs = ledger.open.reduce((sum, o) => sum + (finite(o.positionVal) ? Number(o.positionVal) : 0), 0);
         const decision = LB.evaluateAutoTradeDecision(
-          { ...a, pivot: entryPx, stop: a.stop, alreadyOpen: ledger.open.some(o => o.symbol === a.symbol) },
+          { ...a, originalPivot: origPivot, execPx: refPx, stop: a.stop, alreadyOpen: ledger.open.some(o => o.symbol === a.symbol) },
           enriched,
           brainCtx.weather,
           {
-            slotsFree: brainCtx.weather?.maxSlots > 0 ? Math.max(0, brainCtx.weather.maxSlots - ledger.open.length) : 0,
+            openCount: ledger.open.length + ledger.pending.length,
+            slotsFree: brainCtx.weather?.maxSlots > 0 ? Math.max(0, brainCtx.weather.maxSlots - (ledger.open.length + ledger.pending.length)) : 0,
             sectorOpenCount,
             openExposureRs: ledger.open.some(o => finite(o.positionVal)) ? openExposureRs : undefined,
           }
@@ -699,8 +1021,9 @@
         addSkipped({
           symbol: a.symbol,
           setup: a.setup || 'ALPHA',
-          entryDate,
+          entryDate: sigDate,
           decision: evalRes.decision.decision,
+          state: 'BLOCKED',
           reason: (evalRes.decision.blockReasons || []).join('; ') || 'Blocked by situational check',
           trapLevel: evalRes.enriched?.trapLevel || '',
           stance: brainCtx?.weather?.stance || '',
@@ -719,24 +1042,89 @@
           trapLevel: evalRes.enriched?.trapLevel || '',
           dealNetCr: evalRes.enriched?.dealNetCr ?? null,
           deliv20: evalRes.enriched?.deliv20 ?? null,
+          turnCr: evalRes.enriched?.turnCr ?? a.turnCr ?? null,
           sector: evalRes.enriched?.sector || a.sector || '',
           stance: brainCtx?.weather?.stance || '',
         };
       }
-      addOpen({
+      const pendRow = {
+        key: pendKey,
         symbol: a.symbol,
         setup: a.setup || 'ALPHA',
-        source: a.status === 'LIVE_TRIGGER' ? 'Live ≥ Pivot (delayed)' : (a.lanes?.[0] || 'ALPHA EOD'),
-        entryDate,
-        entry: round2(entryPx),
+        source: a.status === 'LIVE_TRIGGER' ? 'Live ≥ Pivot (pending bar)' : (a.lanes?.[0] || 'ALPHA EOD (pending open)'),
+        state: a.status === 'LIVE_TRIGGER' ? 'AWAITING_TRIGGER' : 'PENDING_NEXT_OPEN',
+        signalDate: sigDate,
+        publishedSessionDate: sigDate,
+        entryDate: sigDate,
+        originalPivot: round2(origPivot),
+        pivot: round2(origPivot),
+        refClose: round2(refPx),
+        maxChasePx: origPivot > 0 ? round2(origPivot * 1.03) : null,
         stop: a.stop,
-        initStop: a.stop,
-        peakPx: round2(entryPx),
-        beArmed: false,
+        initialStop: a.stop,
         target: null,
         riskPct: a.riskPct,
+        expirySessions,
+        modelVersion,
         ...brainMeta,
-      });
+      };
+      // Check immediately if a strictly later verified bar is already present in barsBySym/eodLookup
+      const bars = Array.isArray(barsBySym[a.symbol])
+        ? [...barsBySym[a.symbol]].sort((x, y) => String(x[0]).localeCompare(String(y[0])))
+        : [];
+      const nextBar = bars.find(b => String(b[0] || '') > sigDate) || null;
+      if (nextBar && (Costs?.isTradableBar ? Costs.isTradableBar(nextBar) : nextBar[1] > 0)) {
+        const fillPx = round2(Number(nextBar[1]));
+        const maxChase = origPivot > 0 ? round2(origPivot * 1.03) : null;
+        if (maxChase !== null && fillPx > maxChase) {
+          addSkipped({
+            symbol: a.symbol,
+            setup: a.setup || 'ALPHA',
+            entryDate: String(nextBar[0]),
+            decision: 'SKIP_BLOCKED',
+            state: 'BLOCKED',
+            reason: `Gap-chase exceeded at open ${fmtPx(fillPx)} > max ${fmtPx(maxChase)}`,
+          });
+          continue;
+        }
+        const openKey = `${a.symbol}|${nextBar[0]}`;
+        ledger.open.unshift({
+          ...pendRow,
+          key: openKey,
+          entryDate: String(nextBar[0]),
+          entry: fillPx,
+          initStop: a.stop,
+          peakPx: fillPx,
+          beArmed: false,
+          state: 'OPEN',
+          source: `Next-Open Fill (sig ${sigDate})`,
+        });
+        seenKeys.add(openKey);
+        recordEv({
+          type: 'FILL',
+          lab: 'ALPHA',
+          symbol: a.symbol,
+          sessionDate: String(nextBar[0]),
+          strategy: pendRow.setup,
+          state: 'OPEN',
+          reasonCode: 'NEXT_OPEN_FILL',
+          payload: { signalDate: sigDate, fillPx, originalPivot: pendRow.originalPivot, initialStop: a.stop, qty: pendRow.qty ?? null },
+        });
+      } else {
+        ledger.pending.unshift(pendRow);
+        seenKeys.add(pendKey);
+        recordEv({
+          type: 'SIGNAL_PENDING',
+          lab: 'ALPHA',
+          symbol: a.symbol,
+          sessionDate: sigDate,
+          strategy: pendRow.setup,
+          state: pendRow.state,
+          reasonCode: a.status === 'LIVE_TRIGGER' ? 'QUOTE_CROSSED_OBSERVATION' : 'SIGNAL_CONFIRMED_PENDING_OPEN',
+          payload: { originalPivot: pendRow.originalPivot, initialStop: a.stop, maxChasePx: pendRow.maxChasePx, qty: pendRow.qty ?? null },
+        });
+      }
+      changed = true;
     }
 
     // 2. Dated selection_history.recent technical/confluence picks -> separate Watchlist Log (NOT entered trades)
@@ -755,10 +1143,11 @@
         entry: round2(entry),
         stop: ref?.stop ?? null,
         riskPct: ref?.riskPct ?? null,
+        modelVersion: String(h.model_version || ''),
       });
     }
 
-    // 3. Auto-close open forward trades on failure/invalidation, trailing breakeven (+1.5R), stop breach, SMA20 break, or 20-session horizon
+    // 3. Auto-close open forward trades on failure/invalidation, trailing breakeven (+1.5R), stop breach, SMA20 break, or 20 NSE trading sessions
     const invalidMap = new Map();
     for (const inv of (picksPayload.recently_invalidated || [])) {
       const sym = String(inv?.symbol || '').trim().toUpperCase();
@@ -771,10 +1160,10 @@
       const eod = eodLookup(pos.symbol);
       const curPx = (isQuoteEligibleForTrigger(q, pos.entryDate) ? q.price : null) ?? num(eod?.close);
       const curDate = (isQuoteEligibleForTrigger(q, pos.entryDate) ? quoteIstDate(q) : '') || String(eod?.date || sessionDate || pos.entryDate);
-      const daysHeld = pos.entryDate && curDate ? Math.max(0, Math.round((Date.parse(curDate + 'T00:00:00Z') - Date.parse(pos.entryDate + 'T00:00:00Z')) / 86400000)) : 0;
+      const sessionsHeld = nseTradingDaysBetween(pos.entryDate, curDate, opts.holidays);
 
       // Track peak & trail stop to breakeven (+0.4% cost buffer) once +1.5R is reached
-      const initStop = num(pos.initStop ?? pos.stop);
+      const initStop = num(pos.initStop ?? pos.initialStop ?? pos.stop);
       let activeStop = num(pos.stop);
       let peakPx = Math.max(num(pos.peakPx) ?? pos.entry, curPx ?? pos.entry);
       let beArmed = !!pos.beArmed;
@@ -803,44 +1192,71 @@
       } else if (activeStop > 0 && curPx !== null && curPx <= activeStop) {
         exitReason = beArmed ? 'BE Trail Stop (+1.5R)' : 'Stop Hit';
         exitPx = curPx;
-      } else if (daysHeld >= 7 && finite(eod?.sma20) && curPx !== null && eod.sma20 > 0 && curPx < eod.sma20) {
+      } else if (sessionsHeld >= 7 && finite(eod?.sma20) && curPx !== null && eod.sma20 > 0 && curPx < eod.sma20) {
         exitReason = 'SMA20 Trend Exit';
         exitPx = curPx;
-      } else if (daysHeld >= 28 && curPx !== null) {
+      } else if (sessionsHeld >= 20 && curPx !== null) {
         exitReason = '20D Time Exit';
         exitPx = curPx;
       }
 
       if (exitReason && exitPx > 0) {
         const gross = calcNetAndR(pos.entry, exitPx, initStop);
-        const netPct = gross.netPct !== null ? round2(gross.netPct - roundTripCostPct) : null;
-        const r = finite(initStop) && initStop > 0 && initStop < pos.entry
+        const qty = num(pos.qty);
+        const turnInr = (num(pos.turnCr) || 10) * 1e7;
+        let feesRs = pos.estCharges ?? null;
+        let netPct = gross.netPct !== null ? round2(gross.netPct - roundTripCostPct) : null;
+        let netPnlRs = null;
+        let costPctUsed = roundTripCostPct;
+        let r = finite(initStop) && initStop > 0 && initStop < pos.entry
           ? round2((((exitPx / pos.entry) - 1) - (roundTripCostPct / 100)) * pos.entry / (pos.entry - initStop))
           : null;
-        ledger.closed.unshift({
+        if (Costs?.roundTripSummary && qty > 0 && !hasExplicitCostPct) {
+          const rt = Costs.roundTripSummary(pos.entry, exitPx, qty, turnInr, initStop);
+          feesRs = rt.totalFees;
+          netPnlRs = rt.netPnl;
+          netPct = rt.netRetPct;
+          r = rt.netR;
+          costPctUsed = round2(((rt.totalFees / Math.max(1, pos.entry * qty)) * 100));
+        }
+        const closedRow = {
           key: pos.key,
           symbol: pos.symbol,
           setup: pos.setup,
           source: pos.source,
           entryDate: pos.entryDate,
+          signalDate: pos.signalDate || pos.entryDate,
           exitDate,
           entry: pos.entry,
           exit: round2(exitPx),
           stop: initStop,
+          originalPivot: pos.originalPivot ?? pos.pivot ?? null,
           finalStop: activeStop,
           peakPx: round2(peakPx),
           target: null,
-          days: Math.max(1, daysHeld),
+          days: Math.max(1, sessionsHeld),
           reason: exitReason,
           grossPct: gross.netPct,
-          costPct: roundTripCostPct,
+          costPct: costPctUsed,
           netPct,
+          netPnlRs,
           r,
-          qty: pos.qty ?? null,
+          qty: qty ?? null,
           riskRs: pos.riskRs ?? null,
-          estCharges: pos.estCharges ?? null,
+          estCharges: feesRs,
           trapLevel: pos.trapLevel || '',
           stance: pos.stance || '',
+        };
+        ledger.closed.unshift(closedRow);
+        recordEv({
+          type: 'EXIT',
+          lab: 'ALPHA',
+          symbol: pos.symbol,
+          sessionDate: exitDate,
+          strategy: pos.setup,
+          state: 'CLOSED',
+          reasonCode: exitReason,
+          payload: { entryDate: pos.entryDate, entry: pos.entry, exit: round2(exitPx), netPct, feesRs, netPnlRs, r, sessionsHeld },
         });
         changed = true;
       } else {
@@ -848,13 +1264,14 @@
       }
     }
     ledger.open = stillOpen.slice(0, 120);
+    ledger.pending = ledger.pending.slice(0, 80);
     ledger.closed = ledger.closed.slice(0, 300);
-    ledger.skipped = ledger.skipped.slice(0, 40);
+    ledger.skipped = ledger.skipped.slice(0, 80);
     ledger.watchlist = ledger.watchlist.slice(0, 120);
-    return { ledger, changed };
+    return { ledger, changed, eventLog: events };
   }
 
-  function buildLabBooks(picksPayload, swingPayload, paperLedger, quoteLookup = () => null, eodLookup = () => null) {
+  function buildLabBooks(picksPayload, swingPayload, paperLedger, quoteLookup = () => null, eodLookup = () => null, opts = {}) {
     const alphaDate = String(picksPayload?.session_date || '');
     const swingDate = String(swingPayload?.lastDate || '');
 
@@ -871,28 +1288,32 @@
     };
 
     const mapAlphaRow = (p, defaultStatus) => {
-      const m = liveMark(p.symbol, p.entryDate);
-      const ltp = m.px ?? p.entry;
-      const { netPct, r } = calcNetAndR(p.entry, ltp, p.stop);
+      const m = liveMark(p.symbol, p.entryDate || p.signalDate);
+      const refEntry = p.entry ?? p.originalPivot ?? p.refClose;
+      const ltp = m.px ?? refEntry;
+      const { netPct, r } = calcNetAndR(refEntry, ltp, p.stop);
       const refD = m.date || alphaDate || p.entryDate;
-      const days = p.entryDate && refD ? Math.max(0, Math.round((Date.parse(refD + 'T00:00:00Z') - Date.parse(p.entryDate + 'T00:00:00Z')) / 86400000)) : null;
+      const days = p.entryDate && refD ? nseTradingDaysBetween(p.entryDate, refD) : null;
       return {
         symbol: p.symbol,
         setup: p.setup || 'ALPHA',
         source: p.source || 'Forward Paper',
         entryDate: p.entryDate || '',
-        entry: p.entry,
+        signalDate: p.signalDate || p.entryDate || '',
+        entry: refEntry,
+        originalPivot: p.originalPivot ?? p.pivot ?? null,
         ltp: round2(ltp),
         hasQuote: m.px !== null,
         isLive: m.isLive,
         stop: p.stop,
         target: p.target ?? null,
-        riskPct: p.riskPct ?? (p.stop > 0 && p.entry > p.stop ? round2(((p.entry - p.stop) / p.entry) * 100) : null),
+        riskPct: p.riskPct ?? (p.stop > 0 && refEntry > p.stop ? round2(((refEntry - p.stop) / refEntry) * 100) : null),
         days,
         netPct,
         r,
-        status: defaultStatus || (p.source?.includes('Live') ? 'Live ≥ Pivot' : 'Open'),
+        status: defaultStatus || p.state || (p.source?.includes('Live') ? 'Live ≥ Pivot' : 'Open'),
         qty: p.qty ?? null,
+        positionVal: p.positionVal ?? null,
         riskRs: p.riskRs ?? null,
         estCharges: p.estCharges ?? null,
         trapLevel: p.trapLevel || '',
@@ -903,13 +1324,15 @@
       };
     };
 
-    // ALPHA real triggered open + closed + legacy/snapshot watchlist log (kept separate!)
+    // ALPHA real filled open + pending orders + capacity rejections + closed + watchlist
     const rawOpen = Array.isArray(paperLedger?.open) ? paperLedger.open : [];
     const realOpen = rawOpen.filter(p => !LEGACY_RECORDED_SRC.test(String(p.source || '')));
     const legacyWatch = rawOpen.filter(p => LEGACY_RECORDED_SRC.test(String(p.source || '')));
-    const alphaOpen = realOpen.map(p => mapAlphaRow(p));
+    const alphaOpen = realOpen.map(p => mapAlphaRow(p, 'OPEN'));
+    const alphaPending = (Array.isArray(paperLedger?.pending) ? paperLedger.pending : []).map(p => mapAlphaRow(p, p.state || 'PENDING_NEXT_OPEN'));
     const alphaClosed = (paperLedger?.closed || []).map(c => ({ ...c }));
     const alphaSkipped = Array.isArray(paperLedger?.skipped) ? paperLedger.skipped.map(s => ({ ...s })) : [];
+    const alphaCapRej = alphaSkipped.filter(s => s.decision === 'WAIT_SLOT' || s.decision === 'WAIT_SECTOR');
     const watchSeen = new Set();
     const alphaWatchlist = [...(Array.isArray(paperLedger?.watchlist) ? paperLedger.watchlist : []), ...legacyWatch]
       .filter(w => {
@@ -920,10 +1343,8 @@
       })
       .map(w => mapAlphaRow(w, 'Snapshot'));
 
-    // Also surface any recently_invalidated ALPHA setups not yet in closed as informational? No — keep closed strictly to tracked trades.
-
-    // Swing Lab open (active trades + pending new VCP signals) + closed
-    const swingOpen = [];
+    // Swing Lab: separate rawSetups, pendingOrders, capacityRejections, open fills, and closed fills
+    const swingPending = [];
     for (const s of (swingPayload?.signals || [])) {
       const sym = String(s?.sym || '').toUpperCase();
       if (!sym) continue;
@@ -931,12 +1352,13 @@
       const entry = num(s.trigger ?? s.close);
       const ltp = m.px ?? entry;
       const { netPct, r } = calcNetAndR(entry, ltp, num(s.stop));
-      swingOpen.push({
+      swingPending.push({
         symbol: sym,
         setup: 'VCP',
-        source: 'New Signal (fill next open)',
+        source: 'Pending Next Open',
         entryDate: swingDate,
         entry,
+        originalPivot: num(s.trigger),
         ltp: round2(ltp),
         hasQuote: m.px !== null,
         isLive: m.isLive,
@@ -946,9 +1368,10 @@
         days: 0,
         netPct,
         r,
-        status: 'New Signal',
+        status: 'PENDING_NEXT_OPEN',
       });
     }
+    const swingOpen = [];
     for (const t of (swingPayload?.openTrades || [])) {
       const sym = String(t?.sym || '').toUpperCase();
       if (!sym) continue;
@@ -971,7 +1394,7 @@
         days: num(t.days),
         netPct: computed.netPct,
         r: computed.r,
-        status: 'Open',
+        status: 'OPEN',
       });
     }
     const swingClosed = (swingPayload?.closedTrades || []).map(t => ({
@@ -989,6 +1412,11 @@
       netPct: num(t.net),
       r: num(t.R),
     })).filter(t => t.symbol);
+    const swingCapRej = Array.isArray(swingPayload?.portFiltered?.capacityRejections) ? swingPayload.portFiltered.capacityRejections : [];
+    const swingRawSetups = [
+      ...(swingPayload?.forming || []).map(f => ({ symbol: f.sym, setup: 'VCP', status: 'WATCH', trigger: num(f.trigger), stop: num(f.stop) })),
+      ...(swingPayload?.signals || []).map(s => ({ symbol: s.sym, setup: 'VCP', status: 'PENDING_NEXT_OPEN', trigger: num(s.trigger), stop: num(s.stop) })),
+    ];
 
     const summarize = (open, closed) => {
       const nets = closed.map(x => x.netPct).filter(finite);
@@ -1006,9 +1434,84 @@
       };
     };
 
+    // Combined book: deduplicate dual-lab symbols into ONE position preserving both reasons & explicit exitOwner
+    const combinedBySym = new Map();
+    for (const a of alphaOpen) {
+      combinedBySym.set(a.symbol, {
+        ...a,
+        labs: ['ALPHA'],
+        reasons: [`ALPHA ${a.setup}: ${a.source}`],
+        exitOwner: 'ALPHA',
+        exitRule: ALPHA_EXIT_PLAN,
+      });
+    }
+    for (const s of swingOpen) {
+      const prev = combinedBySym.get(s.symbol);
+      if (prev) {
+        prev.labs.push('SWING');
+        prev.reasons.push(`SWING ${s.setup}: ${s.source}`);
+        // Confirmed Swing VCP fill owns bracket exit (3R / 40D / stop) so one position never gets contradictory exits
+        prev.exitOwner = 'SWING';
+        prev.exitRule = SWING_VCP_EXIT_RULE;
+        prev.target = s.target ?? prev.target;
+        prev.stop = Math.max(num(prev.stop) || 0, num(s.stop) || 0) || prev.stop;
+      } else {
+        combinedBySym.set(s.symbol, {
+          ...s,
+          labs: ['SWING'],
+          reasons: [`SWING ${s.setup}: ${s.source}`],
+          exitOwner: 'SWING',
+          exitRule: SWING_VCP_EXIT_RULE,
+        });
+      }
+    }
+    const combinedOpen = [...combinedBySym.values()];
+    const weather = opts.weather || (root.BCLabBrain?.computeMarketWeather && picksPayload ? root.BCLabBrain.computeMarketWeather({ picks: picksPayload }) : null);
+    const effRegime = root.BCLabBrain?.resolveEffectiveRegime
+      ? root.BCLabBrain.resolveEffectiveRegime(weather, { capital: opts.capital ?? 1000000, openCount: combinedOpen.length, mktUpNow: swingPayload?.mktUpNow })
+      : null;
+
     return {
-      alpha: { id: '__lab_alpha__', name: 'ALPHA Lab — Auto Book', asOf: alphaDate, open: alphaOpen, closed: alphaClosed, skipped: alphaSkipped, watchlist: alphaWatchlist, stats: summarize(alphaOpen, alphaClosed) },
-      swing: { id: '__lab_swing__', name: 'Swing Lab — Auto Book', asOf: swingDate, costPct: num(swingPayload?.costPct), open: swingOpen, closed: swingClosed, stats: summarize(swingOpen, swingClosed) },
+      alpha: {
+        id: '__lab_alpha__',
+        name: 'ALPHA Lab — Auto Book',
+        asOf: alphaDate,
+        rawSetups: (picksPayload?.technical_alpha?.picks || []).map(x => ({ symbol: x.symbol, setup: x.primary_setup, lifecycle: x.lifecycle })),
+        pendingOrders: alphaPending,
+        capacityRejections: alphaCapRej,
+        open: alphaOpen,
+        closed: alphaClosed,
+        skipped: alphaSkipped,
+        watchlist: alphaWatchlist,
+        stats: summarize(alphaOpen, alphaClosed),
+      },
+      swing: {
+        id: '__lab_swing__',
+        name: 'Swing Lab — Auto Book',
+        asOf: swingDate,
+        costPct: num(swingPayload?.costPct),
+        rawSetups: swingRawSetups,
+        pendingOrders: swingPending,
+        capacityRejections: swingCapRej,
+        open: swingOpen,
+        closed: swingClosed,
+        stats: summarize(swingOpen, swingClosed),
+      },
+      combined: {
+        id: '__lab_combined__',
+        name: 'Combined Dual-Lab Book (Deduplicated)',
+        asOf: alphaDate >= swingDate ? alphaDate : swingDate,
+        open: combinedOpen,
+        closed: [...alphaClosed.map(c => ({ ...c, lab: 'ALPHA' })), ...swingClosed.map(c => ({ ...c, lab: 'SWING' }))],
+        budget: effRegime ? {
+          exposureCapPct: effRegime.exposureCapPct,
+          maxSlots: effRegime.maxSlots,
+          maxExposureRs: effRegime.maxExposureRs,
+          maxRiskPerTradeRs: effRegime.maxRiskPerTradeRs,
+          legacyExcess: effRegime.legacyExcess,
+        } : null,
+        stats: summarize(combinedOpen, [...alphaClosed, ...swingClosed]),
+      },
     };
   }
 
@@ -1018,14 +1521,106 @@
 
   const ALPHA_RESEARCH_ONLY_SETUPS = new Set(['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR']);
 
-  function buildPreTradeQueues(picksPayload, swingPayload, quoteLookup = () => null) {
+  function buildPreTradeQueues(picksPayload, swingPayload, quoteLookup = () => null, opts = {}) {
     const snap = buildMonitorSnapshot(picksPayload, swingPayload, quoteLookup);
-    const regimeLabel = String(picksPayload?.market_regime?.label || '');
+    const LB = root.BCLabBrain;
+    const capital = finite(opts.capital) ? Number(opts.capital) : 1000000;
+    const brainCtx = opts.brainCtx || null;
+    const alphaWeather = brainCtx?.weather
+      || (LB?.computeMarketWeather && picksPayload ? LB.computeMarketWeather({ picks: picksPayload }) : null);
+    const alphaOpenCount = finite(opts.alphaOpenCount) ? Number(opts.alphaOpenCount) : 0;
+    const alphaEff = LB?.resolveEffectiveRegime
+      ? LB.resolveEffectiveRegime(alphaWeather, { capital, openCount: alphaOpenCount })
+      : null;
+    const regimeLabel = String(picksPayload?.market_regime?.label || alphaWeather?.regimeLabel || '');
     const regimeGuidance = String(picksPayload?.market_regime?.guidance || '');
-    const alphaBlocked = regimeLabel === 'Weak';
-    const alphaCapPct = regimeLabel === 'Weak' ? 0 : (regimeLabel === 'Mixed' ? 50 : (regimeLabel === 'Strong' || regimeLabel === 'EarlyRecovery' ? 100 : null));
+    const explicitCapPct = num(picksPayload?.market_regime?.exposure_cap_pct);
+    const alphaCapPct = alphaEff
+      ? alphaEff.exposureCapPct
+      : (explicitCapPct !== null ? explicitCapPct : (regimeLabel === 'Weak' ? 0 : (regimeLabel === 'Mixed' ? 50 : (regimeLabel === 'Strong' || regimeLabel === 'EarlyRecovery' ? 100 : null))));
+    const alphaBlocked = alphaEff ? !alphaEff.allowNewEntries : (alphaCapPct === 0 || regimeLabel === 'Weak');
+    const alphaOverrideReasons = alphaEff?.overrideReasons || [];
+    const alphaModelVersion = String(picksPayload?.model_version || '');
+
+    const evalCandidate = (lab, item, status, origPivot, stop, riskPct, livePx, optsEval = {}) => {
+      const enriched = LB?.enrichStock
+        ? LB.enrichStock(item.symbol, {
+          sector: item.sector || '',
+          setup: item.setup || '',
+          deliv20: item.deliv20 ?? undefined,
+          delivDelta: item.delivDelta ?? undefined,
+          turnCr: item.turnCr ?? undefined,
+          riskPct,
+          pivot: origPivot,
+          stop,
+          close: item.close,
+          livePx,
+          asOf: lab === 'ALPHA' ? snap.alphaDate : snap.swingDate,
+        }, brainCtx || { weather: optsEval.weather, loaded: true })
+        : null;
+      const decision = LB?.evaluateAutoTradeDecision
+        ? LB.evaluateAutoTradeDecision(
+          { status, originalPivot: origPivot, execPx: origPivot ?? item.close, stop, close: item.close, alreadyOpen: !!optsEval.alreadyOpen },
+          enriched,
+          optsEval.weather,
+          {
+            capital,
+            openCount: optsEval.openCount,
+            slotsFree: optsEval.slotsFree,
+            mktUpNow: optsEval.mktUpNow,
+          }
+        )
+        : null;
+      const fallbackState = optsEval.alreadyOpen
+        ? 'OPEN'
+        : (status === 'EXTENDED' ? 'BLOCKED' : (status === 'ENTERED_EOD' || status === 'ENTERED_NEW' ? 'PENDING_NEXT_OPEN' : (status === 'LIVE_TRIGGER' || status === 'READY' ? 'AWAITING_TRIGGER' : 'WATCH')));
+      let canonicalState = decision?.canonicalState || fallbackState;
+      if (lab === 'ALPHA' && ALPHA_RESEARCH_ONLY_SETUPS.has(String(item.setup || '').toUpperCase())) {
+        canonicalState = 'BLOCKED';
+      }
+      if (lab === 'ALPHA' && alphaBlocked && (canonicalState === 'PENDING_NEXT_OPEN' || canonicalState === 'AWAITING_TRIGGER')) {
+        canonicalState = 'BLOCKED';
+      }
+      const blockReasons = [...(decision?.blockReasons || [])];
+      if (lab === 'ALPHA' && ALPHA_RESEARCH_ONLY_SETUPS.has(String(item.setup || '').toUpperCase()) && !blockReasons.some(r => /research-only/i.test(r))) {
+        blockReasons.unshift(`Research-only lane (${item.setup})`);
+      }
+      if (lab === 'SWING' && optsEval.mktUpNow === false && !optsEval.alreadyOpen && (canonicalState === 'PENDING_NEXT_OPEN' || canonicalState === 'AWAITING_TRIGGER')) {
+        canonicalState = 'BLOCKED';
+        if (!blockReasons.some(r => /200-DMA|CASH/i.test(r))) blockReasons.unshift('Market filter is CASH (≤200 DMA proxy)');
+      }
+      const decisionRecord = LB?.buildDecisionRecord
+        ? LB.buildDecisionRecord({
+          lab,
+          book: 'paper',
+          strategy: item.setup || (lab === 'SWING' ? 'VCP' : 'ALPHA'),
+          exitPolicy: lab === 'SWING' ? 'rr3_40' : '20d_sma20_be15r',
+          modelVersion: lab === 'ALPHA' ? alphaModelVersion : String(swingPayload?.version || ''),
+          signalDate: item.sessionDate || (lab === 'ALPHA' ? snap.alphaDate : snap.swingDate),
+          symbol: item.symbol,
+          state: canonicalState,
+          reasonCode: decision?.reasonCode || canonicalState,
+          reason: blockReasons[0] || item.triggerNote || '',
+          originalPivot: origPivot,
+          initialStop: stop,
+          invalidation: item.invalidation || (stop > 0 ? `Close below ${fmtPx(stop)}` : ''),
+          exitRule: lab === 'SWING' ? SWING_VCP_EXIT_RULE : ALPHA_EXIT_PLAN,
+          expirySessions: 3,
+          resultsDate: enriched?.resultsSoon?.date || '',
+          strongestPassReason: blockReasons[0] || decision?.strongestPassReason || '',
+          positionSizing: decision?.sizing || null,
+          blockReasons,
+        })
+        : null;
+      return { enriched, decision, canonicalState, blockReasons, decisionRecord };
+    };
 
     const buildAlphaEntry = a => {
+      const ev = evalCandidate('ALPHA', a, a.status, a.pivot, a.stop, a.riskPct, a.liveQuote?.price ?? null, {
+        weather: alphaWeather,
+        openCount: alphaOpenCount,
+        slotsFree: alphaEff ? alphaEff.effectiveSlotsFree : undefined,
+      });
       const reasons = [];
       if (a.rs !== null) reasons.push(`RS ${Math.round(a.rs)}`);
       if (a.whyNow) reasons.push(a.whyNow);
@@ -1035,114 +1630,128 @@
         reasons.push(`Analogue +100%/252d touch rate: ${Number(a.evidence.hit_100_252d).toFixed(1)}% (n=${a.evidence.n})`);
       }
       if (snap.swingMap.has(a.symbol)) reasons.push('Also tracked in Swing Lab');
-      const cautions = [...(a.risks || [])];
-      if (ALPHA_RESEARCH_ONLY_SETUPS.has(a.setup)) cautions.unshift(`Research-only lane (${a.setup} did not pass pre-2024 validation)`);
-      if (alphaBlocked) cautions.unshift('Market regime is Weak (0% cap) — lab pauses new breakout buys');
-      const action = a.status === 'ENTERED_EOD'
-        ? 'Buy next open'
-        : a.status === 'EXTENDED'
-          ? 'Skip · Extended'
+      const cautions = [...new Set([...ev.blockReasons, ...(a.risks || [])])];
+      if (ALPHA_RESEARCH_ONLY_SETUPS.has(a.setup) && !cautions.some(c => /research-only/i.test(c))) {
+        cautions.unshift(`Research-only lane (${a.setup} did not pass pre-2024 validation)`);
+      }
+      if (alphaBlocked && !cautions.some(c => /0% cap|legacy|excess/i.test(c))) {
+        cautions.unshift(alphaEff?.legacyExcessMsg || `Regime cap ${alphaCapPct}% — ALPHA pauses new entries`);
+      }
+      const isBlocked = ev.canonicalState === 'BLOCKED' || ev.canonicalState === 'EXPIRED';
+      const action = isBlocked
+        ? (a.status === 'EXTENDED' ? 'Skip · Extended' : 'Blocked')
+        : ev.canonicalState === 'PENDING_NEXT_OPEN'
+          ? 'Buy next open'
           : a.status === 'LIVE_TRIGGER'
-            ? 'Live ≥ Pivot'
+            ? 'Trigger observed'
             : a.status === 'READY'
               ? 'Buy if ≥ Pivot'
               : 'Watch';
-      const condition = a.status === 'ENTERED_EOD'
-        ? `${a.lifecycle} fired on ${snap.alphaDate || 'prior close'} · backtest fills next-day open`
-        : a.status === 'EXTENDED'
-          ? a.triggerNote
+      const condition = isBlocked
+        ? (ev.blockReasons[0] || a.triggerNote || 'Held back by risk/regime guard')
+        : a.status === 'ENTERED_EOD'
+          ? `${a.lifecycle} fired on ${snap.alphaDate || 'prior close'} · queued for next-day open`
           : a.pivot !== null
             ? `Trigger ≥ ${fmtPx(a.pivot)}${a.maxChasePx !== null ? ` (max chase ${fmtPx(a.maxChasePx)})` : ''}${a.distToPivotPct !== null && a.close !== null && a.close < a.pivot ? ` · ${fmtPct(a.distToPivotPct)} away` : ''}`
             : 'Waiting for breakout pivot level';
       return {
         symbol: a.symbol,
         setup: a.setup,
-        status: a.status,
+        status: isBlocked ? 'BLOCKED' : a.status,
+        rawStatus: a.status,
+        state: ev.canonicalState,
+        decisionRecord: ev.decisionRecord,
         action,
         condition,
         close: a.close,
         pivot: a.pivot,
+        originalPivot: a.pivot,
         stop: a.stop,
         target: null,
         maxChasePx: a.maxChasePx,
+        latestAcceptableEntry: a.maxChasePx,
         riskPct: a.riskPct,
         volNeed: null,
         distPct: a.distToPivotPct,
         liveQuote: a.liveQuote,
+        invalidation: a.invalidation || (a.stop > 0 ? `Close below ${fmtPx(a.stop)}` : ''),
+        exitRule: ALPHA_EXIT_PLAN,
+        expirySessions: 3,
+        resultsDate: ev.enriched?.resultsSoon?.date || '',
+        sizing: ev.decision?.sizing || null,
+        strongestPassReason: ev.blockReasons[0] || ev.decision?.strongestPassReason || '',
         inOtherLab: snap.swingMap.has(a.symbol),
         reasons,
         cautions,
       };
     };
 
-    const alphaNextOpen = snap.alphaItems.filter(a => a.status === 'ENTERED_EOD').map(buildAlphaEntry);
-    const alphaOnTrigger = snap.alphaItems
-      .filter(a => a.status !== 'ENTERED_EOD')
-      .sort((a, b) => statusRank(b.status) - statusRank(a.status) || ((a.distToPivotPct ?? 999) - (b.distToPivotPct ?? 999)) || ((b.rs ?? 0) - (a.rs ?? 0)))
-      .map(buildAlphaEntry);
+    const allAlphaEntries = snap.alphaItems.map(buildAlphaEntry);
+    const alphaNextOpen = allAlphaEntries.filter(r => r.state === 'PENDING_NEXT_OPEN');
+    const alphaBlockedList = allAlphaEntries.filter(r => r.state === 'BLOCKED' || r.state === 'EXPIRED');
+    const alphaOnTrigger = allAlphaEntries
+      .filter(r => r.state !== 'PENDING_NEXT_OPEN' && r.state !== 'BLOCKED' && r.state !== 'EXPIRED')
+      .sort((a, b) => statusRank(b.rawStatus) - statusRank(a.rawStatus) || ((a.distPct ?? 999) - (b.distPct ?? 999)));
 
-    const mktUpNow = swingPayload?.mktUpNow !== false;
+    const mktUpNow = swingPayload?.mktUpKnown === false ? false : swingPayload?.mktUpNow !== false;
     const rawOpenCount = Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades.length : 0;
     const simOpenCount = finite(swingPayload?.simOpenCount) ? Number(swingPayload.simOpenCount) : null;
+    const swingEff = LB?.resolveEffectiveRegime
+      ? LB.resolveEffectiveRegime(alphaWeather, { capital, openCount: simOpenCount ?? 0, mktUpNow })
+      : null;
     const slotsFree = simOpenCount !== null ? Math.max(0, 10 - simOpenCount) : null;
     const openSymSet = new Set([
       ...((Array.isArray(swingPayload?.allOpenSyms) ? swingPayload.allOpenSyms : []).map(x => String(x || '').toUpperCase())),
       ...((Array.isArray(swingPayload?.simOpenSyms) ? swingPayload.simOpenSyms : []).map(x => String(x || '').toUpperCase())),
       ...((Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades : []).map(t => String(t?.sym || '').toUpperCase())),
     ].filter(Boolean));
-    const swingBlockedReason = !mktUpNow
-      ? 'Market filter is CASH (≤ 200-DMA proxy) — Swing Lab skips new entries until the market proxy recovers above 200-DMA.'
-      : slotsFree === 0
-        ? 'All 10 portfolio simulator slots are occupied — Swing Lab waits for an exit before buying.'
-        : '';
-
-    const fmtShortIst = tsIso => {
-      if (!tsIso) return '';
-      const d = new Date(tsIso);
-      if (Number.isNaN(d.getTime())) return '';
-      try {
-        return new Intl.DateTimeFormat('en-IN', {
-          timeZone: 'Asia/Kolkata',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        }).format(d) + ' IST';
-      } catch {
-        return '';
-      }
-    };
+    const swingBlockedReason = swingPayload?.mktUpKnown === false
+      ? 'Market filter is UNKNOWN (200-DMA proxy needs ≥200 sessions) — Swing Lab skips new entries.'
+      : !mktUpNow
+        ? 'Market filter is CASH (≤ 200-DMA proxy) — Swing Lab skips new entries until the market proxy recovers above 200-DMA.'
+        : slotsFree === 0
+          ? 'All 10 portfolio simulator slots are occupied — Swing Lab waits for an exit before buying.'
+          : '';
 
     const buildSwingEntry = s => {
       const alreadyOpen = openSymSet.has(s.symbol);
+      const ev = evalCandidate('SWING', s, s.status, s.pivot, s.stop, s.riskPct, s.liveQuote?.price ?? null, {
+        weather: swingEff ? { ...(alphaWeather || {}), ...swingEff } : alphaWeather,
+        alreadyOpen: alreadyOpen && s.status !== 'ENTERED_NEW',
+        openCount: simOpenCount ?? undefined,
+        slotsFree: slotsFree ?? undefined,
+        mktUpNow,
+      });
       const reasons = [];
       if (s.rs !== null) reasons.push(`3M RS vs market ${s.rs >= 0 ? '+' : ''}${s.rs.toFixed(1)} pp`);
       if (s.fromHigh !== null) reasons.push(`${Math.abs(s.fromHigh).toFixed(1)}% off 52W high (must be ≤8%)`);
-      reasons.push('10D range tightened (<3.6× ATR) in uptrend');
+      reasons.push('10D range tightened (≤10% & <3.5× ATR) in uptrend');
       if (s.atrPct !== null) reasons.push(`ATR ${s.atrPct.toFixed(1)}% of price`);
       if (s.sector) reasons.push(`Sector: ${s.sector}`);
       if (snap.alphaMap.has(s.symbol)) reasons.push('Also tracked in ALPHA Lab');
-      const cautions = [];
-      if (alreadyOpen) cautions.push('Already holds an open VCP trade — no duplicate entry');
-      if (!mktUpNow) cautions.push('Will be skipped while market filter is CASH (≤200 DMA proxy)');
-      else if (slotsFree === 0) cautions.push('Waiting for a free slot (10/10 simulator slots occupied)');
+      const cautions = [...new Set([...ev.blockReasons])];
+      if (alreadyOpen && !cautions.some(c => /already/i.test(c))) cautions.push('Already holds an open VCP trade — no duplicate entry');
+      if (!mktUpNow && !cautions.some(c => /CASH|200-DMA/i.test(c))) cautions.push('Will be skipped while market filter is CASH (≤200 DMA proxy)');
+      else if (slotsFree === 0 && !cautions.some(c => /slots/i.test(c))) cautions.push('Waiting for a free slot (10/10 simulator slots occupied)');
       if (s.riskPct !== null && s.riskPct > 10) cautions.push(`Wide base risk (${s.riskPct.toFixed(1)}%)`);
       const volStr = s.volNeed !== null && s.volNeed > 0 ? `>1.3× vol (≈ ${fmtVol(s.volNeed)})` : '>1.3× 50D avg vol';
-      const action = s.status === 'ENTERED_NEW'
+      const isBlocked = !alreadyOpen && (ev.canonicalState === 'BLOCKED' || ev.canonicalState === 'EXPIRED');
+      const action = s.status === 'ENTERED_NEW' && !isBlocked
         ? 'Buy next open'
         : alreadyOpen
           ? 'Already Open'
-          : s.status === 'EXTENDED'
-            ? 'Skip · Extended'
+          : isBlocked
+            ? (s.status === 'EXTENDED' ? 'Skip · Extended' : 'Blocked')
             : s.status === 'LIVE_TRIGGER'
-              ? 'Live ≥ Trigger'
+              ? 'Trigger observed'
               : s.status === 'READY'
                 ? 'Buy if ≥ Trigger'
                 : 'Watch';
       const eodAway = s.distToPivotPct !== null ? ` · ${fmtPct(s.distToPivotPct)} below (EOD)` : '';
-      const condition = s.status === 'ENTERED_NEW'
-        ? `VCP signal fired on ${snap.swingDate || 'prior close'} (${volStr}) · fills next-day open`
-        : s.status === 'EXTENDED'
-          ? s.triggerNote
+      const condition = isBlocked
+        ? (ev.blockReasons[0] || s.triggerNote)
+        : s.status === 'ENTERED_NEW'
+          ? `VCP signal fired on ${snap.swingDate || 'prior close'} (${volStr}) · fills next-day open`
           : alreadyOpen
             ? `Active VCP trade already open — new base trigger ${s.pivot !== null ? fmtPx(s.pivot) : '—'} is for reference only`
             : s.pivot !== null
@@ -1151,58 +1760,90 @@
       return {
         symbol: s.symbol,
         setup: s.setup || 'VCP',
-        status: alreadyOpen && s.status !== 'ENTERED_NEW' ? 'OPEN' : s.status,
+        status: alreadyOpen && s.status !== 'ENTERED_NEW' ? 'OPEN' : (isBlocked ? 'BLOCKED' : s.status),
+        rawStatus: s.status,
+        state: alreadyOpen && s.status !== 'ENTERED_NEW' ? 'OPEN' : ev.canonicalState,
+        decisionRecord: ev.decisionRecord,
         alreadyOpen,
         action,
         condition,
         close: s.close,
         pivot: s.pivot,
+        originalPivot: s.pivot,
         stop: s.stop,
         target: s.target,
         maxChasePx: s.maxChasePx,
+        latestAcceptableEntry: s.maxChasePx,
         riskPct: s.riskPct,
         volNeed: s.volNeed,
         distPct: s.distToPivotPct,
         liveQuote: s.liveQuote,
+        invalidation: s.stop > 0 ? `Close/stop below ${fmtPx(s.stop)}` : '',
+        exitRule: SWING_VCP_EXIT_RULE,
+        expirySessions: 3,
+        resultsDate: ev.enriched?.resultsSoon?.date || '',
+        sizing: ev.decision?.sizing || null,
+        strongestPassReason: ev.blockReasons[0] || ev.decision?.strongestPassReason || '',
         inOtherLab: snap.alphaMap.has(s.symbol),
         reasons,
         cautions,
       };
     };
 
-    const swingNextOpen = snap.swingItems.filter(s => s.status === 'ENTERED_NEW').map(buildSwingEntry);
-    const swingOnTrigger = snap.swingItems
+    const allSwingSignals = snap.swingItems.filter(s => s.status === 'ENTERED_NEW').map(buildSwingEntry);
+    const swingNextOpen = allSwingSignals.filter(r => r.state === 'PENDING_NEXT_OPEN');
+    const allSwingForming = snap.swingItems
       .filter(s => s.lifecycle === 'Forming')
       .map(buildSwingEntry)
-      .sort((a, b) => Number(a.alreadyOpen) - Number(b.alreadyOpen) || statusRank(b.status) - statusRank(a.status) || ((a.distPct ?? 999) - (b.distPct ?? 999)))
-      .slice(0, 15);
+      .sort((a, b) => Number(a.alreadyOpen) - Number(b.alreadyOpen) || statusRank(b.rawStatus) - statusRank(a.rawStatus) || ((a.distPct ?? 999) - (b.distPct ?? 999)));
+    const swingBlockedList = [...allSwingSignals, ...allSwingForming].filter(r => r.state === 'BLOCKED' || r.state === 'EXPIRED');
+    const swingOnTrigger = allSwingForming.filter(r => r.state !== 'BLOCKED' && r.state !== 'EXPIRED').slice(0, 15);
 
     return {
       alpha: {
         asOf: snap.alphaDate,
         regimeLabel,
+        adaptiveState: alphaEff?.adaptiveState || regimeLabel,
+        stance: alphaEff?.stance || regimeLabel,
         regimeCapPct: alphaCapPct,
+        maxSlots: alphaEff?.maxSlots ?? null,
+        riskPerTradePct: alphaEff?.riskPerTradePct ?? null,
+        maxExposureRs: alphaEff?.maxExposureRs ?? null,
+        maxRiskPerTradeRs: alphaEff?.maxRiskPerTradeRs ?? null,
+        overrideReasons: alphaOverrideReasons,
+        effectiveRegime: alphaEff,
         regimeGuidance,
-        blockedReason: alphaBlocked ? 'Market regime is Weak (0% exposure cap) — watchlist only; ALPHA pauses new breakout buys.' : '',
+        blockedReason: alphaEff?.legacyExcess
+          ? alphaEff.legacyExcessMsg
+          : (alphaBlocked ? `Market regime is ${alphaEff?.stance || regimeLabel} (${alphaCapPct}% exposure cap) — ALPHA pauses new entries.` : ''),
         nextOpen: alphaNextOpen,
         onTrigger: alphaOnTrigger,
+        blocked: alphaBlockedList,
       },
       swing: {
         asOf: snap.swingDate,
         mktUpNow,
+        mktUpKnown: swingPayload?.mktUpKnown !== false,
         openCount: rawOpenCount,
         simOpenCount,
         slotsFree,
+        effectiveRegime: swingEff,
         blockedReason: swingBlockedReason,
         nextOpen: swingNextOpen,
         onTrigger: swingOnTrigger,
+        blocked: swingBlockedList,
       },
     };
   }
 
-  function getPreTradeQueues(swingOverride = null) {
+  function getPreTradeQueues(swingOverride = null, opts = {}) {
     const sw = swingOverride || (swingIsDemo ? null : cachedSwing);
-    return buildPreTradeQueues(cachedPicks, sw, defaultQuoteLookup);
+    const brainCtx = opts.brainCtx || (root.BCLabBrain?.getContext ? root.BCLabBrain.getContext(cachedPicks) : null);
+    return buildPreTradeQueues(cachedPicks, sw, defaultQuoteLookup, {
+      ...opts,
+      brainCtx,
+      alphaOpenCount: (alphaPaper?.open?.length || 0) + (alphaPaper?.pending?.length || 0),
+    });
   }
 
   function renderPreTradePanel(lab, queue, opts = {}) {
@@ -1220,8 +1861,9 @@
     };
     const pillClassFor = r => {
       if (r.alreadyOpen && r.status === 'OPEN') return 'info';
-      if (r.status === 'ENTERED_EOD' || r.status === 'ENTERED_NEW' || r.status === 'LIVE_TRIGGER') return 'pos';
-      if (r.status === 'READY') return 'warn';
+      if (r.state === 'BLOCKED' || r.state === 'EXPIRED' || r.status === 'BLOCKED') return 'neg';
+      if (r.state === 'PENDING_NEXT_OPEN' || r.status === 'ENTERED_EOD' || r.status === 'ENTERED_NEW' || r.status === 'LIVE_TRIGGER') return 'pos';
+      if (r.state === 'AWAITING_TRIGGER' || r.status === 'READY') return 'warn';
       return '';
     };
     const renderLiveSpan = r => {
@@ -1231,22 +1873,23 @@
       return `<span class="em-live-span" title="Delayed market quote${t ? ' at ' + t : ''}${vsPiv}">Live <b>${fmtPx(r.liveQuote.price)}</b>${t ? ` <small>${esc(t)}</small>` : ''}</span>`;
     };
     const enrichRow = typeof opts.enrichRow === 'function' ? opts.enrichRow : null;
-    const renderGroup = (title, emptyText, rows, badgeCls) => `
+    const renderGroup = (title, emptyText, unlockCond, rows, badgeCls) => `
       <div class="em-pt-group">
         <div class="em-pt-head"><h3>${esc(title)} <span class="bc-pill ${badgeCls}">${rows.length}</span></h3></div>
         ${rows.length ? `<div class="em-pt-list">${rows.map(r => {
           const info = enrichRow ? enrichRow(r) : null;
           const badgesHtml = info?.badgesHtml || '';
-          const blockWarn = info?.decision?.blockReasons?.length ? info.decision.blockReasons.join(' · ') : '';
+          const blockWarn = r.strongestPassReason || (info?.decision?.blockReasons?.length ? info.decision.blockReasons[0] : '');
           const allWarns = [
             ...(blockWarn ? [blockWarn] : []),
             ...(r.cautions || []),
             ...(info?.enriched?.trapFlags || []),
           ].filter((v, i, arr) => v && arr.indexOf(v) === i);
-          const extraWhy = info?.enriched?.earningsSummary?.driver || (info?.enriched?.positives?.slice(0, 2).join(' · ') || '');
-          const thesisHtml = info?.thesisHtml || '';
+          const sz = r.sizing || info?.decision?.sizing;
+          const szTxt = sz?.qty > 0 ? `<span>Size <b>${sz.qty} sh</b> (₹${Math.round(sz.riskRs || 0).toLocaleString('en-IN')} risk)</span>` : '';
+          const resTxt = r.resultsDate ? `<span>Results <b>${esc(r.resultsDate)}</b></span>` : '';
           return `
-          <button type="button" class="em-pt-card${info?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
+          <button type="button" class="em-pt-card${r.state === 'BLOCKED' || info?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
             <div class="em-pt-top">
               <strong>${esc(r.symbol)}</strong>
               <span class="em-card-pills">
@@ -1259,34 +1902,45 @@
             <div class="em-pt-cond"><strong>Plan:</strong> ${esc(r.condition)}</div>
             <div class="em-pt-lvls">
               <span>${isAlpha ? 'Pivot' : 'Trigger'} <b>${r.pivot !== null ? fmtPx(r.pivot) : '—'}</b></span>
+              <span>Max Entry <b>${r.latestAcceptableEntry !== null ? fmtPx(r.latestAcceptableEntry) : (r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—')}</b></span>
               <span>Stop <b>${r.stop !== null ? fmtPx(r.stop) : '—'}</b>${r.riskPct !== null ? ` (−${Number(r.riskPct).toFixed(1)}%)` : ''}</span>
-              ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : `<span>Chase ≤ <b>${r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—'}</b></span>`}
+              ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : ''}
+              ${szTxt}
+              ${resTxt}
               ${renderLiveSpan(r)}
             </div>
-            ${thesisHtml || `<div class="em-pt-why"><strong>Why:</strong> ${esc(r.reasons.join(' · ') || 'Qualified by latest close screen.')}${extraWhy ? ` · ${esc(extraWhy)}` : ''}</div>
-            ${allWarns.length ? `<div class="em-pt-warn"><strong>Watch out:</strong> ${esc(allWarns.slice(0, 3).join(' · '))}</div>` : ''}`}
+            <div class="em-pt-why"><strong>Exit / Expiry:</strong> ${esc(r.exitRule || (isAlpha ? ALPHA_EXIT_PLAN : SWING_VCP_EXIT_RULE))} · Expires ${r.expirySessions || 3} sess</div>
+            ${allWarns.length ? `<div class="em-pt-warn"><strong>Strongest reason to pass:</strong> ${esc(allWarns[0])}${allWarns.length > 1 ? ` (+${allWarns.length - 1} more)` : ''}</div>` : `<div class="em-pt-why"><strong>Why:</strong> ${esc(r.reasons.slice(0, 3).join(' · ') || 'Qualified by latest close screen.')}</div>`}
           </button>`;
-        }).join('')}</div>` : `<div class="td-meta" style="padding:6px 0">${esc(emptyText)}</div>`}
+        }).join('')}</div>` : `<div class="bc-note info" style="margin:6px 0"><strong>No eligible entries.</strong> ${esc(emptyText)}${unlockCond ? ` Unlock: ${esc(unlockCond)}` : ''}</div>`}
       </div>`;
 
     const slotMeta = queue.slotsFree !== null
       ? `Free sim slots: ${queue.slotsFree}/10`
       : `Raw open signals: ${queue.openCount} (10-slot count rebuilds on next snapshot)`;
+    const budgetBits = isAlpha && queue.maxExposureRs !== null
+      ? ` · Budget ₹${Number(queue.maxExposureRs).toLocaleString('en-IN')} / ₹${Number(queue.maxRiskPerTradeRs || 0).toLocaleString('en-IN')} risk · Max ${queue.maxSlots} slots`
+      : '';
     const metaBits = isAlpha
-      ? `Prior close ${queue.asOf || '—'} · Regime: ${queue.regimeLabel || 'Unknown'}${queue.regimeCapPct !== null ? ` (${queue.regimeCapPct}% cap)` : ''}`
-      : `Prior close ${queue.asOf || '—'} · Market filter: ${queue.mktUpNow ? 'ON (>200 DMA proxy)' : 'CASH (≤200 DMA proxy)'} · ${slotMeta}`;
+      ? `Prior close ${queue.asOf || '—'} · Regime: ${queue.stance || queue.regimeLabel || 'Unknown'}${queue.regimeCapPct !== null ? ` (${queue.regimeCapPct}% cap)` : ''}${budgetBits}`
+      : `Prior close ${queue.asOf || '—'} · Market filter: ${queue.mktUpKnown === false ? 'UNKNOWN' : (queue.mktUpNow ? 'ON (>200 DMA proxy)' : 'CASH (≤200 DMA proxy)')} · ${slotMeta}`;
+    const blockedRows = Array.isArray(queue.blocked) ? queue.blocked : [];
+    const overrideNote = isAlpha && queue.overrideReasons?.length
+      ? ` <small class="muted">(${esc(queue.overrideReasons.join(' · '))})</small>`
+      : '';
 
     return `<section class="bc-panel em-pt-panel" id="${esc(opts.id || (isAlpha ? 'alphaPreTrade' : 'swingPreTrade'))}">
       <div class="bc-panel-head">
         <div>
           <div class="bc-eyebrow">BEFORE TRADE · NEXT SESSION PLAN · ${esc(metaBits)}</div>
           <h2>What ${isAlpha ? 'ALPHA Lab' : 'Swing Lab'} Might Buy Next &amp; Why</h2>
-          <p class="bc-sub">Prepared from the prior EOD close so you can review exact triggers, volume requirements, stops, and reasons <em>before</em> the next session opens. Distance % uses EOD close; delayed Live ₹ shows its IST quote time.</p>
+          <p class="bc-sub">Single canonical decision state per setup (Actionable / Waiting / Blocked) prepared from prior EOD close.${overrideNote}</p>
         </div>
       </div>
       ${queue.blockedReason ? `<div class="bc-note warn" style="margin-bottom:10px"><strong>Paused / Blocked:</strong> ${esc(queue.blockedReason)}</div>` : ''}
-      ${renderGroup('Buy at Next Open (Signal Fired at Prior Close)', isAlpha ? 'No Breakout/Retest signals fired at the latest close.' : 'No new VCP breakout signals fired at the latest close.', queue.nextOpen, queue.nextOpen.length ? 'pos' : '')}
-      ${renderGroup('Might Buy on Trigger (Watch / Pre-Breakout)', isAlpha ? 'No pre-breakout or watch setups in the current snapshot.' : 'No VCP bases currently tightening within 8% of 52W high.', queue.onTrigger, queue.onTrigger.some(r => r.status === 'READY' || r.status === 'LIVE_TRIGGER') ? 'warn' : '')}
+      ${renderGroup('Actionable — Buy at Next Open', isAlpha ? 'No eligible Breakout/Retest signals cleared all checks.' : 'No new VCP breakout signals cleared all checks.', isAlpha ? 'Close ≥ pivot, ≤ +3% chase, CLEAN/allowed regime, open slot.' : 'Close > 10D high on >1.3× vol with market proxy > 200-DMA & free slot.', queue.nextOpen, queue.nextOpen.length ? 'pos' : '')}
+      ${renderGroup('Waiting — On Trigger / Watch', isAlpha ? 'No unblocked pre-breakout setups in queue.' : 'No unblocked VCP bases tightening within 8% of 52W high.', 'Price reaches trigger within +3% max chase before expiry.', queue.onTrigger, queue.onTrigger.some(r => r.status === 'READY' || r.status === 'LIVE_TRIGGER') ? 'warn' : '')}
+      ${blockedRows.length ? `<details class="alpha-failures" style="margin-top:8px"><summary>Blocked / Held Back (${blockedRows.length}) — click to inspect exact veto reason</summary>${renderGroup('Blocked Setups', '', '', blockedRows, 'neg')}</details>` : ''}
     </section>`;
   }
 
@@ -1318,10 +1972,14 @@
     lastSnap = buildMonitorSnapshot(cachedPicks, swingIsDemo ? null : cachedSwing, defaultQuoteLookup);
     if (cachedPicks) {
       const brainCtx = root.BCLabBrain?.getContext ? root.BCLabBrain.getContext(cachedPicks) : null;
-      const synced = syncAlphaPaperLedger(cachedPicks, lastSnap.alphaItems, alphaPaper, defaultQuoteLookup, defaultEodLookup, { brainCtx, costPct: 0.34 });
+      const synced = syncAlphaPaperLedger(cachedPicks, lastSnap.alphaItems, alphaPaper, defaultQuoteLookup, defaultEodLookup, { brainCtx, eventLog: labEventLog });
       if (synced.changed) {
         alphaPaper = synced.ledger;
         saveAlphaPaper();
+        if (Array.isArray(synced.eventLog)) {
+          labEventLog = synced.eventLog;
+          saveEventLog();
+        }
       }
     }
     const { emitted, nextLog } = detectNewAlerts(lastSnap, alertLog, prefs);
@@ -1575,6 +2233,12 @@
     SWING_VCP_ENTRY_RULE,
     SWING_VCP_EXIT_RULE,
     DEFAULT_MAX_CHASE_PCT,
+    EVENT_LOG_KEY,
+    NSE_HOLIDAYS_DEFAULT,
+    nseTradingDaysBetween,
+    deterministicEventId,
+    appendEvent,
+    replayMissedSessions,
     classifyAlphaPick,
     classifySwingItem,
     buildMonitorSnapshot,
@@ -1598,7 +2262,8 @@
     getSnapshot: () => lastSnap,
     getPrefs: () => ({ ...prefs }),
     getAlertLog: () => [...alertLog],
-    getAlphaPaper: () => ({ open: [...alphaPaper.open], closed: [...alphaPaper.closed], skipped: [...(alphaPaper.skipped || [])], watchlist: [...(alphaPaper.watchlist || [])] }),
+    getEventLog: () => [...labEventLog],
+    getAlphaPaper: () => ({ open: [...alphaPaper.open], pending: [...(alphaPaper.pending || [])], closed: [...alphaPaper.closed], skipped: [...(alphaPaper.skipped || [])], watchlist: [...(alphaPaper.watchlist || [])] }),
     renderMonitorPanel,
     bindMonitorPanel,
   };

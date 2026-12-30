@@ -135,4 +135,122 @@ const pfSec = SW.simulatePortfolio(sameSecTrades, new Map([
 assert.equal(pfSec.metrics.trades, 3, 'Same-sector cap must block 4th IT position');
 assert.equal(pfSec.metrics.skippedSector, 1);
 
+// 7. Section 7 causality, accounting, collision, anomaly, early-fail, sub-year & validation gate regressions
+// 7a. Fixed indicator warm-up: extending dataset length cannot alter earlier entries
+const shortBars = seriesMap.SYN1.slice(0, 260);
+const longBars = seriesMap.SYN1.slice(0, 340);
+const fShort = SW.computeFeatures(shortBars, SW.buildMarketProxy({ SYN1: shortBars }));
+const fLong = SW.computeFeatures(longBars, SW.buildMarketProxy({ SYN1: longBars }));
+const tShort = SW.runSymbolStrategy('SYN1', fShort, SW.STRATS.find(s => s.key === 'bo20') || SW.STRATS[0], 'rr3_40', 180);
+const tLong = SW.runSymbolStrategy('SYN1', fLong, SW.STRATS.find(s => s.key === 'bo20') || SW.STRATS[0], 'rr3_40', 180);
+const earlyCut = shortBars[240][0];
+assert.deepEqual(
+  tShort.filter(t => t.d_in <= earlyCut).map(t => `${t.d_in}|${t.entry.toFixed(4)}`),
+  tLong.filter(t => t.d_in <= earlyCut).map(t => `${t.d_in}|${t.entry.toFixed(4)}`),
+  'Extending dataset length must NOT alter earlier strategy entries'
+);
+
+// 7b. Unready 200-DMA must stay null (unknown) and block regime-filtered entries
+const shortMkt = SW.buildMarketProxy({ SYN1: seriesMap.SYN1.slice(0, 120) });
+assert.equal(shortMkt.mktUp.get(shortMkt.dates[100]), null, 'Unready 200-DMA must stay null, never true');
+const pfUnk = SW.simulatePortfolio(
+  [{ sym: 'SYN1', d_in: shortMkt.dates[101], d_out: shortMkt.dates[110], entry: 100, risk: 6, rs63: 20, gross: 5, net: 4.6 }],
+  new Map([['SYN1', f1]]),
+  shortMkt,
+  { k: 10, useRegime: true }
+);
+assert.equal(pfUnk.metrics.trades, 0, 'Unknown prior regime must block regime-filtered entry');
+assert.equal(pfUnk.metrics.skippedUnknownRegime, 1);
+
+// 7c. Causal prior-session regime: tomorrow's market drop cannot alter today's open decision
+assert.equal(mkt.priorMktUp(mkt.dates[220]), mkt.mktUp.get(mkt.dates[219]), 'priorMktUp(d) must read strictly prior session');
+
+// 7d. Stop + target collision takes stop conservatively and sets collision=true
+const colRes = SW.followExit({
+  n: 3,
+  o: Float64Array.from([100, 100, 100]),
+  h: Float64Array.from([101, 130, 102]),
+  l: Float64Array.from([99, 90, 99]),
+  c: Float64Array.from([100, 125, 101]),
+  atr: Float64Array.from([2, 2, 2]),
+  sma5: Float64Array.from([100, 105, 105]),
+  ema20: Float64Array.from([99, 100, 100]),
+}, 0, 94, 'rr3_40');
+assert.equal(colRes.collision, true);
+assert.equal(colRes.reason, 'Stop');
+assert.equal(colRes.px, 94);
+
+// 7e. Opening gap through stop exits at opening price (not stop price)
+const gapStopRes = SW.followExit({
+  n: 3,
+  o: Float64Array.from([100, 88, 90]),
+  h: Float64Array.from([101, 91, 92]),
+  l: Float64Array.from([99, 87, 89]),
+  c: Float64Array.from([100, 90, 91]),
+  atr: Float64Array.from([2, 2, 2]),
+  sma5: Float64Array.from([100, 95, 93]),
+  ema20: Float64Array.from([99, 98, 97]),
+}, 0, 94, 'rr3_40');
+assert.equal(gapStopRes.reason, 'Gap');
+assert.equal(gapStopRes.px, 88);
+
+// 7f. Post-entry extreme move (>35%) is FLAGGED, never deleted
+const anomFeat = {
+  n: 65,
+  d: Array.from({ length: 65 }, (_, i) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)),
+  o: Float64Array.from({ length: 65 }, () => 100),
+  h: Float64Array.from({ length: 65 }, (_, i) => (i === 62 ? 150 : 102)),
+  l: Float64Array.from({ length: 65 }, () => 98),
+  c: Float64Array.from({ length: 65 }, (_, i) => (i >= 62 ? 145 : 100)),
+  vavg: Float64Array.from({ length: 65 }, () => 100000),
+  chg: Float64Array.from({ length: 65 }, (_, i) => (i === 62 ? 45 : 0.5)),
+  atr: Float64Array.from({ length: 65 }, () => 2),
+  sma5: Float64Array.from({ length: 65 }, () => 100),
+  ema20: Float64Array.from({ length: 65 }, () => 99),
+  mktUp: new Uint8Array(65).fill(1),
+  rs63: Float64Array.from({ length: 65 }, () => 20),
+  roc126: Float64Array.from({ length: 65 }, () => 30),
+};
+const anomTrades = SW.runSymbolStrategy('ANOM', anomFeat, { key: 'a', name: 'A', fn: (f, i) => ({ ok: i === 60, stop: 95, pivot: 100 }) }, 'rr3_40', 60);
+assert.equal(anomTrades.length, 1, 'Post-entry >35% move must be flagged, NEVER deleted');
+assert.equal(anomTrades[0].anomalyFlag, true);
+
+// 7g. finalVal === finalEq, cash + mtm === eq, isSubYear flag, and honest closed-fill winPct
+assert.equal(lab.portFiltered.metrics.finalEq, lab.portFiltered.metrics.finalVal);
+assert.equal(lab.portFiltered.metrics.isSubYear, lab.portFiltered.curve.length < 252);
+for (const pt of lab.portFiltered.curve) {
+  assert.ok(Math.abs((pt.cash + pt.mtm) - pt.eq) < 1e-6, `cash+mtm must equal eq on ${pt.d}`);
+}
+if (lab.portFiltered.metrics.closedTrades > 0) {
+  assert.ok(Number.isFinite(lab.portFiltered.metrics.winPct), 'Closed fills must produce finite winPct');
+}
+
+// 7h. Validation gate rejects rows with null isNet or insufficient sample (<20 IS/OOS)
+for (const row of lab.leaderboard) {
+  if (!Number.isFinite(row.isNet) || row.isCount < 20 || row.oosCount < 20 || row.distinctDates < 20) {
+    assert.equal(row.working, false, `Row ${row.key} with insufficient sample/null isNet must NOT be marked working`);
+  }
+}
+
+// 7i. Early-Fail 3D (rr3_ef3) executes at next-day open strictly after close-below-pivot
+const efRes = SW.followExit({
+  n: 5,
+  o: Float64Array.from([100, 99, 98.5, 97, 96]),
+  h: Float64Array.from([101, 100, 99.5, 98, 97]),
+  l: Float64Array.from([98, 98, 97.5, 96, 95]),
+  c: Float64Array.from([98.5, 98.5, 98, 96.5, 95.5]),
+  atr: Float64Array.from([2, 2, 2, 2, 2]),
+  sma5: Float64Array.from([100, 99, 98, 97, 96]),
+  ema20: Float64Array.from([99, 99, 98, 98, 97]),
+}, 0, 92, 'rr3_ef3', { pivot: 100 });
+assert.equal(efRes.reason, 'Early Fail 3D');
+assert.equal(efRes.j, 1, 'Close below pivot on bar 0 queues Early Fail 3D at bar 1 open');
+assert.equal(efRes.px, 99);
+
+// 7j. Verify swing_lab_view.js eliminates ALPHA->Swing loading-order combo race
+const fs = require('node:fs');
+const viewSrc = fs.readFileSync(require('node:path').join(__dirname, 'swing_lab_view.js'), 'utf8');
+assert.ok(viewSrc.includes('userSelectedCombo') && viewSrc.includes('resolveActiveCombo'), 'swing_lab_view.js must separate fallback from explicit user combo selection');
+assert.ok(!viewSrc.includes('if (!state.selectedCombo) state.selectedCombo = res.simCombo;'), 'Fallback runFullLab must never lock state.selectedCombo');
+
 console.log('All Market Lab Swing Lab (23 strategies), Portfolio Sim & Research Note tests passed.');

@@ -1,0 +1,111 @@
+{
+  "fixture_id": "repro-0eb7291-2026-12-29",
+  "source_revision": "0eb7291",
+  "captured_utc": "2026-12-30T03:16:00Z",
+  "note": "Frozen public snapshot summary from 29 Dec 2026 session for regression verification ONLY. Never read by production logic or model tuning.",
+  "daily_picks": {
+    "schema": 2,
+    "model_version": "ALPHA-PICKER-v2.4",
+    "session_date": "2026-12-29",
+    "generated_at_utc": "2026-12-30T02:48:56.922823+00:00",
+    "market_regime": {
+      "label": "Mixed",
+      "adaptive_state": "Deteriorating market",
+      "exposure_cap_pct": 25,
+      "pct_abv20": 34,
+      "pct_abv50": 49.2,
+      "pct_abv200": 49.2,
+      "chg_abv20_5d_pp": -14
+    },
+    "technical_alpha": {
+      "picks": [
+        {
+          "symbol": "DIVISLAB",
+          "close": 13253,
+          "pivot": 13040,
+          "stop_ref": 12060.23,
+          "risk_pct": 9,
+          "risk_from_pivot_pct": 7.51,
+          "primary_setup": "52WH_BREAKOUT",
+          "lifecycle": "Breakout",
+          "rs_pct": 99.3,
+          "aturn20_cr": 668.88,
+          "deliv20_pct": 55.7,
+          "deliv_delta_pp": -2.3,
+          "rvol_x": 1.52,
+          "risks": ["Historical 5D pivot-fail rate is 47.1% (n=187)"]
+        }
+      ]
+    },
+    "high_confluence": {
+      "picks": [
+        {
+          "symbol": "SHAILY",
+          "close": 3924.8,
+          "pivot": 3925,
+          "stop_ref": 3571.57,
+          "risk_pct": 9,
+          "primary_setup": "52WH_BREAKOUT",
+          "lifecycle": "Emerging",
+          "rs_pct": 95.0,
+          "aturn20_cr": 25.0
+        }
+      ]
+    },
+    "emerging_before_breakout": []
+  },
+  "selection_ledger_summary": {
+    "total_records": 165,
+    "dates": ["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29"],
+    "records_with_5d": 48,
+    "median_5d_pct": -0.425,
+    "positive_5d_pct": 45.8,
+    "by_version_5d": { "ALPHA-PICKER-v2.0": 15, "ALPHA-PICKER-v2.1": 33 },
+    "by_version_all": {
+      "ALPHA-PICKER-v2.0": 15,
+      "ALPHA-PICKER-v2.1": 98,
+      "ALPHA-PICKER-v2.2": 7,
+      "ALPHA-PICKER-v2.3": 36,
+      "ALPHA-PICKER-v2.4": 9
+    },
+    "unique_symbol_date_pairs_5d": 37,
+    "signal_dates_5d": ["2026-12-18", "2026-12-21"],
+    "mature_5d_v24": 0
+  },
+  "swinglab_summary": {
+    "version": "6743a0d7d3702beff188976b",
+    "lastDate": "2026-12-29",
+    "symbolsScanned": 260,
+    "totalStrategies": 23,
+    "leaderboardRows": 141,
+    "totalTrades": 34036,
+    "workingCount": 33,
+    "workingWithNullIsNet": 12,
+    "simCombo": "vcp|rr3_40",
+    "vcp_rr3_40": {
+      "rawRecords": 48,
+      "rawWinPct": 47.9,
+      "rawClosed": 10,
+      "rawClosedWins": 4,
+      "rawOpen": 38,
+      "isNet": null,
+      "oosNet": 1.2,
+      "portTrades": 12,
+      "simOpenCount": 7,
+      "legacyCagrPct": 42.29,
+      "legacyWinPct": null,
+      "legacyFinalEq": null,
+      "curveMarks": 44,
+      "curveStart": "2026-10-27",
+      "curveEnd": "2026-12-29",
+      "eqIdxEnd": 106.27,
+      "ewIdxEnd": 108.22,
+      "lagPp": -1.95
+    },
+    "nr7_rr3_be40_race": {
+      "legacyCagrPct": -23.59,
+      "legacyMaxDD": -16.4,
+      "legacyTrades": 85
+    }
+  }
+}
