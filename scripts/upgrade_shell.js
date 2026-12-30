@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  const ROUTES = ['today', 'radar', 'genesis', 'briefing', 'sectors', 'groups', 'swinglab', 'smartmoney', 'brokers', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'];
+  const ROUTES = ['today', 'radar', 'genesis', 'briefing', 'sectors', 'groups', 'swinglab', 'smartmoney', 'brokers', 'watchlist', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'];
 
   const ICONS = {
     today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -110,19 +110,12 @@
       wBtn.setAttribute('aria-label', 'Open Watchlist');
       wBtn.innerHTML = ICONS.star;
       wBtn.onclick = () => {
-        close(true);
-        document.getElementById('watchTab')?.click();
-        const ws = document.querySelector('.desk .workspace');
-        if (ws?.classList.contains('bc-hide-left')) {
-          ws.classList.remove('bc-hide-left');
-          savePref('bc-chart-left-hidden', '0');
-          syncPanelButtons();
-        }
+        open('watchlist');
       };
       themeBtn.before(wBtn);
     }
 
-    // 2. Build grouped collapsible left sidebar (#hubBar: all 21 workspaces/tools on desktop, 5-slot bar + All drawer on mobile)
+    // 2. Build grouped collapsible left sidebar (#hubBar: all 22 workspaces/tools on desktop, 5-slot bar + All drawer on mobile)
     const bar = document.createElement('nav');
     bar.id = 'hubBar';
     bar.setAttribute('aria-label', 'Primary navigation');
@@ -144,6 +137,7 @@
       </div>
       <div class="hub-group hub-desktop-only">
         <div class="hub-group-label">Research</div>
+        <button type="button" class="hub-btn" data-hub="watchlist" title="Watchlist — starred stocks, notes &amp; walkthrough" aria-label="Watchlist">${ICONS.star}<span>Watchlist</span><span class="hub-badge" id="bcWatchBadge" hidden>0</span></button>
         <button type="button" class="hub-btn" data-hub="scan" title="Chart terminal &amp; watchlist" aria-label="Chart terminal">${ICONS.scan}<span>Chart</span></button>
         <button type="button" class="hub-btn" data-hub="hub" title="Company research, XBRL filings &amp; concalls" aria-label="Company research and fundamentals">${ICONS.hub}<span>Companies</span></button>
         <button type="button" class="hub-btn" data-hub="compare" title="Multi-stock comparison (up to 5)" aria-label="Compare stocks">${ICONS.compare}<span>Compare</span></button>
@@ -365,6 +359,7 @@
       <div class="bc-more-section">
         <div class="bc-more-heading">Company research</div>
         <div class="bc-more-grid">
+          <button type="button" data-mhub="watchlist">${ICONS.star}<span><b>Watchlist</b><small>Starred stocks, notes &amp; walkthrough</small></span></button>
           <button type="button" data-mhub="scan">${ICONS.scan}<span><b>Chart Terminal</b><small>Watchlist, pivots &amp; drawings</small></span></button>
           <button type="button" data-mhub="hub">${ICONS.hub}<span><b>Company Dossier</b><small>XBRL financials &amp; concalls</small></span></button>
           <button type="button" data-mhub="compare">${ICONS.compare}<span><b>Compare</b><small>Up to 5 stocks side-by-side</small></span></button>
@@ -469,6 +464,7 @@
       radar: ['Discovery', 'Smart Money Radar'],
       genesis: ['Discovery', '5-Pillar Scanner'],
       alerts: ['Discovery', 'Alerts & Screens'],
+      watchlist: ['Research', 'Watchlist'],
       scan: ['Research', 'Chart Terminal'],
       hub: ['Research', 'Company Dossier'],
       compare: ['Research', 'Compare'],
@@ -499,7 +495,7 @@
       const cur = activeRoute || 'scan';
       bar.querySelectorAll('[data-hub]').forEach(b => b.classList.toggle('active', b.dataset.hub === cur));
       more.querySelectorAll('[data-mhub]').forEach(b => b.classList.toggle('active', b.dataset.mhub === cur));
-      const moreActive = ['groups', 'swinglab', 'smartmoney', 'brokers', 'genesis', 'briefing', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
+      const moreActive = ['groups', 'swinglab', 'smartmoney', 'brokers', 'genesis', 'briefing', 'watchlist', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
       bar.querySelector('#hubMoreBtn')?.classList.toggle('active', moreActive);
       document.body.dataset.hub = cur;
       const crumb = document.getElementById('bcBreadcrumb');
@@ -514,6 +510,7 @@
     }
     const ROUTE_CHUNKS = {
       today: 'core',
+      watchlist: 'core',
       portfolio: 'core',
       scan: 'chart',
       radar: 'discovery',
@@ -737,10 +734,17 @@
 
     function updateBadge() {
       const badge = document.getElementById('bcAlertBadge');
-      if (!badge) return;
-      const count = BC.getModule('alerts')?.evaluateAllAlerts?.().triggeredCount || 0;
-      badge.textContent = String(count);
-      badge.hidden = count === 0;
+      if (badge) {
+        const count = BC.getModule('alerts')?.evaluateAllAlerts?.().triggeredCount || 0;
+        badge.textContent = String(count);
+        badge.hidden = count === 0;
+      }
+      const wBadge = document.getElementById('bcWatchBadge');
+      if (wBadge) {
+        const wCount = BC.getWatchlist ? BC.getWatchlist().size : 0;
+        wBadge.textContent = String(wCount);
+        wBadge.hidden = wCount === 0;
+      }
     }
 
     /* ---------- Universal Command Palette (Workspaces · Sectors · Live Tape · All 3,309 NSE Cos) ---------- */
@@ -758,6 +762,7 @@
         { group: 'Discovery', label: 'Radar — Discovery, SMC & 12-Factor Scores', meta: '#radar', run: () => open('radar') },
         { group: 'Discovery', label: 'Swing shortlist · Earnings and breakouts', meta: '#radar', run: openSwingShortlist },
         { group: 'Discovery', label: 'Alerts Engine & Custom Screens', meta: '#alerts', run: () => open('alerts') },
+        { group: 'Research', label: 'Watchlist — Saved Stocks, Notes & Walkthrough', meta: '#watchlist', run: () => open('watchlist') },
         { group: 'Research', label: 'Chart — Price Terminal & Watchlist', meta: 'Terminal', run: () => close() },
         { group: 'Research', label: 'Research — Company Dossier & XBRL Filings', meta: '#hub', run: () => open('hub') },
         { group: 'Research', label: 'Multi-Stock Comparison (up to 5)', meta: '#compare', run: () => open('compare') },

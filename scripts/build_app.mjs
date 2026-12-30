@@ -199,6 +199,7 @@ function buildSite({ outDir, mode }) {
     'scripts/portfolio_desk.js',
     'scripts/overview_market.js',
     'scripts/today_desk.js',
+    'scripts/watchlist_view.js',
     'scripts/upgrade_shell.js',
     'scripts/onboarding.js',
     'scripts/pwa.js',

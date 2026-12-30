@@ -956,6 +956,7 @@
       if (btn) btn.textContent = star ? '★' : '☆';
     }
     if (typeof filter === 'function') filter();
+    if (typeof window !== 'undefined') window.BCHub?.updateBadge?.();
     return true;
   }
 
