@@ -1244,7 +1244,7 @@
       }
       return rawOpen(route, pushHash);
     };
-    window.BCHub = { open: wrappedOpen, openSwingShortlist, open3BO, openAllTools, close, openCmd, updateBadge, ensureChunk, ensureRoute, current: () => activeRoute };
+    window.BCHub = { open: wrappedOpen, openSwingShortlist, open3BO, openAllTools, close, openCmd, updateBadge, ensureChunk, ensureRoute, routes: () => [...ROUTES], current: () => activeRoute };
     updateBadge();
     renderCtxBar();
     updateActiveButtons();

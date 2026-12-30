@@ -6,7 +6,9 @@
   let healthData = null;
   let loadErr = '';
   let loading = false;
-  const ui = { shortlistTab: 'tech', bulkSubTab: 'net', queueTab: 'emerging', sectorTab: 'improving' };
+  const WF_KEY = 't1-today-wf-v1';
+  const savedWf = (() => { try { const v = localStorage.getItem(WF_KEY); return ['morning', 'market', 'evening'].includes(v) ? v : 'evening'; } catch { return 'evening'; } })();
+  const ui = { workflow: savedWf, shortlistTab: 'tech', bulkSubTab: 'net', queueTab: 'emerging', sectorTab: 'improving' };
 
   const STOP_TICKERS = new Set([
     'SYMBOL', 'SYMBOLS', 'INSTRUMENT', 'TICKER', 'TICKERS', 'TRADING', 'TRADINGSYMBOL',
@@ -136,6 +138,34 @@
     if (!d.open) d.showModal();
   }
 
+  function restoreBackupPayload(parsed, storage = localStorage) {
+    if (!parsed || typeof parsed !== 'object' || !parsed.keys || typeof parsed.keys !== 'object' || Array.isArray(parsed.keys)) {
+      throw new Error('Invalid backup JSON (missing keys object)');
+    }
+    const entries = Object.entries(parsed.keys).filter(([k, v]) => isBackupKey(k) && v !== undefined);
+    const snapshotPrev = [];
+    for (const [k] of entries) {
+      snapshotPrev.push([k, storage.getItem(k)]);
+    }
+    const applied = [];
+    try {
+      for (const [k, v] of entries) {
+        storage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
+        applied.push(k);
+      }
+      return applied.length;
+    } catch (err) {
+      for (const [k, oldVal] of snapshotPrev) {
+        try {
+          if (oldVal === null || oldVal === undefined) storage.removeItem?.(k);
+          else storage.setItem(k, oldVal);
+        } catch {}
+      }
+      throw new Error(`Restore rolled back (${err?.message || 'storage write failed'}) — previous records intact`);
+    }
+  }
+  window.__t1TodayTools.restoreBackupPayload = restoreBackupPayload;
+
   function openBackupDialog(host) {
     let count = 0;
     try { for (let i = 0; i < localStorage.length; i++) if (isBackupKey(localStorage.key(i))) count++; } catch {}
@@ -176,15 +206,7 @@
       if (!f || f.size > 5 * 1024 * 1024) { st.textContent = 'Select a JSON file under 5 MB.'; return; }
       try {
         const parsed = JSON.parse(await f.text());
-        if (!parsed || typeof parsed !== 'object' || !parsed.keys || typeof parsed.keys !== 'object') {
-          throw new Error('Invalid backup JSON (missing keys)');
-        }
-        let restored = 0;
-        for (const [k, v] of Object.entries(parsed.keys)) {
-          if (!isBackupKey(k) || v === undefined) continue;
-          localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
-          restored++;
-        }
+        const restored = restoreBackupPayload(parsed, localStorage);
         st.textContent = `Restored ${restored} local section(s). Reload page to apply all views.`;
         window.BCHub?.updateBadge?.();
         if (host && window.BCHub?.current?.() === 'today') render(host);
@@ -206,10 +228,11 @@
         fetch('./alpha/reports/data_health.json', { cache: 'no-store' }),
         fetch('./eod/market-health.json', { cache: 'no-store' }),
         fetch('./eod/nifty500.json', { cache: 'no-cache', signal: AbortSignal.timeout?.(6500) }),
+        BC.loadScanSnapshot ? BC.loadScanSnapshot() : Promise.resolve(null),
       ];
       const needGroups = !window.BCGroupsServer;
       if (needGroups) reqs.push(fetch('./eod/groups.json', { cache: 'no-store' }));
-      const [pRes, hRes, mhRes, indexRes, gRes] = await Promise.allSettled(reqs);
+      const [pRes, hRes, mhRes, indexRes, , gRes] = await Promise.allSettled(reqs);
       indexArchive = indexRes.status === 'fulfilled' && indexRes.value.ok
         ? await indexRes.value.json().catch(() => null) : null;
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
@@ -778,25 +801,58 @@
         const roll20 = regDash?.rolling?.[20] || {};
         const pfAnalysis = PS?.analyzeBook ? PS.analyzeBook({ capital: pfBook.capital || 500000, positions: pfBook.positions || [], metricsMap: snap.metricsMap, seriesFn: s => snap.series(s), events: evForBulk }) : null;
 
-        const apEvaluated = [];
-        if (AP?.evaluateStock) {
-          for (const st of (snap.active || []).slice(0, 160)) {
-            if (st.excluded || st.stale) continue;
-            const b = snap.series(st.symbol);
-            if (!Array.isArray(b) || b.length < 40) continue;
-            const ea = EA?.analyzeCompany && (mcCC || lfCC) ? EA.analyzeCompany(st.symbol, { mc: mcCC, liveFundamentals: lfCC }) : null;
-            const res = AP.evaluateStock(st.symbol, { tech: st, bars: b, rawBars: b, mc: mcCC, liveFundamentals: lfCC, earnings: ea });
-            if (res) apEvaluated.push({ ...res, ea, st });
-          }
+        const scanSnap = BC.getScanSnapshot?.() || { status: 'idle', map: null, latest: '', version: '' };
+        const serverVer = !snap.isDemo && typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version ? remoteSnapshot.version : '';
+        const scanAligned = !snap.isDemo && scanSnap.status === 'ready' && scanSnap.map &&
+          (!snap.latest || scanSnap.latest === snap.latest) &&
+          (!serverVer || !scanSnap.version || scanSnap.version === serverVer);
+        const effScanState = snap.isDemo ? 'ready'
+          : scanAligned ? 'ready'
+          : scanSnap.status === 'loading' || scanSnap.status === 'idle' ? 'loading'
+          : scanSnap.status === 'ready' ? 'mismatch'
+          : 'failed';
+        if (!snap.isDemo && (scanSnap.status === 'idle' || (serverVer && scanSnap.version && scanSnap.version !== serverVer && scanSnap.requestedFor !== serverVer))) {
+          BC.loadScanSnapshot?.();
         }
-        const bestOpps = apEvaluated
-          .filter(r => r.aplusEligible && ['CONFIRMED BREAKOUT', 'RETEST', 'NEAR PIVOT'].includes(r.stage))
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 5);
-        const almostReady = apEvaluated
-          .filter(r => ['NEAR PIVOT', 'EARLY WATCH'].includes(r.stage) && (r.rs ?? 0) >= 80 && !bestOpps.some(b => b.symbol === r.symbol))
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 6);
+        const liveEvForAp = BC.getLiveEvents?.() || null;
+        const dealsStateForAp = BC.getDealsState?.() || {};
+        const dealsRawMapForAp = BC.getDealsBySym?.() || new Map();
+        const apRes = AP?.evaluateUniverse ? AP.evaluateUniverse({
+          snap,
+          scanMap: scanAligned ? scanSnap.map : null,
+          scanState: effScanState,
+          requireScan: !snap.isDemo,
+          mc: mcCC,
+          liveFundamentals: lfCC,
+          liveEvents: liveEvForAp,
+          dealsBySym: dealsRawMapForAp,
+          dealsState: dealsStateForAp,
+          stages: ['CONFIRMED BREAKOUT', 'RETEST', 'NEAR PIVOT'],
+          displayLimit: 5,
+          useLiveBars: false,
+          redFlagsMod: window.BCRedFlags,
+          earningsMod: EA,
+          groupsMod: window.BCGroups,
+        }) : null;
+        const bestOpps = apRes ? apRes.displayedRows : [];
+        const almostReady = apRes
+          ? apRes.rows
+              .filter(r => ['NEAR PIVOT', 'EARLY WATCH'].includes(r.stage) && (r.rs ?? 0) >= 80 && !bestOpps.some(b => b.symbol === r.symbol))
+              .slice(0, 6)
+          : [];
+        const apCounts = apRes?.counts || { activeTotal: 0, evaluated: 0, excluded: 0, eligible: 0, eligibleAllStages: 0, displayed: 0, exclusionsByReason: {} };
+        const exclReasonSummary = Object.entries(apCounts.exclusionsByReason || {})
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5)
+          .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`)
+          .join(' · ');
+        const apStatusHtml = !apRes || apRes.status === 'unavailable'
+          ? `<div class="bc-note warn"><strong>Shortlist unavailable.</strong> ${BC.esc(apRes?.statusMessage || 'A+ evaluator or validated scan snapshot is unavailable.')} Zero false all-clear is shown.</div>`
+          : apRes.status === 'loading'
+          ? `<div class="bc-note info"><strong>Loading validated EOD scan…</strong> ${BC.esc(apRes.statusMessage)}</div>`
+          : apRes.status === 'incomplete'
+          ? `<div class="bc-note warn"><strong>Incomplete coverage.</strong> ${BC.esc(apRes.statusMessage)}</div>`
+          : '';
 
         const freshEarnings = [];
         if (PR?.evaluateEvent && evForBulk.length) {
@@ -828,35 +884,65 @@
           ? 'Market Hours Focus: Live Confirmed Breakouts / Retests, Portfolio Heat & Stop Alerts, Data Freshness.'
           : 'Evening Research Focus: Best Qualifying Setups (max 5), Fresh Earnings Leaders, Emerging Sectors & Journal Review.';
 
+        const primaryCap = toNum(reg.exposure_cap_pct ?? primaryReg?.exposureCapPct);
+        const primaryCapTxt = primaryCap !== null ? `${primaryCap}%` : 'Unable to assess';
+        const compCap = toNum(env.maxExposurePct);
+        const hold5dTxt = roll20.hold5DRate != null ? `${roll20.hold5DRate}% hold` : `Insufficient 5D obs (n=${roll20.completed5 ?? 0}, 20-bar)`;
+        const fail5dTxt = roll20.failed5DRate != null ? `Fail 5D: ${roll20.failed5DRate}%` : `Fail 5D: insufficient obs (n=${roll20.completed5 ?? 0})`;
+        const savedPlans = (() => {
+          try { return BC.readStore?.('t1-swing-board-v1', {})?.plans || []; } catch { return []; }
+        })();
+        const pfConfigured = !!(pfBook && Number.isFinite(Number(pfBook.capital)) && Number(pfBook.capital) > 0 && (pfBook.isConfigured !== false));
+
         return `<section class="bc-panel" style="margin:12px 0;border-left:3px solid var(--bc-accent)">
           <div class="bc-panel-head">
             <div><h2>Swing Trading Command Centre (8 Pillars)</h2><span class="bc-panel-meta">${BC.esc(wfHint)}</span></div>
-            <span class="bc-pill ${env.classification === 'Strong' || env.classification === 'Selectively bullish' ? 'pos' : env.classification === 'Weak' || env.classification === 'High risk' ? 'neg' : 'warn'}">${BC.esc(env.classification || reg.adaptive_state || reg.label || 'Neutral')} · Model Cap ${env.maxExposurePct ?? reg.exposure_cap_pct ?? '—'}%</span>
+            <span class="bc-pill ${primaryCap === 0 || reg.label === 'Weak' ? 'neg' : reg.label === 'Strong' ? 'pos' : 'warn'}">${BC.esc(primaryReg?.displayTitle || reg.adaptive_state || reg.label || 'Unknown')} · Primary Cap ${BC.esc(primaryCapTxt)} (Liquid-500)</span>
           </div>
+          ${(compCap !== null && compCap !== primaryCap) || env.classification ? `<details class="td-meta" style="margin:-4px 0 10px"><summary style="cursor:pointer">Compare risk models (never averaged)</summary><div style="margin-top:4px"><strong>Primary governing policy:</strong> Liquid-500 breadth regime — cap <strong>${BC.esc(primaryCapTxt)}</strong> (${BC.esc(d.session_date || snap.latest || '—')}). <strong>Comparison model (BCRegimePerf):</strong> ${BC.esc(env.classification || 'Unavailable')}${compCap !== null ? ` · model cap ${compCap}%` : ' · cap unavailable'} (separate breakout-follow-through sample; shown for reference only, never averaged with Primary).</div></details>` : ''}
           <div class="bc-kpis" style="margin-bottom:12px">
-            <div class="bc-kpi"><small>1. Market Conditions &amp; 5D Hold</small><strong>${BC.esc(env.classification || reg.label || '—')} (${roll20.hold5DRate != null ? roll20.hold5DRate + '% hold' : '—'})</strong><span>Fail 5D: ${roll20.failed5DRate ?? '—'}% · EOD: ${BC.esc(d.session_date || snap.latest || '—')}</span></div>
+            <div class="bc-kpi"><small>1. Market Conditions &amp; 5D Hold</small><strong>${BC.esc(primaryReg?.displayTitle || reg.label || '—')} (${BC.esc(hold5dTxt)})</strong><span>${BC.esc(fail5dTxt)} · EOD: ${BC.esc(d.session_date || snap.latest || '—')}</span></div>
             <div class="bc-kpi"><small>6. Portfolio Attention &amp; Heat</small><strong class="${(pfAnalysis?.currentHeatPct || 0) > 6 ? 'bc-neg' : 'bc-pos'}">${pfAnalysis ? pfAnalysis.currentHeatPct + '%' : '—'} (${pfBook.positions?.length || 0} open)</strong><span>Avail ₹${pfAnalysis ? Math.round(pfAnalysis.availableCapital).toLocaleString('en-IN') : '—'} · Earnings 14D: ${pfAnalysis?.earningsExposedCount || 0}</span></div>
             <div class="bc-kpi"><small>7. Changed Since Yesterday</small><strong>${emerging.length} emerging · ${failed.length} failed</strong><span>BO ready: ${boList.length} · Filings: ${evForBulk.slice(0, 60).length}+</span></div>
-            <div class="bc-kpi"><small>8. Trading Performance (${perfStats?.count || 0} trades)</small><strong class="${BC.clsSign(perfStats?.metrics?.netAfterCharges)}">${perfStats?.count ? BC.fmtINR(perfStats.metrics.netAfterCharges) : 'No closed trades'}</strong><span>${perfStats?.count ? `${perfStats.metrics.expectancyR ?? '—'}R exp · DD ${perfStats.metrics.maxDrawdownPct}% · Mistake: ${BC.esc(perfStats.mistakes[0]?.label?.slice(0, 22) || 'None')}` : 'Import fills in Portfolio → Performance'}</span></div>
+            <div class="bc-kpi"><small>8. Trading Performance (${perfStats?.count || 0} trades)</small><strong class="${BC.clsSign(perfStats?.metrics?.netAfterCharges)}">${perfStats?.count ? BC.fmtINR(perfStats.metrics.netAfterCharges) : 'No closed trades'}</strong><span>${perfStats?.count ? `${perfStats.metrics.expectancyR ?? '—'}R exp · DD ${perfStats.metrics.maxDrawdownPct != null ? perfStats.metrics.maxDrawdownPct + '%' : '—'} · Mistake: ${BC.esc(perfStats.mistakes[0]?.label?.slice(0, 22) || 'None')}` : 'Import fills in Portfolio → Performance'}</span></div>
           </div>
           <div class="bc-grid-2" style="gap:10px">
-            <div class="bc-panel" style="margin:0;padding:10px">
-              <div class="bc-panel-head"><h3>2. Today’s Best Opportunities (${bestOpps.length}/5 max)</h3><button type="button" class="bc-btn sm" onclick="window.BCHub?.open('radar')">A+ Screener →</button></div>
+            <div class="bc-panel" style="margin:0;padding:10px" id="tdBestOppsPanel" data-ap-status="${BC.esc(apRes?.status || 'unavailable')}" data-ap-eval="${apCounts.evaluated}" data-ap-elig="${apCounts.eligible}">
+              <div class="bc-panel-head"><h3>2. Today’s Best Opportunities (${bestOpps.length}/5 max)</h3><button type="button" class="bc-btn sm" id="tdOpenAplus">Open A+ →</button></div>
+              <div class="td-meta" style="margin:-2px 0 6px">Evaluated <strong>${apCounts.evaluated}</strong> · Excluded <strong>${apCounts.excluded}</strong> · Eligible <strong>${apCounts.eligible}</strong> · Displayed <strong>${apCounts.displayed}</strong> · Excludes Early Watch (Radar A+ includes ${apCounts.eligibleAllStages} total w/ Early Watch)</div>
+              ${apStatusHtml}
               ${bestOpps.length ? `<div class="bc-table-wrap"><table class="bc-table">
                 <thead><tr><th>Stock (Score)</th><th>Setup / Stage</th><th>Pivot / Risk</th><th>Suitability &amp; Why / Risk</th></tr></thead>
                 <tbody>${bestOpps.map(o => {
-                  const suit = PS?.evaluateOpportunitySuitability && pfAnalysis ? PS.evaluateOpportunitySuitability({ symbol: o.symbol, stockQualityScore: o.score, entryPrice: o.st.close, stopPrice: o.structuralLow, qty: 1, sector: o.st.sector, bookAnalysis: pfAnalysis }) : null;
+                  const symPlan = Array.isArray(savedPlans) ? savedPlans.find(p => p && !p.pass && String(p.symbol).toUpperCase() === o.symbol) : null;
+                  const plannedQty = toNum(symPlan?.qty);
+                  const plannedEntry = toNum(symPlan?.entry) ?? o.st.close;
+                  const plannedStop = toNum(symPlan?.stop) ?? o.structuralLow;
+                  const suit = PS?.evaluateOpportunitySuitability ? PS.evaluateOpportunitySuitability({
+                    symbol: o.symbol,
+                    stockQualityScore: o.score,
+                    entryPrice: plannedEntry,
+                    stopPrice: plannedStop,
+                    qty: plannedQty,
+                    isPlaceholderQty: !(plannedQty > 0),
+                    sector: o.st.sector || o.sector,
+                    bookAnalysis: pfAnalysis,
+                    accountConfigured: pfConfigured && !!pfAnalysis,
+                    exposureCapPct: primaryCap,
+                  }) : null;
+                  const suitLabel = suit?.label || suit?.portfolioSuitability || 'Unable to assess';
                   return `<tr>
-                    <td><button type="button" class="bc-link-sym" data-open="${BC.esc(o.symbol)}">${BC.esc(o.symbol)}</button> <span class="bc-pill pos">${o.score}</span><div class="muted" style="font-size:10px">${BC.esc((o.st.industry || '').slice(0, 22))} · RS ${o.rs}</div></td>
+                    <td><button type="button" class="bc-link-sym" data-open="${BC.esc(o.symbol)}">${BC.esc(o.symbol)}</button> <span class="bc-pill pos">${o.score}</span><div class="muted" style="font-size:10px">${BC.esc((o.st.industry || o.sector || '').slice(0, 22))} · RS ${o.rs}</div></td>
                     <td style="font-size:11px"><strong>${BC.esc(o.base?.pattern || 'Base')}</strong><div><span class="bc-pill info">${BC.esc(o.stage)}</span></div></td>
-                    <td style="font-size:11px">Piv ₹${o.pivot}<div>Stop Risk <strong class="${o.trueRiskPct > 8 ? 'bc-neg' : 'bc-pos'}">${o.trueRiskPct}%</strong></div></td>
-                    <td style="font-size:10.5px;white-space:normal"><strong>${BC.esc(suit?.portfolioSuitability || 'FIT')}</strong> · ${BC.esc(o.volume?.classification || '')} · <em>Risk:</em> ${BC.esc(o.ea?.qualityFlags?.[0]?.label || 'Hold pivot')}</td>
+                    <td style="font-size:11px">Piv ₹${o.pivot}<div>Stop Risk <strong class="${o.trueRiskPct > 8 ? 'bc-neg' : 'bc-pos'}">${o.trueRiskPct != null ? o.trueRiskPct + '%' : '—'}</strong></div></td>
+                    <td style="font-size:10.5px;white-space:normal"><strong>${BC.esc(suitLabel)}</strong> · ${BC.esc(o.volume?.classification || '')} · <em>Risk:</em> ${BC.esc(o.ea?.qualityFlags?.[0]?.label || 'Hold pivot')}</td>
                   </tr>`;
                 }).join('')}</tbody>
-              </table></div>` : '<div class="bc-note"><strong>0 setups qualified today.</strong> Cash / selective stance strictly enforced over forced picks.</div>'}
+              </table></div>` : apRes?.status === 'complete' ? '<div class="bc-note"><strong>0 qualifying setups on this fully evaluated session.</strong> Cash / selective stance strictly enforced over forced picks.</div>' : ''}
+              ${exclReasonSummary ? `<details class="td-meta" style="margin-top:6px"><summary style="cursor:pointer">Why stocks were excluded (${apCounts.excluded})</summary><div style="margin-top:4px">${BC.esc(exclReasonSummary)}</div></details>` : ''}
             </div>
             <div class="bc-panel" style="margin:0;padding:10px">
-              <div class="bc-panel-head"><h3>3. Almost Ready (${almostReady.length})</h3><span class="bc-panel-meta">Developing near pivots</span></div>
+              <div class="bc-panel-head"><h3>3. Almost Ready (${almostReady.length})</h3><span class="bc-panel-meta">Developing near pivots · RS ≥ 80</span></div>
               ${almostReady.length ? `<div class="bc-table-wrap"><table class="bc-table">
                 <thead><tr><th>Symbol (Score)</th><th class="num">To Pivot</th><th>Setup / Trigger Required</th></tr></thead>
                 <tbody>${almostReady.map(o => `<tr>
@@ -864,7 +950,7 @@
                   <td class="num">${o.base?.distanceToPivotPct != null ? BC.fmtSigned(o.base.distanceToPivotPct, 1, '%') : '—'}</td>
                   <td style="font-size:11px;white-space:normal">Needs EOD close ≥ ₹${o.pivot} on ≥ 1.5× vol (${BC.esc(o.stage)})</td>
                 </tr>`).join('')}</tbody>
-              </table></div>` : '<div class="bc-note">No near-pivot developing setups in top liquid tier today.</div>'}
+              </table></div>` : apRes?.status === 'loading' ? '<div class="bc-note info">Loading validated scan data…</div>' : apRes?.status === 'unavailable' ? '<div class="bc-note warn">Validated scan unavailable.</div>' : '<div class="bc-note">No near-pivot developing setups (RS ≥ 80) today.</div>'}
             </div>
             <div class="bc-panel" style="margin:0;padding:10px">
               <div class="bc-panel-head"><h3>4. Fresh Earnings Leaders (${freshEarnings.length})</h3><span class="bc-panel-meta">Post-results constructive action</span></div>
@@ -893,7 +979,7 @@
         <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
           <section class="bc-panel">
             <div class="bc-panel-head" style="flex-wrap:wrap;gap:8px">
-              <h2>Discovery Shortlists</h2>
+              <h2>Discovery Shortlists <small class="muted" style="font-weight:400;font-size:11px">· alpha/daily_picker.py (independent method)</small></h2>
               <div class="bc-tabs" role="tablist" style="flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:thin">
                 <button type="button" class="${ui.shortlistTab === 'tech' ? 'active' : ''}" data-tdtab="tech">Top (${tech.picks.length})</button>
                 <button type="button" class="${ui.shortlistTab === 'early' ? 'active' : ''}" data-tdtab="early">Early (${earlyList.length})</button>
@@ -1043,7 +1129,7 @@
         <div class="bc-panel-head">
           <h2>All T1 Workspaces &amp; Tools</h2>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span class="bc-panel-meta">19 workspaces · scanners · backtesters · diagnostics</span>
+            <span class="bc-panel-meta">${(window.BCHub?.routes?.()?.length || 19)} workspaces · scanners · backtesters · diagnostics</span>
             <button type="button" class="bc-btn sm" id="tdOpenAllTools">Open Quick Grid ↗</button>
             <button type="button" class="bc-btn sm" id="tdOpenCmd">Search ⌘K</button>
           </div>
@@ -1122,13 +1208,18 @@
       BC.openStock(sym, { list: list.length ? list : [sym], label: `Overview · ${panelTitle}`, originRoute: 'today', originTitle: 'Overview' });
     });
     host.querySelectorAll('[data-tdtab]').forEach(b => b.onclick = () => { ui.shortlistTab = b.dataset.tdtab; render(host); });
-    host.querySelectorAll('[data-tdwf]').forEach(b => b.onclick = () => { ui.workflow = b.dataset.tdwf; render(host); });
+    host.querySelectorAll('[data-tdwf]').forEach(b => b.onclick = () => { ui.workflow = b.dataset.tdwf; try { localStorage.setItem(WF_KEY, ui.workflow); } catch {} render(host); });
     host.querySelectorAll('[data-bulksub]').forEach(b => b.onclick = () => { ui.bulkSubTab = b.dataset.bulksub; render(host); });
     host.querySelectorAll('[data-tdsec]').forEach(b => b.onclick = () => { ui.sectorTab = b.dataset.tdsec; render(host); });
     host.querySelectorAll('[data-tdq]').forEach(b => b.onclick = () => { ui.queueTab = b.dataset.tdq; render(host); });
     host.querySelector('#tdRefreshBtn')?.addEventListener('click', () => { picksData = null; healthData = null; lastMh = null; loadErr = ''; loadAll(host); });
     host.querySelector('#tdOpenChart')?.addEventListener('click', () => window.BCHub?.open('scan'));
     host.querySelector('#tdOpenRadar')?.addEventListener('click', () => window.BCHub?.open('radar'));
+    host.querySelector('#tdOpenAplus')?.addEventListener('click', () => {
+      const preset = { view: 'discovery', filter: 'aplus', qualityGate: true, excludeEarlyWatch: true, stageFilter: '', search: '' };
+      if (BC.openRadarPreset) BC.openRadarPreset(preset);
+      else window.BCHub?.open('radar');
+    });
     host.querySelector('#tdOpenBriefing')?.addEventListener('click', () => window.BCHub?.open('briefing'));
     host.querySelector('#tdOpenBriefing2')?.addEventListener('click', () => window.BCHub?.open('briefing'));
     host.querySelector('#tdOpenHealth')?.addEventListener('click', () => window.BCHub?.open('datahealth'));
@@ -1162,6 +1253,10 @@
     // The shell re-renders the active view on this same event.
     picksData = null;
     loadErr = '';
+  });
+  window.addEventListener('bc-scan-ready', () => {
+    const hv = document.getElementById('hubView');
+    if (hv && window.BCHub?.current?.() === 'today') render(hv);
   });
   window.addEventListener('bc-live-deals', () => {
     const hv = document.getElementById('hubView');

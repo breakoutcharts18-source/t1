@@ -1,18 +1,19 @@
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.BCScan=api;})(typeof globalThis!=='undefined'?globalThis:window,function(){
+(function(root,factory){const ap=typeof module==='object'&&module.exports?require('./aplus_screener.js'):root.BCAplus;const api=factory(ap);if(typeof module==='object'&&module.exports)module.exports=api;else root.BCScan=api;})(typeof globalThis!=='undefined'?globalThis:window,function(AP){
 'use strict';
-const finite=Number.isFinite,REVISION='t1-india-scan-r6';
+const finite=Number.isFinite,REVISION='t1-india-scan-r7';
 const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
 const sma=(a,n,end=a.length-1)=>end+1<n?null:mean(a.slice(end-n+1,end+1));
 const pct=(a,b)=>finite(a)&&finite(b)&&b>0?(a/b-1)*100:null;
 const max=a=>a.length?Math.max(...a):null,min=a=>a.length?Math.min(...a):null;
+const r2=v=>finite(v)?Math.round(v*100)/100:null;
 function valid(b){return Array.isArray(b)&&b.length>=2&&b.every((r,i)=>{if(!Array.isArray(r)||r.length<6||typeof r[0]!=='string'||(i>0&&r[0]<=b[i-1][0]))return false;const o=r[1],h=r[2],l=r[3],c=r[4],v=r[5];return [o,h,l,c,v].every(x=>typeof x==='number'&&finite(x))&&o>0&&h>0&&l>0&&c>0&&v>=0&&h>=Math.max(o,c)-1e-9&&l<=Math.min(o,c)+1e-9;});}
 function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listingMeta={},ownershipRows=[],annualEpsMeta={}){
  if(!valid(bars)||!valid(raw)||bars.length<50||bars.length!==raw.length||bars.at(-1)[0]!==latest||raw.at(-1)[0]!==latest||bars.some((b,i)=>b[0]!==raw[i][0]))return null;
  const c=bars.map(x=>Number(x[4])),h=bars.map(x=>Number(x[2])),l=bars.map(x=>Number(x[3])),v=raw.map(x=>Number(x[5])),n=c.length,close=c[n-1];
- const s20=sma(c,20),s50=sma(c,50),s150=sma(c,150),s200=sma(c,200),s200prev=sma(c,200,n-21);
+ const s20=sma(c,20),s50=sma(c,50),s50prev=sma(c,50,n-21),s150=sma(c,150),s200=sma(c,200),s200prev=sma(c,200,n-21);
  const hi=n>=252?max(h.slice(-252)):null,lo=n>=252?min(l.slice(-252)):null,fromLow=pct(close,lo),fromHigh=pct(close,hi);
  const avgVol=sma(v,50),rvol=avgVol>0?v[n-1]/avgVol:null,adr=mean(bars.slice(-20).map(x=>(Number(x[2])-Number(x[3]))/Number(x[4])*100));
- const ret5=pct(close,c[n-6]),ret21=pct(close,c[n-22]),ret63=pct(close,c[n-64]);
+ const ret5=pct(close,c[n-6]),ret10=pct(close,c[n-11]),ret21=pct(close,c[n-22]),ret63=pct(close,c[n-64]);
  const ups=[],downs=[];for(let i=Math.max(1,n-50);i<n;i++){if(c[i]>c[i-1])ups.push(v[i]);else if(c[i]<c[i-1])downs.push(v[i]);}
  const upDown=mean(ups)!==null&&mean(downs)>0?mean(ups)/mean(downs):null;
  const recentHigh=max(h.slice(-20,-1)),priorVolHigh=n>=252?max(v.slice(-252,-5)):null,volumeBreak=n>=252&&v.slice(-5).some(x=>finite(priorVolHigh)&&x>priorVolHigh),peakVol5=max(v.slice(-5));
@@ -113,6 +114,20 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  const listing={available:validListing,listingDate:validListing?listingDate:null,ageDays:listingAgeDays,
   series:typeof listingMeta?.series==='string'&&listingMeta.series?listingMeta.series:null,
   isin:typeof listingMeta?.isin==='string'&&listingMeta.isin?listingMeta.isin:null};
+ // Precompute full-history A+ base & volume evidence using adjusted bars for price
+ // and raw bars for volume so browsers never depend on on-demand chart downloads.
+ let aplus=null;
+ if(AP?.analyzeBase&&AP?.analyzeVolume){
+  const bRes=AP.analyzeBase(bars,{threeWeeksTight:!!stock?.swing?.three,listingAgeDays,isFirstPullback:!!stock?.swing?.pull});
+  const vRes=AP.analyzeVolume(bars,raw,stock?.deliveryInfo||null);
+  const offAthPct=n>=252&&max(h)>0?Math.round(((close/max(h))-1)*1000)/10:null;
+  aplus={
+   v:AP.REVISION,barsCount:n,s20:r2(s20),s50:r2(s50),s150:r2(s150),s200:r2(s200),
+   rising50:finite(s50)&&finite(s50prev)?s50>s50prev:null,ret10:r2(ret10),offAthPct,upBar:n>=2?c[n-1]>c[n-2]:null,
+   base:{pattern:bRes.pattern,confidence:bRes.confidence,baseDuration:bRes.baseDuration,baseDepthPct:bRes.baseDepthPct,contractionCount:bRes.contractionCount,isGenuineVcp:!!bRes.isGenuineVcp,atrContractionRatio:bRes.atrContractionRatio,rangeCompressionRatio:bRes.rangeCompressionRatio,volumeContractionRatio:bRes.volumeContractionRatio,pivot:bRes.pivot,distanceToPivotPct:bRes.distanceToPivotPct,failedAttemptsCount:bRes.failedAttemptsCount,overheadSupplyPct:bRes.overheadSupplyPct,structuralLow:bRes.structuralLow,trendPosition:bRes.trendPosition,score15:bRes.score15},
+   volume:{classification:vRes.classification,rvol10:vRes.rvol10,rvol20:vRes.rvol20,rvol50:vRes.rvol50,udvr20:vRes.udvr20,udvr50:vRes.udvr50,accumDays20:vRes.accumDays20,distDays20:vRes.distDays20,volDryUpRatio:vRes.volDryUpRatio,pocketPivot:!!vRes.pocketPivot,obvSlope20:vRes.obvSlope20,obvNearHigh63:!!vRes.obvNearHigh63,obvNewHighBeforePrice:!!vRes.obvNewHighBeforePrice,mfi14:vRes.mfi14,deliveryPct:vRes.deliveryPct,deliveryAvg20:vRes.deliveryAvg20,deliveryRatio:vRes.deliveryRatio,evidence:Array.isArray(vRes.evidence)?vRes.evidence.slice(0,3):[],score15:vRes.score15},
+  };
+ }
  return {symbol,date:latest,name:stock?.name||'',sector:stock?.sector||'',group:stock?.group||'',close,rs:finite(stock?.rs)?stock.rs:null,ret5,ret21,ret63,s20,s50,s150,s200,fromHigh,fromLow,adr20:adr,rvol50:rvol,upDownVolumeRatio:upDown,
  minervini:{pass:Object.values(checks).every(Boolean),score:Math.round(Object.values(checks).filter(Boolean).length/6*100),checks,available:6},
  canslim:{technicalScore:Object.values(canslimChecks).filter(Boolean).length/3*100,checks:canslimChecks,available:3,fundamentalChecks,fundamentalAvailable,fundamentalMissingCount:Object.values(fundamentalChecks).filter(v=>v===null).length,fundamentalScore,status:fundamentalsStatus},
@@ -120,6 +135,7 @@ function evaluate(symbol,bars,raw,stock,latest,quarterRows=[],fundMeta={},listin
  ownership,
  listing,
  ipo:{eligible:false},
+ aplus,
  setups:{signals:setups,vcpRanges:ranges,nearPivot,qualityScore:Math.round((vcp?40:0)+(tight?25:0)+(nearPivot?20:0)+(finite(stock?.rs)&&stock.rs>=80?15:0))},
  volumeBreakthrough:volumeBreak?{lookback:'252-session history',recentDays:5,volumeMultiple:finite(avgVol)&&avgVol>0?v[n-1]/avgVol:null,peakVolumeMultiple:finite(avgVol)&&avgVol>0&&finite(peakVol5)?peakVol5/avgVol:null}:null,
  custom:{aboveSma20:finite(s20)&&close>s20,aboveSma50:finite(s50)&&close>s50,aboveSma200:finite(s200)&&close>s200,near52wHigh:finite(fromHigh)&&fromHigh>=-15,rs70:finite(stock?.rs)&&stock.rs>=70,rs80:finite(stock?.rs)&&stock.rs>=80,volume15:finite(rvol)&&rvol>=1.5},
@@ -143,6 +159,7 @@ function compactRow(r){
    fiiDiiPct:r.ownership.fiiDiiPct,priorFiiDiiPct:r.ownership.priorFiiDiiPct,fiiDiiChangePp:r.ownership.fiiDiiChangePp},
   listing:{available:r.listing.available,listingDate:r.listing.listingDate,ageDays:r.listing.ageDays,
    series:r.listing.series,isin:r.listing.isin},
+  aplus:AP?.packPrecomputed?AP.packPrecomputed(r.aplus):(r.aplus||null),
   setups:{signals:r.setups.signals,qualityScore:r.setups.qualityScore},
   volumeBreakthrough:r.volumeBreakthrough,custom:r.custom,
   dataQuality:{priceDate:r.dataQuality.priceDate,volumeDate:r.dataQuality.volumeDate}

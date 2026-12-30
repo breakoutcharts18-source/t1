@@ -17,6 +17,7 @@
     view: 'discovery',
     filter: 'aplus',
     qualityGate: true,
+    excludeEarlyWatch: false,
     stageFilter: '',
     volClassFilter: '',
     basePatternFilter: '',
@@ -84,9 +85,37 @@
   let scanPromise = null;
   let scanRequestedFor = '';
 
+  function syncFromSharedScan() {
+    const shared = BC.getScanSnapshot?.();
+    if (!shared || !shared.loaded) return false;
+    scanLoaded = true;
+    if (shared.status === 'ready' && shared.map) {
+      scanMap = shared.map;
+      scanVersion = shared.version;
+      scanLatest = shared.latest;
+      scanCoverage = shared.coverage;
+      scanFailed = false;
+      return true;
+    }
+    scanFailed = true;
+    return false;
+  }
+
   function loadScanJson(host, force = false) {
     // Retry a mismatched scan once when Sync moves the terminal to a new version.
     const target = typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version;
+    if (!force && syncFromSharedScan() && (!target || scanVersion === target || scanRequestedFor === target)) {
+      return Promise.resolve(scanMap);
+    }
+    if (typeof BC.loadScanSnapshot === 'function') {
+      if (scanLoaded && !force && (!target || scanVersion === target || scanRequestedFor === target)) return Promise.resolve(scanMap);
+      scanRequestedFor = target;
+      return BC.loadScanSnapshot(force).then(() => {
+        syncFromSharedScan();
+        if (host && host.isConnected && window.BCHub?.current?.() === 'radar') render(host);
+        return scanMap;
+      });
+    }
     if (scanLoaded && !force && (!target || scanVersion === target || scanRequestedFor === target)) return Promise.resolve(scanMap);
     if (scanPromise) return scanPromise;
     if (typeof fetch !== 'function') return Promise.resolve(null);
@@ -290,12 +319,15 @@
       const aplus = window.BCAplus?.evaluateStock
         ? window.BCAplus.evaluateStock(sym, {
             tech: x,
-            bars: bars.length >= 25 ? bars : null,
+            bars: null,
+            rawBars: null,
             scanRow: sc,
+            precomputed: sc?.aplus || null,
             earnings: ea,
             sectorInfo: secObj,
             industryMedianRet21: secObj?.r21 ?? null,
             redFlags: rf,
+            nextResultsDate: resultsDate || null,
             latestSession: snap.latest,
           })
         : null;
@@ -316,6 +348,15 @@
 
       const finalScore = aplus ? aplus.score : 0;
       const grade = gradeFor(finalScore, !!x.failed || aplus?.stage === 'FAILED', rf.level);
+      const exclusionReasons = [];
+      if (!checksReady) exclusionReasons.push('Pending filings/events/deals checks');
+      if (!passPrice) exclusionReasons.push('Price < ₹50');
+      if (!passLiq) exclusionReasons.push('ADTV20 < ₹5 Cr');
+      if (!passAdr) exclusionReasons.push(`ADR ${BC.finite(adr) ? adr.toFixed(1) + '%' : 'missing'} > 6%`);
+      if (extended) exclusionReasons.push('Extended (>18% above 50D or >5% past pivot)');
+      if (x.failed) exclusionReasons.push('Failed setup');
+      if (severeFlag) exclusionReasons.push(`Red flag (${rf.level})`);
+      for (const issue of aplus?.eligibilityIssues || []) if (!exclusionReasons.includes(issue)) exclusionReasons.push(issue);
       const breakdown = aplus ? [
         [`Price Strength (${aplus.pillarScores.price}/20)`, aplus.pillarScores.price],
         [`Vol & Accum (${aplus.pillarScores.volume}/15)`, aplus.pillarScores.volume],
@@ -363,6 +404,8 @@
         volClass: aplus?.volume?.classification || 'Insufficient evidence',
         emergingLeader: !!aplus?.emergingLeader,
         aplusEligible: !!aplus?.aplusEligible,
+        exclusionReasons,
+        historyBasis: aplus?.historyBasis || 'snapshot_proxy',
         score: finalScore,
         grade: grade.label,
         gradeCls: grade.cls,
@@ -372,7 +415,9 @@
       });
     }
 
-    rows.sort((a, b) => b.score - a.score || (BC.finite(b.rs) ? b.rs : 0) - (BC.finite(a.rs) ? a.rs : 0) || (BC.finite(b.turn) ? b.turn : 0) - (BC.finite(a.turn) ? a.turn : 0));
+    rows.sort((a, b) => window.BCAplus?.compareRows
+      ? window.BCAplus.compareRows(a, b)
+      : (b.score - a.score || (BC.finite(b.rs) ? b.rs : -Infinity) - (BC.finite(a.rs) ? a.rs : -Infinity) || (BC.finite(b.turn) ? b.turn : -Infinity) - (BC.finite(a.turn) ? a.turn : -Infinity) || a.symbol.localeCompare(b.symbol)));
     const by1d = rows.filter(r => BC.finite(r.r1) && r.passQuality).sort((a, b) => b.r1 - a.r1);
     cache = {
       key, mc, dealRawMap, liveEvRaw, checksReady, events, scan, metrics: snap.metrics,
@@ -392,7 +437,10 @@
         r.rs !== null && r.rs >= 80 && r.stage2 && (!BC.finite(r.gap) || r.gap <= 5);
     }
     if (f === 'aplus') {
-      return r.passQuality && r.aplusEligible && ['EARLY WATCH', 'NEAR PIVOT', 'CONFIRMED BREAKOUT', 'RETEST'].includes(r.stage);
+      const stages = state.excludeEarlyWatch
+        ? ['NEAR PIVOT', 'CONFIRMED BREAKOUT', 'RETEST']
+        : ['EARLY WATCH', 'NEAR PIVOT', 'CONFIRMED BREAKOUT', 'RETEST'];
+      return r.passQuality && r.aplusEligible && stages.includes(r.stage);
     }
     if (f === 'emerging') return r.emergingLeader && !r.failed && !r.severeFlag;
     if (f === 'nearpivot') return r.stage === 'NEAR PIVOT' && !r.failed;
@@ -519,7 +567,9 @@
     const ap = sel.aplus;
     const contractionsTxt = ap?.base?.contractions?.length
       ? ap.base.contractions.map(c => `C${c.index}: −${c.depthPct}%`).join(' → ')
-      : 'Full OHLCV history loads on chart';
+      : sel.historyBasis === 'precomputed_full_build'
+        ? `Precomputed from full EOD build (${ap?.base?.contractionCount || 0} contractions)`
+        : 'Summary proxy (precomputed evidence unavailable)';
     return `<aside class="bc-panel smr-detail" aria-label="Selected stock inspector">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--bc-line)">
         <div>
@@ -645,6 +695,11 @@
   }
 
   function render(host) {
+    const incomingPreset = BC.consumeRadarPreset?.();
+    if (incomingPreset) {
+      leaveBO();
+      state = { ...DEFAULT_STATE(), ...incomingPreset, limit: 60 };
+    }
     BC.loadLiveDeals?.();
     BC.loadExtraCharts?.();
     loadScanJson(host);
@@ -891,7 +946,16 @@
       ${state.excludeResults && !d.events.fresh && !isNewView ? '<div class="bc-note warn">Results calendar unavailable or stale. Results-filtered rows are withheld.</div>' : ''}
       ${state.filter === 'canslim' ? '<div class="bc-note info"><strong>CANSLIM:</strong> RS ≥ 80 with quarterly EPS YoY ≥ 15% (or Sales YoY ≥ 15% provided EPS is not contracting). Failed setups excluded.</div>' : ''}
       ${state.filter === 'vcp' ? '<div class="bc-note info"><strong>Tight / VCP:</strong> Stage 2 (Close &gt; 50 &gt; 200 DMA), tight/contracting base, non-extended, not failed.</div>' : ''}
-      ${state.filter === 'aplus' ? `<div class="bc-note info"><strong>A+ Swing Setups (6-Pillar Hypothesis · 100 pts max):</strong> Price ≥ ₹50 · ADTV ≥ ₹5 cr · RS ≥ 85 · Close &gt; 50 &amp; 200 SMA (50 &gt; 200) · within 15% of 52W high · ADR ≤ 6% · excludes stale/unresolved/extended/failed/flagged names. <em>Click any score to inspect formula &amp; missing inputs. Zero setups in weak markets is normal.</em></div>` : ''}
+      ${state.filter === 'aplus' ? (() => {
+        const excludedSearchHits = q
+          ? d.rows.filter(r => !matchesPreset(r, 'aplus') && (r.symbol + ' ' + r.name).toLowerCase().includes(q)).slice(0, 5)
+          : [];
+        return `<div class="bc-note info" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+          <div><strong>A+ Swing Setups (6-Pillar Hypothesis · 100 pts max · ${BC.esc(window.BCAplus?.REVISION || 't1-aplus-r2')}):</strong> Price ≥ ₹50 · ADTV ≥ ₹5 cr · RS ≥ 85 · Close &gt; 50 &amp; 200 SMA (50 &gt; 200) · within 15% of 52W high · ADR ≤ 6% · excludes stale/unresolved/extended/failed/flagged names. <em>Precomputed full-build evidence — independent of opened charts.</em></div>
+          <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer"><input type="checkbox" id="smrExclEarly" ${state.excludeEarlyWatch ? 'checked' : ''}> Exclude Early Watch (match Today)</label>
+          ${excludedSearchHits.length ? `<div style="width:100%;font-size:11.2px;padding-top:4px;border-top:1px solid var(--bc-line)"><strong>Why excluded:</strong> ${excludedSearchHits.map(r => `<span><code>${BC.esc(r.symbol)}</code> (${BC.esc(r.stage)}): ${BC.esc((r.exclusionReasons || []).join(', ') || (state.excludeEarlyWatch && r.stage === 'EARLY WATCH' ? 'Early Watch excluded by match-Today toggle' : 'Criteria not met'))}</span>`).join(' · ')}</div>` : ''}
+        </div>`;
+      })() : ''}
       ${state.filter === 'swing' ? `<div class="bc-note info"><strong>Swing Shortlist (Legacy Preset · ?setup=swing#radar):</strong> Preserves original rules: Price ≥ ₹30 · ADTV ≥ ₹2 cr · RS ≥ 80 · Close &gt; 50 SMA · Pivot gap ≤ 5% · Failed setups excluded.</div>` : ''}
       ${state.filter === 'emerging' ? `<div class="bc-note info"><strong>Emerging Leaders:</strong> Stocks with RS 55–84 accelerating rapidly (RS Δ21 ≥ +7, RS Δ10 ≥ +4, or RS line hitting 63D high before price) above 50 &amp; 200 SMA before hitting top decile.</div>` : ''}
       ${state.filter === 'postresults' ? (() => {
@@ -1052,7 +1116,7 @@
     host.querySelectorAll('[data-open-extra]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       try { sessionStorage.setItem('bc-radar-scroll', String(host.scrollTop || 0)); } catch {}
-      const list = isNewView ? extraFiltered.slice(0, 200).map(r => r.symbol) : extraSearchHits.map(r => r.symbol);
+      const list = isNewView ? extraFiltered.map(r => r.symbol) : extraSearchHits.map(r => r.symbol);
       BC.openStock(b.dataset.openExtra, {
         list: list.length ? list : [b.dataset.openExtra],
         label: 'Radar · New Listings',
@@ -1065,7 +1129,7 @@
     host.querySelectorAll('[data-open]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       try { sessionStorage.setItem('bc-radar-scroll', String(host.scrollTop || 0)); } catch {}
-      const ordered = [...new Set((isBO ? filtered : filtered.slice(0, 200)).map(r => r.symbol))];
+      const ordered = [...new Set(filtered.map(r => r.symbol))];
       BC.openStock(b.dataset.open, {
         list: ordered.length ? ordered : [b.dataset.open],
         label: isBO ? (state.boPro ? '3BO Pro' : '3BO') : `Radar · ${state.filter}`,
@@ -1105,6 +1169,7 @@
     host.querySelectorAll('[data-rcol]').forEach(cb => cb.onchange = () => { cols[cb.dataset.rcol] = cb.checked; saveCols(); render(host); });
     host.querySelectorAll('[data-rchk]').forEach(cb => cb.onchange = () => { state[cb.dataset.rchk] = cb.checked; state.limit = 60; render(host); });
     host.querySelector('#smrQualityGate')?.addEventListener('click', () => { state.qualityGate = !state.qualityGate; state.limit = 60; render(host); });
+    host.querySelector('#smrExclEarly')?.addEventListener('change', e => { state.excludeEarlyWatch = !!e.target.checked; state.limit = 60; render(host); });
     host.querySelector('#smrToggleDrawer')?.addEventListener('click', () => { state.drawerOpen = !state.drawerOpen; render(host); });
     host.querySelector('#smrToggleMovers')?.addEventListener('click', () => { state.showMovers = !state.showMovers; render(host); });
     host.querySelector('#smrInspectFormula')?.addEventListener('click', () => showScoreModal(selectedRow, snap.latest));

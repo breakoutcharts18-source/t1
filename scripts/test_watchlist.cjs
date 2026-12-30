@@ -48,4 +48,21 @@ assert.ok(shell.includes("'watchlist'") && shell.includes('data-hub="watchlist"'
 assert.ok(shell.includes('data-mhub="watchlist"') && shell.includes("open('watchlist')") && shell.includes('bcWatchBadge'));
 assert.ok(build.includes("'scripts/watchlist_view.js'"));
 
+// 6. Task 06 CSV formula neutralization + Task 07 201/501 walkthrough list completeness
+const BC = require('./upgrade_core.js');
+const csvOut = BC.toCSV(['Sym', 'Note', 'Num', 'Neg'], [['=CMD|x', '@sum(A1)', 42, -12.5]]);
+assert.ok(csvOut.includes("'=CMD|x"), 'formula starting with = must be neutralized');
+assert.ok(csvOut.includes("'@sum(A1)"), 'formula starting with @ must be neutralized');
+assert.ok(csvOut.includes(',42,-12.5'), 'numeric values including negative numbers must stay uncorrupted');
+
+const list501 = Array.from({ length: 501 }, (_, i) => 'S' + String(i + 1).padStart(3, '0'));
+BC.ctx.set({ symbol: 'S200', list: list501, label: 'Long Radar', originRoute: 'radar', originTitle: 'Radar' });
+assert.equal(BC.ctx.get().list.length, 501, 'ctx must preserve all 501 symbols without slicing at 500');
+assert.equal(BC.ctx.step(1, false), 'S201', 'must step cleanly across old 200 boundary');
+BC.ctx.set({ symbol: 'S500', list: list501 });
+assert.equal(BC.ctx.step(1, false), 'S501', 'must step cleanly across old 500 boundary');
+const radarSrc = fs.readFileSync(path.join(root, 'scripts/smart_radar.js'), 'utf8');
+assert.ok(!radarSrc.includes('filtered.slice(0, 200)'), 'Radar handoff must not truncate at 200 rows');
+assert.ok(!radarSrc.includes('extraFiltered.slice(0, 200)'), 'Extra listings handoff must not truncate at 200 rows');
+
 console.log('test_watchlist.cjs: OK');

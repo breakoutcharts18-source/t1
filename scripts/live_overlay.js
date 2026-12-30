@@ -44,6 +44,8 @@
   };
   let snapshot = null;
   let lastStatus = 'idle'; // idle | loading | ok | waiting | error | off
+  let lastOutcome = 'idle'; // idle | off | outside_session | provider_failed | no_newer_rows | partial | published | waiting
+  let lastAttemptAt = '';
   let lastError = '';
   let lastWorkerAttemptMs = 0;
   let workerDownUntilMs = 0;
@@ -247,9 +249,22 @@
     );
   }
 
-  function mergeRecordsByTimestamp(prevMap, nextMap) {
+  function getLastObservationIso(snap = snapshot) {
+    if (!snap || typeof snap !== 'object') return '';
+    let maxTs = 0;
+    for (const map of [snap.indices, snap.quotes]) {
+      if (!map || typeof map !== 'object') continue;
+      for (const rec of Object.values(map)) {
+        const ts = Array.isArray(rec) ? (numOrNull(rec[6]) ?? 0) : 0;
+        if (ts > maxTs) maxTs = ts;
+      }
+    }
+    return maxTs > 0 ? new Date(maxTs * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') : '';
+  }
+
+  function mergeRecordsByTimestamp(prevMap, nextMap, nowMs = Date.now()) {
     const out = { ...(prevMap || {}) };
-    const maxTsSec = Math.floor((Date.now() + 120 * 1000) / 1000);
+    const maxTsSec = Math.floor((nowMs + 120 * 1000) / 1000);
     for (const [sym, nextRec] of Object.entries(nextMap || {})) {
       if (!Array.isArray(nextRec)) continue;
       const prevRec = out[sym];
@@ -261,36 +276,56 @@
     return out;
   }
 
-  function mergePatch(patch) {
+  function mergePatch(patch, nowMs = Date.now()) {
     if (!isValidSnapshot(patch)) return false;
-    const receivedAt = new Date().toISOString();
+    const receivedAt = new Date(nowMs).toISOString();
+    const maxFetchedMs = nowMs + 120 * 1000;
+    const rawNextFetched = Date.parse(patch.fetchedAt || '') || 0;
+    const safeNextFetched = rawNextFetched > maxFetchedMs ? 0 : rawNextFetched;
     if (!snapshot) {
+      const indices = mergeRecordsByTimestamp({}, patch.indices, nowMs);
+      const quotes = mergeRecordsByTimestamp({}, patch.quotes, nowMs);
+      const lastObs = getLastObservationIso({ indices, quotes });
       snapshot = {
         ...patch,
+        fetchedAt: safeNextFetched ? patch.fetchedAt : (lastObs || ''),
         receivedAt,
-        indices: mergeRecordsByTimestamp({}, patch.indices),
-        quotes: mergeRecordsByTimestamp({}, patch.quotes),
+        lastAttemptAt: receivedAt,
+        lastObservationAt: lastObs,
+        outcome: patch.outcome || (lastObs ? 'published' : 'no_newer_rows'),
+        indices,
+        quotes,
       };
+      lastOutcome = snapshot.outcome;
     } else {
+      const prevObs = getLastObservationIso(snapshot);
       const prevFetched = Date.parse(snapshot.fetchedAt || '') || 0;
-      const nextFetched = Date.parse(patch.fetchedAt || '') || 0;
-      const isNewerMeta = nextFetched >= prevFetched;
+      const indices = mergeRecordsByTimestamp(snapshot.indices, patch.indices, nowMs);
+      const quotes = mergeRecordsByTimestamp(snapshot.quotes, patch.quotes, nowMs);
+      const nextObs = getLastObservationIso({ indices, quotes });
+      const hasNewerObs = !!(nextObs && (!prevObs || Date.parse(nextObs) > Date.parse(prevObs)));
+      const isNewerMeta = hasNewerObs && safeNextFetched >= prevFetched;
       const nextIsWorker = patch.source === 'cloudflare-yahoo-spark';
+      const outcome = hasNewerObs ? (patch.outcome || ((patch.failedBatches || 0) > 0 ? 'partial' : 'published')) : 'no_newer_rows';
       snapshot = {
         ...snapshot,
         source: isNewerMeta || (nextIsWorker && snapshot.source !== 'cloudflare-yahoo-spark') ? (patch.source || snapshot.source) : snapshot.source,
         delayedMinutes: patch.delayedMinutes || snapshot.delayedMinutes || '3-5',
         fetchedAt: isNewerMeta ? (patch.fetchedAt || snapshot.fetchedAt) : snapshot.fetchedAt,
         receivedAt: isNewerMeta ? receivedAt : (snapshot.receivedAt || receivedAt),
+        lastAttemptAt: receivedAt,
+        lastObservationAt: nextObs || prevObs,
+        outcome,
         marketOpen: isNewerMeta && typeof patch.marketOpen === 'boolean' ? patch.marketOpen : snapshot.marketOpen,
         sessionDate: patch.sessionDate && (!snapshot.sessionDate || patch.sessionDate >= snapshot.sessionDate) ? patch.sessionDate : snapshot.sessionDate,
-        indices: mergeRecordsByTimestamp(snapshot.indices, patch.indices),
-        quotes: mergeRecordsByTimestamp(snapshot.quotes, patch.quotes),
+        indices,
+        quotes,
         regimeContext: patch.regimeContext && typeof patch.regimeContext === 'object' ? patch.regimeContext : snapshot.regimeContext || null,
         failedBatches: isNewerMeta ? (patch.failedBatches ?? snapshot.failedBatches ?? 0) : (snapshot.failedBatches ?? 0),
       };
       snapshot.totalCount = Object.keys(snapshot.indices).length + Object.keys(snapshot.quotes).length;
       snapshot.updatedCount = isNewerMeta ? (patch.updatedCount ?? snapshot.updatedCount) : snapshot.updatedCount;
+      lastOutcome = outcome;
     }
     if (snapshot.regimeContext) {
       try { root.BCRegime?.setSupportingBenchmark?.(snapshot.regimeContext); } catch {}
@@ -349,6 +384,7 @@
     if (refreshPromise) return refreshPromise;
     if (!config.enabled) {
       lastStatus = 'off';
+      lastOutcome = 'off';
       updateUi();
       return;
     }
@@ -367,6 +403,7 @@
     }
 
     if (needSnapshot) lastSnapshotAttemptMs = now;
+    lastAttemptAt = new Date(now).toISOString();
     lastStatus = 'loading';
     lastError = '';
     updateUi();
@@ -405,17 +442,23 @@
       } catch (err) {
         if (err && err.status === 404 && !snapshot) {
           lastStatus = 'waiting';
+          lastOutcome = 'waiting';
           lastError = 'Waiting for first live-data workflow run';
           updateUi();
           return;
         }
         if (!gotAny && !snapshot) {
+          lastOutcome = 'provider_failed';
           lastError = err.message || String(err);
+        } else if (!gotAny) {
+          lastOutcome = 'provider_failed';
+          lastError = `Refresh failed (${err.message || err}) — keeping prior dated observations`;
         }
       }
     }
 
     lastStatus = snapshot ? 'ok' : lastError ? 'error' : 'waiting';
+    if (!gotAny && !snapshot && lastError) lastOutcome = 'provider_failed';
     emitAndUpdate();
     })().finally(() => { refreshPromise = null; });
     return refreshPromise;
@@ -465,20 +508,31 @@
     </div>`;
   }
 
-  function renderIndicesHtml() {
+  function renderIndicesHtml(nowMs = Date.now()) {
     if (!config.enabled) return '';
     const day = settledDay();
     if (day) return renderCloses(day);
     if (!snapshot) return '';
     const idx = getAllIndices();
     if (!idx.length) return '';
-    const openNow = isNseCashOpen();
+    const openNow = isNseCashOpen(nowMs);
+    const hasFresh = idx.some(q => root.T1Board?.quoteStatus ? root.T1Board.quoteStatus(q, nowMs).valid : (q.timestamp && (nowMs - q.timestamp.getTime()) <= 6 * 60000));
+    const obsIso = getLastObservationIso(snapshot) || snapshot.lastObservationAt || snapshot.fetchedAt;
+    const srcLabel = snapshot.source === 'cloudflare-yahoo-spark' ? 'Edge proxy' : 'Delayed snapshot';
+    if (!hasFresh) {
+      const stateWord = openNow ? 'STALE' : 'CLOSED';
+      return `<div class="bc-live-idx-strip bc-live-stale-warn" role="status" aria-label="Delayed market overlay status">
+        <button type="button" class="bc-live-idx-tag" data-bc-live-open="1">${stateWord} · ${esc(srcLabel)}</button>
+        <span class="bc-live-idx-meta">Last quote observation: ${esc(fmtIstTime(obsIso))}${lastAttemptAt ? ` · Last check ${esc(fmtIstTime(lastAttemptAt))}` : ''} · EOD unchanged</span>
+      </div>`;
+    }
     const stateLabel = openNow ? 'DELAYED' : 'CLOSED · DELAYED';
     const items = idx
       .map(q => {
         const cls = q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : '';
         const digits = q.symbol === '^INDIAVIX' ? 2 : 0;
-        return `<button type="button" class="bc-live-idx-item" data-bc-live-open="1" title="${esc(q.label)} · H ${fmtNum(q.dayHigh)} / L ${fmtNum(q.dayLow)} · ${esc(fmtIstTime(q.timestamp))} · ${esc(quoteAge(q))}">
+        const st = root.T1Board?.quoteStatus ? root.T1Board.quoteStatus(q, nowMs) : { valid: true, label: 'Delayed' };
+        return `<button type="button" class="bc-live-idx-item" data-bc-live-open="1" title="${esc(q.label)} · H ${fmtNum(q.dayHigh)} / L ${fmtNum(q.dayLow)} · ${esc(fmtIstTime(q.timestamp))} · ${esc(st.label)}">
           <span class="bc-live-idx-name">${esc(q.label)}</span>
           <span class="bc-live-idx-px">${fmtNum(q.price, digits)}</span>
           <span class="bc-live-idx-chg ${cls}">${fmtSignedPct(q.changePct)}</span>
@@ -488,7 +542,7 @@
     return `<div class="bc-live-idx-strip" aria-label="Delayed market indices">
       <button type="button" class="bc-live-idx-tag" data-bc-live-open="1"><span class="bc-live-dot ${openNow ? 'is-open' : ''}"></span>${stateLabel}</button>
       <div class="bc-live-idx-scroll">${items}</div>
-      <span class="bc-live-idx-meta">${esc(fmtIstTime(snapshot.fetchedAt))}</span>
+      <span class="bc-live-idx-meta">${esc(fmtIstTime(obsIso))} · ${esc(srcLabel)}</span>
     </div>`;
   }
 
@@ -630,11 +684,14 @@
         }
       }
     }
+    const obsIso = getLastObservationIso(snapshot) || snapshot?.lastObservationAt || snapshot?.fetchedAt || '';
+    const attemptIso = lastAttemptAt || snapshot?.lastAttemptAt || '';
+    const srcName = snapshot?.source === 'cloudflare-yahoo-spark' ? 'Edge proxy (3–5m)' : (snapshot?.source || 'GitHub live-data snapshot');
     const statusLine = !config.enabled
-      ? 'Background polling paused.'
+      ? 'Background polling paused (OFF).'
       : snapshot
-      ? `${snapshot.source === 'cloudflare-yahoo-spark' ? 'Edge proxy' : 'Delayed snapshot'} · ${snapshot.totalCount || 0} symbols · Updated ${fmtIstTime(snapshot.fetchedAt)}${lastError ? ' · ' + lastError : ''}`
-      : lastError || 'No snapshot loaded yet. Waiting for the first delayed market snapshot.';
+      ? `${srcName} · outcome: ${snapshot.outcome || lastOutcome} · ${snapshot.totalCount || 0} symbols · Last observation ${fmtIstTime(obsIso)}${attemptIso ? ` · Last check ${fmtIstTime(attemptIso)}` : ''}${lastError ? ' · ' + lastError : ''}`
+      : lastError || 'No snapshot loaded yet (unavailable). Waiting for the first delayed market snapshot.';
 
     body.innerHTML = `
       <div class="bc-live-dlg-head">
@@ -643,13 +700,13 @@
           <p class="bc-muted">${esc(statusLine)}</p>
         </div>
         <div class="bc-live-dlg-actions">
-          <button type="button" class="bc-btn sm" id="bcLiveRefreshNow">${lastStatus === 'loading' ? 'Refreshing…' : '↻ Refresh'}</button>
+          <button type="button" class="bc-btn sm" id="bcLiveRefreshNow">${lastStatus === 'loading' ? 'Checking…' : '↻ Check latest'}</button>
           <button type="button" class="bc-btn sm" id="bcLiveCloseBtn">Close</button>
         </div>
       </div>
 
       <div class="bc-live-note">
-        <strong>EOD stays intact:</strong> Charts, technical indicators, RS ranks, screeners, and backtests continue using validated NSE EOD data. Intraday quotes here are a separate read-only delayed overlay.
+        <strong>EOD stays intact:</strong> Charts, technical indicators, RS ranks, screeners, and backtests continue using validated NSE EOD data. Intraday quotes here are a separate read-only delayed overlay. <em>Schedule gap:</em> GitHub runs every 15 min while monitoring flags delayed quotes stale after 6 min; <strong>Check latest</strong> re-reads the published snapshot (or optional edge proxy if enabled) without bypassing exchange hours.
       </div>
 
       <div class="bc-live-idx-grid">
@@ -779,12 +836,13 @@
       clearInterval(pollTimer);
       pollTimer = null;
     }
-    if (!config.enabled) return;
+    if (!config.enabled || !root.document) return;
     const ms = isNseCashOpen() ? OPEN_POLL_MS : CLOSED_POLL_MS;
     pollTimer = setInterval(() => {
       if (!root.document?.hidden) refresh(false);
       if (ms !== (isNseCashOpen() ? OPEN_POLL_MS : CLOSED_POLL_MS)) schedulePoll();
     }, ms);
+    pollTimer?.unref?.();
   }
 
   function start() {
@@ -817,6 +875,45 @@
     if (config.enabled) setTimeout(() => refresh(false), 1500);
   }
 
+  function getRegimeContext(nowMs = Date.now()) {
+    const ctx = snapshot?.regimeContext;
+    if (!ctx || typeof ctx !== 'object') return null;
+    const isFreshItem = item => {
+      if (!item || typeof item !== 'object') return false;
+      const asOf = String(item.asOf || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return false;
+      const asOfMs = Date.parse(asOf + 'T15:30:00+05:30');
+      if (!Number.isFinite(asOfMs) || asOfMs > nowMs + 120000) return false;
+      return (nowMs - asOfMs) <= 4 * 86400000;
+    };
+    const fetchedMs = Date.parse(ctx.fetchedAt || '') || 0;
+    const fetchedFresh = fetchedMs > 0 && fetchedMs <= nowMs + 120000 && (nowMs - fetchedMs) <= 36 * 3600000;
+    const vixFresh = fetchedFresh && isFreshItem(ctx.indiaVix);
+    const n500Fresh = fetchedFresh && isFreshItem(ctx.nifty500);
+    return {
+      ...ctx,
+      indiaVix: vixFresh ? ctx.indiaVix : null,
+      nifty500: ctx.nifty500 || null,
+      vixFresh,
+      n500Fresh,
+      isStale: !vixFresh && !n500Fresh,
+      lastObservationAt: getLastObservationIso(snapshot) || snapshot?.lastObservationAt || '',
+    };
+  }
+
+  function getFeedStatus() {
+    return {
+      status: lastStatus,
+      outcome: snapshot?.outcome || lastOutcome,
+      enabled: config.enabled,
+      lastAttemptAt: lastAttemptAt || snapshot?.lastAttemptAt || '',
+      lastObservationAt: getLastObservationIso(snapshot) || snapshot?.lastObservationAt || '',
+      fetchedAt: snapshot?.fetchedAt || '',
+      source: snapshot?.source || '',
+      error: lastError,
+    };
+  }
+
   return {
     start,
     refresh,
@@ -831,7 +928,8 @@
     settledDay,
     isNseCashOpen,
     getSnapshot: () => snapshot,
-    getRegimeContext: () => snapshot?.regimeContext || null,
+    getRegimeContext,
+    getFeedStatus,
     getConfig: () => ({ ...config }),
     setConfig: next => {
       if (next && typeof next === 'object') {
@@ -844,6 +942,7 @@
     _decodeRecord: decodeRecord,
     _isValidSnapshot: isValidSnapshot,
     _mergeRecordsByTimestamp: mergeRecordsByTimestamp,
+    _mergePatch: mergePatch,
     _fmtNum: fmtNum,
     _fmtSignedPct: fmtSignedPct,
   };

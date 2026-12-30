@@ -372,7 +372,11 @@
   }
   function toCSV(headers, rows) {
     const cell = v => {
-      const s = String(v ?? '');
+      const isNum = typeof v === 'number' && finite(v);
+      let s = String(v ?? '');
+      if (!isNum && s && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(?:\.\d+)?%?$/.test(s)) {
+        s = "'" + s;
+      }
       return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     return [headers.map(cell).join(','), ...rows.map(r => r.map(cell).join(','))].join('\n');
@@ -985,7 +989,7 @@
     set(patch) {
       if (!patch || typeof patch !== 'object') return this.get();
       const nextList = Array.isArray(patch.list)
-        ? [...new Set(patch.list.map(x => String(x || '').trim().toUpperCase()).filter(Boolean))].slice(0, 500)
+        ? [...new Set(patch.list.map(x => String(x || '').trim().toUpperCase()).filter(Boolean))].slice(0, 5000)
         : (_ctx.list || []);
       const sym = String(patch.symbol ?? _ctx.symbol ?? '').trim().toUpperCase();
       const idx = sym ? nextList.indexOf(sym) : -1;
@@ -1114,6 +1118,78 @@
     return _extraIndex?.symbols?.[k] || (typeof window !== 'undefined' ? window.__t1ExtraMeta?.(k) : null) || null;
   }
 
+  let _scanState = { status: 'idle', map: null, rows: [], version: '', latest: '', coverage: null, error: '', requestedFor: '', loaded: false };
+  let _scanPromise = null;
+  let _radarPresetPending = null;
+  function getScanSnapshot() {
+    return _scanState;
+  }
+  function loadScanSnapshot(force = false) {
+    const target = typeof remoteSnapshot !== 'undefined' && remoteSnapshot?.version ? remoteSnapshot.version : '';
+    if (_scanState.loaded && !force && (!target || _scanState.version === target || _scanState.requestedFor === target)) {
+      return Promise.resolve(_scanState);
+    }
+    if (_scanPromise) return _scanPromise;
+    if (typeof fetch !== 'function') return Promise.resolve(_scanState);
+    _scanState = { ..._scanState, status: 'loading', error: '', requestedFor: target };
+    _scanPromise = fetch('./eod/scan.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j?.schema === 't1-india-scan-v1' && Array.isArray(j.rows) && j.rows.length) {
+          const m = new Map();
+          for (const row of j.rows) {
+            if (row?.symbol) m.set(String(row.symbol).toUpperCase(), row);
+          }
+          _scanState = {
+            status: 'ready',
+            map: m,
+            rows: j.rows,
+            version: j.version || '',
+            latest: j.latest || '',
+            coverage: j.coverage || null,
+            error: '',
+            requestedFor: target,
+            loaded: true,
+          };
+        } else {
+          _scanState = {
+            ..._scanState,
+            status: 'failed',
+            map: null,
+            rows: [],
+            error: 'Invalid or empty scan.json',
+            loaded: true,
+          };
+        }
+      })
+      .catch(err => {
+        _scanState = {
+          ..._scanState,
+          status: 'failed',
+          map: null,
+          rows: [],
+          error: err?.message || 'scan.json fetch failed',
+          loaded: true,
+        };
+      })
+      .finally(() => {
+        _scanPromise = null;
+        if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bc-scan-ready', { detail: { status: _scanState.status, latest: _scanState.latest, version: _scanState.version } }));
+        }
+      });
+    return _scanPromise;
+  }
+  function openRadarPreset(preset) {
+    _radarPresetPending = preset && typeof preset === 'object' ? { ...preset } : null;
+    if (typeof window !== 'undefined') window.BCHub?.open('radar');
+  }
+  function consumeRadarPreset() {
+    const p = _radarPresetPending;
+    _radarPresetPending = null;
+    return p;
+  }
+
   function openStock(rawSym, opts = {}) {
     const sym = String(rawSym || '').trim().toUpperCase().replace(/\.NS$/i, '');
     if (!sym) return;
@@ -1198,6 +1274,12 @@
         if (matchMedia('(max-width:760px)').matches) {
           document.querySelector('.mobiletabs [data-mobile="chart"]')?.click();
         }
+        try {
+          requestAnimationFrame(() => {
+            const chartTarget = document.querySelector('.charthead') || document.getElementById('chart');
+            chartTarget?.scrollIntoView?.({ block: 'start', behavior: 'auto' });
+          });
+        } catch {}
       }
     }
   }
@@ -1223,6 +1305,7 @@
     readStore, writeStore, downloadFile, toCSV, toast,
     getMcapitalData, getMcSnapshot, getOwnershipDeltaMap,
     ensureLiveOverlays, getLiveEvents, getLiveFundamentals, getLiveMeta, loadExtraCharts, getExtraIndex, getExtraChartMeta,
+    loadScanSnapshot, getScanSnapshot, openRadarPreset, consumeRadarPreset,
     getEventsSnapshot, getDealsBySym, getAllDeals, ensureChunk, ensureRoute, setChunkLoaders,
     summarizeDeals, dedupeDeals, loadLiveDeals, getDealsState, getAllDealSummaries, getDealSummary, formatDealBadge, formatBlockBadge,
     getWatchlist, addToWatchlist, snapshot, ctx, openStock, sparkSVG,

@@ -9,7 +9,9 @@ on:
         type: boolean
         default: true
   schedule:
-    # Off-minute schedule covering 08:37–16:22 IST Mon–Fri; script guards 09:00–15:45 IST.
+    # Off-minute 15-min schedule covering 08:37–16:22 IST Mon–Fri; script guards 09:00–15:45 IST using data/sebi-rules.json.
+    # Note: GitHub cron granularity is 15 min whereas client monitoring considers delayed quotes stale after 6 min;
+    # gaps between scheduled observations are expected unless an optional edge proxy is configured.
     - cron: '7,22,37,52 3-10 * * 1-5'
 
 permissions:
@@ -24,23 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check NSE market window before checkout
-        id: gate
-        if: github.event_name == 'schedule'
-        run: |
-          python3 - <<'PY'
-          from datetime import datetime, time as dtime, timedelta, timezone
-          IST = timezone(timedelta(hours=5, minutes=30))
-          now = datetime.now(timezone.utc).astimezone(IST)
-          in_window = now.weekday() < 5 and dtime(9, 0) <= now.time() <= dtime(15, 45)
-          print("IST:", now.isoformat(), "in_window:", in_window)
-          import os
-          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
-              fh.write(f"run={'true' if in_window else 'false'}\n")
-          PY
-
       - uses: actions/checkout@v7
-        if: github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true'
         with:
           sparse-checkout: |
             scripts/fetch_live_yahoo.py
@@ -48,15 +34,36 @@ jobs:
           persist-credentials: true
 
       - uses: actions/setup-python@v7
-        if: github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true'
         with:
           python-version: '3.12'
+
+      - name: Check NSE market window (calendar-aware)
+        id: gate
+        if: github.event_name == 'schedule'
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "scripts")
+          from datetime import datetime, timezone
+          import fetch_live_yahoo as mod
+          now_utc = datetime.now(timezone.utc)
+          in_window, reason = mod.market_window_status(now_utc)
+          ist = now_utc.astimezone(mod.IST).isoformat()
+          print(f"IST={ist} in_window={in_window} outcome={'in_window' if in_window else 'outside_session'} reason={reason}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"run={'true' if in_window else 'false'}\n")
+              fh.write(f"reason={reason}\n")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary and not in_window:
+              with open(summary, "a", encoding="utf-8") as sh:
+                  sh.write(f"### Live quotes skipped (`outside_session`)\n- Attempted (IST): `{ist}`\n- Reason: `{reason}`\n- Prior `live-data` observations remain untouched.\n")
+          PY
 
       - name: Load previous live-quotes.json (if live-data branch exists)
         if: github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true'
         run: |
           set -euo pipefail
-          rm -f /tmp/prev-live-quotes.json /tmp/live-quotes.json
+          rm -f /tmp/prev-live-quotes.json /tmp/live-quotes.json /tmp/live-summary.json
           if git ls-remote --exit-code --heads origin live-data >/dev/null 2>&1; then
             git fetch --depth=1 origin live-data
             git show origin/live-data:live-quotes.json > /tmp/prev-live-quotes.json || rm -f /tmp/prev-live-quotes.json
@@ -76,18 +83,35 @@ jobs:
           python3 scripts/fetch_live_yahoo.py \
             --previous /tmp/prev-live-quotes.json \
             --output /tmp/live-quotes.json \
+            --summary-json /tmp/live-summary.json \
             --concurrency 2 \
             --delay 0.4 \
             --only-if-market-hours \
             ${FORCE_ARG}
-          if [[ -s /tmp/live-quotes.json ]]; then
-            echo "has_file=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_file=false" >> "$GITHUB_OUTPUT"
-          fi
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          sp = Path("/tmp/live-summary.json")
+          info = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else {}
+          outcome = info.get("outcome", "unknown")
+          publish = outcome in ("published", "partial") and Path("/tmp/live-quotes.json").is_file()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"outcome={outcome}\n")
+              fh.write(f"publish={'true' if publish else 'false'}\n")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as sh:
+                  sh.write(
+                      f"### Live quote outcome: `{outcome}`\n"
+                      f"- Attempted: `{info.get('lastAttemptAt', '—')}`\n"
+                      f"- Last observation: `{info.get('lastObservationAt', '—')}`\n"
+                      f"- Newer rows: `{info.get('newerAcceptedCount', 0)}` · Older skipped: `{info.get('olderSkippedCount', 0)}` · Future rejected: `{info.get('rejectedFutureCount', 0)}`\n"
+                      f"- Published to `live-data`: `{publish}`\n"
+                  )
+          PY
 
       - name: Publish single-commit orphan live-data branch (never rebuilds Pages)
-        if: (github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true') && steps.fetch.outputs.has_file == 'true'
+        if: (github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true') && steps.fetch.outputs.publish == 'true'
         run: |
           set -euo pipefail
           STAGE=$(mktemp -d)
@@ -103,8 +127,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add live-quotes.json README.md
-          TS=$(python3 -c "import json; print(json.load(open('live-quotes.json')).get('fetchedAt',''))")
-          META=$(python3 -c "import json; d=json.load(open('live-quotes.json')); print(f\"updated={d.get('updatedCount',0)}/{d.get('totalCount',0)}\")")
+          TS=$(python3 -c "import json; print(json.load(open('live-quotes.json')).get('lastObservationAt') or json.load(open('live-quotes.json')).get('fetchedAt',''))")
+          META=$(python3 -c "import json; d=json.load(open('live-quotes.json')); print(f\"outcome={d.get('outcome','?')} newer={d.get('newerAcceptedCount',0)} total={d.get('totalCount',0)}\")")
           git commit -m "live-quotes: ${TS} (${META})"
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           git push --force origin live-data

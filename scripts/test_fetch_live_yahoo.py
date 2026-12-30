@@ -104,7 +104,7 @@ class TestFetchLiveYahoo(unittest.TestCase):
             failed_batches=1,
             total_batches=2,
             eod_latest="2026-12-24",
-            now_utc=datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc),
+            now_utc=datetime(2026, 12, 24, 10, 10, tzinfo=timezone.utc),
         )
         self.assertEqual(merged["quotes"]["TCS"][0], 2512.0)
         self.assertEqual(merged["quotes"]["INFY"][6], 1798000000)  # original ts preserved!
@@ -206,6 +206,64 @@ class TestFetchLiveYahoo(unittest.TestCase):
                 prev, "2099-01-01", datetime(2026, 12, 25, 11, 0, tzinfo=timezone.utc)
             )
         )
+
+    def test_market_window_status_calendar_and_cutoff(self) -> None:
+        # 2026-12-29 10:46 UTC = 16:16 IST (delayed run 52504049606 after cutoff)
+        ok, reason = mod.market_window_status(datetime(2026, 12, 29, 10, 46, tzinfo=timezone.utc))
+        self.assertFalse(ok)
+        self.assertIn("after_cutoff", reason)
+        # Exchange holiday (Christmas 2026-12-25) at 10:00 IST
+        ok, reason = mod.market_window_status(datetime(2026, 12, 25, 4, 30, tzinfo=timezone.utc))
+        self.assertFalse(ok)
+        self.assertIn("exchange_holiday", reason)
+        # Special regular session (2026-02-01 Sunday Budget session) at 10:00 IST
+        ok, reason = mod.market_window_status(datetime(2026, 2, 1, 4, 30, tzinfo=timezone.utc))
+        self.assertTrue(ok)
+        self.assertEqual(reason, "special_session")
+
+    def test_outcomes_unchanged_stale_row_future_and_recovery(self) -> None:
+        now = datetime(2026, 12, 29, 6, 0, tzinfo=timezone.utc)
+        base_ts = int(now.timestamp()) - 300
+        prev = {
+            "schema": mod.SCHEMA,
+            "fetchedAt": "2026-12-29T05:50:00Z",
+            "quotes": {"TCS": [3500.0, 3490.0, 0.29, 3510.0, 3480.0, 1000, base_ts]},
+            "indices": {},
+        }
+        # Unchanged response -> no_newer_rows, fetchedAt MUST NOT advance
+        same = mod.merge_snapshots(
+            prev, {}, {"TCS": [3500.0, 3490.0, 0.29, 3510.0, 3480.0, 1000, base_ts]},
+            requested_count=1, failed_batches=0, total_batches=1, now_utc=now,
+        )
+        self.assertEqual(same["outcome"], "no_newer_rows")
+        self.assertEqual(same["fetchedAt"], "2026-12-29T05:50:00Z")
+        self.assertEqual(same["lastAttemptAt"], "2026-12-29T06:00:00Z")
+        # Stale per-symbol row + future quote rejected
+        mixed = mod.merge_snapshots(
+            prev, {},
+            {
+                "TCS": [3400.0, 3490.0, -2.5, 3510.0, 3400.0, 900, base_ts - 600],
+                "FUT": [100.0, 99.0, 1.0, 101.0, 99.0, 500, int(now.timestamp()) + 900],
+            },
+            requested_count=2, failed_batches=0, total_batches=1, now_utc=now,
+        )
+        self.assertEqual(mixed["quotes"]["TCS"][0], 3500.0)
+        self.assertNotIn("FUT", mixed["quotes"])
+        self.assertEqual(mixed["olderSkippedCount"], 1)
+        self.assertEqual(mixed["rejectedFutureCount"], 1)
+        # Provider failed
+        failed = mod.merge_snapshots(
+            prev, {}, {}, requested_count=2, failed_batches=2, total_batches=2, now_utc=now,
+        )
+        self.assertEqual(failed["outcome"], "provider_failed")
+        # Partial recovery advances lastObservationAt
+        rec = mod.merge_snapshots(
+            prev, {}, {"TCS": [3515.0, 3490.0, 0.72, 3520.0, 3480.0, 1500, base_ts + 180]},
+            requested_count=2, failed_batches=1, total_batches=2, now_utc=now,
+        )
+        self.assertEqual(rec["outcome"], "partial")
+        self.assertEqual(rec["newerAcceptedCount"], 1)
+        self.assertEqual(rec["fetchedAt"], "2026-12-29T06:00:00Z")
 
 
 if __name__ == "__main__":

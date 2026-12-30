@@ -312,4 +312,24 @@ assert.equal(ledRel.ledger.pending.length, 0, 'Pending order must be released wh
 assert.equal(ledRel.ledger.open.length, 3, 'Must not exceed 3 slots on fill');
 assert.ok(ledRel.ledger.skipped.some(s => s.symbol === 'C2' && /Released reservation/.test(s.reason)));
 
-console.log('test_risk_blocking.cjs: OK (13/13 scenarios + Dec 29 21-candidate + Task 01 allocation verified)');
+// Task 04: Remove false FIT labels, preserve 0% cap, require real account/stop/planned qty
+const PS = require('./portfolio_sim_engine.js');
+const tdSrc = fs.readFileSync(path.join(ROOT, 'scripts/today_desk.js'), 'utf8');
+assert.ok(!tdSrc.includes('qty: 1,'), 'Today must never pass placeholder qty: 1 to suitability check');
+assert.ok(!tdSrc.includes("|| 'FIT'"), 'Today must never fall back to FIT when suitability evaluator is missing');
+assert.ok(!tdSrc.includes("?? '—'}%"), 'Today must never render a stray percent sign on a missing value');
+
+const sampleBook = PS.analyzeBook({ capital: 100000, positions: [{ symbol: 'HOLD1', qty: 10, entry: 2000, stop: 1850, sector: 'IT' }], metricsMap: new Map([['HOLD1', { close: 2000, sector: 'IT' }]]) });
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: null }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: sampleBook, accountConfigured: false }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: null, qty: 10, bookAnalysis: sampleBook }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: null, bookAnalysis: sampleBook }).label, 'Plan size required');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1, isPlaceholderQty: true, bookAnalysis: sampleBook }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: sampleBook, exposureCapPct: 0 }).label, 'Blocked (0% cap)');
+// 1 share fits while planned 1000 shares exceeds available cash (₹80,000)
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1, bookAnalysis: sampleBook }).portfolioSuitability, 'FIT');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1000, bookAnalysis: sampleBook }).portfolioSuitability, 'UNSUITABLE');
+// Full slots
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: sampleBook, maxSlots: 1 }).portfolioSuitability, 'UNSUITABLE');
+
+console.log('test_risk_blocking.cjs: OK (13/13 scenarios + Dec 29 21-candidate + Task 01 allocation + Task 04 suitability verified)');

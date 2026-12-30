@@ -79,5 +79,14 @@ assert.equal(replay.research.results.base[1].n, 0);
 assert.equal(replay.rows.length, 0);
 const blocked = new Map(dates.slice(-10).map(d => [d, new Set(['REF'])]));
 assert.equal(scan({ A: bars(10) }, { membership: blocked }).research.results.base[0].n, 0);
+// Task 06: Explicit Pro boundary checks (RS 80, multiple 1.5, pause range 6%)
+const r149 = bars(3, 108, 149); r149.at(-1)[5] = 70; r149.at(-2)[5] = 70;
+const hit149 = test(r149);
+assert.equal(hit149.pro, false, 'multiple 1.49 < 1.5 must fail Pro');
+const r150 = bars(3, 108, 150); r150.at(-1)[5] = 70; r150.at(-2)[5] = 70;
+const hit150 = test(r150);
+assert.equal(hit150.pro, true, 'multiple 1.50 >= 1.5 with RS>=80 and range<=6 must pass Pro');
+const wide601 = bars(); wide601.at(-2)[2] = 109.2; wide601.at(-2)[3] = 103.0; // >6% range
+assert.equal(test(wide601)?.pro, false, 'pause range > 6% must fail Pro');
 console.log('3BO selection, limits, continuity, adjustment exclusions, Pro and replay checks passed.');
 module.exports = { scan, bars, dates };
