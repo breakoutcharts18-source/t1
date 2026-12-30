@@ -58,6 +58,17 @@ body.desk :is(button, a, summary, input, select, textarea):focus-visible {
   #bcAppShell #hubBar .hub-btn svg { width: 16px; height: 16px; }
 }
 #hubView .bc-page { gap: 16px; }
+/* Long analyst notes and risk decisions must stay readable in small lab cards. */
+#hubView :is(.bc-panel-head, .lb-brief-head) > div { min-width: 0; max-width: 100%; }
+#hubView :is(.bc-panel-head, .lb-brief-head) .bc-eyebrow,
+#hubView :is(.lb-thesis-verdict, .lb-brief-head, .lb-weather, .lb-badge-row, .em-card-pills) .bc-pill,
+#hubView .lb-size-chip {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#hubView .lb-thesis-verdict .bc-pill { line-height: 1.4; text-align: left; }
 #hubView .bc-page-head h1 {
   font: 700 27px/1.18 var(--bc-font);
   letter-spacing: -.045em;

@@ -1127,7 +1127,7 @@
     host.querySelectorAll('[data-tdsec]').forEach(b => b.onclick = () => { ui.sectorTab = b.dataset.tdsec; render(host); });
     host.querySelectorAll('[data-tdq]').forEach(b => b.onclick = () => { ui.queueTab = b.dataset.tdq; render(host); });
     host.querySelector('#tdRefreshBtn')?.addEventListener('click', () => { picksData = null; healthData = null; lastMh = null; loadErr = ''; loadAll(host); });
-    host.querySelector('#tdOpenChart')?.addEventListener('click', () => window.BCHub?.close(true));
+    host.querySelector('#tdOpenChart')?.addEventListener('click', () => window.BCHub?.open('scan'));
     host.querySelector('#tdOpenRadar')?.addEventListener('click', () => window.BCHub?.open('radar'));
     host.querySelector('#tdOpenBriefing')?.addEventListener('click', () => window.BCHub?.open('briefing'));
     host.querySelector('#tdOpenBriefing2')?.addEventListener('click', () => window.BCHub?.open('briefing'));
@@ -1135,9 +1135,7 @@
     host.querySelector('#tdOpenAllTools')?.addEventListener('click', () => window.BCHub?.openAllTools?.());
     host.querySelector('#tdOpenCmd')?.addEventListener('click', () => window.BCHub?.openCmd?.());
     host.querySelectorAll('[data-td-go]').forEach(b => b.onclick = () => {
-      const r = b.dataset.tdGo;
-      if (r === 'scan') window.BCHub?.close(true);
-      else window.BCHub?.open(r);
+      window.BCHub?.open(b.dataset.tdGo);
     });
     host.querySelectorAll('[data-td-act]').forEach(b => b.onclick = () => {
       const act = b.dataset.tdAct;

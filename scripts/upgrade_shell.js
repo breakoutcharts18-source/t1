@@ -638,7 +638,14 @@
     function open(route, pushHash = true) {
       const epoch = ++_openEpoch;
       closeOpenDialogs();
-      if (!route || route === 'scan') { close(pushHash); return; }
+      if (!route || route === 'scan') {
+        close(pushHash);
+        // An explicit Chart link should select the chart even if Stock list was last used.
+        if (route === 'scan' && matchMedia('(max-width:760px)').matches) {
+          document.querySelector('.mobiletabs [data-mobile="chart"]')?.click();
+        }
+        return;
+      }
       const scanView = document.getElementById('scanView');
       if (scanView) scanView.hidden = true;
       activeRoute = route;
