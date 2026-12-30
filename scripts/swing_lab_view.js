@@ -266,32 +266,21 @@
       const monSnap = EM?.getSnapshot?.() || null;
       const brainCtx = LB?.getContext ? LB.getContext(null) : null;
       const rawWeather = brainCtx?.weather || null;
-      const mktUpFlag = res.mktUpKnown === false ? false : res.mktUpNow;
+      const mktUpKnown = res.mktUpKnown !== false;
+      const mktUpFlag = mktUpKnown ? (res.mktUpNow !== false) : null;
+      const simOpenCountNum = Number.isFinite(res.simOpenCount) ? res.simOpenCount : 0;
       const effRegime = LB?.resolveEffectiveRegime
-        ? LB.resolveEffectiveRegime(rawWeather, { mktUpNow: mktUpFlag, openCount: Number.isFinite(res.simOpenCount) ? res.simOpenCount : 0 })
+        ? LB.resolveEffectiveRegime(rawWeather, { capital: 1000000, mktUpNow: mktUpFlag, mktUpKnown, openCount: simOpenCountNum })
         : null;
-      const tacWeather = effRegime
-        ? {
-          ...(rawWeather || {}),
-          stance: effRegime.stance,
-          tone: effRegime.tone,
-          exposureCapPct: effRegime.exposureCapPct,
-          maxSlots: effRegime.maxSlots,
-          riskPerTradePct: effRegime.riskPerTradePct,
-          allowNewEntries: effRegime.allowNewEntries,
-          overrideReasons: effRegime.overrideReasons,
-        }
-        : (rawWeather && res.mktUpNow === false
-          ? { ...rawWeather, allowNewEntries: false, exposureCapPct: 0, maxSlots: 0, riskPerTradePct: 0, stance: 'CASH · ≤200 DMA', tone: 'neg' }
-          : rawWeather);
-      const swingSlotsFree = Number.isFinite(res.simOpenCount)
-        ? (effRegime ? effRegime.effectiveSlotsFree : Math.max(0, (tacWeather?.maxSlots > 0 ? Math.min(10, tacWeather.maxSlots) : 10) - res.simOpenCount))
+      // NEVER mutate allowNewEntries on rawWeather from portfolio capacity — pass rawWeather + effRegime separately!
+      const swingSlotsFree = Number.isFinite(res.simOpenCount) && effRegime
+        ? effRegime.effectiveSlotsFree
         : null;
-      const openSymSet = new Set([
-        ...((Array.isArray(res.allOpenSyms) ? res.allOpenSyms : []).map(x => String(x || '').toUpperCase())),
-        ...((Array.isArray(res.simOpenSyms) ? res.simOpenSyms : []).map(x => String(x || '').toUpperCase())),
-        ...((Array.isArray(res.openTrades) ? res.openTrades : []).map(t => String(t?.sym || '').toUpperCase())),
-      ].filter(Boolean));
+      const openSymSet = new Set(
+        (Array.isArray(res.simOpenSyms) ? res.simOpenSyms : (Array.isArray(res.portFiltered?.openPositions) ? res.portFiltered.openPositions.map(p => p?.sym) : []))
+          .map(x => String(x || '').toUpperCase())
+          .filter(Boolean)
+      );
       const enrichSwingRow = (sym, item, status, pivot, stop, riskPct, livePx) => {
         if (!LB?.enrichStock || !LB?.evaluateAutoTradeDecision || !brainCtx) return null;
         const enriched = LB.enrichStock(sym, {
@@ -304,15 +293,15 @@
           livePx,
           asOf: res.lastDate || '',
         }, brainCtx);
-        const alreadyOpen = openSymSet.has(String(sym || '').toUpperCase()) && status !== 'ENTERED_NEW';
+        const alreadyOpen = openSymSet.has(String(sym || '').toUpperCase());
         const decision = LB.evaluateAutoTradeDecision(
-          { status, pivot, trigger: pivot, stop, close: item?.close, alreadyOpen },
+          { lab: 'SWING', status, pivot, trigger: pivot, stop, target: item?.target ?? null, close: item?.close, riskPct, rs63: item?.rs63 ?? item?.rs ?? null, atrPct: item?.atr_pct ?? item?.atrPct ?? null, fromHigh: item?.from_high ?? item?.fromHigh ?? null, sector: item?.sector || enriched?.sector || '', setup: item?.setup || 'VCP', alreadyOpen },
           enriched,
-          tacWeather,
-          { slotsFree: swingSlotsFree, openCount: Number.isFinite(res.simOpenCount) ? res.simOpenCount : undefined, mktUpNow: mktUpFlag }
+          rawWeather,
+          { effectiveRegime: effRegime, slotsFree: swingSlotsFree ?? undefined, openCount: Number.isFinite(res.simOpenCount) ? res.simOpenCount : undefined, mktUpNow: mktUpFlag, mktUpKnown }
         );
         const thesis = LB.buildStockThesis
-          ? LB.buildStockThesis(sym, { setup: item?.setup || 'VCP', pivot, trigger: pivot, stop, close: item?.close, riskPct }, enriched, decision, tacWeather, brainCtx.analogues)
+          ? LB.buildStockThesis(sym, { setup: item?.setup || 'VCP', pivot, trigger: pivot, stop, close: item?.close, riskPct }, enriched, decision, rawWeather, brainCtx.analogues)
           : null;
         return {
           enriched,
@@ -391,8 +380,8 @@
             stopMethod: upcomingPlan?.stop ? 'custom' : 'base_low',
             events: brainCtx?.events || [],
             capital: 1000000,
-            riskBudgetPct: tacWeather?.riskPerTradePct > 0 ? tacWeather.riskPerTradePct : 0.5,
-            marketRegimeLabel: tacWeather?.stance || (res.mktUpNow ? 'ON' : 'CASH'),
+            riskBudgetPct: effRegime?.riskPerTradePct > 0 ? effRegime.riskPerTradePct : 0.5,
+            marketRegimeLabel: effRegime?.stance || (!mktUpKnown ? 'DATA UNAVAILABLE' : (mktUpFlag ? 'ON' : 'CASH')),
           });
           if (tp?.ok) {
             const costTot = (tp.estChargesAndSlippage?.statutoryCharges || 0) + (tp.estChargesAndSlippage?.roundTripSlippageRs || 0);
@@ -474,7 +463,7 @@
         const maxChase = BC.finite(x.trigger) ? x.trigger * 1.03 : NaN;
         const volTxt = BC.finite(x.vol_need) && x.vol_need > 0 ? (EM?.fmtVol ? EM.fmtVol(x.vol_need) : x.vol_need.toLocaleString('en-IN')) : '—';
         const bInfo = enrichSwingRow(x.sym, x, cls?.status || 'WATCH', x.trigger, x.stop, cls?.riskPct ?? x.risk_pct, cls?.liveQuote?.price ?? null);
-        return `<button type="button" class="smr-wf-row em-swing-row${bInfo?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
+        return `<button type="button" class="smr-wf-row em-swing-row${bInfo?.decision?.category === 'REJECTED' ? ' lb-card-blocked' : ''}" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
           <span class="smr-wf-sym">
             <div>${alphaBadgeFor(x.sym, !!cls?.entered)}<strong>${BC.esc(x.sym)}</strong> <span class="bc-pill ${stMeta.cls}">${BC.esc(stMeta.label)}</span></div>
             <div class="muted" style="font-size:9.8px">Trig ₹${BC.fmt(x.trigger, 1)} · Stop ₹${BC.fmt(x.stop, 1)} (${fmtRisk(x, x.trigger)}) · Chase ≤₹${BC.finite(maxChase) ? BC.fmt(maxChase, 1) : '—'}</div>
@@ -489,7 +478,7 @@
         const q = getLiveQ(x.sym);
         const volTxt = BC.finite(x.vol_need) && x.vol_need > 0 ? (EM?.fmtVol ? EM.fmtVol(x.vol_need) : x.vol_need.toLocaleString('en-IN')) : '—';
         const bInfo = enrichSwingRow(x.sym, x, 'ENTERED_NEW', x.trigger, x.stop, x.risk_pct ?? x.risk, q?.price ?? null);
-        return `<button type="button" class="smr-wf-row em-swing-row${bInfo?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
+        return `<button type="button" class="smr-wf-row em-swing-row${bInfo?.decision?.category === 'REJECTED' ? ' lb-card-blocked' : ''}" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
           <span class="smr-wf-sym">
             <div>${alphaBadgeFor(x.sym, true)}<span class="bc-pill pos">NEW</span> <strong>${BC.esc(x.sym)}</strong> <span class="muted">RS63 ${BC.fmtSigned(x.rs63, 0, '')}</span></div>
             <div class="muted" style="font-size:9.8px">Fill next open · Trig ₹${BC.fmt(x.trigger, 1)} · Stop ₹${BC.fmt(x.stop, 1)} (${fmtRisk(x, x.trigger)}) · 3R ₹${BC.fmt(x.target, 0)}</div>
@@ -508,14 +497,21 @@
         <span class="num ${BC.clsSign(t.net)}">${BC.fmtSigned(t.net, 1, '%')}</span>
       </button>`).join('');
 
-      const tacGateHTML = LB?.renderTacticalGateHTML && tacWeather ? LB.renderTacticalGateHTML(tacWeather, { id: 'swingTacGate', mktUpNow: res.mktUpNow }) : '';
+      const swingRiskHTML = LB?.renderRiskDashboardHTML && effRegime
+        ? LB.renderRiskDashboardHTML(effRegime, { id: 'swingRiskDashboard', lab: 'SWING', posSourceLabel: 'Simulated book' })
+        : '';
       const monitorHTML = EM?.renderMonitorPanel ? EM.renderMonitorPanel({ id: 'swingEntryMonitor' }) : '';
       const swingPreTrade = EM?.renderPreTradePanel && EM?.getPreTradeQueues
-        ? EM.renderPreTradePanel('SWING', EM.getPreTradeQueues(res).swing, {
+        ? EM.renderPreTradePanel('SWING', EM.getPreTradeQueues(res, { swingEffectiveRegime: effRegime }).swing, {
           id: 'swingPreTrade',
-          enrichRow: r => enrichSwingRow(r.symbol, r, r.status, r.pivot, r.stop, r.riskPct, r.liveQuote?.price ?? null),
+          enrichRow: r => enrichSwingRow(r.symbol, r, r.rawStatus || r.status, r.pivot, r.stop, r.riskPct, r.liveQuote?.price ?? null),
         })
         : '';
+      const mktPillCls = !mktUpKnown ? 'warn' : (mktUpFlag ? 'pos' : 'neg');
+      const mktPillTxt = !mktUpKnown ? 'DATA UNAVAILABLE (needs ≥200 sess)' : (mktUpFlag ? 'ON (> 200 DMA proxy)' : 'OFF (≤ 200 DMA proxy)');
+      const slotKpiTxt = Number.isFinite(res.simOpenCount)
+        ? `${res.simOpenCount}/${effRegime?.maxSlots ?? '—'} sim slots`
+        : `${res.openTrades.length} raw open`;
 
       host.innerHTML = `<div class="bc-page">
         <div class="bc-page-head">
@@ -525,11 +521,11 @@
             <p class="bc-sub">Long-only CNC delivery backtest across ${res.symbolsScanned} stocks (${res.totalTrades.toLocaleString('en-IN')} simulated trades, ~${res.costPct.toFixed(2)}% round-trip Indian delivery costs including STT, stamp, GST, DP ₹15.93 &amp; slippage) with live bulk/block, delivery, results-blackout &amp; trap checks. <strong>Simulated paper decisions only — no real broker orders.</strong></p>
           </div>
           <div class="bc-head-actions">
-            <span class="bc-pill ${res.mktUpNow ? 'pos' : 'warn'}">Market Filter: ${res.mktUpNow ? 'ON (> 200 DMA proxy)' : 'CASH (≤ 200 DMA proxy)'}</span>
+            <span class="bc-pill ${mktPillCls}">Market Filter: ${BC.esc(mktPillTxt)}</span>
           </div>
         </div>
 
-        ${tacGateHTML}
+        ${swingRiskHTML}
         <div class="bc-note warn" style="margin-bottom:12px">
           <strong>Survivorship &amp; honesty notice:</strong> Running on today's loaded stock universe creates survivorship bias. Historical backtests are not promises. Uses equal-weight active universe &gt; 200-DMA as market regime proxy when official Nifty 50 daily bars are absent.
         </div>
@@ -541,12 +537,12 @@
           <div class="bc-kpi"><small>${isSubYr ? 'Active Period Return' : 'Active Combo CAGR'}</small><strong class="${BC.clsSign(isSubYr ? pfM.periodRetPct : pfM.cagr)}">${isSubYr ? BC.fmtSigned(pfM.periodRetPct, 2, '%') : BC.fmtSigned(pfM.cagr, 1, '%')}</strong><span>${isSubYr ? `EW ${BC.fmtSigned(pfM.benchRetPct, 2, '%')} · ${pfM.days || 0} sess (no ann.)` : `Unfiltered ${BC.fmtSigned(pfU.metrics?.cagr, 1, '%')}`}</span></div>
           <div class="bc-kpi"><small>Max Drawdown</small><strong class="bc-neg">${BC.fmt(pfM.maxDD, 2)}%</strong><span>Sharpe ${BC.fmt(pfM.sharpe, 2)} · ${BC.finite(pfM.finalEq) ? 'Eq ₹' + Math.round(pfM.finalEq).toLocaleString('en-IN') : 'Eq —'}</span></div>
           <div class="bc-kpi"><small>Portfolio Fills</small><strong>${pfM.trades ?? 0}</strong><span>${pfM.closedTrades ?? 0} closed (${BC.finite(pfM.winPct) ? BC.fmt(pfM.winPct, 1) + '% win' : '—'}) · ${pfM.openCount ?? 0} open</span></div>
-          <div class="bc-kpi"><small>VCP Forming / Signal</small><strong class="bc-pos">${res.forming.length} / ${res.signals.length}</strong><span>${Number.isFinite(res.simOpenCount) ? res.simOpenCount + '/10 sim slots' : res.openTrades.length + ' raw open'}</span></div>
+          <div class="bc-kpi"><small>VCP Forming / Signal</small><strong class="bc-pos">${res.forming.length} / ${res.signals.length}</strong><span>${BC.esc(slotKpiTxt)}</span></div>
         </div>
 
         <section class="bc-panel">
           <div class="bc-panel-head">
-            <div><h2>Portfolio Equity Curve — ${BC.esc(activeLabel)}</h2><span class="bc-panel-meta">${BC.esc(activeStratMeta?.desc || '')} · ${pfM.startDate ? `${BC.esc(pfM.startDate)} → ${BC.esc(pfM.endDate)} (${pfM.days} sessions)` : '₹10L starting capital'} · max 10 slots · exits before entries · grey bands = cash regime${BC.finite(pfM.totalFees) ? ` · Fees ₹${Math.round(pfM.totalFees).toLocaleString('en-IN')}` : ''}${activeBoardRow?.validationStatus ? ` · Gate: ${BC.esc(activeBoardRow.validationStatus)}` : ''}</span></div>
+            <div><h2>Portfolio Equity Curve — ${BC.esc(activeLabel)}</h2><span class="bc-panel-meta">${BC.esc(activeStratMeta?.desc || '')} · ${pfM.startDate ? `${BC.esc(pfM.startDate)} → ${BC.esc(pfM.endDate)} (${pfM.days} sessions)` : '₹10L starting capital'} · historical backtest max 10 slots · exits before entries · grey bands = cash regime${BC.finite(pfM.totalFees) ? ` · Fees ₹${Math.round(pfM.totalFees).toLocaleString('en-IN')}` : ''}${activeBoardRow?.validationStatus ? ` · Gate: ${BC.esc(activeBoardRow.validationStatus)}` : ''}</span></div>
             ${!isOperationalCombo ? `<span class="bc-pill warn">Viewing ${BC.esc(activeLabel)} · Book below uses ${BC.esc(res.simCombo)}</span>` : ''}
           </div>
           ${equitySVG(pfF, pfU)}
@@ -583,13 +579,13 @@
         <div class="bc-grid-3">
           <section class="bc-panel">
             <div class="bc-panel-head"><h2>VCP Setup Ready</h2><span class="bc-panel-meta">Break 10D high &gt;1.3× vol</span></div>
-            <div class="smr-wf">${formingRows || `<div class="bc-note info"><strong>No eligible entries.</strong> Unlock condition: ${res.mktUpNow === false ? 'market proxy closes above 200-DMA' : (swingSlotsFree === 0 ? 'an exit frees a portfolio slot' : 'stock tightens ≤10% 10D range within 8% of 52W high')}.</div>`}</div>
+            <div class="smr-wf">${formingRows || `<div class="bc-note info"><strong>No eligible entries.</strong> Unlock condition: ${BC.esc(!mktUpKnown ? '≥200 sessions of market proxy history' : (mktUpFlag === false ? 'market proxy closes above 200-DMA' : (swingSlotsFree === 0 ? (effRegime?.capacityState?.reason || 'an exit frees a portfolio slot') : 'stock tightens ≤10% 10D range within 8% of 52W high')))}.</div>`}</div>
           </section>
           <section class="bc-panel">
-            <div class="bc-panel-head"><h2>Signals &amp; Open Trades</h2><span class="bc-panel-meta">Fill next open · 3R / 40d</span></div>
+            <div class="bc-panel-head"><h2>Signals &amp; Raw Open Trades</h2><span class="bc-panel-meta">Historical strategy runs (not sim holdings) · 3R / 40d</span></div>
             <div class="smr-wf">
               ${signalRows}
-              ${openRows || (!res.signals.length ? `<div class="bc-note info"><strong>No eligible entries.</strong> Unlock condition: prior-close VCP breakout above 10D high on &gt;1.3× 50D avg vol${res.mktUpNow === false ? ' with market proxy &gt; 200-DMA' : ''}.</div>` : '')}
+              ${openRows || (!res.signals.length ? `<div class="bc-note info"><strong>No eligible entries.</strong> Unlock condition: prior-close VCP breakout above 10D high on &gt;1.3× 50D avg vol${mktUpFlag === false ? ' with market proxy &gt; 200-DMA' : ''}.</div>` : '')}
             </div>
           </section>
           <section class="bc-panel">

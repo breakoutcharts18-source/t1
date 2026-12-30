@@ -103,8 +103,11 @@
     const weather = brainCtx?.weather || null;
     const alphaPaperState = EM?.getAlphaPaper ? EM.getAlphaPaper() : { open: [], pending: [], skipped: [] };
     const alphaOpenCount = (alphaPaperState.open?.length || 0) + (alphaPaperState.pending?.length || 0);
+    const alphaOpenExposureRs = (alphaPaperState.open || []).some(o => BC.finite(o?.positionVal))
+      ? (alphaPaperState.open || []).reduce((s, o) => s + (BC.finite(o?.positionVal) ? Number(o.positionVal) : 0), 0)
+      : null;
     const alphaEffRegime = LB?.resolveEffectiveRegime
-      ? LB.resolveEffectiveRegime(weather, { capital: 1000000, openCount: alphaOpenCount })
+      ? LB.resolveEffectiveRegime(weather, { capital: 1000000, openCount: alphaOpenCount, openExposureRs: alphaOpenExposureRs })
       : null;
     const alphaSlotsFree = alphaEffRegime
       ? alphaEffRegime.effectiveSlotsFree
@@ -129,10 +132,10 @@
         ? (alphaPaperState.open || []).filter(o => o.sector && o.sector === enriched.sector).length
         : 0;
       const decision = LB.evaluateAutoTradeDecision(
-        { status, originalPivot: pivot, execPx: pivot ?? rawPick?.close, stop, close: rawPick?.close, alreadyOpen },
+        { lab: 'ALPHA', status, originalPivot: pivot, execPx: livePx ?? pivot ?? rawPick?.close, stop, close: rawPick?.close, riskPct, rsPct: rawPick?.rs_pct ?? rawPick?.rs ?? null, setup: rawPick?.primary_setup || rawPick?.setup || '', sector: enriched?.sector || rawPick?.sector || '', alreadyOpen },
         enriched,
         weather,
-        { openCount: alphaOpenCount, slotsFree: alphaSlotsFree, sectorOpenCount }
+        { effectiveRegime: alphaEffRegime, openCount: alphaOpenCount, slotsFree: alphaSlotsFree, sectorOpenCount, openExposureRs: alphaOpenExposureRs }
       );
       const thesis = LB.buildStockThesis
         ? LB.buildStockThesis(sym, { setup: rawPick?.primary_setup || rawPick?.setup || '', pivot, stop, close: rawPick?.close, riskPct }, enriched, decision, weather, brainCtx.analogues || cachedAnalogues)
@@ -214,7 +217,7 @@
         ? `${EM.fmtPx(plan.liveQuote.price)} (${plan.liveQuote.vsPivotPct != null ? (plan.liveQuote.vsPivotPct >= 0 ? '+' : '') + BC.fmt(plan.liveQuote.vsPivotPct, 1) + '% vs piv' : EM.fmtPct(plan.liveQuote.changePct, true, 1)})`
         : '—';
       const fullThesisHtml = brainInfo?.thesis && LB?.renderThesisBlockHTML ? LB.renderThesisBlockHTML(brainInfo.thesis) : '';
-      return `<button type="button" class="alpha-candidate em-card${brainInfo?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
+      return `<button type="button" class="alpha-candidate em-card${brainInfo?.decision?.category === 'REJECTED' ? ' lb-card-blocked' : ''}" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
         <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="em-card-pills">${bothBadge}<span class="bc-pill ${stMeta.cls}">${BC.esc(stMeta.label)}</span><span class="bc-pill">${BC.esc(x.primary_setup || x.lifecycle || 'Candidate')}</span></span></span>
         ${brainInfo?.badgesHtml || ''}
         <span class="alpha-candidate-name">${BC.esc(x.name || x.symbol)} · ${BC.esc(x.lifecycle || '—')}${plan?.liveQuote ? ` · Live ${BC.esc(liveTxt)}` : ''}</span>
@@ -230,12 +233,15 @@
         <span class="alpha-candidate-risk">Invalidation: ${BC.esc(x.invalidation || 'Review chart structure and latest filings.')}</span>
       </button>`;
     }).join('');
+    const alphaRiskHTML = LB?.renderRiskDashboardHTML && alphaEffRegime
+      ? LB.renderRiskDashboardHTML(alphaEffRegime, { id: 'alphaRiskDashboard', lab: 'ALPHA', posSourceLabel: 'Filled + pending' })
+      : '';
     const weatherHTML = LB?.renderMarketWeatherHTML && weather ? LB.renderMarketWeatherHTML(weather, { id: 'alphaWeather' }) : '';
     const asOfLine = EM?.renderMonitorPanel ? EM.renderMonitorPanel({ id: 'alphaEntryMonitor' }) : '';
     const alphaPreTrade = EM?.renderPreTradePanel && EM?.getPreTradeQueues
-      ? EM.renderPreTradePanel('ALPHA', EM.getPreTradeQueues().alpha, {
+      ? EM.renderPreTradePanel('ALPHA', EM.getPreTradeQueues(null, { alphaEffectiveRegime: alphaEffRegime, alphaOpenPositions: alphaPaperState.open || [], alphaOpenCount }).alpha, {
         id: 'alphaPreTrade',
-        enrichRow: r => enrichAlphaRow(r.symbol, brainCtx?.picksMetaMap?.get(r.symbol) || r, r.status, r.pivot, r.stop, r.riskPct, r.liveQuote?.price ?? null),
+        enrichRow: r => enrichAlphaRow(r.symbol, brainCtx?.picksMetaMap?.get(r.symbol) || r, r.rawStatus || r.status, r.pivot, r.stop, r.riskPct, r.liveQuote?.price ?? null),
       })
       : '';
     const alphaBook = EM?.getLabBooks ? EM.getLabBooks().alpha : null;
@@ -348,6 +354,7 @@
         ${headerActions}
       </div>
 
+      ${alphaRiskHTML}
       ${weatherHTML}
       ${analystBriefHTML}
       ${asOfLine}

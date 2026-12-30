@@ -513,8 +513,9 @@
           bySym.set(sym, { ...r, _lanes: [lane] });
         } else {
           if (!prev._lanes.includes(lane)) prev._lanes.push(lane);
-          if (prev.pivot == null && r.pivot != null) prev.pivot = r.pivot;
-          if (prev.stop_ref == null && r.stop_ref != null) prev.stop_ref = r.stop_ref;
+          for (const fk of ['pivot', 'stop_ref', 'stop', 'risk_pct', 'rs_pct', 'deliv20_pct', 'deliv_delta_pp', 'aturn20_cr', 'sector', 'why', 'why_now', 'invalidation', 'primary_setup']) {
+            if (prev[fk] == null && r[fk] != null) prev[fk] = r[fk];
+          }
         }
       }
     };
@@ -1004,13 +1005,20 @@
           ? [...ledger.open, ...ledger.pending].filter(o => o.sector && o.sector === enriched.sector).length
           : 0;
         const openExposureRs = ledger.open.reduce((sum, o) => sum + (finite(o.positionVal) ? Number(o.positionVal) : 0), 0);
+        const effReg = LB.resolveEffectiveRegime
+          ? LB.resolveEffectiveRegime(brainCtx.weather, {
+            capital: 1000000,
+            openCount: ledger.open.length + ledger.pending.length,
+            openExposureRs: ledger.open.some(o => finite(o.positionVal)) ? openExposureRs : null,
+          })
+          : null;
         const decision = LB.evaluateAutoTradeDecision(
           { ...a, originalPivot: origPivot, execPx: refPx, stop: a.stop, alreadyOpen: ledger.open.some(o => o.symbol === a.symbol) },
           enriched,
           brainCtx.weather,
           {
+            effectiveRegime: effReg,
             openCount: ledger.open.length + ledger.pending.length,
-            slotsFree: brainCtx.weather?.maxSlots > 0 ? Math.max(0, brainCtx.weather.maxSlots - (ledger.open.length + ledger.pending.length)) : 0,
             sectorOpenCount,
             openExposureRs: ledger.open.some(o => finite(o.positionVal)) ? openExposureRs : undefined,
           }
@@ -1023,7 +1031,8 @@
           setup: a.setup || 'ALPHA',
           entryDate: sigDate,
           decision: evalRes.decision.decision,
-          state: 'BLOCKED',
+          reasonCode: evalRes.decision.reasonCode || evalRes.decision.decision,
+          state: evalRes.decision.canonicalState || 'BLOCKED',
           reason: (evalRes.decision.blockReasons || []).join('; ') || 'Blocked by situational check',
           trapLevel: evalRes.enriched?.trapLevel || '',
           stance: brainCtx?.weather?.stance || '',
@@ -1468,7 +1477,7 @@
     const combinedOpen = [...combinedBySym.values()];
     const weather = opts.weather || (root.BCLabBrain?.computeMarketWeather && picksPayload ? root.BCLabBrain.computeMarketWeather({ picks: picksPayload }) : null);
     const effRegime = root.BCLabBrain?.resolveEffectiveRegime
-      ? root.BCLabBrain.resolveEffectiveRegime(weather, { capital: opts.capital ?? 1000000, openCount: combinedOpen.length, mktUpNow: swingPayload?.mktUpNow })
+      ? root.BCLabBrain.resolveEffectiveRegime(weather, { capital: opts.capital ?? 1000000, openCount: combinedOpen.length, mktUpNow: swingPayload?.mktUpNow, mktUpKnown: swingPayload?.mktUpKnown })
       : null;
 
     return {
@@ -1521,6 +1530,23 @@
 
   const ALPHA_RESEARCH_ONLY_SETUPS = new Set(['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR']);
 
+  function addNseTradingDays(startDate, addDays, holidaySet = NSE_HOLIDAYS_DEFAULT) {
+    if (!startDate || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return '';
+    const h = holidaySet instanceof Set ? holidaySet : NSE_HOLIDAYS_DEFAULT;
+    const cur = new Date(Date.parse(startDate + 'T00:00:00Z'));
+    let added = 0;
+    const target = Math.max(0, Number(addDays) || 0);
+    while (added < target) {
+      cur.setUTCDate(cur.getUTCDate() + 1);
+      const dow = cur.getUTCDay();
+      if (dow === 0 || dow === 6) continue;
+      const iso = cur.toISOString().slice(0, 10);
+      if (h.has(iso)) continue;
+      added++;
+    }
+    return cur.toISOString().slice(0, 10);
+  }
+
   function buildPreTradeQueues(picksPayload, swingPayload, quoteLookup = () => null, opts = {}) {
     const snap = buildMonitorSnapshot(picksPayload, swingPayload, quoteLookup);
     const LB = root.BCLabBrain;
@@ -1528,21 +1554,34 @@
     const brainCtx = opts.brainCtx || null;
     const alphaWeather = brainCtx?.weather
       || (LB?.computeMarketWeather && picksPayload ? LB.computeMarketWeather({ picks: picksPayload }) : null);
-    const alphaOpenCount = finite(opts.alphaOpenCount) ? Number(opts.alphaOpenCount) : 0;
-    const alphaEff = LB?.resolveEffectiveRegime
-      ? LB.resolveEffectiveRegime(alphaWeather, { capital, openCount: alphaOpenCount })
-      : null;
+    const alphaOpenArr = Array.isArray(opts.alphaOpenPositions) ? opts.alphaOpenPositions : [];
+    const alphaOpenCount = finite(opts.alphaOpenCount) ? Number(opts.alphaOpenCount) : alphaOpenArr.length;
+    const alphaOpenSymSet = new Set(alphaOpenArr.map(o => String(o?.symbol || '').toUpperCase()).filter(Boolean));
+    const alphaExposureRs = alphaOpenArr.some(o => finite(o?.positionVal))
+      ? alphaOpenArr.reduce((s, o) => s + (finite(o?.positionVal) ? Number(o.positionVal) : 0), 0)
+      : (finite(opts.alphaOpenExposureRs) ? Number(opts.alphaOpenExposureRs) : null);
+    const alphaEff = opts.alphaEffectiveRegime || (LB?.resolveEffectiveRegime
+      ? LB.resolveEffectiveRegime(alphaWeather, { capital, openCount: alphaOpenCount, openExposureRs: alphaExposureRs })
+      : null);
     const regimeLabel = String(picksPayload?.market_regime?.label || alphaWeather?.regimeLabel || '');
     const regimeGuidance = String(picksPayload?.market_regime?.guidance || '');
     const explicitCapPct = num(picksPayload?.market_regime?.exposure_cap_pct);
     const alphaCapPct = alphaEff
       ? alphaEff.exposureCapPct
       : (explicitCapPct !== null ? explicitCapPct : (regimeLabel === 'Weak' ? 0 : (regimeLabel === 'Mixed' ? 50 : (regimeLabel === 'Strong' || regimeLabel === 'EarlyRecovery' ? 100 : null))));
-    const alphaBlocked = alphaEff ? !alphaEff.allowNewEntries : (alphaCapPct === 0 || regimeLabel === 'Weak');
+    const alphaMarketAllows = alphaEff ? alphaEff.marketState.allowsNewEntries : (alphaCapPct !== 0 && regimeLabel !== 'Weak');
     const alphaOverrideReasons = alphaEff?.overrideReasons || [];
     const alphaModelVersion = String(picksPayload?.model_version || '');
+    const expirySessions = finite(opts.expirySessions) ? Number(opts.expirySessions) : 3;
 
     const evalCandidate = (lab, item, status, origPivot, stop, riskPct, livePx, optsEval = {}) => {
+      const asOfDate = lab === 'ALPHA' ? snap.alphaDate : snap.swingDate;
+      const sigDate = item.sessionDate || asOfDate;
+      const expDate = sigDate ? addNseTradingDays(sigDate, expirySessions, opts.holidays) : '';
+      const isFreshCand = status === 'ENTERED_EOD' || status === 'ENTERED_NEW';
+      const expiredByAge = isFreshCand && sigDate && asOfDate && asOfDate > sigDate && nseTradingDaysBetween(sigDate, asOfDate, opts.holidays) > expirySessions;
+      const effectiveStatus = expiredByAge ? 'EXPIRED' : status;
+
       const enriched = LB?.enrichStock
         ? LB.enrichStock(item.symbol, {
           sector: item.sector || '',
@@ -1555,40 +1594,60 @@
           stop,
           close: item.close,
           livePx,
-          asOf: lab === 'ALPHA' ? snap.alphaDate : snap.swingDate,
+          asOf: asOfDate,
         }, brainCtx || { weather: optsEval.weather, loaded: true })
         : null;
       const decision = LB?.evaluateAutoTradeDecision
         ? LB.evaluateAutoTradeDecision(
-          { status, originalPivot: origPivot, execPx: origPivot ?? item.close, stop, close: item.close, alreadyOpen: !!optsEval.alreadyOpen },
+          {
+            lab,
+            status: effectiveStatus,
+            originalPivot: origPivot,
+            execPx: livePx ?? origPivot ?? item.close,
+            stop,
+            target: item.target ?? null,
+            close: item.close,
+            riskPct,
+            rs: item.rs ?? null,
+            rs63: lab === 'SWING' ? (item.rs ?? null) : null,
+            rsPct: lab === 'ALPHA' ? (item.rs ?? null) : null,
+            atrPct: item.atrPct ?? null,
+            fromHigh: item.fromHigh ?? null,
+            distPct: item.distToPivotPct ?? null,
+            deliv20: item.deliv20 ?? null,
+            delivDelta: item.delivDelta ?? null,
+            sector: item.sector || enriched?.sector || '',
+            setup: item.setup || '',
+            alreadyOpen: !!optsEval.alreadyOpen,
+          },
           enriched,
           optsEval.weather,
           {
             capital,
+            effectiveRegime: optsEval.effectiveRegime,
             openCount: optsEval.openCount,
             slotsFree: optsEval.slotsFree,
             mktUpNow: optsEval.mktUpNow,
+            mktUpKnown: optsEval.mktUpKnown,
+            sectorOpenCount: optsEval.sectorOpenCount || 0,
           }
         )
         : null;
-      const fallbackState = optsEval.alreadyOpen
+
+      let canonicalState = decision?.canonicalState || (optsEval.alreadyOpen
         ? 'OPEN'
-        : (status === 'EXTENDED' ? 'BLOCKED' : (status === 'ENTERED_EOD' || status === 'ENTERED_NEW' ? 'PENDING_NEXT_OPEN' : (status === 'LIVE_TRIGGER' || status === 'READY' ? 'AWAITING_TRIGGER' : 'WATCH')));
-      let canonicalState = decision?.canonicalState || fallbackState;
-      if (lab === 'ALPHA' && ALPHA_RESEARCH_ONLY_SETUPS.has(String(item.setup || '').toUpperCase())) {
-        canonicalState = 'BLOCKED';
-      }
-      if (lab === 'ALPHA' && alphaBlocked && (canonicalState === 'PENDING_NEXT_OPEN' || canonicalState === 'AWAITING_TRIGGER')) {
-        canonicalState = 'BLOCKED';
-      }
+        : (effectiveStatus === 'EXPIRED' ? 'EXPIRED' : effectiveStatus === 'EXTENDED' ? 'BLOCKED' : (effectiveStatus === 'ENTERED_EOD' || effectiveStatus === 'ENTERED_NEW' ? 'PENDING_NEXT_OPEN' : (effectiveStatus === 'LIVE_TRIGGER' || effectiveStatus === 'READY' ? 'AWAITING_TRIGGER' : 'WATCH'))));
       const blockReasons = [...(decision?.blockReasons || [])];
-      if (lab === 'ALPHA' && ALPHA_RESEARCH_ONLY_SETUPS.has(String(item.setup || '').toUpperCase()) && !blockReasons.some(r => /research-only/i.test(r))) {
-        blockReasons.unshift(`Research-only lane (${item.setup})`);
-      }
-      if (lab === 'SWING' && optsEval.mktUpNow === false && !optsEval.alreadyOpen && (canonicalState === 'PENDING_NEXT_OPEN' || canonicalState === 'AWAITING_TRIGGER')) {
+      let reasonCode = decision?.reasonCode || canonicalState;
+      let category = decision?.category || (optsEval.alreadyOpen ? 'EXISTING' : (effectiveStatus === 'EXPIRED' || effectiveStatus === 'EXTENDED' ? 'REJECTED' : (effectiveStatus === 'ENTERED_EOD' || effectiveStatus === 'ENTERED_NEW' ? 'ACTIONABLE' : 'WATCHLIST')));
+
+      if (lab === 'ALPHA' && !optsEval.alreadyOpen && ALPHA_RESEARCH_ONLY_SETUPS.has(String(item.setup || '').toUpperCase())) {
         canonicalState = 'BLOCKED';
-        if (!blockReasons.some(r => /200-DMA|CASH/i.test(r))) blockReasons.unshift('Market filter is CASH (≤200 DMA proxy)');
+        category = 'REJECTED';
+        reasonCode = 'TRAP_RISK';
+        if (!blockReasons.some(r => /research-only/i.test(r))) blockReasons.unshift(`Research-only lane (${item.setup})`);
       }
+
       const decisionRecord = LB?.buildDecisionRecord
         ? LB.buildDecisionRecord({
           lab,
@@ -1596,30 +1655,39 @@
           strategy: item.setup || (lab === 'SWING' ? 'VCP' : 'ALPHA'),
           exitPolicy: lab === 'SWING' ? 'rr3_40' : '20d_sma20_be15r',
           modelVersion: lab === 'ALPHA' ? alphaModelVersion : String(swingPayload?.version || ''),
-          signalDate: item.sessionDate || (lab === 'ALPHA' ? snap.alphaDate : snap.swingDate),
+          signalDate: sigDate,
           symbol: item.symbol,
           state: canonicalState,
-          reasonCode: decision?.reasonCode || canonicalState,
+          reasonCode,
           reason: blockReasons[0] || item.triggerNote || '',
           originalPivot: origPivot,
           initialStop: stop,
           invalidation: item.invalidation || (stop > 0 ? `Close below ${fmtPx(stop)}` : ''),
           exitRule: lab === 'SWING' ? SWING_VCP_EXIT_RULE : ALPHA_EXIT_PLAN,
-          expirySessions: 3,
+          expirySessions,
           resultsDate: enriched?.resultsSoon?.date || '',
           strongestPassReason: blockReasons[0] || decision?.strongestPassReason || '',
           positionSizing: decision?.sizing || null,
           blockReasons,
+          reasonCodes: decision?.reasonCodes || [reasonCode],
+          category,
         })
         : null;
-      return { enriched, decision, canonicalState, blockReasons, decisionRecord };
+      return { enriched, decision, canonicalState, blockReasons, reasonCode, category, effectiveStatus, expDate, sigDate, decisionRecord };
     };
 
+    const byOppDesc = (a, b) => ((b.opportunityScore ?? -1) - (a.opportunityScore ?? -1)) || statusRank(b.rawStatus) - statusRank(a.rawStatus) || ((a.distPct ?? 999) - (b.distPct ?? 999)) || a.symbol.localeCompare(b.symbol);
+
     const buildAlphaEntry = a => {
+      const alreadyOpen = alphaOpenSymSet.has(a.symbol);
+      const secName = a.sector || (brainCtx?.taxonomy && LB?.getDealsAgg ? '' : '');
+      const sectorOpenCount = secName ? alphaOpenArr.filter(o => o.sector && o.sector === secName).length : 0;
       const ev = evalCandidate('ALPHA', a, a.status, a.pivot, a.stop, a.riskPct, a.liveQuote?.price ?? null, {
         weather: alphaWeather,
+        effectiveRegime: alphaEff,
+        alreadyOpen,
         openCount: alphaOpenCount,
-        slotsFree: alphaEff ? alphaEff.effectiveSlotsFree : undefined,
+        sectorOpenCount,
       });
       const reasons = [];
       if (a.rs !== null) reasons.push(`RS ${Math.round(a.rs)}`);
@@ -1634,33 +1702,58 @@
       if (ALPHA_RESEARCH_ONLY_SETUPS.has(a.setup) && !cautions.some(c => /research-only/i.test(c))) {
         cautions.unshift(`Research-only lane (${a.setup} did not pass pre-2024 validation)`);
       }
-      if (alphaBlocked && !cautions.some(c => /0% cap|legacy|excess/i.test(c))) {
-        cautions.unshift(alphaEff?.legacyExcessMsg || `Regime cap ${alphaCapPct}% — ALPHA pauses new entries`);
-      }
-      const isBlocked = ev.canonicalState === 'BLOCKED' || ev.canonicalState === 'EXPIRED';
-      const action = isBlocked
-        ? (a.status === 'EXTENDED' ? 'Skip · Extended' : 'Blocked')
-        : ev.canonicalState === 'PENDING_NEXT_OPEN'
-          ? 'Buy next open'
-          : a.status === 'LIVE_TRIGGER'
-            ? 'Trigger observed'
-            : a.status === 'READY'
-              ? 'Buy if ≥ Pivot'
-              : 'Watch';
+      const isRejected = ev.category === 'REJECTED';
+      const isWaitingCap = ev.category === 'WAITING_CAPACITY';
+      const isBlocked = isRejected || isWaitingCap || ev.canonicalState === 'BLOCKED' || ev.canonicalState === 'EXPIRED';
+      const action = alreadyOpen
+        ? 'Already Open'
+        : isRejected
+          ? (ev.effectiveStatus === 'EXTENDED' ? 'Skip · Extended' : ev.effectiveStatus === 'EXPIRED' ? 'Expired' : 'Rejected')
+          : isWaitingCap
+            ? (ev.decision?.label || 'Waiting Cap')
+            : ev.canonicalState === 'PENDING_NEXT_OPEN'
+              ? 'Buy next open'
+              : ev.effectiveStatus === 'LIVE_TRIGGER'
+                ? 'Trigger observed'
+                : ev.effectiveStatus === 'READY'
+                  ? 'Buy if ≥ Pivot'
+                  : 'Watch';
       const condition = isBlocked
-        ? (ev.blockReasons[0] || a.triggerNote || 'Held back by risk/regime guard')
-        : a.status === 'ENTERED_EOD'
+        ? (ev.blockReasons[0] || a.triggerNote || 'Held back by risk/capacity check')
+        : ev.effectiveStatus === 'ENTERED_EOD'
           ? `${a.lifecycle} fired on ${snap.alphaDate || 'prior close'} · queued for next-day open`
           : a.pivot !== null
             ? `Trigger ≥ ${fmtPx(a.pivot)}${a.maxChasePx !== null ? ` (max chase ${fmtPx(a.maxChasePx)})` : ''}${a.distToPivotPct !== null && a.close !== null && a.close < a.pivot ? ` · ${fmtPct(a.distToPivotPct)} away` : ''}`
             : 'Waiting for breakout pivot level';
+      const opp = ev.decision?.opportunity || null;
       return {
         symbol: a.symbol,
         setup: a.setup,
-        status: isBlocked ? 'BLOCKED' : a.status,
-        rawStatus: a.status,
+        status: alreadyOpen ? 'OPEN' : (isBlocked ? 'BLOCKED' : ev.effectiveStatus),
+        rawStatus: ev.effectiveStatus,
         state: ev.canonicalState,
+        category: ev.category,
+        reasonCode: ev.reasonCode,
+        reasonCodes: ev.decision?.reasonCodes || [ev.reasonCode],
+        confirmedBreakout: ev.effectiveStatus === 'ENTERED_EOD' || ev.effectiveStatus === 'ENTERED_NEW',
+        technicalLabel: ev.decision?.entryReadinessCheck?.technicalLabel || a.lifecycle || 'Watching',
+        trapLevel: ev.enriched?.trapLevel || 'UNKNOWN',
+        sector: ev.enriched?.sector || a.sector || '',
+        deliv20: ev.enriched?.deliv20 ?? a.deliv20 ?? null,
+        delivDelta: ev.enriched?.delivDelta ?? a.delivDelta ?? null,
+        dealNetCr: ev.enriched?.dealNetCr ?? null,
+        rs: a.rs ?? null,
+        atrPct: null,
+        opportunity: opp,
+        opportunityScore: opp?.score ?? null,
+        activationCondition: ev.decision?.activationCondition || '',
+        marketCheck: ev.decision?.marketCheck || null,
+        stockQualityCheck: ev.decision?.stockQualityCheck || null,
+        entryReadinessCheck: ev.decision?.entryReadinessCheck || null,
+        capacityCheck: ev.decision?.capacityCheck || null,
+        executionPermission: ev.decision?.executionPermission || null,
         decisionRecord: ev.decisionRecord,
+        alreadyOpen,
         action,
         condition,
         close: a.close,
@@ -1676,7 +1769,9 @@
         liveQuote: a.liveQuote,
         invalidation: a.invalidation || (a.stop > 0 ? `Close below ${fmtPx(a.stop)}` : ''),
         exitRule: ALPHA_EXIT_PLAN,
-        expirySessions: 3,
+        signalDate: ev.sigDate,
+        expiryDate: ev.expDate,
+        expirySessions,
         resultsDate: ev.enriched?.resultsSoon?.date || '',
         sizing: ev.decision?.sizing || null,
         strongestPassReason: ev.blockReasons[0] || ev.decision?.strongestPassReason || '',
@@ -1687,84 +1782,151 @@
     };
 
     const allAlphaEntries = snap.alphaItems.map(buildAlphaEntry);
-    const alphaNextOpen = allAlphaEntries.filter(r => r.state === 'PENDING_NEXT_OPEN');
-    const alphaBlockedList = allAlphaEntries.filter(r => r.state === 'BLOCKED' || r.state === 'EXPIRED');
-    const alphaOnTrigger = allAlphaEntries
-      .filter(r => r.state !== 'PENDING_NEXT_OPEN' && r.state !== 'BLOCKED' && r.state !== 'EXPIRED')
-      .sort((a, b) => statusRank(b.rawStatus) - statusRank(a.rawStatus) || ((a.distPct ?? 999) - (b.distPct ?? 999)));
+    const alphaActionable = allAlphaEntries.filter(r => r.category === 'ACTIONABLE').sort(byOppDesc);
+    const alphaWaitingCap = allAlphaEntries.filter(r => r.category === 'WAITING_CAPACITY').sort((a, b) => Number(b.confirmedBreakout) - Number(a.confirmedBreakout) || byOppDesc(a, b));
+    const alphaRejected = allAlphaEntries.filter(r => r.category === 'REJECTED').sort(byOppDesc);
+    const alphaExisting = allAlphaEntries.filter(r => r.category === 'EXISTING');
+    // Watchlist keeps ALL clean untriggered setups visible, even when portfolio capacity is restricted!
+    const alphaWatchlist = allAlphaEntries
+      .filter(r => r.category === 'WATCHLIST' || (r.category === 'WAITING_CAPACITY' && !r.confirmedBreakout))
+      .sort(byOppDesc);
 
-    const mktUpNow = swingPayload?.mktUpKnown === false ? false : swingPayload?.mktUpNow !== false;
+    // Swing Lab: strictly separate actual simulated holdings (simOpenSyms) from unfiltered raw backtest signals (allOpenSyms / openTrades)
+    const mktUpKnown = swingPayload?.mktUpKnown !== false;
+    const mktUpNow = mktUpKnown ? (swingPayload?.mktUpNow !== false) : null;
     const rawOpenCount = Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades.length : 0;
     const simOpenCount = finite(swingPayload?.simOpenCount) ? Number(swingPayload.simOpenCount) : null;
-    const swingEff = LB?.resolveEffectiveRegime
-      ? LB.resolveEffectiveRegime(alphaWeather, { capital, openCount: simOpenCount ?? 0, mktUpNow })
-      : null;
-    const slotsFree = simOpenCount !== null ? Math.max(0, 10 - simOpenCount) : null;
-    const openSymSet = new Set([
+    const swingEff = opts.swingEffectiveRegime || opts.effectiveRegime || (LB?.resolveEffectiveRegime
+      ? LB.resolveEffectiveRegime(alphaWeather, { capital, openCount: simOpenCount ?? 0, mktUpNow, mktUpKnown })
+      : null);
+    const swingMaxSlots = swingEff ? swingEff.maxSlots : null;
+    const slotsFree = simOpenCount !== null && swingEff ? swingEff.effectiveSlotsFree : null;
+
+    const simOpenSymList = Array.isArray(swingPayload?.simOpenSyms)
+      ? swingPayload.simOpenSyms.map(x => String(x || '').toUpperCase()).filter(Boolean)
+      : (Array.isArray(swingPayload?.portFiltered?.openPositions)
+        ? swingPayload.portFiltered.openPositions.map(p => String(p?.sym || '').toUpperCase()).filter(Boolean)
+        : []);
+    const simOpenSymSet = new Set(simOpenSymList);
+    const rawOpenSymSet = new Set([
       ...((Array.isArray(swingPayload?.allOpenSyms) ? swingPayload.allOpenSyms : []).map(x => String(x || '').toUpperCase())),
-      ...((Array.isArray(swingPayload?.simOpenSyms) ? swingPayload.simOpenSyms : []).map(x => String(x || '').toUpperCase())),
       ...((Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades : []).map(t => String(t?.sym || '').toUpperCase())),
     ].filter(Boolean));
-    const swingBlockedReason = swingPayload?.mktUpKnown === false
-      ? 'Market filter is UNKNOWN (200-DMA proxy needs ≥200 sessions) — Swing Lab skips new entries.'
-      : !mktUpNow
-        ? 'Market filter is CASH (≤ 200-DMA proxy) — Swing Lab skips new entries until the market proxy recovers above 200-DMA.'
-        : slotsFree === 0
-          ? 'All 10 portfolio simulator slots are occupied — Swing Lab waits for an exit before buying.'
-          : '';
+    const openTradeBySym = new Map((swingPayload?.openTrades || []).map(t => [String(t?.sym || '').toUpperCase(), t]));
+    const simPosBySym = new Map((swingPayload?.portFiltered?.openPositions || []).map(p => [String(p?.sym || '').toUpperCase(), p]));
+    const swingExistingPositions = simOpenSymList.map(sym => {
+      const p = simPosBySym.get(sym) || openTradeBySym.get(sym) || {};
+      return {
+        symbol: sym,
+        setup: p.stratName || 'VCP',
+        entryDate: String(p.d_in || ''),
+        entry: num(p.entry),
+        markPx: num(p.markPx ?? p.exitPx),
+        stop: num(p.initialStop ?? p.stop),
+        target: num(p.target),
+        days: num(p.days),
+        netPct: num(p.unrealizedPct ?? p.net),
+        source: 'Simulated Portfolio Position',
+        category: 'EXISTING',
+      };
+    });
+
+    const swingBlockedReason = !mktUpKnown
+      ? 'Market data unavailable (200-DMA proxy needs ≥200 sessions) — Swing Lab pauses new entries.'
+      : mktUpNow === false
+        ? 'Market filter is OFF (below 200 DMA proxy, 0% cap) — Swing Lab pauses new entries until above 200 DMA.'
+        : swingEff?.legacyExcess
+          ? swingEff.legacyExcessMsg
+          : slotsFree === 0
+            ? `All ${swingMaxSlots} permitted positions occupied (${simOpenCount} / ${swingMaxSlots}) — waiting for an exit.`
+            : '';
 
     const buildSwingEntry = s => {
-      const alreadyOpen = openSymSet.has(s.symbol);
+      // ONLY actual simulated portfolio holdings count as alreadyOpen — NEVER unfiltered raw backtest signals!
+      const alreadyOpen = simOpenSymSet.has(s.symbol);
+      const rawSignalOpen = rawOpenSymSet.has(s.symbol) && !alreadyOpen;
+      const sectorOpenCount = s.sector
+        ? simOpenSymList.filter(sym => (simPosBySym.get(sym)?.sector || openTradeBySym.get(sym)?.sector || '') === s.sector).length
+        : 0;
       const ev = evalCandidate('SWING', s, s.status, s.pivot, s.stop, s.riskPct, s.liveQuote?.price ?? null, {
-        weather: swingEff ? { ...(alphaWeather || {}), ...swingEff } : alphaWeather,
-        alreadyOpen: alreadyOpen && s.status !== 'ENTERED_NEW',
+        weather: alphaWeather,
+        effectiveRegime: swingEff,
+        alreadyOpen,
         openCount: simOpenCount ?? undefined,
         slotsFree: slotsFree ?? undefined,
         mktUpNow,
+        mktUpKnown,
+        sectorOpenCount,
       });
       const reasons = [];
       if (s.rs !== null) reasons.push(`3M RS vs market ${s.rs >= 0 ? '+' : ''}${s.rs.toFixed(1)} pp`);
-      if (s.fromHigh !== null) reasons.push(`${Math.abs(s.fromHigh).toFixed(1)}% off 52W high (must be ≤8%)`);
+      if (s.fromHigh !== null) reasons.push(`${Math.abs(s.fromHigh).toFixed(1)}% off 52W high (≤8%)`);
       reasons.push('10D range tightened (≤10% & <3.5× ATR) in uptrend');
       if (s.atrPct !== null) reasons.push(`ATR ${s.atrPct.toFixed(1)}% of price`);
       if (s.sector) reasons.push(`Sector: ${s.sector}`);
+      if (rawSignalOpen) reasons.push('Note: unfiltered historical backtest signal open (not a held portfolio slot)');
       if (snap.alphaMap.has(s.symbol)) reasons.push('Also tracked in ALPHA Lab');
       const cautions = [...new Set([...ev.blockReasons])];
-      if (alreadyOpen && !cautions.some(c => /already/i.test(c))) cautions.push('Already holds an open VCP trade — no duplicate entry');
-      if (!mktUpNow && !cautions.some(c => /CASH|200-DMA/i.test(c))) cautions.push('Will be skipped while market filter is CASH (≤200 DMA proxy)');
-      else if (slotsFree === 0 && !cautions.some(c => /slots/i.test(c))) cautions.push('Waiting for a free slot (10/10 simulator slots occupied)');
+      if (alreadyOpen && !cautions.some(c => /already/i.test(c))) cautions.push('Actual simulated position already open — no duplicate entry');
       if (s.riskPct !== null && s.riskPct > 10) cautions.push(`Wide base risk (${s.riskPct.toFixed(1)}%)`);
       const volStr = s.volNeed !== null && s.volNeed > 0 ? `>1.3× vol (≈ ${fmtVol(s.volNeed)})` : '>1.3× 50D avg vol';
-      const isBlocked = !alreadyOpen && (ev.canonicalState === 'BLOCKED' || ev.canonicalState === 'EXPIRED');
-      const action = s.status === 'ENTERED_NEW' && !isBlocked
-        ? 'Buy next open'
-        : alreadyOpen
-          ? 'Already Open'
-          : isBlocked
-            ? (s.status === 'EXTENDED' ? 'Skip · Extended' : 'Blocked')
-            : s.status === 'LIVE_TRIGGER'
-              ? 'Trigger observed'
-              : s.status === 'READY'
-                ? 'Buy if ≥ Trigger'
-                : 'Watch';
+      const isRejected = ev.category === 'REJECTED';
+      const isWaitingCap = ev.category === 'WAITING_CAPACITY';
+      const isBlocked = !alreadyOpen && (isRejected || isWaitingCap || ev.canonicalState === 'BLOCKED' || ev.canonicalState === 'EXPIRED');
+      const action = alreadyOpen
+        ? 'Already Open'
+        : isRejected
+          ? (ev.effectiveStatus === 'EXTENDED' ? 'Skip · Extended' : ev.effectiveStatus === 'EXPIRED' ? 'Expired' : 'Rejected')
+          : isWaitingCap
+            ? (ev.decision?.label || 'Waiting Cap')
+            : ev.effectiveStatus === 'ENTERED_NEW'
+              ? 'Buy next open'
+              : ev.effectiveStatus === 'LIVE_TRIGGER'
+                ? 'Trigger observed'
+                : ev.effectiveStatus === 'READY'
+                  ? 'Buy if ≥ Trigger'
+                  : 'Watch';
       const eodAway = s.distToPivotPct !== null ? ` · ${fmtPct(s.distToPivotPct)} below (EOD)` : '';
       const condition = isBlocked
         ? (ev.blockReasons[0] || s.triggerNote)
-        : s.status === 'ENTERED_NEW'
-          ? `VCP signal fired on ${snap.swingDate || 'prior close'} (${volStr}) · fills next-day open`
-          : alreadyOpen
-            ? `Active VCP trade already open — new base trigger ${s.pivot !== null ? fmtPx(s.pivot) : '—'} is for reference only`
+        : alreadyOpen
+          ? `Actual simulated position open — new base trigger ${s.pivot !== null ? fmtPx(s.pivot) : '—'} is reference only`
+          : ev.effectiveStatus === 'ENTERED_NEW'
+            ? `VCP signal fired on ${snap.swingDate || 'prior close'} (${volStr}) · fills next-day open`
             : s.pivot !== null
               ? `Break ${fmtPx(s.pivot)} on ${volStr}${s.maxChasePx !== null ? ` (max chase ${fmtPx(s.maxChasePx)})` : ''}${eodAway}`
               : `Wait for 10D high break on ${volStr}`;
+      const opp = ev.decision?.opportunity || null;
       return {
         symbol: s.symbol,
         setup: s.setup || 'VCP',
-        status: alreadyOpen && s.status !== 'ENTERED_NEW' ? 'OPEN' : (isBlocked ? 'BLOCKED' : s.status),
-        rawStatus: s.status,
-        state: alreadyOpen && s.status !== 'ENTERED_NEW' ? 'OPEN' : ev.canonicalState,
+        status: alreadyOpen ? 'OPEN' : (isBlocked ? 'BLOCKED' : ev.effectiveStatus),
+        rawStatus: ev.effectiveStatus,
+        state: alreadyOpen ? 'OPEN' : ev.canonicalState,
+        category: alreadyOpen ? 'EXISTING' : ev.category,
+        reasonCode: alreadyOpen ? 'ALREADY_OPEN' : ev.reasonCode,
+        reasonCodes: ev.decision?.reasonCodes || [ev.reasonCode],
+        confirmedBreakout: ev.effectiveStatus === 'ENTERED_NEW' || ev.effectiveStatus === 'ENTERED_EOD',
+        technicalLabel: ev.decision?.entryReadinessCheck?.technicalLabel || (s.lifecycle === 'Signal' ? 'Confirmed breakout' : 'Awaiting breakout'),
+        trapLevel: ev.enriched?.trapLevel || 'UNKNOWN',
+        sector: ev.enriched?.sector || s.sector || '',
+        deliv20: ev.enriched?.deliv20 ?? null,
+        delivDelta: ev.enriched?.delivDelta ?? null,
+        dealNetCr: ev.enriched?.dealNetCr ?? null,
+        rs: s.rs ?? null,
+        atrPct: s.atrPct ?? null,
+        fromHigh: s.fromHigh ?? null,
+        opportunity: opp,
+        opportunityScore: opp?.score ?? null,
+        activationCondition: ev.decision?.activationCondition || '',
+        marketCheck: ev.decision?.marketCheck || null,
+        stockQualityCheck: ev.decision?.stockQualityCheck || null,
+        entryReadinessCheck: ev.decision?.entryReadinessCheck || null,
+        capacityCheck: ev.decision?.capacityCheck || null,
+        executionPermission: ev.decision?.executionPermission || null,
         decisionRecord: ev.decisionRecord,
         alreadyOpen,
+        rawSignalOpen,
         action,
         condition,
         close: s.close,
@@ -1780,7 +1942,9 @@
         liveQuote: s.liveQuote,
         invalidation: s.stop > 0 ? `Close/stop below ${fmtPx(s.stop)}` : '',
         exitRule: SWING_VCP_EXIT_RULE,
-        expirySessions: 3,
+        signalDate: ev.sigDate,
+        expiryDate: ev.expDate,
+        expirySessions,
         resultsDate: ev.enriched?.resultsSoon?.date || '',
         sizing: ev.decision?.sizing || null,
         strongestPassReason: ev.blockReasons[0] || ev.decision?.strongestPassReason || '',
@@ -1790,14 +1954,29 @@
       };
     };
 
-    const allSwingSignals = snap.swingItems.filter(s => s.status === 'ENTERED_NEW').map(buildSwingEntry);
-    const swingNextOpen = allSwingSignals.filter(r => r.state === 'PENDING_NEXT_OPEN');
-    const allSwingForming = snap.swingItems
-      .filter(s => s.lifecycle === 'Forming')
-      .map(buildSwingEntry)
-      .sort((a, b) => Number(a.alreadyOpen) - Number(b.alreadyOpen) || statusRank(b.rawStatus) - statusRank(a.rawStatus) || ((a.distPct ?? 999) - (b.distPct ?? 999)));
-    const swingBlockedList = [...allSwingSignals, ...allSwingForming].filter(r => r.state === 'BLOCKED' || r.state === 'EXPIRED');
-    const swingOnTrigger = allSwingForming.filter(r => r.state !== 'BLOCKED' && r.state !== 'EXPIRED').slice(0, 15);
+    const allSwingSignals = (swingPayload?.signals || [])
+      .map(raw => classifySwingItem(raw, 'signal', snap.swingDate, quoteLookup(raw?.sym || raw?.symbol)))
+      .filter(s => s.symbol)
+      .map(buildSwingEntry);
+    const sigSymSet = new Set(allSwingSignals.map(s => s.symbol));
+    const formSeen = new Set();
+    const allSwingForming = [];
+    for (const raw of (swingPayload?.forming || [])) {
+      const s = classifySwingItem(raw, 'forming', snap.swingDate, quoteLookup(raw?.sym || raw?.symbol));
+      if (!s.symbol || sigSymSet.has(s.symbol) || formSeen.has(s.symbol)) continue;
+      formSeen.add(s.symbol);
+      allSwingForming.push(buildSwingEntry(s));
+    }
+    const allSwingCands = [...allSwingSignals, ...allSwingForming];
+
+    const swingActionable = allSwingCands.filter(r => r.category === 'ACTIONABLE').sort(byOppDesc);
+    const swingWaitingCap = allSwingCands.filter(r => r.category === 'WAITING_CAPACITY').sort((a, b) => Number(b.confirmedBreakout) - Number(a.confirmedBreakout) || byOppDesc(a, b));
+    const swingRejected = allSwingCands.filter(r => r.category === 'REJECTED').sort(byOppDesc);
+    // High-Quality Watchlist shows ALL clean untriggered setups, ranked independently of capacity
+    const swingWatchlist = allSwingCands
+      .filter(r => r.category === 'WATCHLIST' || (r.category === 'WAITING_CAPACITY' && !r.confirmedBreakout))
+      .sort(byOppDesc);
+    const rawOnlyCount = [...rawOpenSymSet].filter(s => !simOpenSymSet.has(s)).length;
 
     return {
       alpha: {
@@ -1807,6 +1986,8 @@
         stance: alphaEff?.stance || regimeLabel,
         regimeCapPct: alphaCapPct,
         maxSlots: alphaEff?.maxSlots ?? null,
+        openCount: alphaOpenCount,
+        slotsFree: alphaEff ? alphaEff.effectiveSlotsFree : null,
         riskPerTradePct: alphaEff?.riskPerTradePct ?? null,
         maxExposureRs: alphaEff?.maxExposureRs ?? null,
         maxRiskPerTradeRs: alphaEff?.maxRiskPerTradeRs ?? null,
@@ -1815,23 +1996,38 @@
         regimeGuidance,
         blockedReason: alphaEff?.legacyExcess
           ? alphaEff.legacyExcessMsg
-          : (alphaBlocked ? `Market regime is ${alphaEff?.stance || regimeLabel} (${alphaCapPct}% exposure cap) — ALPHA pauses new entries.` : ''),
-        nextOpen: alphaNextOpen,
-        onTrigger: alphaOnTrigger,
-        blocked: alphaBlockedList,
+          : (!alphaMarketAllows ? (alphaEff?.marketState?.reason || `Market regime is ${alphaEff?.stance || regimeLabel} (${alphaCapPct}% exposure cap) — ALPHA pauses new entries.`) : (alphaEff?.capacityState?.reason || '')),
+        actionable: alphaActionable,
+        watchlist: alphaWatchlist,
+        waitingCapacity: alphaWaitingCap,
+        rejected: alphaRejected,
+        existingPositions: alphaExisting,
+        rawBacktestOpenCount: 0,
+        // Backward-compatible aliases
+        nextOpen: alphaActionable,
+        onTrigger: alphaWatchlist,
+        blocked: [...alphaRejected, ...alphaWaitingCap],
       },
       swing: {
         asOf: snap.swingDate,
         mktUpNow,
-        mktUpKnown: swingPayload?.mktUpKnown !== false,
+        mktUpKnown,
         openCount: rawOpenCount,
         simOpenCount,
+        maxSlots: swingMaxSlots,
         slotsFree,
         effectiveRegime: swingEff,
         blockedReason: swingBlockedReason,
-        nextOpen: swingNextOpen,
-        onTrigger: swingOnTrigger,
-        blocked: swingBlockedList,
+        actionable: swingActionable,
+        watchlist: swingWatchlist,
+        waitingCapacity: swingWaitingCap,
+        rejected: swingRejected,
+        existingPositions: swingExistingPositions,
+        rawBacktestOpenCount: rawOnlyCount,
+        // Backward-compatible aliases
+        nextOpen: swingActionable,
+        onTrigger: swingWatchlist,
+        blocked: [...swingRejected, ...swingWaitingCap],
       },
     };
   }
@@ -1839,10 +2035,13 @@
   function getPreTradeQueues(swingOverride = null, opts = {}) {
     const sw = swingOverride || (swingIsDemo ? null : cachedSwing);
     const brainCtx = opts.brainCtx || (root.BCLabBrain?.getContext ? root.BCLabBrain.getContext(cachedPicks) : null);
+    const openArr = Array.isArray(opts.alphaOpenPositions) ? opts.alphaOpenPositions : (alphaPaper?.open || []);
+    const pendCount = alphaPaper?.pending?.length || 0;
     return buildPreTradeQueues(cachedPicks, sw, defaultQuoteLookup, {
       ...opts,
       brainCtx,
-      alphaOpenCount: (alphaPaper?.open?.length || 0) + (alphaPaper?.pending?.length || 0),
+      alphaOpenPositions: openArr,
+      alphaOpenCount: finite(opts.alphaOpenCount) ? opts.alphaOpenCount : (openArr.length + pendCount),
     });
   }
 
@@ -1851,6 +2050,9 @@
     const isAlpha = lab === 'ALPHA';
     const dataAttr = opts.dataAttr || (isAlpha ? 'data-alpha-stock' : 'data-slsym');
     const extraAttr = isAlpha ? '' : ' data-slstrat="vcp"';
+    const eff = queue.effectiveRegime || null;
+    const mkt = eff?.marketState || null;
+    const cap = eff?.capacityState || null;
     const fmtShortIst = tsIso => {
       if (!tsIso) return '';
       const d = new Date(tsIso);
@@ -1859,13 +2061,6 @@
         return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(d) + ' IST';
       } catch { return ''; }
     };
-    const pillClassFor = r => {
-      if (r.alreadyOpen && r.status === 'OPEN') return 'info';
-      if (r.state === 'BLOCKED' || r.state === 'EXPIRED' || r.status === 'BLOCKED') return 'neg';
-      if (r.state === 'PENDING_NEXT_OPEN' || r.status === 'ENTERED_EOD' || r.status === 'ENTERED_NEW' || r.status === 'LIVE_TRIGGER') return 'pos';
-      if (r.state === 'AWAITING_TRIGGER' || r.status === 'READY') return 'warn';
-      return '';
-    };
     const renderLiveSpan = r => {
       if (!r.liveQuote) return '';
       const t = fmtShortIst(r.liveQuote.tsIso);
@@ -1873,74 +2068,174 @@
       return `<span class="em-live-span" title="Delayed market quote${t ? ' at ' + t : ''}${vsPiv}">Live <b>${fmtPx(r.liveQuote.price)}</b>${t ? ` <small>${esc(t)}</small>` : ''}</span>`;
     };
     const enrichRow = typeof opts.enrichRow === 'function' ? opts.enrichRow : null;
-    const renderGroup = (title, emptyText, unlockCond, rows, badgeCls) => `
-      <div class="em-pt-group">
-        <div class="em-pt-head"><h3>${esc(title)} <span class="bc-pill ${badgeCls}">${rows.length}</span></h3></div>
-        ${rows.length ? `<div class="em-pt-list">${rows.map(r => {
-          const info = enrichRow ? enrichRow(r) : null;
-          const badgesHtml = info?.badgesHtml || '';
-          const blockWarn = r.strongestPassReason || (info?.decision?.blockReasons?.length ? info.decision.blockReasons[0] : '');
-          const allWarns = [
-            ...(blockWarn ? [blockWarn] : []),
-            ...(r.cautions || []),
-            ...(info?.enriched?.trapFlags || []),
-          ].filter((v, i, arr) => v && arr.indexOf(v) === i);
-          const sz = r.sizing || info?.decision?.sizing;
-          const szTxt = sz?.qty > 0 ? `<span>Size <b>${sz.qty} sh</b> (₹${Math.round(sz.riskRs || 0).toLocaleString('en-IN')} risk)</span>` : '';
-          const resTxt = r.resultsDate ? `<span>Results <b>${esc(r.resultsDate)}</b></span>` : '';
-          return `
-          <button type="button" class="em-pt-card${r.state === 'BLOCKED' || info?.decision?.decision === 'SKIP_BLOCKED' ? ' lb-card-blocked' : ''}" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
-            <div class="em-pt-top">
-              <strong>${esc(r.symbol)}</strong>
-              <span class="em-card-pills">
-                ${r.inOtherLab ? `<span class="bc-pill info">In ${isAlpha ? 'Swing' : 'ALPHA'}</span>` : ''}
-                <span class="bc-pill ${pillClassFor(r)}">${esc(r.action)}</span>
-                <span class="bc-pill">${esc(r.setup)}</span>
-              </span>
-            </div>
-            ${badgesHtml}
-            <div class="em-pt-cond"><strong>Plan:</strong> ${esc(r.condition)}</div>
-            <div class="em-pt-lvls">
-              <span>${isAlpha ? 'Pivot' : 'Trigger'} <b>${r.pivot !== null ? fmtPx(r.pivot) : '—'}</b></span>
-              <span>Max Entry <b>${r.latestAcceptableEntry !== null ? fmtPx(r.latestAcceptableEntry) : (r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—')}</b></span>
-              <span>Stop <b>${r.stop !== null ? fmtPx(r.stop) : '—'}</b>${r.riskPct !== null ? ` (−${Number(r.riskPct).toFixed(1)}%)` : ''}</span>
-              ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : ''}
-              ${szTxt}
-              ${resTxt}
-              ${renderLiveSpan(r)}
-            </div>
-            <div class="em-pt-why"><strong>Exit / Expiry:</strong> ${esc(r.exitRule || (isAlpha ? ALPHA_EXIT_PLAN : SWING_VCP_EXIT_RULE))} · Expires ${r.expirySessions || 3} sess</div>
-            ${allWarns.length ? `<div class="em-pt-warn"><strong>Strongest reason to pass:</strong> ${esc(allWarns[0])}${allWarns.length > 1 ? ` (+${allWarns.length - 1} more)` : ''}</div>` : `<div class="em-pt-why"><strong>Why:</strong> ${esc(r.reasons.slice(0, 3).join(' · ') || 'Qualified by latest close screen.')}</div>`}
-          </button>`;
-        }).join('')}</div>` : `<div class="bc-note info" style="margin:6px 0"><strong>No eligible entries.</strong> ${esc(emptyText)}${unlockCond ? ` Unlock: ${esc(unlockCond)}` : ''}</div>`}
-      </div>`;
+    const regDisplay = mkt ? `${mkt.regimeLabel || 'Unknown'}${/deteriorat/i.test(mkt.adaptiveState || '') ? ' / Deteriorating' : ''}` : (queue.regimeLabel || '—');
+    const capLimitTxt = eff ? `${eff.exposureCapPct}%` : (queue.regimeCapPct !== null && queue.regimeCapPct !== undefined ? `${queue.regimeCapPct}%` : '—');
+    const posTxt = cap ? `${cap.openCount} / ${cap.maxSlots}` : (queue.simOpenCount !== null && queue.maxSlots !== null ? `${queue.simOpenCount} / ${queue.maxSlots}` : '—');
+    const availTxt = cap ? String(cap.availableSlots) : (queue.slotsFree !== null && queue.slotsFree !== undefined ? String(queue.slotsFree) : '—');
 
-    const slotMeta = queue.slotsFree !== null
-      ? `Free sim slots: ${queue.slotsFree}/10`
-      : `Raw open signals: ${queue.openCount} (10-slot count rebuilds on next snapshot)`;
-    const budgetBits = isAlpha && queue.maxExposureRs !== null
-      ? ` · Budget ₹${Number(queue.maxExposureRs).toLocaleString('en-IN')} / ₹${Number(queue.maxRiskPerTradeRs || 0).toLocaleString('en-IN')} risk · Max ${queue.maxSlots} slots`
-      : '';
+    const renderOppPill = r => {
+      const opp = r.opportunity;
+      if (!opp || opp.score === null) return '<span class="bc-pill" title="Experimental 7-factor score unavailable (missing inputs)">Score —</span>';
+      const miss = opp.missingFactors?.length ? ` · missing: ${opp.missingFactors.join(', ')}` : '';
+      const cls = opp.score >= 75 ? 'pos' : opp.score >= 60 ? 'info' : 'warn';
+      return `<span class="bc-pill ${cls}" title="Experimental 7-factor opportunity score (${opp.coveragePct}% factor coverage${miss})">Score ${opp.score} <small>(${opp.coveragePct}% exp.)</small></span>`;
+    };
+
+    const renderWaitingCard = r => {
+      const info = enrichRow ? enrichRow(r) : null;
+      const trapLvl = r.trapLevel || info?.enriched?.trapLevel || 'CLEAN';
+      const trapCls = trapLvl === 'CLEAN' ? 'pos' : (trapLvl === 'CAUTION' ? 'warn' : 'neg');
+      const restrictTxt = r.strongestPassReason || r.capacityCheck?.reason || r.marketCheck?.reason || 'Portfolio restriction';
+      return `<button type="button" class="em-pt-card opp-wait-card" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
+        <div class="em-pt-top">
+          <strong>${esc(r.symbol)}</strong>
+          <span class="em-card-pills">
+            ${r.inOtherLab ? `<span class="bc-pill info">In ${isAlpha ? 'Swing' : 'ALPHA'}</span>` : ''}
+            <span class="bc-pill ${trapCls}">${esc(trapLvl === 'CLEAN' ? 'CLEAN SETUP' : trapLvl)}</span>
+            <span class="bc-pill ${r.confirmedBreakout ? 'pos' : 'info'}">${esc(r.confirmedBreakout ? 'Confirmed BO' : 'Awaiting BO')}</span>
+            <span class="bc-pill warn">${esc(r.reasonCode)}</span>
+          </span>
+        </div>
+        <div class="opp-kv">
+          <span>Technical status</span><b>${esc(r.technicalLabel || (r.confirmedBreakout ? 'Confirmed breakout' : 'Awaiting breakout'))}</b>
+          <span>Market regime</span><b>${esc(regDisplay)}</b>
+          <span>Exposure limit</span><b>${esc(capLimitTxt)}</b>
+          <span>Portfolio positions</span><b>${esc(posTxt)}</b>
+          <span>Available slots</span><b>${esc(availTxt)}</b>
+          <span>Opportunity score</span><b>${r.opportunityScore !== null ? `${r.opportunityScore}/100 (${r.opportunity?.coveragePct ?? 0}% exp.)` : '—'}</b>
+        </div>
+        <div class="opp-restrict"><strong>Restriction:</strong> ${esc(restrictTxt)}</div>
+        <div class="opp-activate"><strong>Activation condition:</strong> ${esc(r.activationCondition || 'Capacity clears and entry remains valid.')}</div>
+        <div class="em-pt-lvls">
+          <span>${isAlpha ? 'Pivot' : 'Trigger'} <b>${r.pivot !== null ? fmtPx(r.pivot) : '—'}</b></span>
+          <span>Max Entry <b>${r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—'}</b></span>
+          <span>Stop <b>${r.stop !== null ? fmtPx(r.stop) : '—'}</b>${r.riskPct !== null ? ` (−${Number(r.riskPct).toFixed(1)}%)` : ''}</span>
+          ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : ''}
+          ${renderLiveSpan(r)}
+        </div>
+      </button>`;
+    };
+
+    const renderWatchCard = r => {
+      const info = enrichRow ? enrichRow(r) : null;
+      const isCapPaused = r.category === 'WAITING_CAPACITY';
+      const volTxt = r.volNeed !== null && r.volNeed > 0 ? `>1.3× (≈ ${fmtVol(r.volNeed)})` : 'Vol expansion';
+      const delivTxt = r.deliv20 !== null ? `${r.deliv20.toFixed(0)}%${r.delivDelta !== null ? ` (${r.delivDelta >= 0 ? '+' : ''}${r.delivDelta.toFixed(1)}pp)` : ''}` : '—';
+      const rsTxt = r.rs !== null ? (isAlpha ? `RS ${Math.round(r.rs)}` : `${r.rs >= 0 ? '+' : ''}${r.rs.toFixed(1)} pp`) : '—';
+      const distTxt = r.distPct !== null ? `${Number(r.distPct).toFixed(1)}%` : '—';
+      const oppMiss = r.opportunity?.missingFactors?.length ? `Missing: ${r.opportunity.missingFactors.slice(0, 3).join(', ')}` : '';
+      return `<button type="button" class="em-pt-card" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
+        <div class="em-pt-top">
+          <strong>${esc(r.symbol)}</strong>
+          <span class="em-card-pills">
+            ${renderOppPill(r)}
+            ${isCapPaused ? `<span class="bc-pill warn" title="${esc(r.strongestPassReason || '')}">${esc(r.reasonCode)}</span>` : `<span class="bc-pill ${r.rawStatus === 'READY' ? 'warn' : ''}">${esc(r.action)}</span>`}
+            ${r.inOtherLab ? `<span class="bc-pill info">In ${isAlpha ? 'Swing' : 'ALPHA'}</span>` : ''}
+            <span class="bc-pill">${esc(r.setup)}</span>
+          </span>
+        </div>
+        ${info?.badgesHtml || ''}
+        <div class="em-pt-lvls">
+          <span>Dist <b>${esc(distTxt)}</b></span>
+          <span>RS <b>${esc(rsTxt)}</b></span>
+          <span>${isAlpha ? 'Deliv' : 'ATR'} <b>${esc(isAlpha ? delivTxt : (r.atrPct !== null ? r.atrPct.toFixed(1) + '%' : '—'))}</b></span>
+          <span>Vol req <b>${esc(volTxt)}</b></span>
+          ${r.sector ? `<span>Sector <b>${esc(r.sector.split('&')[0].trim().slice(0, 20))}</b></span>` : ''}
+        </div>
+        <div class="em-pt-lvls">
+          <span>${isAlpha ? 'Pivot' : 'Trigger'} <b>${r.pivot !== null ? fmtPx(r.pivot) : '—'}</b></span>
+          <span>Max Entry <b>${r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—'}</b></span>
+          <span>Stop <b>${r.stop !== null ? fmtPx(r.stop) : '—'}</b>${r.riskPct !== null ? ` (−${Number(r.riskPct).toFixed(1)}%)` : ''}</span>
+          ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : ''}
+          ${renderLiveSpan(r)}
+        </div>
+        <div class="em-pt-why"><strong>Activation:</strong> ${esc(r.activationCondition || r.condition)}</div>
+        ${oppMiss ? `<div class="muted" style="font-size:9.2px">${esc(oppMiss)}</div>` : ''}
+      </button>`;
+    };
+
+    const renderSimpleCard = (r, badgeCls) => {
+      const info = enrichRow ? enrichRow(r) : null;
+      const sz = r.sizing || info?.decision?.sizing;
+      const szTxt = sz?.qty > 0 ? `<span>Size <b>${sz.qty} sh</b> (₹${Math.round(sz.riskRs || 0).toLocaleString('en-IN')} risk)</span>` : '';
+      return `<button type="button" class="em-pt-card${r.category === 'REJECTED' ? ' lb-card-blocked' : ''}" ${dataAttr}="${esc(r.symbol)}"${extraAttr}>
+        <div class="em-pt-top">
+          <strong>${esc(r.symbol)}</strong>
+          <span class="em-card-pills">
+            ${renderOppPill(r)}
+            <span class="bc-pill ${badgeCls}">${esc(r.reasonCode && r.category === 'REJECTED' ? r.reasonCode : r.action)}</span>
+            <span class="bc-pill">${esc(r.setup)}</span>
+          </span>
+        </div>
+        ${info?.badgesHtml || ''}
+        <div class="em-pt-cond"><strong>${r.category === 'REJECTED' ? 'Risk veto:' : 'Plan:'}</strong> ${esc(r.strongestPassReason || r.condition)}</div>
+        <div class="em-pt-lvls">
+          <span>${isAlpha ? 'Pivot' : 'Trigger'} <b>${r.pivot !== null ? fmtPx(r.pivot) : '—'}</b></span>
+          <span>Max Entry <b>${r.maxChasePx !== null ? fmtPx(r.maxChasePx) : '—'}</b></span>
+          <span>Stop <b>${r.stop !== null ? fmtPx(r.stop) : '—'}</b>${r.riskPct !== null ? ` (−${Number(r.riskPct).toFixed(1)}%)` : ''}</span>
+          ${r.target !== null ? `<span>3R <b>${fmtPx(r.target)}</b></span>` : ''}
+          ${szTxt}
+          ${r.expiryDate ? `<span>Expires <b>${esc(r.expiryDate)}</b></span>` : ''}
+          ${renderLiveSpan(r)}
+        </div>
+        <div class="em-pt-why"><strong>Next:</strong> ${esc(r.activationCondition || r.exitRule || '')}</div>
+      </button>`;
+    };
+
+    const actionable = Array.isArray(queue.actionable) ? queue.actionable : (queue.nextOpen || []);
+    const waitingCap = Array.isArray(queue.waitingCapacity) ? queue.waitingCapacity : [];
+    const waitConfirmed = waitingCap.filter(r => r.confirmedBreakout);
+    const waitUntriggered = waitingCap.filter(r => !r.confirmedBreakout);
+    const watchlist = Array.isArray(queue.watchlist) ? queue.watchlist : (queue.onTrigger || []);
+    const rejected = Array.isArray(queue.rejected) ? queue.rejected : [];
+    const existing = Array.isArray(queue.existingPositions) ? queue.existingPositions : [];
+    const rawCount = Number(queue.rawBacktestOpenCount || 0);
+
+    const slotMeta = queue.slotsFree !== null && queue.maxSlots !== null
+      ? `Free slots: ${queue.slotsFree}/${queue.maxSlots}`
+      : (queue.simOpenCount === null ? `Raw open signals: ${queue.openCount} (sim slot count unavailable)` : `Slots: ${queue.openCount}/${queue.maxSlots ?? '—'}`);
     const metaBits = isAlpha
-      ? `Prior close ${queue.asOf || '—'} · Regime: ${queue.stance || queue.regimeLabel || 'Unknown'}${queue.regimeCapPct !== null ? ` (${queue.regimeCapPct}% cap)` : ''}${budgetBits}`
-      : `Prior close ${queue.asOf || '—'} · Market filter: ${queue.mktUpKnown === false ? 'UNKNOWN' : (queue.mktUpNow ? 'ON (>200 DMA proxy)' : 'CASH (≤200 DMA proxy)')} · ${slotMeta}`;
-    const blockedRows = Array.isArray(queue.blocked) ? queue.blocked : [];
-    const overrideNote = isAlpha && queue.overrideReasons?.length
-      ? ` <small class="muted">(${esc(queue.overrideReasons.join(' · '))})</small>`
-      : '';
+      ? `Prior close ${queue.asOf || '—'} · Regime: ${regDisplay} (${capLimitTxt} cap) · ${slotMeta}`
+      : `Prior close ${queue.asOf || '—'} · Market filter: ${queue.mktUpKnown === false ? 'DATA UNAVAILABLE' : (queue.mktUpNow === false ? 'Below 200 DMA' : 'Above 200 DMA')} · ${slotMeta}`;
 
     return `<section class="bc-panel em-pt-panel" id="${esc(opts.id || (isAlpha ? 'alphaPreTrade' : 'swingPreTrade'))}">
       <div class="bc-panel-head">
         <div>
-          <div class="bc-eyebrow">BEFORE TRADE · NEXT SESSION PLAN · ${esc(metaBits)}</div>
+          <div class="bc-eyebrow">BEFORE TRADE · 5-SECTION OPPORTUNITY CLASSIFICATION · ${esc(metaBits)}</div>
           <h2>What ${isAlpha ? 'ALPHA Lab' : 'Swing Lab'} Might Buy Next &amp; Why</h2>
-          <p class="bc-sub">Single canonical decision state per setup (Actionable / Waiting / Blocked) prepared from prior EOD close.${overrideNote}</p>
+          <p class="bc-sub">Market regime, stock quality, entry readiness, portfolio capacity, and execution permission are evaluated independently. Original breakout pivots and expiry dates are preserved.</p>
         </div>
       </div>
-      ${queue.blockedReason ? `<div class="bc-note warn" style="margin-bottom:10px"><strong>Paused / Blocked:</strong> ${esc(queue.blockedReason)}</div>` : ''}
-      ${renderGroup('Actionable — Buy at Next Open', isAlpha ? 'No eligible Breakout/Retest signals cleared all checks.' : 'No new VCP breakout signals cleared all checks.', isAlpha ? 'Close ≥ pivot, ≤ +3% chase, CLEAN/allowed regime, open slot.' : 'Close > 10D high on >1.3× vol with market proxy > 200-DMA & free slot.', queue.nextOpen, queue.nextOpen.length ? 'pos' : '')}
-      ${renderGroup('Waiting — On Trigger / Watch', isAlpha ? 'No unblocked pre-breakout setups in queue.' : 'No unblocked VCP bases tightening within 8% of 52W high.', 'Price reaches trigger within +3% max chase before expiry.', queue.onTrigger, queue.onTrigger.some(r => r.status === 'READY' || r.status === 'LIVE_TRIGGER') ? 'warn' : '')}
-      ${blockedRows.length ? `<details class="alpha-failures" style="margin-top:8px"><summary>Blocked / Held Back (${blockedRows.length}) — click to inspect exact veto reason</summary>${renderGroup('Blocked Setups', '', '', blockedRows, 'neg')}</details>` : ''}
+
+      <div class="em-pt-group opp-sec-actionable">
+        <div class="em-pt-head"><h3>🟢 Actionable — Next Open <span class="bc-pill ${actionable.length ? 'pos' : ''}">${actionable.length}</span></h3></div>
+        ${actionable.length ? `<div class="em-pt-list">${actionable.map(r => renderSimpleCard(r, 'pos')).join('')}</div>` : `<div class="bc-note info" style="margin:6px 0"><strong>No eligible entries.</strong> ${esc(queue.blockedReason || 'No confirmed breakout cleared all checks with available capacity.')}</div>`}
+      </div>
+
+      <div class="em-pt-group opp-sec-waiting">
+        <div class="em-pt-head"><h3>🔵 Qualified — Waiting for Capacity <span class="bc-pill ${waitingCap.length ? 'warn' : ''}">${waitingCap.length}</span></h3><span class="muted" style="font-size:10.5px">${waitConfirmed.length} confirmed · ${waitUntriggered.length} untriggered</span></div>
+        ${waitingCap.length ? `
+          ${waitConfirmed.length ? `<div class="opp-subhead">Confirmed Breakouts Waiting for Capacity (${waitConfirmed.length})</div><div class="em-pt-list">${waitConfirmed.map(renderWaitingCard).join('')}</div>` : ''}
+          ${waitUntriggered.length ? `<div class="opp-subhead">Untriggered Clean Setups Waiting for Capacity (${waitUntriggered.length})</div><div class="em-pt-list">${waitUntriggered.slice(0, 18).map(renderWaitingCard).join('')}</div>${waitUntriggered.length > 18 ? `<details class="alpha-failures" style="margin-top:6px"><summary>Show remaining ${waitUntriggered.length - 18} untriggered setups waiting for capacity</summary><div class="em-pt-list" style="margin-top:6px">${waitUntriggered.slice(18).map(renderWaitingCard).join('')}</div></details>` : ''}` : ''}
+        ` : `<div class="bc-note info" style="margin:6px 0">No clean candidates currently waiting on portfolio capacity.</div>`}
+      </div>
+
+      <div class="em-pt-group opp-sec-watch">
+        <div class="em-pt-head"><h3>🟡 High-Quality Watchlist <span class="bc-pill ${watchlist.length ? 'info' : ''}">${watchlist.length}</span></h3><span class="muted" style="font-size:10.5px">Ranked by experimental 7-factor score (independent of capacity)</span></div>
+        ${watchlist.length ? `<div class="em-pt-list">${watchlist.slice(0, 12).map(renderWatchCard).join('')}</div>${watchlist.length > 12 ? `<details class="alpha-failures" style="margin-top:6px"><summary>Show remaining ${watchlist.length - 12} watchlist candidates</summary><div class="em-pt-list" style="margin-top:6px">${watchlist.slice(12).map(renderWatchCard).join('')}</div></details>` : ''}` : `<div class="bc-note info" style="margin:6px 0">No clean untriggered setups currently in watchlist.</div>`}
+      </div>
+
+      <div class="em-pt-group opp-sec-rejected">
+        <details class="alpha-failures"${rejected.length && rejected.length <= 6 ? ' open' : ''}>
+          <summary>🔴 Rejected — Stock-Level Risk (${rejected.length})</summary>
+          ${rejected.length ? `<div class="em-pt-list" style="margin-top:8px">${rejected.map(r => renderSimpleCard(r, 'neg')).join('')}</div>` : `<div class="bc-note info" style="margin:6px 0">No candidates rejected for stock-level risk.</div>`}
+        </details>
+      </div>
+
+      <div class="em-pt-group opp-sec-existing">
+        <div class="em-pt-head"><h3>⚪ Existing Positions <span class="bc-pill info">${existing.length}</span></h3>${rawCount > 0 ? `<span class="muted" style="font-size:10.5px">${rawCount} unfiltered raw backtest signal(s) excluded from held count</span>` : ''}</div>
+        ${existing.length ? `<div class="opp-existing-grid">${existing.map(p => `<button type="button" class="opp-pos-chip" ${dataAttr}="${esc(p.symbol)}"${extraAttr}><strong>${esc(p.symbol)}</strong><span>${esc(p.setup || 'OPEN')}${p.entryDate ? ` · ${esc(p.entryDate)}` : ''}</span>${finite(p.netPct) ? `<em class="${p.netPct >= 0 ? 'bc-pos' : 'bc-neg'}">${p.netPct >= 0 ? '+' : ''}${p.netPct.toFixed(1)}%</em>` : ''}</button>`).join('')}</div>` : `<div class="bc-note info" style="margin:6px 0">No actual simulated portfolio holdings open in this lab.</div>`}
+      </div>
     </section>`;
   }
 

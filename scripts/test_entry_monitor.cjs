@@ -337,20 +337,25 @@ assert.ok(kddlRow?.reasons.length >= 2, 'KDDL should explain why');
 const sansRow = queues.alpha.blocked.find(x => x.symbol === 'SANSERA') || queues.alpha.onTrigger.find(x => x.symbol === 'SANSERA');
 assert.ok(sansRow?.cautions.some(c => /Research-only/i.test(c)), 'EARLY_LEADER must carry research-only caution');
 assert.equal(queues.swing.mktUpNow, false);
-assert.match(queues.swing.blockedReason, /CASH/i, 'Swing queue must explain CASH market filter block');
+assert.match(queues.swing.blockedReason, /below 200 DMA|OFF/i, 'Swing queue must explain below-200-DMA market filter block');
 assert.equal(queues.swing.simOpenCount, 3);
-assert.equal(queues.swing.slotsFree, 7, 'Must use real 10-slot simulator open count, not raw openTrades length');
-assert.equal(queues.swing.nextOpen.length, 0, 'CASH market filter blocks VCPNOW from actionable nextOpen');
+assert.equal(queues.swing.maxSlots, 0, 'Market filter OFF (0% cap) sets dynamic maxSlots to 0, never hardcoded 10');
+assert.equal(queues.swing.slotsFree, 0, 'Market filter OFF (0% cap) yields 0 available slots');
+assert.equal(queues.swing.nextOpen.length, 0, 'Below-200-DMA market filter blocks VCPNOW from actionable nextOpen');
+assert.ok(queues.swing.waitingCapacity.some(x => x.symbol === 'VCPNOW' && x.reasonCode === 'MARKET_FILTER_OFF'));
 assert.ok(queues.swing.blocked.some(x => x.symbol === 'VCPNOW' && x.state === 'BLOCKED'));
 const etRow = queues.swing.onTrigger.find(x => x.symbol === 'ETERNAL');
-assert.equal(etRow?.alreadyOpen, true, 'ETERNAL in allOpenSyms must be marked alreadyOpen');
-assert.equal(etRow?.action, 'Already Open');
+assert.equal(etRow?.alreadyOpen, false, 'Raw unfiltered allOpenSyms signal must NOT mark ETERNAL as an actual portfolio holding');
+assert.equal(etRow?.rawSignalOpen, true, 'Raw unfiltered allOpenSyms signal should stay disclosed separately as rawSignalOpen');
 
 const ptHtml = EM.renderPreTradePanel('SWING', queues.swing, { id: 'testPT' });
 assert.match(ptHtml, /What Swing Lab Might Buy Next/);
-assert.match(ptHtml, /Free sim slots: 7\/10/);
+assert.match(ptHtml, /Free slots: 0\/0/);
 assert.match(ptHtml, /No eligible entries/);
-assert.match(ptHtml, /Blocked \/ Held Back/);
+assert.match(ptHtml, /Qualified — Waiting for Capacity/);
+assert.match(ptHtml, /High-Quality Watchlist/);
+assert.match(ptHtml, /Rejected — Stock-Level Risk/);
+assert.match(ptHtml, /Existing Positions/);
 
 // Legacy snapshot without simOpenCount must NOT fake 10/10 occupied
 const legacyQ = EM.buildPreTradeQueues(null, { lastDate: '2026-12-28', mktUpNow: true, openTrades: Array.from({ length: 25 }, (_, i) => ({ sym: 'S' + i })), forming: [] }, () => null);

@@ -508,21 +508,22 @@
       const m = `Extended +${extAbovePivotPct}% past pivot (max +3.0% chase)`;
       trapFlags.push(m); hardBlockFlags.push(m);
     }
-    if (turnCr !== null && turnCr < 5) {
+    const liquidityBlocked = turnCr !== null && turnCr < 5;
+    if (liquidityBlocked) {
       const m = `Thin liquidity (₹${turnCr.toFixed(1)} cr/d)`;
       trapFlags.push(m); hardBlockFlags.push(m);
     }
-    if (riskPct !== null && riskPct > 10) {
+    const invalidStop = stop !== null && (stop <= 0 || ((livePx ?? close) > 0 && stop >= (livePx ?? close)));
+    if (invalidStop) {
+      const m = `Invalid stop-loss (${stop > 0 ? fmtPx(stop) : 'missing/non-positive'})`;
+      trapFlags.push(m); hardBlockFlags.push(m);
+    } else if (riskPct !== null && riskPct > 10) {
       const m = `Wide stop risk (${riskPct.toFixed(1)}%)`;
       trapFlags.push(m); hardBlockFlags.push(m);
     }
     if (delivDelta !== null && delivDelta <= -3) trapFlags.push(`Delivery cooling (${delivDelta.toFixed(1)} pp)`);
     if (dealNetCr !== null && dealNetCr <= -5) {
       const m = `Net bulk/block selling (${fmtCr(dealNetCr)})`;
-      trapFlags.push(m); hardBlockFlags.push(m);
-    }
-    if (weather && !weather.allowNewEntries) {
-      const m = `Weak breadth regime (0% cap)`;
       trapFlags.push(m); hardBlockFlags.push(m);
     }
     if (earningsSummary && earningsSummary.highSeverityCount > 0) trapFlags.push(`${earningsSummary.highSeverityCount} earnings red flag(s)`);
@@ -561,52 +562,324 @@
       extAbovePivotPct,
       trapFlags,
       hardBlockFlags,
+      liquidityBlocked,
+      invalidStop,
       trapLevel,
       positives,
     };
   }
 
-  /* ---------- 2b. Canonical Effective Regime & Budget Resolver ---------- */
+  /* ---------- 2a. Explicit Canonical Restriction Reason Codes ---------- */
+  const REASON_CODES = Object.freeze({
+    REGIME_OFF: 'REGIME_OFF',
+    MARKET_FILTER_OFF: 'MARKET_FILTER_OFF',
+    MARKET_DATA_UNKNOWN: 'MARKET_DATA_UNKNOWN',
+    LEGACY_EXCESS_SLOTS: 'LEGACY_EXCESS_SLOTS',
+    SLOT_CAP: 'SLOT_CAP',
+    EXPOSURE_CAP: 'EXPOSURE_CAP',
+    SECTOR_CAP: 'SECTOR_CAP',
+    RESULTS_BLACKOUT: 'RESULTS_BLACKOUT',
+    EXTENDED_CHASE: 'EXTENDED_CHASE',
+    TRAP_RISK: 'TRAP_RISK',
+    INSUFFICIENT_LIQUIDITY: 'INSUFFICIENT_LIQUIDITY',
+    AWAITING_TRIGGER: 'AWAITING_TRIGGER',
+    SIGNAL_EXPIRED: 'SIGNAL_EXPIRED',
+    ALREADY_OPEN: 'ALREADY_OPEN',
+    INVALID_STOP: 'INVALID_STOP',
+    CAUTION_REGIME_STRICT: 'CAUTION_REGIME_STRICT',
+    OK: 'OK',
+  });
+
+  const OPPORTUNITY_WEIGHTS = Object.freeze({
+    relativeStrength: 0.20,
+    baseQuality: 0.20,
+    volumeDelivery: 0.15,
+    sectorLeadership: 0.15,
+    breakoutReadiness: 0.10,
+    fundamentalQuality: 0.10,
+    riskRewardQuality: 0.10,
+  });
+
+  const clamp100 = v => Math.max(0, Math.min(100, Math.round(v)));
+
+  /* ---------- 2b. Independent Experimental Opportunity Scoring ---------- */
+  function computeOpportunityScore(candidate = {}, enriched = null, weather = null) {
+    const factors = [];
+    const pushFactor = (key, label, weight, rawScore, detail) => {
+      const score = finite(rawScore) ? clamp100(rawScore) : null;
+      factors.push({ key, label, weightPct: Math.round(weight * 100), score, detail: score !== null ? detail : 'Missing data' });
+    };
+
+    // 1. Relative strength (20%): accepts 0-100 RS percentile OR 3M RS pp vs market
+    const rsPct = num(candidate.rsPct);
+    const rs63 = num(candidate.rs63);
+    const rsGeneric = num(candidate.rs);
+    if (rsPct !== null) {
+      pushFactor('relativeStrength', 'Relative strength', OPPORTUNITY_WEIGHTS.relativeStrength, rsPct, `RS pct ${round1(rsPct)}`);
+    } else if (rs63 !== null) {
+      pushFactor('relativeStrength', 'Relative strength', OPPORTUNITY_WEIGHTS.relativeStrength, 50 + rs63 * 1.6, `3M RS ${rs63 >= 0 ? '+' : ''}${round1(rs63)} pp`);
+    } else if (rsGeneric !== null) {
+      // Distinguish Swing 3M RS pp vs ALPHA percentile heuristics cleanly
+      const asPct = candidate.lab === 'ALPHA' || (rsGeneric >= 50 && rsGeneric <= 100 && candidate.lab !== 'SWING');
+      pushFactor('relativeStrength', 'Relative strength', OPPORTUNITY_WEIGHTS.relativeStrength, asPct ? rsGeneric : 50 + rsGeneric * 1.6, asPct ? `RS ${round1(rsGeneric)}` : `3M RS ${rsGeneric >= 0 ? '+' : ''}${round1(rsGeneric)} pp`);
+    } else {
+      pushFactor('relativeStrength', 'Relative strength', OPPORTUNITY_WEIGHTS.relativeStrength, null, '');
+    }
+
+    // 2. Base quality & contraction (20%)
+    const atrPct = num(candidate.atrPct);
+    const fromHigh = num(candidate.fromHigh);
+    const riskPct = num(candidate.riskPct);
+    const setupKey = String(candidate.setup || '').toUpperCase();
+    const baseParts = [];
+    if (atrPct !== null) baseParts.push(atrPct <= 2.5 ? 92 : atrPct <= 3.5 ? 80 : atrPct <= 4.5 ? 62 : 42);
+    if (fromHigh !== null) {
+      const off = Math.abs(fromHigh);
+      baseParts.push(off <= 3 ? 95 : off <= 6 ? 82 : off <= 10 ? 66 : 40);
+    }
+    if (riskPct !== null && riskPct > 0 && riskPct <= 12) {
+      baseParts.push(riskPct <= 6 ? 90 : riskPct <= 8 ? 78 : riskPct <= 10 ? 62 : 35);
+    }
+    if (baseParts.length) {
+      const bonus = /VCP|TIGHT/.test(setupKey) ? 6 : 0;
+      const avgBase = baseParts.reduce((a, b) => a + b, 0) / baseParts.length + bonus;
+      const det = [atrPct !== null ? `ATR ${round1(atrPct)}%` : '', fromHigh !== null ? `${round1(fromHigh)}% 52W` : '', riskPct !== null ? `risk ${round1(riskPct)}%` : ''].filter(Boolean).join(' · ');
+      pushFactor('baseQuality', 'Base contraction', OPPORTUNITY_WEIGHTS.baseQuality, avgBase, det);
+    } else {
+      pushFactor('baseQuality', 'Base contraction', OPPORTUNITY_WEIGHTS.baseQuality, null, '');
+    }
+
+    // 3. Volume & delivery behaviour (15%)
+    const deliv20 = num(enriched?.deliv20 ?? candidate.deliv20);
+    const delivDelta = num(enriched?.delivDelta ?? candidate.delivDelta);
+    const dealNetCr = num(enriched?.dealNetCr);
+    const vdParts = [];
+    if (deliv20 !== null) vdParts.push(deliv20 >= 55 ? 88 : deliv20 >= 45 ? 74 : deliv20 >= 35 ? 56 : 36);
+    if (delivDelta !== null) vdParts.push(delivDelta >= 8 ? 95 : delivDelta >= 2 ? 78 : delivDelta >= -2 ? 60 : 30);
+    if (dealNetCr !== null && Math.abs(dealNetCr) >= 1) vdParts.push(dealNetCr >= 10 ? 92 : dealNetCr > 0 ? 74 : dealNetCr <= -5 ? 18 : 42);
+    if (vdParts.length) {
+      const det = [deliv20 !== null ? `Deliv ${round1(deliv20)}%` : '', delivDelta !== null ? `${delivDelta >= 0 ? '+' : ''}${round1(delivDelta)}pp` : '', dealNetCr !== null ? `Deals ${fmtCr(dealNetCr)}` : ''].filter(Boolean).join(' · ');
+      pushFactor('volumeDelivery', 'Volume & delivery', OPPORTUNITY_WEIGHTS.volumeDelivery, vdParts.reduce((a, b) => a + b, 0) / vdParts.length, det);
+    } else {
+      pushFactor('volumeDelivery', 'Volume & delivery', OPPORTUNITY_WEIGHTS.volumeDelivery, null, '');
+    }
+
+    // 4. Sector leadership (15%)
+    const secName = String(enriched?.sector || candidate.sector || '');
+    const hasSectorData = Boolean(enriched?.fpiMatch || enriched?.grpMatch || (weather?.topThemes?.length && secName));
+    if (hasSectorData) {
+      let sScore = 50;
+      const sBits = [];
+      if (enriched?.fpiMatch) { sScore += (enriched.fpiMatch.netFn ?? enriched.fpiMatch.net3m ?? 0) > 0 ? 28 : -10; sBits.push('FPI+'); }
+      if (enriched?.grpMatch) {
+        sScore += /leading/i.test(enriched.grpMatch.quadrant || '') ? 22 : /improving/i.test(enriched.grpMatch.quadrant || '') ? 14 : 5;
+        sBits.push(enriched.grpMatch.quadrant || 'RS');
+      }
+      if (!sBits.length && weather?.topThemes?.some(t => sectorMatches(t.name, secName))) {
+        sScore += 18;
+        sBits.push('Theme lead');
+      } else if (!sBits.length && secName) {
+        sScore = 44;
+        sBits.push('Neutral sector');
+      }
+      pushFactor('sectorLeadership', 'Sector leadership', OPPORTUNITY_WEIGHTS.sectorLeadership, sScore, sBits.join(' · '));
+    } else {
+      pushFactor('sectorLeadership', 'Sector leadership', OPPORTUNITY_WEIGHTS.sectorLeadership, null, '');
+    }
+
+    // 5. Breakout readiness (10%)
+    const dist = num(candidate.distPct ?? candidate.distToPivotPct);
+    const pivot = num(candidate.originalPivot ?? candidate.pivot ?? candidate.trigger);
+    const close = num(candidate.close);
+    const effDist = dist !== null ? dist : (pivot > 0 && close > 0 ? (close >= pivot ? 0 : ((pivot / close) - 1) * 100) : null);
+    if (effDist !== null) {
+      const rScore = effDist <= 0.5 ? 96 : effDist <= 2 ? 86 : effDist <= 4 ? 72 : effDist <= 7 ? 52 : 30;
+      pushFactor('breakoutReadiness', 'Breakout readiness', OPPORTUNITY_WEIGHTS.breakoutReadiness, rScore, effDist <= 0 ? 'At/above pivot' : `${round1(effDist)}% below pivot`);
+    } else {
+      pushFactor('breakoutReadiness', 'Breakout readiness', OPPORTUNITY_WEIGHTS.breakoutReadiness, null, '');
+    }
+
+    // 6. Fundamental quality (10%)
+    const ea = enriched?.earningsSummary;
+    if (ea && (finite(ea.revYoy) || finite(ea.epsYoy) || ea.turnaround || ea.highSeverityCount > 0)) {
+      let fScore = 55;
+      if (ea.turnaround) fScore += 25;
+      if (finite(ea.revYoy)) fScore += ea.revYoy >= 20 ? 20 : ea.revYoy >= 10 ? 10 : ea.revYoy < 0 ? -15 : 0;
+      if (finite(ea.epsYoy)) fScore += ea.epsYoy >= 25 ? 20 : ea.epsYoy >= 12 ? 10 : ea.epsYoy < 0 ? -15 : 0;
+      if (ea.highSeverityCount > 0) fScore -= Math.min(45, ea.highSeverityCount * 20);
+      const det = ea.turnaround ? 'Earnings turnaround' : `Rev ${ea.revYoy ?? '—'}% / EPS ${ea.epsYoy ?? '—'}%`;
+      pushFactor('fundamentalQuality', 'Fundamental quality', OPPORTUNITY_WEIGHTS.fundamentalQuality, fScore, det);
+    } else {
+      pushFactor('fundamentalQuality', 'Fundamental quality', OPPORTUNITY_WEIGHTS.fundamentalQuality, null, '');
+    }
+
+    // 7. Risk-to-reward quality (10%)
+    const stop = num(candidate.initialStop ?? candidate.stop);
+    const target = num(candidate.target);
+    if (riskPct !== null && riskPct > 0) {
+      let rr = null;
+      if (pivot > 0 && stop > 0 && stop < pivot && target > pivot) rr = (target - pivot) / (pivot - stop);
+      let rrScore = riskPct <= 6 ? 88 : riskPct <= 8 ? 74 : riskPct <= 10 ? 58 : 25;
+      if (rr !== null) rrScore = rr >= 3 ? Math.min(100, rrScore + 8) : rr >= 2 ? rrScore : rrScore - 18;
+      pushFactor('riskRewardQuality', 'Risk-to-reward', OPPORTUNITY_WEIGHTS.riskRewardQuality, rrScore, rr !== null ? `${round1(rr)}R · −${round1(riskPct)}% risk` : `−${round1(riskPct)}% stop risk`);
+    } else {
+      pushFactor('riskRewardQuality', 'Risk-to-reward', OPPORTUNITY_WEIGHTS.riskRewardQuality, null, '');
+    }
+
+    let wSum = 0;
+    let totalW = 0;
+    const missingFactors = [];
+    for (const f of factors) {
+      if (f.score !== null) {
+        wSum += f.score * (f.weightPct / 100);
+        totalW += f.weightPct / 100;
+      } else {
+        missingFactors.push(f.label);
+      }
+    }
+    const coveragePct = Math.round(totalW * 100);
+    const score = totalW > 0 ? Math.round(wSum / totalW) : null;
+    return {
+      score,
+      coveragePct,
+      missingFactors,
+      factors,
+      experimental: true,
+    };
+  }
+
+  /* ---------- 2c. Canonical Effective Regime & Portfolio Capacity Resolver ---------- */
   function resolveEffectiveRegime(weather, opts = {}) {
     const capital = finite(opts.capital) ? Number(opts.capital) : 1000000;
-    const openCount = finite(opts.openCount) ? Number(opts.openCount) : 0;
+    const openCountProvided = finite(opts.openCount);
+    const openCount = openCountProvided ? Number(opts.openCount) : 0;
     const openExposureRs = finite(opts.openExposureRs) ? Number(opts.openExposureRs) : null;
-    const mktUpNow = opts.mktUpNow; // false = Swing 200-DMA proxy CASH override; undefined/true = no override
+    const mktUpKnown = opts.mktUpKnown !== undefined ? opts.mktUpKnown !== false : (opts.mktUpNow !== null);
+    const mktUpNow = opts.mktUpNow; // false = <=200 DMA, true = >200 DMA, undefined = not supplied (ALPHA)
     const baseLabel = String(weather?.regimeLabel || 'Unknown');
     const adaptiveState = String(weather?.adaptiveState || baseLabel);
     const overrideReasons = Array.isArray(weather?.overrideReasons) ? [...weather.overrideReasons] : [];
+    const baseExposureCapPct = weather && finite(weather.exposureCapPct) ? Number(weather.exposureCapPct) : 50;
+    const baseMaxSlots = weather && finite(weather.maxSlots) ? Number(weather.maxSlots) : 6;
+    const baseRiskPerTradePct = weather && finite(weather.riskPerTradePct) ? Number(weather.riskPerTradePct) : 0.5;
+    const pureWeatherAllows = weather ? (weather.exposureCapPct > 0 && weather.regimeLabel !== 'Weak') : true;
+
     let stance = String(weather?.stance || 'SELECTIVE');
     let tone = String(weather?.tone || 'warn');
-    let exposureCapPct = weather && finite(weather.exposureCapPct) ? Number(weather.exposureCapPct) : 50;
-    let maxSlots = weather && finite(weather.maxSlots) ? Number(weather.maxSlots) : 6;
-    let riskPerTradePct = weather && finite(weather.riskPerTradePct) ? Number(weather.riskPerTradePct) : 0.5;
-    let allowNewEntries = weather ? weather.allowNewEntries !== false : true;
+    let exposureCapPct = baseExposureCapPct;
+    let maxSlots = baseMaxSlots;
+    let riskPerTradePct = baseRiskPerTradePct;
+    let marketAllowsNewEntries = pureWeatherAllows;
+    let marketReasonCode = pureWeatherAllows ? REASON_CODES.OK : REASON_CODES.REGIME_OFF;
+    let marketReason = pureWeatherAllows ? '' : `Regime ${baseLabel} (0% cap — cash preservation)`;
+    let marketFilter = mktUpNow === true ? 'Above 200 DMA' : (mktUpNow === false ? 'Below 200 DMA' : (mktUpKnown === false ? 'Data unavailable' : (weather?.abv200 !== null && weather?.abv200 !== undefined ? `${weather.abv200.toFixed(1)}% > 200 DMA` : 'Not available')));
 
-    if (mktUpNow === false) {
+    if (mktUpKnown === false) {
+      marketAllowsNewEntries = false;
+      marketReasonCode = REASON_CODES.MARKET_DATA_UNKNOWN;
+      marketReason = 'Market data unavailable — 200-DMA proxy needs ≥200 sessions of history';
+      marketFilter = 'Data unavailable';
+      stance = 'DATA UNAVAILABLE';
+      tone = 'warn';
+      if (!overrideReasons.some(r => /unavailable|history|≥200/i.test(r))) {
+        overrideReasons.push(marketReason);
+      }
+    } else if (mktUpNow === false) {
       exposureCapPct = 0;
       maxSlots = 0;
       riskPerTradePct = 0;
-      allowNewEntries = false;
+      marketAllowsNewEntries = false;
+      marketReasonCode = REASON_CODES.MARKET_FILTER_OFF;
+      marketReason = 'Market filter off — benchmark proxy closed below 200 DMA (0% cap)';
+      marketFilter = 'Below 200 DMA';
       stance = 'CASH · ≤200 DMA';
       tone = 'neg';
       if (!overrideReasons.some(r => /200-DMA|200 DMA/i.test(r))) {
-        overrideReasons.push('Swing 200-DMA proxy is CASH (≤200 DMA)');
+        overrideReasons.push(marketReason);
       }
     }
 
     const maxExposureRs = Math.round((capital * exposureCapPct) / 100);
     const maxRiskPerTradeRs = Math.round((capital * riskPerTradePct) / 100);
-    const legacyExcess = maxSlots >= 0 && openCount > maxSlots;
-    const effectiveSlotsFree = allowNewEntries ? Math.max(0, maxSlots - openCount) : 0;
+
+    // Independent portfolio capacity evaluation (NEVER mutates exposureCapPct or marketAllowsNewEntries!)
+    const hasSlotCap = maxSlots > 0;
+    const legacyExcess = hasSlotCap && openCount > maxSlots;
+    const rawSlotsFree = hasSlotCap ? Math.max(0, maxSlots - openCount) : 0;
+    const explicitSlotsZero = !openCountProvided && opts.slotsFree === 0;
+    const effectiveSlotsFree = (!hasSlotCap || explicitSlotsZero) ? 0 : rawSlotsFree;
     const remainingExposureRs = openExposureRs !== null ? Math.max(0, maxExposureRs - openExposureRs) : maxExposureRs;
-    const exposureExhausted = openExposureRs !== null && openExposureRs >= maxExposureRs * 0.98 && maxExposureRs > 0;
-    const blockedByCapacity = allowNewEntries && (effectiveSlotsFree === 0 || exposureExhausted);
+    const exposureExhausted = openExposureRs !== null && maxExposureRs > 0 && openExposureRs >= maxExposureRs * 0.98;
+
+    let capacityAllowsNewEntries = true;
+    let capacityReasonCode = REASON_CODES.OK;
+    let capacityReason = '';
     let legacyExcessMsg = '';
     if (legacyExcess) {
-      allowNewEntries = false;
-      legacyExcessMsg = `${openCount} existing open position(s) exceed the ${maxSlots}-slot limit — 0 new entries allowed; manage existing stops/exits only.`;
+      capacityAllowsNewEntries = false;
+      capacityReasonCode = REASON_CODES.LEGACY_EXCESS_SLOTS;
+      legacyExcessMsg = `Portfolio capacity exceeded: ${openCount} existing open position(s) exceed the ${maxSlots}-position limit (0 available slots). Continue monitoring qualified setups and managing existing exits.`;
+      capacityReason = legacyExcessMsg;
       overrideReasons.push(legacyExcessMsg);
+    } else if (hasSlotCap && (rawSlotsFree === 0 || explicitSlotsZero)) {
+      capacityAllowsNewEntries = false;
+      capacityReasonCode = REASON_CODES.SLOT_CAP;
+      capacityReason = explicitSlotsZero
+        ? `All ${maxSlots} permitted slots occupied (0 available slots)`
+        : `All ${maxSlots} permitted positions occupied (${openCount} / ${maxSlots}, 0 available slots)`;
+    } else if (exposureExhausted) {
+      capacityAllowsNewEntries = false;
+      capacityReasonCode = REASON_CODES.EXPOSURE_CAP;
+      capacityReason = `Exposure cap reached (${exposureCapPct}% · ₹${maxExposureRs.toLocaleString('en-IN')})`;
+    } else if (!hasSlotCap && !marketAllowsNewEntries) {
+      capacityAllowsNewEntries = false;
+      capacityReasonCode = marketReasonCode;
+      capacityReason = marketReason;
     }
+
+    const blockedByCapacity = marketAllowsNewEntries && !capacityAllowsNewEntries;
+    const executionAllowed = marketAllowsNewEntries && capacityAllowsNewEntries;
+
+    const marketState = {
+      regimeLabel: baseLabel,
+      adaptiveState,
+      stance,
+      tone,
+      exposureCapPct,
+      baseExposureCapPct,
+      maxSlots,
+      riskPerTradePct,
+      maxExposureRs,
+      maxRiskPerTradeRs,
+      marketFilter,
+      mktUpNow: mktUpNow === true ? true : (mktUpNow === false ? false : null),
+      mktUpKnown: mktUpKnown !== false,
+      chg20_5d: num(weather?.chg20_5d),
+      abv20: num(weather?.abv20),
+      abv50: num(weather?.abv50),
+      abv200: num(weather?.abv200),
+      vix: num(weather?.vix),
+      vixWarning: !!weather?.vixWarning,
+      allowsNewEntries: marketAllowsNewEntries,
+      reasonCode: marketReasonCode,
+      reason: marketReason,
+      overrideReasons,
+    };
+
+    const capacityState = {
+      capital,
+      openCount,
+      maxSlots,
+      availableSlots: effectiveSlotsFree,
+      legacyExcess,
+      openExposureRs,
+      maxExposureRs,
+      remainingExposureRs,
+      exposureExhausted,
+      allowsNewEntries: capacityAllowsNewEntries,
+      reasonCode: capacityReasonCode,
+      reason: capacityReason,
+    };
 
     return {
       baseLabel,
@@ -616,6 +889,7 @@
       overrideReasons,
       capital,
       exposureCapPct,
+      baseExposureCapPct,
       maxSlots,
       riskPerTradePct,
       maxExposureRs,
@@ -627,12 +901,18 @@
       legacyExcess,
       legacyExcessMsg,
       blockedByCapacity,
-      allowNewEntries,
+      marketAllowsNewEntries,
+      capacityAllowsNewEntries,
+      executionAllowed,
+      // allowNewEntries strictly tracks combined execution permission; callers must inspect marketState/capacityState for cause!
+      allowNewEntries: executionAllowed,
+      marketState,
+      capacityState,
       asOf: String(weather?.asOf || ''),
     };
   }
 
-  /* ---------- 2c. Canonical Shared Decision Object ---------- */
+  /* ---------- 2d. Canonical Shared Decision Object ---------- */
   const CANONICAL_STATES = Object.freeze([
     'WATCH',
     'AWAITING_TRIGGER',
@@ -691,115 +971,252 @@
       positionSizing: input.positionSizing || null,
       reasons: Array.isArray(input.reasons) ? input.reasons : [],
       blockReasons: Array.isArray(input.blockReasons) ? input.blockReasons : [],
+      reasonCodes: Array.isArray(input.reasonCodes) ? input.reasonCodes : [],
+      category: input.category || '',
     };
   }
 
-  /* ---------- 3. Situational Auto-Paper-Trade Decision ---------- */
+  /* ---------- 3. Independent 5-Component Auto-Paper-Trade Decision ---------- */
   function evaluateAutoTradeDecision(candidate, enriched, weather, opts = {}) {
     const capital = finite(opts.capital) ? Number(opts.capital) : 1000000;
     const originalPivot = num(candidate?.originalPivot ?? candidate?.pivot ?? candidate?.trigger);
     const execPx = num(candidate?.execPx ?? candidate?.fillPx ?? originalPivot ?? candidate?.close);
     const stopPx = num(candidate?.initialStop ?? candidate?.stop);
     const alreadyOpen = !!candidate?.alreadyOpen;
-    const isFreshSignal = candidate?.status === 'ENTERED_EOD' || candidate?.status === 'ENTERED_NEW' || candidate?.status === 'LIVE_TRIGGER';
-    const slotsFree = opts.slotsFree;
+    const isConfirmedBreakout = candidate?.status === 'ENTERED_EOD' || candidate?.status === 'ENTERED_NEW';
+    const isLiveCross = candidate?.status === 'LIVE_TRIGGER';
+    const isFreshSignal = isConfirmedBreakout || isLiveCross;
+    const isExpired = candidate?.status === 'EXPIRED';
+    const isExtended = candidate?.status === 'EXTENDED' || (num(enriched?.extAbovePivotPct) !== null && enriched.extAbovePivotPct > 3.0);
     const maxPerSector = finite(opts.maxPerSector) ? Number(opts.maxPerSector) : 3;
     const sectorOpenCount = finite(opts.sectorOpenCount) ? Number(opts.sectorOpenCount) : 0;
     const openCount = finite(opts.openCount) ? Number(opts.openCount) : undefined;
     const openExposureRs = finite(opts.openExposureRs) ? Number(opts.openExposureRs) : null;
-    const eff = resolveEffectiveRegime(weather, { capital, openCount: openCount ?? 0, openExposureRs, mktUpNow: opts.mktUpNow });
-    const riskPctBudget = weather ? eff.riskPerTradePct : 0.5;
-    const capRs = weather ? eff.maxExposureRs : capital;
+    const eff = opts.effectiveRegime || resolveEffectiveRegime(weather, {
+      capital,
+      openCount,
+      openExposureRs,
+      mktUpNow: opts.mktUpNow,
+      mktUpKnown: opts.mktUpKnown,
+      slotsFree: opts.slotsFree,
+    });
+    const mkt = eff.marketState;
+    const cap = eff.capacityState;
+    const riskPctBudget = weather || opts.effectiveRegime ? eff.riskPerTradePct : 0.5;
+    const capRs = weather || opts.effectiveRegime ? eff.maxExposureRs : capital;
     const latestAcceptableEntry = originalPivot > 0 ? round2(originalPivot * 1.03) : null;
 
+    // Component 1: Market regime & benchmark filter check (independent of portfolio slots)
+    const marketCheck = {
+      ok: mkt.allowsNewEntries,
+      reasonCode: mkt.reasonCode,
+      reason: mkt.reason,
+      regimeLabel: mkt.regimeLabel,
+      adaptiveState: mkt.adaptiveState,
+      stance: mkt.stance,
+      exposureCapPct: mkt.exposureCapPct,
+      marketFilter: mkt.marketFilter,
+    };
+
+    // Component 2: Stock quality check (purely stock-level; never polluted by regime/capacity!)
+    const stockHardBlocks = [];
+    let stockReasonCode = REASON_CODES.OK;
+    const invalidStop = Boolean(enriched?.invalidStop) || (stopPx !== null && (stopPx <= 0 || (execPx > 0 && stopPx >= execPx)));
+    const liquidityFail = Boolean(enriched?.liquidityBlocked) || (num(enriched?.turnCr) !== null && num(enriched.turnCr) < 5);
+    if (isExtended) {
+      stockReasonCode = REASON_CODES.EXTENDED_CHASE;
+      stockHardBlocks.push('Extended >3% past pivot — skip chase');
+    } else if (enriched?.resultsBlackout) {
+      stockReasonCode = REASON_CODES.RESULTS_BLACKOUT;
+      stockHardBlocks.push(`Results blackout (${enriched.resultsSoon.days}d away)`);
+    } else if (invalidStop) {
+      stockReasonCode = REASON_CODES.INVALID_STOP;
+      stockHardBlocks.push(`Invalid stop-loss (${stopPx > 0 ? fmtPx(stopPx) : 'missing/non-positive'})`);
+    } else if (liquidityFail) {
+      stockReasonCode = REASON_CODES.INSUFFICIENT_LIQUIDITY;
+      stockHardBlocks.push(`Thin liquidity (₹${num(enriched.turnCr).toFixed(1)} cr/d < ₹5 cr minimum)`);
+    } else if (enriched?.trapLevel === 'TRAP RISK') {
+      stockReasonCode = REASON_CODES.TRAP_RISK;
+      const primaryBlocks = enriched.hardBlockFlags?.length ? enriched.hardBlockFlags : enriched.trapFlags;
+      stockHardBlocks.push(`Trap Risk (${primaryBlocks.slice(0, 2).join('; ')})`);
+    }
+    const cautiousStrictFail = mkt.allowsNewEntries && mkt.exposureCapPct > 0 && mkt.exposureCapPct <= 25 && enriched?.trapLevel === 'CAUTION';
+    const stockQualityCheck = {
+      ok: stockHardBlocks.length === 0,
+      reasonCode: stockReasonCode,
+      trapLevel: enriched?.trapLevel || 'UNKNOWN',
+      hardBlocks: stockHardBlocks,
+      cautions: Array.isArray(enriched?.trapFlags) ? enriched.trapFlags.filter(f => !stockHardBlocks.includes(f)) : [],
+      cautiousStrictFail,
+    };
+
+    // Component 3: Entry readiness check (purely technical trigger & expiry)
+    const entryReadinessCheck = {
+      triggered: isFreshSignal,
+      confirmedClose: isConfirmedBreakout,
+      liveCross: isLiveCross,
+      expired: isExpired,
+      extended: isExtended,
+      status: candidate?.status || 'WATCH',
+      reasonCode: isExpired
+        ? REASON_CODES.SIGNAL_EXPIRED
+        : isExtended
+          ? REASON_CODES.EXTENDED_CHASE
+          : isConfirmedBreakout
+            ? 'SIGNAL_CONFIRMED_PENDING_OPEN'
+            : isLiveCross
+              ? 'QUOTE_CROSSED_OBSERVATION'
+              : REASON_CODES.AWAITING_TRIGGER,
+      originalPivot,
+      execPx,
+      maxChasePx: latestAcceptableEntry,
+      stopPx,
+      riskPct: originalPivot > 0 && stopPx > 0 && stopPx < originalPivot ? round1(((originalPivot - stopPx) / originalPivot) * 100) : num(candidate?.riskPct),
+      technicalLabel: isExpired ? 'Expired setup' : isExtended ? 'Extended (>+3%)' : isConfirmedBreakout ? 'Confirmed breakout' : isLiveCross ? 'Intraday ≥ pivot' : (candidate?.status === 'READY' ? 'Awaiting breakout' : 'Watching base'),
+    };
+
+    // Component 4: Portfolio capacity check (independent of market regime & stock quality)
+    const sectorBlocked = Boolean(enriched?.sector && sectorOpenCount >= maxPerSector);
+    const slotCapExplicit = opts.slotsFree === 0 && !cap.legacyExcess && mkt.allowsNewEntries;
+    let capacityReasonCode = cap.reasonCode;
+    let capacityReason = cap.reason;
+    let capacityOk = cap.allowsNewEntries;
+    if (capacityOk && slotCapExplicit) {
+      capacityOk = false;
+      capacityReasonCode = REASON_CODES.SLOT_CAP;
+      capacityReason = `All ${eff.maxSlots} permitted slots occupied`;
+    } else if (capacityOk && openExposureRs !== null && capRs > 0 && openExposureRs >= capRs * 0.98) {
+      capacityOk = false;
+      capacityReasonCode = REASON_CODES.EXPOSURE_CAP;
+      capacityReason = `Exposure cap reached (${eff.exposureCapPct}%)`;
+    } else if (capacityOk && sectorBlocked) {
+      capacityOk = false;
+      capacityReasonCode = REASON_CODES.SECTOR_CAP;
+      capacityReason = `Sector cap reached (${sectorOpenCount}/${maxPerSector} open in ${enriched.sector})`;
+    }
+    const capacityCheck = {
+      ok: capacityOk,
+      reasonCode: capacityOk ? REASON_CODES.OK : capacityReasonCode,
+      reason: capacityOk ? '' : capacityReason,
+      openCount: cap.openCount,
+      maxSlots: cap.maxSlots,
+      availableSlots: cap.availableSlots,
+      legacyExcess: cap.legacyExcess,
+      openExposureRs: cap.openExposureRs,
+      maxExposureRs: cap.maxExposureRs,
+      sectorOpenCount,
+      maxPerSector,
+    };
+
+    // Collect EVERY active restriction code honestly
+    const reasonCodes = [];
+    if (alreadyOpen) reasonCodes.push(REASON_CODES.ALREADY_OPEN);
+    if (isExpired) reasonCodes.push(REASON_CODES.SIGNAL_EXPIRED);
+    if (!stockQualityCheck.ok) reasonCodes.push(stockQualityCheck.reasonCode);
+    if (!mkt.allowsNewEntries) reasonCodes.push(mkt.reasonCode);
+    if (mkt.allowsNewEntries && !capacityCheck.ok) reasonCodes.push(capacityCheck.reasonCode);
+    if (cautiousStrictFail) reasonCodes.push(REASON_CODES.CAUTION_REGIME_STRICT);
+    if (!isFreshSignal && !isExpired && !isExtended && !alreadyOpen) reasonCodes.push(REASON_CODES.AWAITING_TRIGGER);
+
+    // Component 5: Execution permission & 5-section category classification
     let decision = 'HOLD_WATCH';
     let canonicalState = 'WATCH';
-    let reasonCode = 'WATCH';
+    let reasonCode = REASON_CODES.AWAITING_TRIGGER;
+    let category = 'WATCHLIST';
     let tone = '';
     const blockReasons = [];
+    let activationCondition = '';
 
     if (alreadyOpen) {
       decision = 'ALREADY_OPEN';
       canonicalState = 'OPEN';
-      reasonCode = 'ALREADY_OPEN';
+      reasonCode = REASON_CODES.ALREADY_OPEN;
+      category = 'EXISTING';
       tone = 'info';
       blockReasons.push('Position already open (no duplicate add)');
-    } else if (candidate?.status === 'EXPIRED') {
+      activationCondition = 'Manage existing position stop/exit rules.';
+    } else if (isExpired) {
       decision = 'SKIP_BLOCKED';
       canonicalState = 'EXPIRED';
-      reasonCode = 'SIGNAL_EXPIRED';
+      reasonCode = REASON_CODES.SIGNAL_EXPIRED;
+      category = 'REJECTED';
       tone = '';
       blockReasons.push('Signal expired before executable fill');
-    } else if (candidate?.status === 'EXTENDED') {
+      activationCondition = 'Wait for a fresh base and new valid pivot.';
+    } else if (!stockQualityCheck.ok) {
       decision = 'SKIP_BLOCKED';
       canonicalState = 'BLOCKED';
-      reasonCode = 'EXTENDED_CHASE';
+      reasonCode = stockQualityCheck.reasonCode;
+      category = 'REJECTED';
       tone = 'neg';
-      blockReasons.push('Extended >3% past pivot — skip chase');
-    } else if (enriched?.resultsBlackout) {
+      blockReasons.push(...stockQualityCheck.hardBlocks);
+      activationCondition = stockQualityCheck.reasonCode === REASON_CODES.EXTENDED_CHASE
+        ? 'Wait for a pullback/retest within +3% of pivot.'
+        : stockQualityCheck.reasonCode === REASON_CODES.RESULTS_BLACKOUT
+          ? 'Re-evaluate after quarterly results announcement clears.'
+          : 'Stock-level risk flag must clear before entry.';
+    } else if (!mkt.allowsNewEntries) {
       decision = 'SKIP_BLOCKED';
       canonicalState = 'BLOCKED';
-      reasonCode = 'RESULTS_BLACKOUT';
-      tone = 'neg';
-      blockReasons.push(`Results blackout (${enriched.resultsSoon.days}d away)`);
-    } else if (weather && weather.allowNewEntries === false) {
-      decision = 'SKIP_BLOCKED';
+      reasonCode = mkt.reasonCode;
+      category = isFreshSignal ? 'WAITING_CAPACITY' : 'WATCHLIST';
+      tone = mkt.reasonCode === REASON_CODES.MARKET_DATA_UNKNOWN ? 'warn' : 'neg';
+      blockReasons.push(mkt.reason);
+      activationCondition = mkt.reasonCode === REASON_CODES.MARKET_DATA_UNKNOWN
+        ? 'Requires ≥200 sessions of market proxy history before enabling entries.'
+        : mkt.reasonCode === REASON_CODES.MARKET_FILTER_OFF
+          ? 'Market proxy must reclaim above 200 DMA, and all remaining entry checks must pass.'
+          : 'Breadth regime must exit Weak (0% cap), and all remaining entry checks must pass.';
+    } else if (!capacityCheck.ok) {
+      decision = capacityCheck.reasonCode === REASON_CODES.SECTOR_CAP ? 'WAIT_SECTOR' : 'WAIT_SLOT';
       canonicalState = 'BLOCKED';
-      reasonCode = 'REGIME_OFF';
-      tone = 'neg';
-      blockReasons.push(`Regime ${weather.regimeLabel} (0% cap — cash preservation)`);
-    } else if (eff.legacyExcess && openCount !== undefined) {
-      decision = 'WAIT_SLOT';
-      canonicalState = 'BLOCKED';
-      reasonCode = 'LEGACY_EXCESS_SLOTS';
+      reasonCode = capacityCheck.reasonCode;
+      category = 'WAITING_CAPACITY';
       tone = 'warn';
-      blockReasons.push(eff.legacyExcessMsg);
-    } else if (enriched?.trapLevel === 'TRAP RISK') {
+      blockReasons.push(capacityCheck.reason);
+      activationCondition = capacityCheck.reasonCode === REASON_CODES.LEGACY_EXCESS_SLOTS
+        ? `Positions fall below ${eff.maxSlots}, or the permitted position limit increases, and all remaining entry requirements (fresh valid pivot, ≤+3% chase, stop/size) are satisfied.`
+        : capacityCheck.reasonCode === REASON_CODES.SECTOR_CAP
+          ? `Open positions in ${enriched?.sector || 'sector'} drop below ${maxPerSector}, and entry price remains within +3% of original pivot.`
+          : capacityCheck.reasonCode === REASON_CODES.EXPOSURE_CAP
+            ? `Open exposure drops below ${eff.exposureCapPct}% cap, and entry price remains valid.`
+            : `An open slot becomes available (<${eff.maxSlots} positions) and entry price remains valid before expiry.`;
+    } else if (cautiousStrictFail) {
       decision = 'SKIP_BLOCKED';
       canonicalState = 'BLOCKED';
-      reasonCode = 'TRAP_RISK';
-      tone = 'neg';
-      const primaryBlocks = enriched.hardBlockFlags?.length ? enriched.hardBlockFlags : enriched.trapFlags;
-      blockReasons.push(`Trap Risk (${primaryBlocks.slice(0, 2).join('; ')})`);
-    } else if (weather && eff.exposureCapPct <= 25 && enriched?.trapLevel === 'CAUTION') {
-      decision = 'SKIP_BLOCKED';
-      canonicalState = 'BLOCKED';
-      reasonCode = 'CAUTION_REGIME_STRICT';
+      reasonCode = REASON_CODES.CAUTION_REGIME_STRICT;
+      category = 'WATCHLIST';
       tone = 'warn';
       blockReasons.push(`Cautious regime (${eff.stance}) requires CLEAN setup (${enriched.trapFlags.slice(0, 2).join('; ')})`);
-    } else if (slotsFree === 0 || (openCount !== undefined && eff.effectiveSlotsFree === 0)) {
-      decision = 'WAIT_SLOT';
-      canonicalState = 'BLOCKED';
-      reasonCode = 'SLOT_CAP';
-      tone = 'warn';
-      blockReasons.push(`All ${eff.maxSlots} slots occupied`);
-    } else if (openExposureRs !== null && openExposureRs >= capRs * 0.98) {
-      decision = 'WAIT_SLOT';
-      canonicalState = 'BLOCKED';
-      reasonCode = 'EXPOSURE_CAP';
-      tone = 'warn';
-      blockReasons.push(`Exposure cap reached (${eff.exposureCapPct}%)`);
-    } else if (enriched?.sector && sectorOpenCount >= maxPerSector) {
-      decision = 'WAIT_SECTOR';
-      canonicalState = 'BLOCKED';
-      reasonCode = 'SECTOR_CAP';
-      tone = 'warn';
-      blockReasons.push(`Sector cap reached (${sectorOpenCount}/${maxPerSector} open in ${enriched.sector})`);
-    } else if (isFreshSignal) {
+      activationCondition = 'Stock caution flags clear or market regime improves above 25% cap.';
+    } else if (isConfirmedBreakout) {
       decision = 'AUTO_ENTER';
-      canonicalState = candidate?.status === 'LIVE_TRIGGER' ? 'AWAITING_TRIGGER' : 'PENDING_NEXT_OPEN';
-      reasonCode = candidate?.status === 'LIVE_TRIGGER' ? 'QUOTE_CROSSED_OBSERVATION' : 'SIGNAL_CONFIRMED_PENDING_OPEN';
+      canonicalState = 'PENDING_NEXT_OPEN';
+      reasonCode = 'SIGNAL_CONFIRMED_PENDING_OPEN';
+      category = 'ACTIONABLE';
       tone = 'pos';
+      activationCondition = 'Execute at next tradable session open if open ≤ +3% above original pivot.';
+    } else if (isLiveCross) {
+      decision = 'AUTO_ENTER';
+      canonicalState = 'AWAITING_TRIGGER';
+      reasonCode = 'QUOTE_CROSSED_OBSERVATION';
+      category = 'WATCHLIST';
+      tone = 'pos';
+      activationCondition = 'Confirm daily close above pivot within +3% max chase before queuing next-open entry.';
     } else if (candidate?.status === 'READY') {
       decision = 'ARMED_TRIGGER';
       canonicalState = 'AWAITING_TRIGGER';
-      reasonCode = 'ARMED_NEAR_PIVOT';
+      reasonCode = REASON_CODES.AWAITING_TRIGGER;
+      category = 'WATCHLIST';
       tone = 'warn';
+      activationCondition = originalPivot > 0 ? `Break above ${fmtPx(originalPivot)} (≤ ${fmtPx(latestAcceptableEntry)}) on volume confirmation.` : 'Confirm breakout pivot and volume.';
+    } else {
+      activationCondition = originalPivot > 0 ? `Tighten toward ${fmtPx(originalPivot)} and break on volume confirmation.` : 'Wait for tighter base and defined pivot.';
     }
 
     // Situation-aware sizing (uses canonical BCLabCosts when present for Python/JS parity!)
     let sizing = null;
-    if (execPx > 0 && stopPx > 0 && stopPx < execPx && riskPctBudget > 0 && decision !== 'SKIP_BLOCKED' && canonicalState !== 'BLOCKED') {
+    if (execPx > 0 && stopPx > 0 && stopPx < execPx && riskPctBudget > 0 && stockQualityCheck.ok && mkt.allowsNewEntries && !alreadyOpen && !isExpired) {
       const riskRs = (capital * riskPctBudget) / 100;
       const rPerShare = execPx - stopPx;
       const capPerSlot = eff.maxSlots > 0 ? capRs / eff.maxSlots : capital * 0.1;
@@ -828,32 +1245,63 @@
     const label = decision === 'AUTO_ENTER' ? (canonicalState === 'PENDING_NEXT_OPEN' ? 'PENDING NEXT OPEN' : 'TRIGGER OBSERVED')
       : decision === 'ARMED_TRIGGER' ? 'AWAITING TRIGGER'
         : decision === 'ALREADY_OPEN' ? 'ALREADY OPEN'
-          : decision === 'WAIT_SLOT' ? (eff.legacyExcess ? 'SLOT LIMIT' : 'WAIT SLOT')
-            : decision === 'WAIT_SECTOR' ? 'SECTOR CAP'
-              : decision === 'SKIP_BLOCKED' ? 'BLOCKED'
-                : 'WATCH';
+          : reasonCode === REASON_CODES.LEGACY_EXCESS_SLOTS ? 'CAPACITY EXCEEDED'
+            : decision === 'WAIT_SLOT' ? (reasonCode === REASON_CODES.EXPOSURE_CAP ? 'EXPOSURE CAP' : 'SLOT CAP')
+              : decision === 'WAIT_SECTOR' ? 'SECTOR CAP'
+                : reasonCode === REASON_CODES.MARKET_DATA_UNKNOWN ? 'MARKET DATA N/A'
+                  : reasonCode === REASON_CODES.MARKET_FILTER_OFF ? 'FILTER OFF (≤200D)'
+                    : reasonCode === REASON_CODES.REGIME_OFF ? 'REGIME OFF (0%)'
+                      : decision === 'SKIP_BLOCKED' ? 'BLOCKED'
+                        : 'WATCH';
 
     const strongestPassReason = blockReasons[0]
       || (enriched?.trapFlags?.[0] || '')
       || '';
 
+    const opportunity = computeOpportunityScore({ ...candidate, originalPivot, stop: stopPx }, enriched, weather);
+
     return {
       decision,
       canonicalState,
       reasonCode,
+      reasonCodes,
+      category,
       label,
       tone,
       blockReasons,
       strongestPassReason,
+      activationCondition,
       originalPivot,
       latestAcceptableEntry,
+      marketCheck,
+      stockQualityCheck,
+      entryReadinessCheck,
+      capacityCheck,
+      executionPermission: {
+        allowed: decision === 'AUTO_ENTER' && canonicalState === 'PENDING_NEXT_OPEN',
+        category,
+        primaryReasonCode: reasonCode,
+        reasonCodes,
+        decision,
+        canonicalState,
+        activationCondition,
+      },
+      opportunity,
       effectiveBudget: {
         stance: eff.stance,
+        regimeLabel: eff.baseLabel,
+        adaptiveState: eff.adaptiveState,
         exposureCapPct: eff.exposureCapPct,
         maxSlots: eff.maxSlots,
+        openCount: eff.openCount,
+        availableSlots: eff.effectiveSlotsFree,
         riskPerTradePct: eff.riskPerTradePct,
         maxExposureRs: eff.maxExposureRs,
         maxRiskPerTradeRs: eff.maxRiskPerTradeRs,
+        legacyExcess: eff.legacyExcess,
+        marketAllowsNewEntries: eff.marketAllowsNewEntries,
+        capacityAllowsNewEntries: eff.capacityAllowsNewEntries,
+        executionAllowed: eff.executionAllowed,
         overrideReasons: eff.overrideReasons,
       },
       sizing,
@@ -954,7 +1402,7 @@
       : 'Historical setup-vs-regime matrix loading.';
 
     const nextActions = [];
-    if (!weather.allowNewEntries) {
+    if (weather.exposureCapPct === 0 || weather.regimeLabel === 'Weak') {
       nextActions.push('Pause new paper breakout entries (0% exposure cap) until breadth reclaims Mixed/EarlyRecovery.');
       nextActions.push('Track high-delivery stocks holding near 52W highs so your next-cycle watchlist is ready.');
     } else {
@@ -1292,7 +1740,7 @@
           <h2>${esc(weather.stance)} <span class="bc-pill ${weather.tone}">${weather.exposureCapPct}% Cap · Max ${weather.maxSlots} Slots · ${weather.riskPerTradePct}% Risk/Trade</span></h2>
           <p class="bc-sub">${esc(weather.reasons.join(' · ') || 'Evaluating breadth & institutional context…')}</p>
         </div>
-        <span class="bc-pill info">Auto-Paper: ${weather.allowNewEntries ? 'ACTIVE' : 'CASH PAUSE'}</span>
+        <span class="bc-pill ${weather.exposureCapPct === 0 || weather.regimeLabel === 'Weak' ? 'neg' : 'info'}">Auto-Paper: ${weather.exposureCapPct === 0 || weather.regimeLabel === 'Weak' ? 'CASH PAUSE' : 'ACTIVE'}</span>
       </div>
       <div class="lb-weather-grid">
         <div class="lb-w-card">
@@ -1318,12 +1766,89 @@
     </section>`;
   }
 
+  function renderRiskDashboardHTML(effRegime, opts = {}) {
+    if (!effRegime) return '';
+    const mkt = effRegime.marketState || effRegime;
+    const cap = effRegime.capacityState || effRegime;
+    const labLbl = String(opts.lab || 'LAB').toUpperCase();
+    const id = String(opts.id || (labLbl === 'SWING' ? 'swingRiskDashboard' : 'alphaRiskDashboard'));
+    const adaptiveTxt = String(mkt.adaptiveState || effRegime.adaptiveState || mkt.regimeLabel || 'Unknown');
+    const shortRegime = /deteriorat/i.test(adaptiveTxt)
+      ? 'Deteriorating'
+      : adaptiveTxt.replace(/\s+market$/i, '') || mkt.regimeLabel || 'Unknown';
+    const chgVal = finite(mkt.chg20_5d) ? Number(mkt.chg20_5d) : null;
+    const chgStr = chgVal !== null ? `${chgVal >= 0 ? '+' : ''}${chgVal.toFixed(1)} pp` : '—';
+    const chgCls = chgVal === null ? '' : (chgVal <= -8 ? 'bc-neg' : (chgVal >= 5 ? 'bc-pos' : ''));
+    const maxExpPct = finite(mkt.exposureCapPct) ? Number(mkt.exposureCapPct) : 0;
+    const maxSlots = finite(cap.maxSlots) ? Number(cap.maxSlots) : (finite(mkt.maxSlots) ? Number(mkt.maxSlots) : 0);
+    const openCount = finite(cap.openCount) ? Number(cap.openCount) : 0;
+    const availSlots = finite(cap.availableSlots) ? Number(cap.availableSlots) : (finite(effRegime.effectiveSlotsFree) ? Number(effRegime.effectiveSlotsFree) : 0);
+    const riskPct = finite(mkt.riskPerTradePct) ? Number(mkt.riskPerTradePct) : 0;
+
+    let bannerTitle = 'EXECUTION ACTIVE';
+    let bannerTone = 'pos';
+    let bannerBody = `${availSlots} slot(s) available within the ${maxExpPct}% exposure cap (${effRegime.maxExposureRs ? '₹' + Math.round(effRegime.maxExposureRs).toLocaleString('en-IN') : '—'}). New entries still require confirmed triggers and clean stock-level checks.`;
+    if (mkt.reasonCode === REASON_CODES.MARKET_DATA_UNKNOWN) {
+      bannerTitle = 'NEW ENTRIES PAUSED · MARKET DATA UNAVAILABLE';
+      bannerTone = 'warn';
+      bannerBody = 'Market proxy lacks sufficient history (≥200 sessions). Continue tracking setups until verified market history loads.';
+    } else if (mkt.reasonCode === REASON_CODES.MARKET_FILTER_OFF) {
+      bannerTitle = 'CASH PRESERVATION · BELOW 200 DMA';
+      bannerTone = 'neg';
+      bannerBody = 'Market proxy is below 200 DMA (0% exposure cap). Continue monitoring high-quality setups and managing existing exits.';
+    } else if (mkt.reasonCode === REASON_CODES.REGIME_OFF || maxExpPct === 0) {
+      bannerTitle = 'CASH PRESERVATION · WEAK REGIME';
+      bannerTone = 'neg';
+      bannerBody = 'Broad market breadth is Weak (0% exposure cap). Opportunity discovery stays active while new entries remain paused.';
+    } else if (cap.reasonCode === REASON_CODES.LEGACY_EXCESS_SLOTS || cap.legacyExcess) {
+      bannerTitle = 'NEW ENTRIES PAUSED';
+      bannerTone = 'warn';
+      bannerBody = `Existing positions (${openCount}) exceed the current ${maxSlots}-position limit. Continue monitoring qualified setups and managing existing exits.`;
+    } else if (cap.reasonCode === REASON_CODES.SLOT_CAP || availSlots === 0) {
+      bannerTitle = 'NEW ENTRIES PAUSED · ALL SLOTS OCCUPIED';
+      bannerTone = 'warn';
+      bannerBody = `All ${maxSlots} permitted positions are currently occupied (${openCount} / ${maxSlots}). Continue monitoring qualified setups and managing existing exits.`;
+    } else if (cap.reasonCode === REASON_CODES.EXPOSURE_CAP) {
+      bannerTitle = 'NEW ENTRIES PAUSED · EXPOSURE CAP REACHED';
+      bannerTone = 'warn';
+      bannerBody = `Open exposure has reached the ${maxExpPct}% cap. Continue monitoring qualified setups and managing existing exits.`;
+    }
+
+    const posSubtitle = opts.posSourceLabel || (labLbl === 'SWING' ? 'Simulated book' : 'Filled + pending');
+    return `<section class="bc-panel rd-panel" id="${esc(id)}" aria-label="${esc(labLbl)} risk dashboard">
+      <div class="rd-head">
+        <div>
+          <div class="bc-eyebrow">MARKET CONDITIONS · ${esc(labLbl)} RISK ENGINE · ${esc(effRegime.asOf || '—')}</div>
+          <span class="rd-meta muted">Regime: ${esc(mkt.regimeLabel || 'Unknown')}${mkt.vix !== null ? ` · VIX ${mkt.vix.toFixed(1)}` : ''} · Experimental ranking active</span>
+        </div>
+        <span class="bc-pill ${bannerTone}">${esc(mkt.allowsNewEntries ? `${maxExpPct}% Cap` : mkt.reasonCode)}</span>
+      </div>
+      <div class="rd-grid">
+        <div class="rd-cell"><small>Regime</small><strong>${esc(shortRegime)}</strong><span>${esc(mkt.regimeLabel || 'Unknown')}</span></div>
+        <div class="rd-cell"><small>Market filter</small><strong>${esc(mkt.marketFilter || '—')}</strong><span>${mkt.mktUpKnown === false ? 'HISTORY MISSING' : (mkt.mktUpNow === false ? 'FILTER OFF' : 'TREND CHECK')}</span></div>
+        <div class="rd-cell"><small>Breadth change</small><strong class="${chgCls}">${esc(chgStr)}</strong><span>5D Δ % &gt; 20 DMA</span></div>
+        <div class="rd-cell"><small>Maximum exposure</small><strong>${maxExpPct}%</strong><span>₹${Math.round(effRegime.maxExposureRs || 0).toLocaleString('en-IN')}</span></div>
+        <div class="rd-cell"><small>Maximum positions</small><strong>${maxSlots}</strong><span>Regime-gated</span></div>
+        <div class="rd-cell"><small>Current positions</small><strong>${openCount}</strong><span>${esc(posSubtitle)}</span></div>
+        <div class="rd-cell"><small>Available slots</small><strong class="${availSlots > 0 ? 'bc-pos' : 'bc-warn'}">${availSlots}</strong><span>${cap.legacyExcess ? 'EXCESS OPEN' : (availSlots > 0 ? 'OPEN CAPACITY' : 'FULL')}</span></div>
+        <div class="rd-cell"><small>Risk per trade</small><strong>${riskPct.toFixed(2)}%</strong><span>₹${Math.round(effRegime.maxRiskPerTradeRs || 0).toLocaleString('en-IN')}</span></div>
+      </div>
+      <div class="rd-banner is-${esc(bannerTone)}">
+        <strong>${esc(bannerTitle)}</strong>
+        <span>${esc(bannerBody)}</span>
+      </div>
+    </section>`;
+  }
+
   return {
-    REVISION: 't1-lab-brain-r5',
+    REVISION: 't1-lab-brain-r6',
     CANONICAL_STATES,
+    REASON_CODES,
+    OPPORTUNITY_WEIGHTS,
     sectorMatches,
     getDealsAgg,
     computeMarketWeather,
+    computeOpportunityScore,
     resolveEffectiveRegime,
     buildDecisionRecord,
     enrichStock,
@@ -1339,6 +1864,7 @@
     renderAnalystBriefHTML,
     renderTacticalGateHTML,
     renderMarketWeatherHTML,
+    renderRiskDashboardHTML,
     fmtCr,
     fmtPx,
   };
