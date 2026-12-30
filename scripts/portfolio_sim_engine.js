@@ -144,28 +144,95 @@
     entryPrice,
     stopPrice,
     qty,
+    isPlaceholderQty = false,
     sector,
     industry,
     bookAnalysis,
     seriesFn = null,
     upcomingEarnings = false,
+    feesRs = 0,
+    pendingCapitalRs = 0,
+    pendingHeatRs = 0,
+    maxSlots = null,
+    exposureCapPct = null,
+    accountConfigured = true,
   }) {
+    if (!bookAnalysis || !accountConfigured || !finite(bookAnalysis.capital) || bookAnalysis.capital <= 0) {
+      return {
+        symbol,
+        stockQualityScore,
+        portfolioSuitability: 'UNABLE_TO_ASSESS',
+        label: 'Unable to assess',
+        reasons: ['Select a sized account in Portfolio before assessing personal suitability'],
+        projectedHeatPct: null,
+        projectedSectorPct: null,
+        maxCorrWithHeld: null,
+        maxCorrSym: null,
+      };
+    }
+    if (exposureCapPct !== null && exposureCapPct !== undefined && finite(Number(exposureCapPct)) && Number(exposureCapPct) === 0) {
+      return {
+        symbol,
+        stockQualityScore,
+        portfolioSuitability: 'UNSUITABLE',
+        label: 'Blocked (0% cap)',
+        reasons: ['Primary governing policy sets 0% exposure cap (cash preservation)'],
+        projectedHeatPct: bookAnalysis.currentHeatPct,
+        projectedSectorPct: null,
+        maxCorrWithHeld: null,
+        maxCorrSym: null,
+      };
+    }
+    if (!finite(entryPrice) || entryPrice <= 0 || !finite(stopPrice) || stopPrice <= 0 || entryPrice <= stopPrice) {
+      return {
+        symbol,
+        stockQualityScore,
+        portfolioSuitability: 'UNABLE_TO_ASSESS',
+        label: 'Unable to assess',
+        reasons: ['Valid entry price and structural stop below entry are required'],
+        projectedHeatPct: null,
+        projectedSectorPct: null,
+        maxCorrWithHeld: null,
+        maxCorrSym: null,
+      };
+    }
+    if (isPlaceholderQty || !finite(qty) || qty <= 0) {
+      return {
+        symbol,
+        stockQualityScore,
+        portfolioSuitability: 'UNABLE_TO_ASSESS',
+        label: 'Plan size required',
+        reasons: ['Specify planned share quantity in Trade Planner before assessing portfolio fit'],
+        projectedHeatPct: null,
+        projectedSectorPct: null,
+        maxCorrWithHeld: null,
+        maxCorrSym: null,
+      };
+    }
+
     const cap = bookAnalysis.capital;
     const limits = bookAnalysis.limits;
     const conflicts = [];
     const notes = [];
 
-    const posVal = finite(entryPrice) && qty > 0 ? entryPrice * qty : 0;
-    const riskRs = finite(entryPrice) && finite(stopPrice) && entryPrice > stopPrice && qty > 0 ? (entryPrice - stopPrice) * qty : 0;
+    const effFees = finite(Number(feesRs)) && Number(feesRs) > 0 ? Number(feesRs) : 0;
+    const effPendCap = finite(Number(pendingCapitalRs)) && Number(pendingCapitalRs) > 0 ? Number(pendingCapitalRs) : 0;
+    const effPendHeat = finite(Number(pendingHeatRs)) && Number(pendingHeatRs) > 0 ? Number(pendingHeatRs) : 0;
+    const availCash = Math.max(0, bookAnalysis.availableCapital - effPendCap);
+    const posVal = entryPrice * qty + effFees;
+    const riskRs = (entryPrice - stopPrice) * qty + effFees;
     const addHeatPct = (riskRs / cap) * 100;
-    const newHeatPct = bookAnalysis.currentHeatPct + addHeatPct;
+    const newHeatPct = bookAnalysis.currentHeatPct + effPendHeat + addHeatPct;
     const addWeightPct = (posVal / cap) * 100;
 
     if (bookAnalysis.enrichedOpen.some(x => x.symbol === symbol)) {
       conflicts.push(`Already held in portfolio (${symbol})`);
     }
-    if (posVal > bookAnalysis.availableCapital) {
-      conflicts.push(`Requires ₹${Math.round(posVal).toLocaleString('en-IN')} vs available ₹${Math.round(bookAnalysis.availableCapital).toLocaleString('en-IN')}`);
+    if (maxSlots !== null && maxSlots !== undefined && finite(Number(maxSlots)) && bookAnalysis.enrichedOpen.length >= Number(maxSlots)) {
+      conflicts.push(`All portfolio slots occupied (${bookAnalysis.enrichedOpen.length}/${Number(maxSlots)})`);
+    }
+    if (posVal > availCash) {
+      conflicts.push(`Requires ₹${Math.round(posVal).toLocaleString('en-IN')} (incl. fees) vs available ₹${Math.round(availCash).toLocaleString('en-IN')}`);
     }
     if (newHeatPct > limits.maxHeatPct) {
       conflicts.push(`Portfolio heat rises to ${round(newHeatPct, 2)}% (exceeds ${limits.maxHeatPct}% limit)`);
@@ -198,7 +265,7 @@
       conflicts.push(`High correlation (r=${maxCorrWithHeld}) with existing holding ${maxCorrSym}`);
     }
 
-    const status = conflicts.length >= 2 || conflicts.some(c => c.includes('heat rises') || c.includes('Already held'))
+    const status = conflicts.length >= 2 || conflicts.some(c => c.includes('heat rises') || c.includes('Already held') || c.includes('slots occupied') || c.includes('Requires ₹'))
       ? 'UNSUITABLE'
       : conflicts.length === 1 || notes.length >= 1
         ? 'CAUTION'
@@ -208,6 +275,7 @@
       symbol,
       stockQualityScore,
       portfolioSuitability: status,
+      label: status === 'FIT' ? 'FIT' : status === 'CAUTION' ? 'CAUTION' : 'UNSUITABLE',
       reasons: conflicts.length ? conflicts : notes.length ? notes : ['Fits available cash, heat budget, sector limit, and correlation tolerance'],
       projectedHeatPct: round(newHeatPct, 2),
       projectedSectorPct: round(existingSecPct + addWeightPct, 1),

@@ -76,16 +76,29 @@ def _nse_calendar_sets() -> tuple[set[str], set[str]]:
     return _CAL_CACHE
 
 
-def is_nse_market_window(now_utc: datetime | None = None, *, pad_before_min: int = 15, pad_after_min: int = 15) -> bool:
-    """Return True during Mon–Fri (or regular special session) NSE hours (09:15–15:30 IST) excluding holidays."""
+def market_window_status(now_utc: datetime | None = None, *, pad_before_min: int = 15, pad_after_min: int = 15) -> tuple[bool, str]:
+    """Return `(in_window, reason)` using data/sebi-rules.json calendar and IST hours."""
     now_ist = (now_utc or datetime.now(timezone.utc)).astimezone(IST)
     day_iso = now_ist.date().isoformat()
     holidays, specials = _nse_calendar_sets()
-    if day_iso not in specials and (now_ist.weekday() >= 5 or day_iso in holidays):
-        return False
+    is_special = day_iso in specials
+    if not is_special:
+        if now_ist.weekday() >= 5:
+            return False, f"weekend ({now_ist.strftime('%A')})"
+        if day_iso in holidays:
+            return False, f"exchange_holiday ({day_iso})"
     open_dt = datetime.combine(now_ist.date(), dtime(9, 15), tzinfo=IST) - timedelta(minutes=pad_before_min)
     close_dt = datetime.combine(now_ist.date(), dtime(15, 30), tzinfo=IST) + timedelta(minutes=pad_after_min)
-    return open_dt <= now_ist <= close_dt
+    if now_ist < open_dt:
+        return False, f"before_window ({now_ist.strftime('%H:%M')} IST < {open_dt.strftime('%H:%M')} IST)"
+    if now_ist > close_dt:
+        return False, f"after_cutoff ({now_ist.strftime('%H:%M')} IST > {close_dt.strftime('%H:%M')} IST)"
+    return True, "special_session" if is_special else "regular_session"
+
+
+def is_nse_market_window(now_utc: datetime | None = None, *, pad_before_min: int = 15, pad_after_min: int = 15) -> bool:
+    """Return True during Mon–Fri (or regular special session) NSE hours (09:15–15:30 IST) excluding holidays."""
+    return market_window_status(now_utc, pad_before_min=pad_before_min, pad_after_min=pad_after_min)[0]
 
 
 def is_nse_cash_open(now_utc: datetime | None = None) -> bool:
@@ -509,6 +522,49 @@ def fetch_regime_context(
     }
 
 
+def _merge_quote_map(
+    prev_map: dict[str, list[Any]],
+    new_map: dict[str, list[Any]],
+    max_ts_sec: int,
+) -> tuple[dict[str, list[Any]], int, int, int]:
+    merged: dict[str, list[Any]] = dict(prev_map)
+    newer_accepted = 0
+    older_skipped = 0
+    rejected_future = 0
+    for sym, rec in new_map.items():
+        if not isinstance(rec, list) or len(rec) < 7:
+            continue
+        ts = _finite(rec[6])
+        if ts is not None and ts > max_ts_sec:
+            rejected_future += 1
+            continue
+        prev_rec = merged.get(sym)
+        prev_ts = _finite(prev_rec[6]) if isinstance(prev_rec, list) and len(prev_rec) >= 7 else None
+        if prev_ts is not None and ts is not None:
+            if ts < prev_ts:
+                older_skipped += 1
+                continue
+            if ts == prev_ts:
+                continue
+        elif prev_rec is not None and ts is None:
+            older_skipped += 1
+            continue
+        merged[sym] = rec
+        newer_accepted += 1
+    return merged, newer_accepted, older_skipped, rejected_future
+
+
+def _max_observation_iso(indices: dict[str, list[Any]], quotes: dict[str, list[Any]]) -> str:
+    timestamps = [
+        int(rec[6])
+        for rec in (*indices.values(), *quotes.values())
+        if isinstance(rec, list) and len(rec) >= 7 and isinstance(rec[6], (int, float)) and rec[6] > 0
+    ]
+    if not timestamps:
+        return ""
+    return datetime.fromtimestamp(max(timestamps), tz=timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def merge_snapshots(
     previous: dict[str, Any] | None,
     new_indices: dict[str, list[Any]],
@@ -521,12 +577,30 @@ def merge_snapshots(
     regime_context: dict[str, Any] | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Merge fresh quotes over prior snapshot without fabricating timestamps."""
+    """Merge fresh quotes over prior snapshot without fabricating or redating timestamps."""
     now = now_utc or datetime.now(timezone.utc)
-    merged_indices: dict[str, list[Any]] = dict((previous or {}).get("indices") or {})
-    merged_quotes: dict[str, list[Any]] = dict((previous or {}).get("quotes") or {})
-    merged_indices.update(new_indices)
-    merged_quotes.update(new_quotes)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_ts_sec = int(now.timestamp()) + 120
+    prev_indices: dict[str, list[Any]] = dict((previous or {}).get("indices") or {})
+    prev_quotes: dict[str, list[Any]] = dict((previous or {}).get("quotes") or {})
+    merged_indices, idx_newer, idx_older, idx_future = _merge_quote_map(prev_indices, new_indices, max_ts_sec)
+    merged_quotes, q_newer, q_older, q_future = _merge_quote_map(prev_quotes, new_quotes, max_ts_sec)
+    newer_accepted = idx_newer + q_newer
+    older_skipped = idx_older + q_older
+    rejected_future = idx_future + q_future
+    raw_updated = len(new_indices) + len(new_quotes)
+    if raw_updated == 0 and failed_batches > 0:
+        outcome = "provider_failed"
+    elif newer_accepted == 0:
+        outcome = "no_newer_rows"
+    elif failed_batches > 0:
+        outcome = "partial"
+    else:
+        outcome = "published"
+    last_obs_at = _max_observation_iso(merged_indices, merged_quotes)
+    prev_fetched = str((previous or {}).get("fetchedAt") or "")
+    # Never advance fetchedAt when zero newer quote observations were accepted.
+    fetched_at = now_iso if newer_accepted > 0 else (prev_fetched or last_obs_at or now_iso)
     session_date = derive_session_date(
         merged_indices,
         merged_quotes,
@@ -537,12 +611,18 @@ def merge_snapshots(
         "schema": SCHEMA,
         "source": "yahoo-spark",
         "delayedMinutes": "3-5",
-        "fetchedAt": (str(previous["fetchedAt"]) if not (new_indices or new_quotes) and previous and previous.get("fetchedAt") else now.replace(microsecond=0).isoformat().replace("+00:00", "Z")),
+        "outcome": outcome,
+        "lastAttemptAt": now_iso,
+        "lastObservationAt": last_obs_at,
+        "fetchedAt": fetched_at,
         "marketOpen": is_nse_cash_open(now),
         "sessionDate": session_date,
         "eodLatest": eod_latest or str((previous or {}).get("eodLatest") or ""),
         "requestedCount": requested_count,
-        "updatedCount": len(new_indices) + len(new_quotes),
+        "updatedCount": raw_updated,
+        "newerAcceptedCount": newer_accepted,
+        "olderSkippedCount": older_skipped,
+        "rejectedFutureCount": rejected_future,
         "totalCount": len(merged_indices) + len(merged_quotes),
         "failedBatches": failed_batches,
         "totalBatches": total_batches,
@@ -554,12 +634,21 @@ def merge_snapshots(
     return out
 
 
+def _write_summary(summary_path: str, payload: dict[str, Any]) -> None:
+    if not summary_path:
+        return
+    p = Path(summary_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch delayed Yahoo Finance Spark quotes for NSE.")
     parser.add_argument("--radar-url", default=DEFAULT_RADAR_URL)
     parser.add_argument("--radar-file", default="")
     parser.add_argument("--previous", default="")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--summary-json", default="", help="Optional JSON outcome summary file.")
     parser.add_argument("--limit", type=int, default=0, help="Limit equity count (0 = full universe).")
     parser.add_argument("--batch-size", type=int, default=20)
     parser.add_argument("--concurrency", type=int, default=2)
@@ -572,9 +661,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-regime-context", action="store_true")
     args = parser.parse_args(argv)
 
-    if args.only_if_market_hours and not args.force and not is_nse_market_window():
-        print("SKIP: Outside NSE market window (09:00–15:45 IST Mon–Fri).")
-        return 0
+    now_utc = datetime.now(timezone.utc)
+    if args.only_if_market_hours and not args.force:
+        in_win, reason = market_window_status(now_utc)
+        if not in_win:
+            print(f"SKIP (outside_session): {reason}")
+            _write_summary(args.summary_json, {
+                "outcome": "outside_session",
+                "reason": reason,
+                "lastAttemptAt": now_utc.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                "lastObservationAt": "",
+                "newerAcceptedCount": 0,
+                "olderSkippedCount": 0,
+                "rejectedFutureCount": 0,
+            })
+            return 0
 
     symbols, eod_latest, eod_closes = load_symbols(
         radar_file=args.radar_file or None,
@@ -666,6 +767,16 @@ def main(argv: list[str] | None = None) -> int:
 
     updated = len(new_indices) + len(new_quotes)
     if updated == 0 and previous is None:
+        _write_summary(args.summary_json, {
+            "outcome": "provider_failed",
+            "reason": "zero_quotes_fetched",
+            "lastAttemptAt": now_utc.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "lastObservationAt": "",
+            "newerAcceptedCount": 0,
+            "olderSkippedCount": 0,
+            "rejectedFutureCount": 0,
+            "failedBatches": failed_batches,
+        })
         sys.stderr.write("ERROR: zero quotes fetched and no previous snapshot available.\n")
         return 1
 
@@ -692,6 +803,7 @@ def main(argv: list[str] | None = None) -> int:
         total_batches=len(batches),
         eod_latest=eod_latest,
         regime_context=regime_context,
+        now_utc=now_utc,
     )
     if dropped:
         snapshot["droppedMismatches"] = dropped[:25]
@@ -700,9 +812,22 @@ def main(argv: list[str] | None = None) -> int:
     tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
     tmp_path.write_text(json.dumps(snapshot, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     tmp_path.replace(out_path)
+    _write_summary(args.summary_json, {
+        "outcome": snapshot["outcome"],
+        "lastAttemptAt": snapshot["lastAttemptAt"],
+        "lastObservationAt": snapshot["lastObservationAt"],
+        "fetchedAt": snapshot["fetchedAt"],
+        "newerAcceptedCount": snapshot["newerAcceptedCount"],
+        "olderSkippedCount": snapshot["olderSkippedCount"],
+        "rejectedFutureCount": snapshot["rejectedFutureCount"],
+        "failedBatches": failed_batches,
+        "totalBatches": len(batches),
+        "droppedMismatchCount": len(dropped),
+    })
     ctx_note = "yes" if snapshot.get("regimeContext") else "no"
     print(
         f"Wrote {out_path} ({out_path.stat().st_size:,} bytes): "
+        f"outcome={snapshot['outcome']}, newer={snapshot['newerAcceptedCount']}, "
         f"updated={snapshot['updatedCount']}, total={snapshot['totalCount']}, "
         f"indices={len(snapshot['indices'])}, dropped={len(dropped)}, "
         f"failedBatches={failed_batches}/{len(batches)}, session={snapshot['sessionDate']}, regimeContext={ctx_note}"

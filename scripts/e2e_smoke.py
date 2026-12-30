@@ -129,9 +129,16 @@ def main(argv: list[str]) -> int:
             page.wait_for_timeout(150)
             assert page.locator("#bcLiveDialog[open]").count() == 0, "Delayed live dialog did not close on Escape"
             assert page.locator("[data-tdtab='bulk']").count() == 1, "Overview Bulk Buys shortlist tab missing"
+            assert page.locator("#tdBestOppsPanel").count() == 1, "Today Best Opportunities panel missing on cold start"
+            assert page.locator("#tdBestOppsPanel").get_attribute("data-ap-status") in ("complete", "incomplete", "loading", "unavailable")
             page.locator("[data-tdtab='bulk']").click()
             page.wait_for_timeout(400)
             assert "Same-day round-trip flips" in page.inner_text("#hubView"), "Overview Bulk Buys disclosure missing"
+            page.locator("#tdOpenAplus").click()
+            page.wait_for_timeout(1200)
+            assert page.locator("#smrExclEarly").count() == 1 and page.locator("#smrExclEarly").is_checked(), "Open A+ did not select Exclude Early Watch to match Today"
+            page.goto(f"{base_url}/#today", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(800)
 
             # 2. Research & Filings Hub (#hub): deep dive, search, risk watch, ratios
             page.goto(f"{base_url}/#hub", wait_until="domcontentloaded", timeout=30000)

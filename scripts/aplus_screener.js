@@ -512,12 +512,128 @@
     };
   }
 
+  const PATTERN_CODES = [
+    'Uncertain / Ambiguous', 'Volatility Contraction (VCP)', 'Flat Base', 'Cup & Handle',
+    'High Tight Flag', 'Three Weeks Tight', 'Ascending Triangle', 'Pullback to MA Support',
+    'Breakout Retest', 'IPO / New-Listing Base', 'Tight Consolidation', 'First Pullback',
+  ];
+  const CONF_CODES = ['Low', 'Moderate', 'High', 'Snapshot Proxy'];
+  const TREND_CODES = ['Unavailable', 'Developing', 'Stage 2', 'Stage 2 Advancing'];
+  const VOL_CODES = [
+    'Insufficient evidence', 'Potential accumulation', 'Breakout participation',
+    'Short-term speculative activity', 'Distribution',
+  ];
+  const enc = (arr, v) => { const i = arr.indexOf(v); return i >= 0 ? i : v; };
+  const dec = (arr, v) => (typeof v === 'number' && v >= 0 && v < arr.length ? arr[v] : v);
+
+  function packPrecomputed(p) {
+    if (!p || !p.base || !p.volume) return null;
+    const b = p.base, v = p.volume;
+    return [
+      2,
+      p.barsCount ?? null,
+      p.rising50 === null || p.rising50 === undefined ? null : (p.rising50 ? 1 : 0),
+      p.ret10 ?? null,
+      p.offAthPct ?? null,
+      p.upBar === null || p.upBar === undefined ? null : (p.upBar ? 1 : 0),
+      p.s150 ?? null,
+      enc(PATTERN_CODES, b.pattern),
+      enc(CONF_CODES, b.confidence),
+      b.baseDuration ?? null,
+      b.baseDepthPct ?? null,
+      b.contractionCount ?? 0,
+      b.isGenuineVcp ? 1 : 0,
+      b.atrContractionRatio ?? null,
+      b.rangeCompressionRatio ?? null,
+      b.volumeContractionRatio ?? null,
+      b.pivot ?? null,
+      b.distanceToPivotPct ?? null,
+      b.failedAttemptsCount ?? 0,
+      b.overheadSupplyPct ?? null,
+      b.structuralLow ?? null,
+      enc(TREND_CODES, b.trendPosition),
+      b.score15 ?? 0,
+      enc(VOL_CODES, v.classification),
+      v.rvol10 ?? null,
+      v.rvol20 ?? null,
+      v.udvr20 ?? null,
+      v.udvr50 ?? null,
+      v.accumDays20 ?? null,
+      v.distDays20 ?? null,
+      v.volDryUpRatio ?? null,
+      v.pocketPivot ? 1 : 0,
+      v.obvSlope20 ?? null,
+      v.obvNearHigh63 ? 1 : 0,
+      v.obvNewHighBeforePrice ? 1 : 0,
+      v.mfi14 ?? null,
+      v.deliveryPct ?? null,
+      v.deliveryAvg20 ?? null,
+      v.deliveryRatio ?? null,
+      v.score15 ?? 0,
+      Array.isArray(v.evidence) ? v.evidence.slice(0, 3) : [],
+    ];
+  }
+
+  function unpackPrecomputed(raw) {
+    if (!raw) return null;
+    if (!Array.isArray(raw)) return raw.base && raw.volume ? raw : null;
+    if (raw[0] !== 2 || raw.length < 40) return null;
+    return {
+      v: 't1-aplus-r2',
+      barsCount: raw[1],
+      rising50: raw[2] === null ? null : !!raw[2],
+      ret10: raw[3],
+      offAthPct: raw[4],
+      upBar: raw[5] === null ? null : !!raw[5],
+      s150: raw[6],
+      base: {
+        pattern: dec(PATTERN_CODES, raw[7]),
+        confidence: dec(CONF_CODES, raw[8]),
+        baseDuration: raw[9],
+        baseDepthPct: raw[10],
+        contractionCount: raw[11],
+        isGenuineVcp: !!raw[12],
+        atrContractionRatio: raw[13],
+        rangeCompressionRatio: raw[14],
+        volumeContractionRatio: raw[15],
+        pivot: raw[16],
+        distanceToPivotPct: raw[17],
+        failedAttemptsCount: raw[18],
+        overheadSupplyPct: raw[19],
+        structuralLow: raw[20],
+        trendPosition: dec(TREND_CODES, raw[21]),
+        score15: raw[22],
+      },
+      volume: {
+        classification: dec(VOL_CODES, raw[23]),
+        rvol10: raw[24],
+        rvol20: raw[25],
+        udvr20: raw[26],
+        udvr50: raw[27],
+        accumDays20: raw[28],
+        distDays20: raw[29],
+        volDryUpRatio: raw[30],
+        pocketPivot: !!raw[31],
+        obvSlope20: raw[32],
+        obvNearHigh63: !!raw[33],
+        obvNewHighBeforePrice: !!raw[34],
+        mfi14: raw[35],
+        deliveryPct: raw[36],
+        deliveryAvg20: raw[37],
+        deliveryRatio: raw[38],
+        score15: raw[39],
+        evidence: Array.isArray(raw[40]) ? raw[40] : [],
+      },
+    };
+  }
+
   /* ---------- 1A + 1D Full A+ Swing Setup Scorer ---------- */
   function evaluateStock(sym, {
     tech,
     bars = null,
     rawBars = null,
     scanRow = null,
+    precomputed = null,
     earnings = null,
     sectorInfo = null,
     industryMedianRet21 = null,
@@ -530,30 +646,36 @@
   } = {}) {
     if (!tech) return null;
     const cfg = { ...DEFAULT_ELIGIBILITY, ...eligibilityCfg };
+    const pre = unpackPrecomputed(precomputed) || unpackPrecomputed(scanRow?.aplus);
+    const hasPre = !!(pre && pre.base && pre.volume);
     const close = Number(tech.close);
     const rs = finite(tech.rs) ? tech.rs : (finite(scanRow?.rs) ? scanRow.rs : null);
     const rsDelta21 = finite(tech.rsDelta) ? tech.rsDelta : null;
     const cArr = Array.isArray(bars) ? bars.map(b => b[4]) : null;
-    const n = Array.isArray(bars) ? bars.length : (tech.n || 0);
-    const s20 = finite(tech.s20) ? tech.s20 : (cArr ? smaAt(cArr, 20, cArr.length - 1) : NaN);
-    const s50 = finite(tech.s50) ? tech.s50 : (cArr ? smaAt(cArr, 50, cArr.length - 1) : NaN);
-    const s150 = finite(scanRow?.s150) ? scanRow.s150 : (cArr && cArr.length >= 150 ? smaAt(cArr, 150, cArr.length - 1) : NaN);
-    const s200 = finite(tech.s200) ? tech.s200 : (cArr ? smaAt(cArr, 200, cArr.length - 1) : NaN);
+    const n = Array.isArray(bars) ? bars.length : (finite(pre?.barsCount) ? pre.barsCount : (tech.n || 0));
+    const s20 = finite(tech.s20) ? tech.s20 : (finite(pre?.s20) ? pre.s20 : (cArr ? smaAt(cArr, 20, cArr.length - 1) : NaN));
+    const s50 = finite(tech.s50) ? tech.s50 : (finite(pre?.s50) ? pre.s50 : (cArr ? smaAt(cArr, 50, cArr.length - 1) : NaN));
+    const s150 = finite(scanRow?.s150) ? scanRow.s150 : (finite(pre?.s150) ? pre.s150 : (cArr && cArr.length >= 150 ? smaAt(cArr, 150, cArr.length - 1) : NaN));
+    const s200 = finite(tech.s200) ? tech.s200 : (finite(pre?.s200) ? pre.s200 : (cArr ? smaAt(cArr, 200, cArr.length - 1) : NaN));
     const s50Prev = cArr && cArr.length >= 70 ? smaAt(cArr, 50, cArr.length - 21) : NaN;
-    const rising50 = finite(s50) && finite(s50Prev) ? s50 > s50Prev : (finite(tech.ret21) ? tech.ret21 > 0 : null);
+    const rising50 = typeof pre?.rising50 === 'boolean'
+      ? pre.rising50
+      : (finite(s50) && finite(s50Prev) ? s50 > s50Prev : (finite(tech.ret21) ? tech.ret21 > 0 : null));
     const rising200 = !!tech.rising || !!scanRow?.minervini?.checks?.rising200;
     const maAligned = finite(s20) && finite(s50) && finite(s200) && close > s20 && s20 > s50 && s50 > s200;
     const above50And200 = finite(s50) && finite(s200) && close > s50 && close > s200;
     const sma50Above200 = finite(s50) && finite(s200) && s50 > s200;
 
     const near52Pct = finite(tech.near) ? tech.near : (finite(scanRow?.fromHigh) ? scanRow.fromHigh : NaN);
-    const offAthPct = Array.isArray(bars) && bars.length >= 252
-      ? round(((close / Math.max(...bars.map(b => b[2]))) - 1) * 100, 1)
-      : null;
+    const offAthPct = finite(pre?.offAthPct)
+      ? pre.offAthPct
+      : (Array.isArray(bars) && bars.length >= 252
+          ? round(((close / Math.max(...bars.map(b => b[2]))) - 1) * 100, 1)
+          : null);
 
     // 5/10/21-session returns & benchmark-relative strength
     const ret5 = finite(scanRow?.ret5) ? scanRow.ret5 : (bars && bars.length >= 6 ? round((close / bars[bars.length - 6][4] - 1) * 100, 2) : null);
-    const ret10 = bars && bars.length >= 11 ? round((close / bars[bars.length - 11][4] - 1) * 100, 2) : null;
+    const ret10 = finite(pre?.ret10) ? pre.ret10 : (bars && bars.length >= 11 ? round((close / bars[bars.length - 11][4] - 1) * 100, 2) : null);
     const ret21 = finite(tech.ret21) ? tech.ret21 : (bars && bars.length >= 22 ? round((close / bars[bars.length - 22][4] - 1) * 100, 2) : null);
     const vsIndustry21 = finite(ret21) && finite(industryMedianRet21) ? round(ret21 - industryMedianRet21, 1) : null;
 
@@ -597,60 +719,77 @@
     const adr = finite(tech.adr) ? tech.adr : (finite(scanRow?.adr20) ? scanRow.adr20 : null);
     const turn = finite(tech.turn) ? tech.turn : null;
 
-    // Base Analysis & Volume Analysis
-    const base = Array.isArray(bars) && bars.length >= 30
-      ? analyzeBase(bars, {
-          threeWeeksTight: !!tech.swing?.three,
-          listingAgeDays: scanRow?.listing?.ageDays ?? null,
-          isFirstPullback: !!tech.swing?.pull,
-        })
-      : {
-          // Summary fallback when lazy bars haven't loaded yet
-          pattern: tech.vcp ? 'Volatility Contraction (VCP)' : tech.swing?.three ? 'Three Weeks Tight' : tech.swing?.pull ? 'First Pullback' : tech.tight ? 'Tight Consolidation' : 'Uncertain / Ambiguous',
-          confidence: 'Snapshot Proxy',
-          baseDuration: null,
-          baseDepthPct: finite(tech.swing?.depth) ? round(tech.swing.depth, 1) : null,
-          contractions: [],
-          contractionCount: 0,
-          isGenuineVcp: !!tech.vcp,
-          atrContractionRatio: null,
-          rangeCompressionRatio: null,
-          volumeContractionRatio: finite(tech.vol) ? round(tech.vol, 2) : null,
-          supportConsistencyPct: null,
-          resistanceConsistencyPct: null,
-          pivot: finite(tech.pivot) ? round(tech.pivot, 2) : null,
-          distanceToPivotPct: finite(tech.gap) ? round(tech.gap, 2) : null,
-          failedAttemptsCount: tech.failed ? 1 : 0,
-          overheadSupplyPct: finite(near52Pct) && near52Pct < -1 ? round(-near52Pct, 1) : null,
-          structuralLow: finite(tech.swing?.low) ? round(tech.swing.low, 2) : null,
-          trendPosition: maAligned ? 'Stage 2 Advancing' : above50And200 ? 'Stage 2' : 'Developing',
-          score15: clamp(round((tech.vcp ? 9.5 : tech.swing?.three || tech.swing?.pull ? 8.5 : tech.tight ? 6.5 : 3) + (finite(tech.dry) ? (tech.dry ? 2.5 : 0) : 0), 1), 0, 15),
-        };
+    // Base Analysis & Volume Analysis (prefer precomputed full-build evidence so chart caching never alters scores)
+    const historyBasis = hasPre
+      ? 'precomputed_full_build'
+      : (Array.isArray(bars) && bars.length >= 30 ? 'live_bars' : 'snapshot_proxy');
 
-    const volume = Array.isArray(bars) && bars.length >= 25
-      ? analyzeVolume(bars, rawBars, deliveryInfo)
-      : {
-          classification: tech.triggered && finite(tech.rvol) && tech.rvol >= 1.5 ? 'Breakout participation'
-            : (tech.dry && finite(tech.udvr) && tech.udvr >= 1.2) ? 'Potential accumulation'
-            : finite(tech.rvol) && tech.rvol >= 2.2 ? 'Short-term speculative activity'
-            : 'Insufficient evidence',
-          rvol10: null,
-          rvol20: finite(tech.rvol) ? round(tech.rvol, 2) : null,
-          rvol50: finite(scanRow?.rvol50) ? round(scanRow.rvol50, 2) : null,
-          udvr20: finite(scanRow?.upDownVolumeRatio) ? round(scanRow.upDownVolumeRatio, 2) : null,
-          udvr50: null, accumDays20: null, distDays20: null,
-          volDryUpRatio: finite(tech.vol) ? round(tech.vol, 2) : null,
-          pocketPivot: false, obvSlope20: null, obvNearHigh63: false, obvNewHighBeforePrice: false, mfi14: null,
-          deliveryPct: finite(Number(deliveryInfo?.deliveryPct)) ? round(Number(deliveryInfo.deliveryPct), 1) : null,
-          deliveryAvg20: null, deliveryRatio: null,
-          evidence: [
-            finite(tech.rvol) ? `RVOL20 ${round(tech.rvol, 2)}×` : 'RVOL unavailable',
-            tech.dry ? 'Volume dry-up present' : null,
-            finite(Number(deliveryInfo?.deliveryPct)) ? `Delivery ${round(Number(deliveryInfo.deliveryPct), 1)}%` : null,
-          ].filter(Boolean),
-          score15: clamp(round((finite(tech.rvol) && tech.rvol >= 1.5 && (tech.change ?? 0) > 0 ? 5 : 2) + (tech.dry ? 3 : 0) + (finite(scanRow?.upDownVolumeRatio) && scanRow.upDownVolumeRatio >= 1.2 ? 3 : 0), 1), 0, 15),
-          note: 'Computed from EOD summary until full OHLCV history loads.',
-        };
+    const base = hasPre
+      ? {
+          contractions: [],
+          unavailable: [],
+          ...pre.base,
+          trendPosition: pre.base.trendPosition || (maAligned ? 'Stage 2 Advancing' : above50And200 ? 'Stage 2' : 'Developing'),
+        }
+      : (Array.isArray(bars) && bars.length >= 30
+        ? analyzeBase(bars, {
+            threeWeeksTight: !!tech.swing?.three,
+            listingAgeDays: scanRow?.listing?.ageDays ?? null,
+            isFirstPullback: !!tech.swing?.pull,
+          })
+        : {
+            // Summary fallback when neither precomputed scan evidence nor full history exists
+            pattern: tech.vcp ? 'Volatility Contraction (VCP)' : tech.swing?.three ? 'Three Weeks Tight' : tech.swing?.pull ? 'First Pullback' : tech.tight ? 'Tight Consolidation' : 'Uncertain / Ambiguous',
+            confidence: 'Snapshot Proxy',
+            baseDuration: null,
+            baseDepthPct: finite(tech.swing?.depth) ? round(tech.swing.depth, 1) : null,
+            contractions: [],
+            contractionCount: 0,
+            isGenuineVcp: !!tech.vcp,
+            atrContractionRatio: null,
+            rangeCompressionRatio: null,
+            volumeContractionRatio: finite(tech.vol) ? round(tech.vol, 2) : null,
+            supportConsistencyPct: null,
+            resistanceConsistencyPct: null,
+            pivot: finite(tech.pivot) ? round(tech.pivot, 2) : null,
+            distanceToPivotPct: finite(tech.gap) ? round(tech.gap, 2) : null,
+            failedAttemptsCount: tech.failed ? 1 : 0,
+            overheadSupplyPct: finite(near52Pct) && near52Pct < -1 ? round(-near52Pct, 1) : null,
+            structuralLow: finite(tech.swing?.low) ? round(tech.swing.low, 2) : null,
+            trendPosition: maAligned ? 'Stage 2 Advancing' : above50And200 ? 'Stage 2' : 'Developing',
+            score15: clamp(round((tech.vcp ? 9.5 : tech.swing?.three || tech.swing?.pull ? 8.5 : tech.tight ? 6.5 : 3) + (finite(tech.dry) ? (tech.dry ? 2.5 : 0) : 0), 1), 0, 15),
+          });
+
+    const volume = hasPre
+      ? {
+          evidence: [],
+          note: 'Precomputed from adjusted prices and raw NSE volume during full-data EOD build.',
+          ...pre.volume,
+        }
+      : (Array.isArray(bars) && bars.length >= 25
+        ? analyzeVolume(bars, rawBars, deliveryInfo)
+        : {
+            classification: tech.triggered && finite(tech.rvol) && tech.rvol >= 1.5 ? 'Breakout participation'
+              : (tech.dry && finite(tech.udvr) && tech.udvr >= 1.2) ? 'Potential accumulation'
+              : finite(tech.rvol) && tech.rvol >= 2.2 ? 'Short-term speculative activity'
+              : 'Insufficient evidence',
+            rvol10: null,
+            rvol20: finite(tech.rvol) ? round(tech.rvol, 2) : null,
+            rvol50: finite(scanRow?.rvol50) ? round(scanRow.rvol50, 2) : null,
+            udvr20: finite(scanRow?.upDownVolumeRatio) ? round(scanRow.upDownVolumeRatio, 2) : null,
+            udvr50: null, accumDays20: null, distDays20: null,
+            volDryUpRatio: finite(tech.vol) ? round(tech.vol, 2) : null,
+            pocketPivot: false, obvSlope20: null, obvNearHigh63: false, obvNewHighBeforePrice: false, mfi14: null,
+            deliveryPct: finite(Number(deliveryInfo?.deliveryPct)) ? round(Number(deliveryInfo.deliveryPct), 1) : null,
+            deliveryAvg20: null, deliveryRatio: null,
+            evidence: [
+              finite(tech.rvol) ? `RVOL20 ${round(tech.rvol, 2)}×` : 'RVOL unavailable',
+              tech.dry ? 'Volume dry-up present' : null,
+              finite(Number(deliveryInfo?.deliveryPct)) ? `Delivery ${round(Number(deliveryInfo.deliveryPct), 1)}%` : null,
+            ].filter(Boolean),
+            score15: clamp(round((finite(tech.rvol) && tech.rvol >= 1.5 && (tech.change ?? 0) > 0 ? 5 : 2) + (tech.dry ? 3 : 0) + (finite(scanRow?.upDownVolumeRatio) && scanRow.upDownVolumeRatio >= 1.2 ? 3 : 0), 1), 0, 15),
+            note: 'Computed from EOD summary (precomputed full-build evidence unavailable).',
+          });
 
     // Emerging Leaders detection BEFORE reaching RS >= 85
     const emergingLeader = !!(!tech.stale && !tech.failed && rs !== null && rs >= 55 && rs < cfg.minRs &&
@@ -806,7 +945,9 @@
     } else if (finite(pivot) && close >= pivot) {
       const abovePct = ((close / pivot) - 1) * 100;
       const volOk = finite(rvol) && rvol >= 1.5;
-      const upBar = bars ? bars.at(-1)[4] > bars.at(-2)[4] : (tech.change ?? 0) > 0;
+      const upBar = pre && typeof pre.upBar === 'boolean'
+        ? pre.upBar
+        : (Array.isArray(bars) && bars.length >= 2 ? bars.at(-1)[4] > bars.at(-2)[4] : (tech.change ?? 0) > 0);
       if (abovePct <= 3.0 && volOk && upBar) {
         stage = 'CONFIRMED BREAKOUT';
         stageNote = `Closed +${round(abovePct, 2)}% above completed pivot ₹${pivot} on ${rvol}× prior 20D avg vol`;
@@ -865,6 +1006,8 @@
       offAthPct,
       adr: round(adr, 2),
       turn: round(turn, 2),
+      historyBasis,
+      evaluatorVersion: 't1-aplus-r2',
       base,
       volume,
       pillarScores,
@@ -887,13 +1030,293 @@
     };
   }
 
+  function compareRows(a, b) {
+    const scoreDiff = (finite(b?.score) ? b.score : -Infinity) - (finite(a?.score) ? a.score : -Infinity);
+    if (scoreDiff !== 0) return scoreDiff;
+    const rsDiff = (finite(b?.rs) ? b.rs : -Infinity) - (finite(a?.rs) ? a.rs : -Infinity);
+    if (rsDiff !== 0) return rsDiff;
+    const turnDiff = (finite(b?.turn) ? b.turn : -Infinity) - (finite(a?.turn) ? a.turn : -Infinity);
+    if (turnDiff !== 0) return turnDiff;
+    return String(a?.symbol || '').localeCompare(String(b?.symbol || ''));
+  }
+
+  function evaluateUniverse({
+    snap,
+    scanMap = null,
+    scanState = 'ready',
+    requireScan = true,
+    mc = null,
+    liveFundamentals = null,
+    liveEvents = null,
+    dealsBySym = null,
+    dealsState = null,
+    eligibilityCfg = {},
+    stages = ['CONFIRMED BREAKOUT', 'RETEST', 'NEAR PIVOT'],
+    displayLimit = 5,
+    useLiveBars = false,
+    checksReadyOverride = null,
+    redFlagsMod = null,
+    earningsMod = null,
+    groupsMod = null,
+  } = {}) {
+    const cfg = { ...DEFAULT_ELIGIBILITY, ...eligibilityCfg };
+    const stageSet = new Set(stages);
+    const activeRows = Array.isArray(snap?.active) ? snap.active : [];
+    const latestSession = snap?.latest || '';
+    const exclusionsByReason = {};
+    const bumpExcl = code => { exclusionsByReason[code] = (exclusionsByReason[code] || 0) + 1; };
+
+    const emptyResult = (status, statusMessage) => ({
+      evaluatorVersion: 't1-aplus-r2',
+      status,
+      statusMessage,
+      latestSession,
+      checksReady: false,
+      stagesIncluded: [...stageSet],
+      counts: {
+        activeTotal: activeRows.length,
+        evaluated: 0,
+        excluded: activeRows.length,
+        eligibleAllStages: 0,
+        eligible: 0,
+        displayed: 0,
+        missingPrecomputed: 0,
+        exclusionsByReason,
+      },
+      rows: [],
+      eligibleAllStagesRows: [],
+      eligibleRows: [],
+      displayedRows: [],
+      excludedRows: [],
+      bySymbol: new Map(),
+    });
+
+    if (!snap || !Array.isArray(snap.active) || !activeRows.length) {
+      return emptyResult(scanState === 'loading' ? 'loading' : 'unavailable', 'No active market universe loaded yet.');
+    }
+    if (requireScan && scanState === 'loading') {
+      return emptyResult('loading', 'Loading validated EOD scan snapshot (scan.json)…');
+    }
+    if (requireScan && (!scanMap || typeof scanMap.get !== 'function')) {
+      const msg = scanState === 'mismatch'
+        ? 'Validated scan.json belongs to a different EOD session. Refresh to align.'
+        : 'Validated scan.json is unavailable. Withholding A+ shortlist rather than showing a false zero.';
+      return emptyResult('unavailable', msg);
+    }
+
+    const evArr = Array.isArray(liveEvents) ? liveEvents : (Array.isArray(liveEvents?.events) ? liveEvents.events : []);
+    const evBySym = new Map();
+    const resultsBySym = new Map();
+    for (const ev of evArr) {
+      const s = String(ev?.symbol || '').toUpperCase();
+      if (!s) continue;
+      if (!evBySym.has(s)) evBySym.set(s, []);
+      evBySym.get(s).push(ev);
+      if (Array.isArray(ev?.tags) && ev.tags.includes('financial_results') && ev.date && ev.date >= latestSession) {
+        const prev = resultsBySym.get(s);
+        if (!prev || ev.date < prev) resultsBySym.set(s, ev.date);
+      }
+    }
+
+    const secList = Array.isArray(snap.sectors) ? snap.sectors : [];
+    const secMap = new Map(secList.map(s => [s.name, s]));
+    const symToSector = new Map();
+    for (const s of secList) for (const m of (s.members || [])) symToSector.set(m.symbol, s.name);
+
+    const ds = dealsState || {};
+    const checksReady = checksReadyOverride !== null
+      ? !!checksReadyOverride
+      : (!requireScan || !!(mc?.liveMeta && liveEvents && ds.loaded));
+
+    const rfMod = redFlagsMod || (typeof globalThis !== 'undefined' ? globalThis.BCRedFlags : null);
+    const eaMod = earningsMod || EE || (typeof globalThis !== 'undefined' ? globalThis.BCEarnings : null);
+    const grpMod = groupsMod || (typeof globalThis !== 'undefined' ? globalThis.BCGroups : null);
+    const dealMap = dealsBySym && typeof dealsBySym.get === 'function' ? dealsBySym : new Map();
+
+    const rows = [];
+    const excludedRows = [];
+    const bySymbol = new Map();
+    let missingPrecomputed = 0;
+    let staleOrMismatchCount = 0;
+
+    for (const x of activeRows) {
+      const sym = String(x?.symbol || '').toUpperCase();
+      if (!sym) continue;
+      const drop = (code, reason) => {
+        bumpExcl(code);
+        const rec = { symbol: sym, code, reason, stage: null, score: null, close: finite(x?.close) ? x.close : null };
+        excludedRows.push(rec);
+        bySymbol.set(sym, { excluded: true, exclusionCode: code, exclusionReason: reason, ...rec });
+      };
+      if (x.excluded) { drop('excluded_universe', 'Excluded from common-equity universe'); continue; }
+      if (x.unverifiedBridge) { staleOrMismatchCount++; drop('unverified_bridge', 'Unverified price history bridge'); continue; }
+      if (x.adjustmentStatus === 'unresolved') { staleOrMismatchCount++; drop('unresolved_adjustment', 'Unresolved corporate action adjustment'); continue; }
+      if (x.stale || (latestSession && x.date && x.date !== latestSession)) {
+        staleOrMismatchCount++;
+        drop('stale_session', `Stale bar date (${x.date || 'missing'} vs ${latestSession})`);
+        continue;
+      }
+      const sc = scanMap?.get?.(sym) || null;
+      if (requireScan) {
+        if (!sc) { drop('missing_scan_row', 'Not in validated EQ scan.json allowlist'); continue; }
+        if (sc.date !== latestSession || sc.close !== x.close) {
+          staleOrMismatchCount++;
+          drop('scan_mismatch', `scan.json mismatch (${sc.date}/${sc.close} vs ${latestSession}/${x.close})`);
+          continue;
+        }
+      }
+      const pre = unpackPrecomputed(sc?.aplus);
+      if (!pre) missingPrecomputed++;
+
+      let secName = sc?.sector || '';
+      if (!secName && grpMod?.resolveTaxonomy) {
+        const t = grpMod.resolveTaxonomy(sym, x, null);
+        if (t?.sector && t.sector !== 'Unknown sector') secName = t.sector;
+      }
+      if (!secName) secName = x.industry || symToSector.get(sym) || '';
+      const secObj = secMap.get(secName) || null;
+      const rf = rfMod?.analyze
+        ? rfMod.analyze(sym, { mc: mc || {}, tech: x, events: evBySym.get(sym) || [], deals: dealMap.get(sym) || [] })
+        : { score: 0, level: 'CLEAN', flags: [] };
+      const severeFlag = rf.level === 'CRITICAL' || rf.level === 'HIGH' || rf.level === 'ELEVATED';
+      const ea = eaMod?.analyzeCompany
+        ? eaMod.analyzeCompany(sym, { mc: mc || {}, liveFundamentals, events: evBySym.get(sym) || [], deals: dealMap.get(sym) || [] }, { sector: secName, industry: sc?.group || x.industry || '' })
+        : null;
+
+      const ext50Pct = finite(x.s50) && x.s50 > 0 ? ((x.close - x.s50) / x.s50) * 100 : NaN;
+      const extended = !!x.extended || (finite(ext50Pct) && ext50Pct > 18) || (finite(x.gap) && x.gap > 5);
+      const passPrice = x.close >= cfg.minPrice;
+      const passLiq = finite(x.turn) && x.turn >= cfg.minTurnCr;
+      const passAdr = finite(x.adr) && x.adr > 0 && x.adr <= cfg.maxAdrPct;
+      const passQuality = checksReady && passPrice && passLiq && passAdr && !x.failed && !extended && !severeFlag;
+
+      // Never consult on-demand chart cache unless caller explicitly opts into live bars.
+      const bars = useLiveBars && typeof snap.series === 'function' ? (snap.series(sym) || null) : null;
+      const ev = evaluateStock(sym, {
+        tech: x,
+        bars: !pre && Array.isArray(bars) && bars.length >= 25 ? bars : null,
+        rawBars: null,
+        scanRow: sc,
+        precomputed: pre,
+        earnings: ea,
+        sectorInfo: secObj,
+        industryMedianRet21: secObj?.r21 ?? null,
+        redFlags: rf,
+        nextResultsDate: resultsBySym.get(sym) || null,
+        latestSession,
+        eligibilityCfg: cfg,
+      });
+      if (!ev) { drop('eval_failed', 'Evaluation returned null'); continue; }
+
+      const allStagesEligible = passQuality && ev.aplusEligible && ['EARLY WATCH', 'NEAR PIVOT', 'CONFIRMED BREAKOUT', 'RETEST'].includes(ev.stage);
+      const targetStageEligible = passQuality && ev.aplusEligible && stageSet.has(ev.stage);
+      const reasons = [];
+      if (!checksReady) reasons.push('Pending filings/events/deals checks');
+      if (!passPrice) reasons.push(`Price < ₹${cfg.minPrice}`);
+      if (!passLiq) reasons.push(`ADTV20 < ₹${cfg.minTurnCr} Cr`);
+      if (!passAdr) reasons.push(`ADR ${finite(x.adr) ? round(x.adr, 1) + '%' : 'missing'} > ${cfg.maxAdrPct}%`);
+      if (extended) reasons.push('Extended (>18% above 50D or >5% past pivot)');
+      if (x.failed) reasons.push('Failed setup');
+      if (severeFlag) reasons.push(`Red flag (${rf.level})`);
+      for (const issue of ev.eligibilityIssues || []) if (!reasons.includes(issue)) reasons.push(issue);
+      if (passQuality && ev.aplusEligible && !stageSet.has(ev.stage)) {
+        reasons.push(`Stage ${ev.stage} excluded by this view`);
+      }
+
+      const row = {
+        ...ev,
+        st: x,
+        sc,
+        ea,
+        rf,
+        sector: secName,
+        passQuality,
+        severeFlag,
+        extended,
+        allStagesEligible,
+        targetStageEligible,
+        exclusionReasons: reasons,
+      };
+      rows.push(row);
+      bySymbol.set(sym, row);
+      if (!targetStageEligible) {
+        const primaryCode = !checksReady ? 'checks_pending'
+          : !passQuality ? 'quality_gate'
+          : !ev.aplusEligible ? 'aplus_ineligible'
+          : 'stage_excluded';
+        bumpExcl(primaryCode);
+        excludedRows.push({
+          symbol: sym,
+          code: primaryCode,
+          reason: reasons.join(' · ') || 'Did not meet criteria',
+          stage: ev.stage,
+          score: ev.score,
+          close: ev.close,
+        });
+      }
+    }
+
+    rows.sort(compareRows);
+    const eligibleAllStagesRows = rows.filter(r => r.allStagesEligible);
+    const eligibleRows = rows.filter(r => r.targetStageEligible);
+    const displayedRows = Number.isInteger(displayLimit) && displayLimit >= 0
+      ? eligibleRows.slice(0, displayLimit)
+      : eligibleRows;
+
+    let status = 'complete';
+    let statusMessage = '';
+    if (!checksReady) {
+      status = 'incomplete';
+      statusMessage = 'Waiting for filings, events, and deals checks before confirming A+ eligibility.';
+    } else if (rows.length === 0) {
+      status = 'unavailable';
+      statusMessage = 'Zero aligned equities could be evaluated from the current snapshot.';
+    } else if (missingPrecomputed > 0 && requireScan) {
+      status = 'incomplete';
+      statusMessage = `${missingPrecomputed}/${rows.length} evaluated row(s) lack precomputed full-build base/volume evidence (using summary proxy).`;
+    } else if (staleOrMismatchCount > 0 && requireScan) {
+      status = 'incomplete';
+      statusMessage = `${staleOrMismatchCount} row(s) excluded due to stale date, unresolved action, or scan mismatch.`;
+    }
+
+    return {
+      evaluatorVersion: 't1-aplus-r2',
+      status,
+      statusMessage,
+      latestSession,
+      checksReady,
+      stagesIncluded: [...stageSet],
+      counts: {
+        activeTotal: activeRows.length,
+        evaluated: rows.length,
+        excluded: excludedRows.length,
+        eligibleAllStages: eligibleAllStagesRows.length,
+        eligible: eligibleRows.length,
+        displayed: displayedRows.length,
+        missingPrecomputed,
+        staleOrMismatchCount,
+        exclusionsByReason,
+      },
+      rows,
+      eligibleAllStagesRows,
+      eligibleRows,
+      displayedRows,
+      excludedRows,
+      bySymbol,
+    };
+  }
+
   return {
-    REVISION: 't1-aplus-r1',
+    REVISION: 't1-aplus-r2',
     DEFAULT_ELIGIBILITY,
     SCORE_WEIGHTS,
     SCORE_DISCLAIMER,
+    compareRows,
+    packPrecomputed,
+    unpackPrecomputed,
     analyzeBase,
     analyzeVolume,
     evaluateStock,
+    evaluateUniverse,
   };
 });

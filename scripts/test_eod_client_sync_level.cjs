@@ -168,6 +168,27 @@ async function publicationChecks(){
   assert.equal(local.browser.remoteSnapshot,null);
   await local.manual(prev);
   assert.equal(local.browser.remoteSnapshot,null,'Preserve local history when switch is declined');
+  // Task 03: duplicate symbol rejection, truncated response, same-day version correction, failed retry recovery
+  const dup = base();
+  dup.metrics.push({ ...dup.metrics[0] });
+  dup.count = dup.metrics.length;
+  assert.throws(() => ctx.validate(dup), /Invalid radar row/);
+
+  const corr1 = dated('2026-12-28', 'f');
+  const corr2 = dated('2026-12-28', 'e');
+  corr2.metrics[0].close = 1265;
+  const revClient = client(after);
+  await revClient.manual(corr1);
+  assert.equal(revClient.stored().version, corr1.version);
+  revClient.browser.fetch = async () => ({ ok: true, text: async () => '{"schema":1,"trunc' });
+  await revClient.manual(corr2);
+  assert.equal(revClient.$('syncLevel').dataset.kind, 'error');
+  assert.equal(revClient.stored().version, corr1.version, 'truncated response must retain last verified close');
+  revClient.browser.fetch = async () => ({ ok: true, text: async () => JSON.stringify(corr2) });
+  await revClient.manual(corr2);
+  assert.equal(revClient.stored().version, corr2.version, 'same-day versioned correction must apply cleanly on recovery');
+  assert.equal(revClient.browser.remoteSnapshot.metrics[0].close, 1265);
+
   console.log('Delayed EOD, automatic recovery, coverage, provenance and rollback checks passed.');
 }
 publicationChecks().catch(err=>{console.error(err);process.exitCode=1;});

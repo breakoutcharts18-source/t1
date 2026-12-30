@@ -445,12 +445,88 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
     else:
         items["market_health"] = dataset("unavailable", notes=["eod/market-health.json missing or invalid."])
 
+    picks = read_json(data / "daily_picks.json")
+    swinglab = read_json(eod / "swinglab.json")
+    radar_eq_list = (radar or {}).get("equitySymbols") if isinstance((radar or {}).get("equitySymbols"), list) else None
+    reconciliation = [
+        {
+            "dataset": "picker_eq",
+            "label": "Daily Picker (EQ Bhavcopy)",
+            "count": (picks or {}).get("eq_symbols_latest"),
+            "session": (picks or {}).get("session_date") or ((picks or {}).get("data_health") or {}).get("latest_session"),
+            "membership_rule": "All active NSE EQ series rows in daily cash bhavcopy (includes <50D & lower-liquidity names).",
+            "price_basis": "Adjusted for documented splits/bonuses via reset markers",
+        },
+        {
+            "dataset": "browser_radar",
+            "label": "Browser Radar Tape",
+            "count": (radar or {}).get("count"),
+            "equity_count": len(radar_eq_list) if radar_eq_list is not None else None,
+            "session": (radar or {}).get("latest"),
+            "membership_rule": "Symbols meeting EOD chart bridge history requirements; unresolved corporate-action rows marked excluded.",
+            "price_basis": "Declared adjusted OHLCV (with separate raw volume archive)",
+        },
+        {
+            "dataset": "breadth",
+            "label": "Breadth Universe",
+            "count": ((breadth or {}).get("coverage") or {}).get("universeCount"),
+            "session": (breadth or {}).get("latest"),
+            "membership_rule": "Common-equity universe passing StockBee-style raw price & liquidity filters per session.",
+            "price_basis": "Adjusted price direction + raw liquidity filters",
+        },
+        {
+            "dataset": "groups_matrix",
+            "label": "Groups / RRG Matrix",
+            "count": ((groups or {}).get("matrix") or {}).get("stockCount"),
+            "session": (groups or {}).get("latest"),
+            "membership_rule": "Active common-equity symbols with industry/sector taxonomy resolution and RS history.",
+            "price_basis": "Adjusted OHLCV",
+        },
+        {
+            "dataset": "scanner",
+            "label": "Scanner (scan.json)",
+            "count": ((scan or {}).get("coverage") or {}).get("symbolsEvaluated"),
+            "session": (scan or {}).get("latest"),
+            "membership_rule": "Eligible common equities with exact date-aligned adjusted + raw OHLCV (>=50 sessions).",
+            "price_basis": "Adjusted prices + raw NSE volume",
+        },
+        {
+            "dataset": "liquid_research",
+            "label": "Swing Lab Liquid Universe",
+            "count": (swinglab or {}).get("symbolsScanned"),
+            "session": (swinglab or {}).get("lastDate"),
+            "membership_rule": "Top liquid common equities ranked by 20D median turnover with >=220 sessions.",
+            "price_basis": "Adjusted OHLCV",
+        },
+    ]
+
+    impact_remedy = {
+        "eod_radar": ("Breakout scans and chart closes reflect the latest validated session only.", "Retry Sync after NSE evening publish (~17:30–22:00 IST)."),
+        "scanner": ("Missing XBRL, listing-date, or ownership fields stay blank instead of zero-filled.", "Technical A+ scans continue; fundamental screens narrow to filed coverage."),
+        "fundamentals": ("Quarterly growth/SHP checks are unavailable for unfiled symbols.", "Wait for next NSE XBRL refresh cycle (4× daily)."),
+        "deals": ("Missing BSE/NSE side leaves disclosed deal totals incomplete.", "Bulk/block signals label single-exchange scope until both feeds succeed."),
+        "institutional_flows": ("FII/DII net cash totals may lag by 1 session.", "Prior verified date stays displayed; no zero-fill."),
+        "corporate_actions": ("Unresolved splits/bonuses are quarantined from rankings.", "Inspect adjustment-status.json; do not force unadjusted symbols into scans."),
+        "point_in_time_universe": ("Pre-archive replay dates can carry survivorship bias.", "Treat historical group replays prior to archive start as research only."),
+        "historical_study": ("Strict survivorship-safe subset excludes unresolved identity/membership spans.", "Use labelled coverage % when interpreting historical hit rates."),
+        "historical_performance": ("Benchmark or legacy history uses non-overlapping or partial coverage.", "Do not compare unaligned dates directly."),
+    }
+    for name, item in items.items():
+        if item.get("status") != "healthy":
+            imp, rem = impact_remedy.get(name, (f"{name} is {item.get('status')}; affected signals are marked partial or unavailable.", "Independent tools remain usable; auto-sync retries on schedule."))
+            item.setdefault("impact", imp)
+            item.setdefault("remedy", rem)
+
     statuses = [x.get("status") for x in items.values()]
     overall = "healthy" if statuses and all(x == "healthy" for x in statuses) else "attention"
     return {"schema": "t1-production-data-quality-v1", "checked_at_utc": now.astimezone(dt.timezone.utc).isoformat(),
             "overall_status": overall, "healthy": statuses.count("healthy"),
             "partial": statuses.count("partial"), "stale": statuses.count("stale"),
-            "unavailable": statuses.count("unavailable"), "datasets": items}
+            "unavailable": statuses.count("unavailable"),
+            "last_verified_close": radar_latest or ((picks or {}).get("session_date") or None),
+            "next_retry_note": "EOD watcher checks every 20m (17:37–22:17 IST), 30m (22:47–01:17 IST), and hourly overnight.",
+            "reconciliation": reconciliation,
+            "datasets": items}
 
 
 def main(argv: list[str]) -> int:

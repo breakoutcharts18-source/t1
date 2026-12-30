@@ -278,9 +278,13 @@
     }
     const eligibleBestSetups = setupRanking.filter(s => !s.rejected && (s.lift ?? -999) >= -2);
 
-    // India VIX caution check (never fabricates missing VIX)
-    const vix = num(bench?.indiaVix?.last ?? bench?.indiaVix?.price ?? bench?.indiaVix?.close);
-    const vixBand = String(bench?.indiaVix?.band || '');
+    // India VIX caution check (never fabricates missing VIX or treats stale VIX as fresh!)
+    const vixRaw = num(bench?.indiaVix?.last ?? bench?.indiaVix?.price ?? bench?.indiaVix?.close);
+    const vixAsOf = String(bench?.indiaVix?.asOf || '');
+    const vixStale = bench?.vixFresh === false
+      || (asOf && vixAsOf && Math.round((Date.parse(asOf + 'T00:00:00Z') - Date.parse(vixAsOf + 'T00:00:00Z')) / 86400000) > 4);
+    const vix = vixStale ? null : vixRaw;
+    const vixBand = vixStale ? 'Stale' : String(bench?.indiaVix?.band || '');
     const vixWarning = vix !== null && vix >= 22;
     if (vixWarning && exposureCapPct > 25) {
       exposureCapPct = 25;

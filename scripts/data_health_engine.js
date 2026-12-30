@@ -416,8 +416,19 @@
     };
   }
 
+  function buildDatasetReconciliation({ picks = null, radar = null, breadth = null, groups = null, scan = null, swinglab = null } = {}) {
+    return [
+      { id: 'picker_eq', label: 'Daily Picker (EQ Bhavcopy)', count: picks?.eq_symbols_latest ?? null, session: picks?.session_date || picks?.data_health?.latest_session || '', rule: 'All active NSE EQ rows in bhavcopy' },
+      { id: 'browser_radar', label: 'Browser Radar Tape', count: radar?.count ?? (Array.isArray(radar?.metrics) ? radar.metrics.length : null), session: radar?.latest || '', rule: 'Bridge-verified EOD histories (unresolved actions excluded)' },
+      { id: 'breadth', label: 'Breadth Universe', count: breadth?.coverage?.universeCount ?? null, session: breadth?.latest || '', rule: 'Common equities passing raw price & liquidity filters' },
+      { id: 'groups_matrix', label: 'Groups / RRG Matrix', count: groups?.matrix?.stockCount ?? null, session: groups?.latest || '', rule: 'Mapped equities with RS history' },
+      { id: 'scanner', label: 'Scanner (scan.json)', count: scan?.coverage?.symbolsEvaluated ?? null, session: scan?.latest || '', rule: 'Date-aligned adjusted + raw OHLCV (≥50 sessions)' },
+      { id: 'liquid_research', label: 'Swing Lab Liquid Universe', count: swinglab?.symbolsScanned ?? null, session: swinglab?.lastDate || '', rule: 'Top liquid equities by 20D turnover (≥220 sessions)' },
+    ];
+  }
+
   return {
-    REVISION: 't1-data-health-r2',
+    REVISION: 't1-data-health-r3',
     isValidIso,
     toIstDate,
     previousWeekdayIso,
@@ -427,6 +438,7 @@
     classifyFreshness,
     classifyFeedState,
     buildSuiteManifest,
+    buildDatasetReconciliation,
     safePctGrowth,
     checkBasisConsistency,
     checkStatementConsistency,

@@ -57,4 +57,11 @@ assert.equal(prim.supporting.fullUniverse.total, 1857);
 assert.equal(prim.supporting.benchmark.nifty500.last, 23664.05);
 assert.equal(prim.supporting.benchmark.indiaVix.band, 'Low');
 
-console.log('T1 unified regime engine tests passed (all 7 adaptive states + parity verified).');
+// Task 04: Zero exposure cap must survive all fallbacks without coalescing to non-zero
+R.setPrimaryFromPicks({
+  session_date: '2026-12-29',
+  market_regime: { label: 'Mixed', adaptive_state: 'High-volatility instability', pct_abv20: 55.0, pct_abv50: 60.0, exposure_cap_pct: 0 },
+});
+assert.equal(R.getPrimary({ latest: '2026-12-29', active: [] }).exposureCapPct, 0, '0% cap must never fall back to non-zero');
+
+console.log('T1 unified regime engine tests passed (all 7 adaptive states + parity + zero-cap verified).');

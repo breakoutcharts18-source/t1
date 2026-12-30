@@ -405,7 +405,11 @@
     const qa = dhCache.productionQuality;
     const qd = qa?.datasets || {};
     const qaBadge = x => { const status = x?.status || x?.overall_status; return status ? '<span class="bc-pill ' + (status === 'healthy' ? 'pos' : status === 'partial' || status === 'attention' || status === 'stale' ? 'warn' : 'neg') + '">' + BC.esc(status) + '</span>' : '<span class="bc-pill">Pending</span>'; };
-    const qaNote = x => (x?.notes || []).map(note => BC.esc(note)).join(' · ');
+    const qaNote = x => [
+      ...(x?.notes || []),
+      x?.impact ? `Impact: ${x.impact}` : '',
+      x?.remedy ? `Remedy: ${x.remedy}` : '',
+    ].filter(Boolean).map(note => BC.esc(note)).join(' · ');
     const phLabel = !ph ? 'Pending' : /ekdost/i.test(ph.provider || '') ? 'NSE EOD archive' : /nse/i.test(ph.provider || '') ? 'NSE bhavcopy' : String(ph.provider || 'Bhavcopy').slice(0, 20);
     const phProviderShort = ph?.provider ? 'NSE cash archive' : '';
     const fmtTs = v => {
@@ -434,11 +438,26 @@
 
       <div class="bc-kpis">
         <div class="bc-kpi"><small>Overall Status</small><strong class="${allOk ? 'bc-pos' : 'bc-neg'}">${allOk ? 'HEALTHY' : 'ATTENTION'}</strong><span>${audit.badOHLC.length + audit.duplicates.length} critical bar error(s)</span></div>
-        <div class="bc-kpi"><small>Browser Tape</small><strong>${snap.isDemo ? 'SAMPLE' : 'LIVE EOD'}</strong><span>${audit.symbols} syms · ${audit.totalBars > 0 ? `${audit.totalBars.toLocaleString('en-IN')} bars` : 'Charts lazy-loaded'}</span></div>
+        <div class="bc-kpi"><small>Published Universe</small><strong>${snap.isDemo ? 'SAMPLE' : audit.symbols.toLocaleString('en-IN') + ' syms'}</strong><span>Last valid close: ${BC.esc(qa?.last_verified_close || snap.latest || '—')}</span></div>
+        <div class="bc-kpi"><small>Local Bars Inspected</small><strong>${audit.totalBars > 0 ? audit.totalBars.toLocaleString('en-IN') : '0 cached'}</strong><span>Lazy-loaded on demand (≠ universe gap)</span></div>
         <div class="bc-kpi"><small>Daily Picker EOD</small><strong>${BC.esc(ph?.latest_session || '—')}</strong><span>${ph ? `${ph.eq_symbols || 0} EQ syms · ${BC.esc(dhCache.picksHealth?.data_status || '')}` : 'Unavailable'}</span></div>
         <div class="bc-kpi"><small>Archive Gates</small><strong class="${ah?.all_gates_passed ? 'bc-pos' : ''}">${ah ? (ah.all_gates_passed ? '7/7 PASSED' : 'FLAGGED') : 'PENDING'}</strong><span>${ah ? `Last ${BC.esc(ah.coverage?.last_verified_session || '—')}` : 'Loading…'}</span></div>
         <div class="bc-kpi"><small>Fundamentals (XBRL)</small><strong>${BC.esc(lmFn ? (shpDate !== '—' ? shpDate : lmFn.results_qe || 'LIVE') : (mc.date || '—'))}</strong><span>${lmFn ? `${lmFn.fund_count.toLocaleString('en-IN')} Q · ${lmFn.holdings_count.toLocaleString('en-IN')} SHP` : `${mcBaseCount} baseline cos`}</span></div>
       </div>
+
+      ${Array.isArray(qa?.reconciliation) && qa.reconciliation.length ? `<section class="bc-panel">
+        <div class="bc-panel-head"><h2>Dataset Membership Reconciliation</h2><span class="bc-panel-meta">Related datasets use distinct rules — counts are not forced to match</span></div>
+        <div class="bc-table-wrap"><table class="bc-table">
+          <thead><tr><th>Dataset</th><th class="num">Count</th><th>Session</th><th>Membership Rule</th></tr></thead>
+          <tbody>${qa.reconciliation.map(r => `<tr>
+            <td><strong>${BC.esc(r.label)}</strong></td>
+            <td class="num">${r.count != null ? Number(r.count).toLocaleString('en-IN') : '—'}${r.equity_count != null ? ` <span class="muted">(${r.equity_count.toLocaleString('en-IN')} EQ)</span>` : ''}</td>
+            <td class="muted">${BC.esc(r.session || '—')}</td>
+            <td class="muted" style="font-size:11.2px">${BC.esc(r.membership_rule || '')}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+        ${qa.next_retry_note ? `<div class="bc-sub" style="margin-top:6px"><strong>Next automatic retry:</strong> ${BC.esc(qa.next_retry_note)}</div>` : ''}
+      </section>` : ''}
 
       <div class="dh-grid-2">
         <section class="bc-panel">

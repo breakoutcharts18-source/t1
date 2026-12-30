@@ -113,6 +113,12 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["scanner"]["institutional_ownership_change_coverage"],1)
         self.assertTrue(any("Verified listing dates" in n for n in result["datasets"]["scanner"]["notes"]))
         self.assertEqual(result["overall_status"],"attention")
+        self.assertEqual(result["last_verified_close"], "2026-12-22")
+        self.assertTrue(result["next_retry_note"])
+        rec_ids = [r["dataset"] for r in result["reconciliation"]]
+        self.assertEqual(rec_ids, ["picker_eq", "browser_radar", "breadth", "groups_matrix", "scanner", "liquid_research"])
+        self.assertTrue(result["datasets"]["scanner"]["impact"])
+        self.assertTrue(result["datasets"]["scanner"]["remedy"])
 
     def test_missing_files_are_explicit_not_zero_filled(self):
         result=M.audit(self.site, dt.datetime(2026,12,23,12,tzinfo=M.IST))
@@ -122,6 +128,7 @@ class ProductionDataAuditTests(unittest.TestCase):
         self.assertEqual(result["datasets"]["annual_eps_history"]["status"],"unavailable")
         self.assertIn("missing", result["datasets"]["fundamentals"]["notes"][0])
         self.assertEqual(result["datasets"]["scanner"]["status"],"unavailable")
+        self.assertTrue(result["datasets"]["scanner"]["impact"])
 
 if __name__ == "__main__":
     unittest.main()

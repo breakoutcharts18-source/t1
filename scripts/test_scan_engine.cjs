@@ -97,4 +97,13 @@ assert.equal(S.compactRow(dupEval).fundamentals.filed,'2025-08-10');
 const spikeVol=raw.map(x=>x.slice());spikeVol[266][5]=999999;
 const spikeEval=S.evaluate('TEST',p,spikeVol,stock,dates.at(-1));
 assert.ok(spikeEval.volumeBreakthrough&&spikeEval.volumeBreakthrough.peakVolumeMultiple>spikeEval.volumeBreakthrough.volumeMultiple*5,'peakVolumeMultiple must capture 5D spike');
+// Verify precomputed A+ base/volume tuple roundtrip and distinct raw volume usage
+const AP=require('./aplus_screener.js');
+const packedAplus=S.compactRow(joinedWithListing.rows[0]).aplus;
+assert.ok(Array.isArray(packedAplus)&&packedAplus[0]===2,'compactRow must carry packed v2 aplus tuple');
+const unpackedAplus=AP.unpackPrecomputed(packedAplus);
+assert.ok(unpackedAplus&&unpackedAplus.base&&unpackedAplus.volume,'unpacked aplus must contain base and volume');
+const rawBoost=raw.map((r,i)=>i===raw.length-1?[r[0],r[1],r[2],r[3],r[4],r[5]*10]:r.slice());
+const rawBoostEval=S.evaluate('TEST',p,rawBoost,stock,dates.at(-1));
+assert.ok(rawBoostEval.aplus.volume.rvol20>joinedWithListing.rows[0].aplus.volume.rvol20*5,'precomputed A+ volume must reflect raw volume, not adjusted bars');
 console.log('T1 India scan engine tests passed.');
