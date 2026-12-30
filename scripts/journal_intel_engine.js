@@ -367,17 +367,19 @@
    * Hindsight-free counterfactual: ONLY triggers a simulated entry on subsequent bars AFTER snapshot.date
    * if actual daily High reached [pivot .. limit] (never counts stocks that didn't trigger preset entry!).
    */
-  function simulateCounterfactual(decision, bars) {
+  function simulateCounterfactual(decision, bars, opts = {}) {
     if (!decision || !Array.isArray(bars) || !decision.pivot || !decision.stop || decision.pivot <= decision.stop) {
       return { triggered: false, reason: 'Invalid entry/stop or missing series' };
     }
-    const post = bars.filter(b => b[0] > decision.date).slice(0, 25);
-    if (post.length < 2) return { triggered: false, reason: 'Insufficient future sessions after snapshot date' };
+    const horizon = Number.isInteger(opts.horizon) && opts.horizon > 0 ? opts.horizon : 20;
+    const costFrac = finite(Number(opts.costPct)) ? Number(opts.costPct) / 100 : 0.0034;
+    const post = bars.filter(b => b[0] > decision.date).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    if (post.length < 1) return { triggered: false, reason: 'Insufficient future sessions after snapshot date' };
     const limit = decision.limit > decision.pivot ? decision.limit : decision.pivot * 1.03;
     const stop = decision.stop;
 
     let entryIdx = -1, fillPx = null;
-    for (let i = 0; i < Math.min(10, post.length - 1); i++) {
+    for (let i = 0; i < Math.min(10, post.length); i++) {
       const b = post[i];
       if (b[3] <= stop) return { triggered: false, invalidatedBeforeEntry: true, reason: `Invalidated below stop ₹${stop} on ${b[0]} before trigger` };
       // Check if trigger condition met inside [pivot .. limit]
@@ -389,33 +391,73 @@
     const risk = fillPx - stop;
     if (!(risk > 0)) return { triggered: false, reason: 'Zero risk distance' };
     const target2R = fillPx + 2 * risk;
-    let exitPx = post.at(-1)[4], exitDate = post.at(-1)[0], outcomeReason = 'Horizon close (20D)';
-    for (let k = entryIdx; k < Math.min(post.length, entryIdx + 20); k++) {
+    const availBars = post.length - entryIdx;
+    const endIdx = Math.min(post.length, entryIdx + horizon);
+    let exitedEarly = false;
+    let exitPx = post[endIdx - 1][4];
+    let exitDate = post[endIdx - 1][0];
+    let outcomeReason = availBars >= horizon ? `Horizon close (${horizon}D)` : `Open (incomplete horizon: ${availBars}/${horizon}D)`;
+    let stillOpen = availBars < horizon;
+    let ambiguousCollision = false;
+
+    for (let k = entryIdx; k < endIdx; k++) {
       const bk = post[k];
-      if (k > entryIdx && bk[1] <= stop) { exitPx = bk[1]; exitDate = bk[0]; outcomeReason = 'Gap stop'; break; }
-      if (bk[3] <= stop) { exitPx = stop; exitDate = bk[0]; outcomeReason = 'Stop hit (-1R)'; break; }
-      if (bk[2] >= target2R) { exitPx = target2R; exitDate = bk[0]; outcomeReason = '2R target hit'; break; }
+      if (k > entryIdx && bk[1] <= stop) { exitPx = bk[1]; exitDate = bk[0]; outcomeReason = 'Gap stop'; exitedEarly = true; stillOpen = false; break; }
+      const hitStop = bk[3] <= stop;
+      const hitTgt = bk[2] >= target2R;
+      if (hitStop) { exitPx = stop; exitDate = bk[0]; outcomeReason = 'Stop hit (-1R)'; exitedEarly = true; stillOpen = false; ambiguousCollision = hitTgt; break; }
+      if (hitTgt) { exitPx = target2R; exitDate = bk[0]; outcomeReason = '2R target hit'; exitedEarly = true; stillOpen = false; break; }
     }
-    const netRetPct = round(((exitPx / fillPx) - 1) * 100 - 0.35, 2);
-    const rMult = round((exitPx - fillPx) / risk, 2);
-    return { triggered: true, entryDate: post[entryIdx][0], entryPx: round(fillPx, 2), exitDate, exitPx: round(exitPx, 2), netRetPct, rMult, outcomeReason };
+
+    const grossPct = ((exitPx / fillPx) - 1) * 100;
+    const netRetPct = round(grossPct - costFrac * 100, 2);
+    const grossR = round((exitPx - fillPx) / risk, 3);
+    const netR = round(((exitPx - fillPx) - fillPx * costFrac) / risk, 3);
+    return {
+      triggered: true,
+      stillOpen,
+      exitedEarly,
+      horizon,
+      horizonBarsHeld: endIdx - entryIdx,
+      ambiguousCollision,
+      studyLabel: `2R / ${horizon}-session reference study`,
+      entryDate: post[entryIdx][0],
+      entryPx: round(fillPx, 2),
+      exitDate,
+      exitPx: round(exitPx, 2),
+      grossRetPct: round(grossPct, 2),
+      netRetPct,
+      grossR,
+      netR,
+      rMult: grossR,
+      outcomeReason,
+    };
   }
 
-  function analyzeDecisionLedger(ledger, { seriesFn, realisedTrades = [] } = {}) {
+  function analyzeDecisionLedger(ledger, { seriesFn, realisedTrades = [], availableSlots = Infinity, horizon = 20, costPct = 0.34 } = {}) {
     const items = (Array.isArray(ledger) ? ledger : []).map(dec => {
       const bars = typeof seriesFn === 'function' ? seriesFn(dec.symbol) : null;
-      const sim = bars ? simulateCounterfactual(dec, bars) : { triggered: false, reason: 'Series unavailable' };
+      const sim = bars ? simulateCounterfactual(dec, bars, { horizon, costPct }) : { triggered: false, reason: 'Series unavailable' };
       return { ...dec, counterfactual: sim };
     });
-    const avgR = arr => {
-      const rs = arr.map(x => x.counterfactual?.rMult).filter(finite);
-      return rs.length ? round(rs.reduce((s, v) => s + v, 0) / rs.length, 2) : null;
+    const avgNetR = arr => {
+      const rs = arr.map(x => x.counterfactual?.netR).filter(finite);
+      return rs.length ? round(rs.reduce((s, v) => s + v, 0) / rs.length, 3) : null;
     };
     const took = items.filter(x => x.category === 'Took the trade');
     const skippedTriggered = items.filter(x => x.category !== 'Took the trade' && x.counterfactual.triggered);
+    // Slot-constrained replacement subset: one available slot can fund at most one replacement!
+    const slotCap = Number.isFinite(availableSlots) ? Math.max(0, Math.floor(availableSlots)) : skippedTriggered.length;
+    const fundedReplacements = skippedTriggered.slice(0, slotCap);
     const allTriggered = items.filter(x => x.counterfactual.triggered);
     const realisedRs = realisedTrades.map(t => t.rMult).filter(finite);
     const realisedAvgR = realisedRs.length ? round(realisedRs.reduce((s, v) => s + v, 0) / realisedRs.length, 2) : null;
+
+    const byReason = {};
+    for (const c of CATEGORIES) {
+      const subset = items.filter(x => x.category === c && x.counterfactual.triggered);
+      byReason[c] = { count: subset.length, avgNetR: avgNetR(subset) };
+    }
 
     return {
       totalRecorded: items.length,
@@ -423,14 +465,19 @@
       realisedPerformanceOnly: { tradesN: realisedTrades.length, avgR: realisedAvgR },
       hypotheticalBenchmarkOnly: {
         allQualifiedTriggeredN: allTriggered.length,
-        allQualifiedAvgR: avgR(allTriggered),
+        allQualifiedAvgR: avgNetR(allTriggered),
         skippedTriggeredN: skippedTriggered.length,
-        skippedAvgR: avgR(skippedTriggered),
-        tookSimulatedAvgR: avgR(took.filter(x => x.counterfactual.triggered)),
-        attributionNote: realisedAvgR !== null && avgR(allTriggered) !== null
-          ? (realisedAvgR >= avgR(allTriggered)
-              ? `Realised execution (+${realisedAvgR}R) matched or outperformed raw qualified universe (${avgR(allTriggered)}R).`
-              : `Selection / skipped opportunities (${avgR(skippedTriggered) ?? '—'}R) beat actual realised R (${realisedAvgR}R) — review skipped triggers vs sizing/exits.`)
+        skippedAvgR: avgNetR(skippedTriggered),
+        fundedReplacementsN: fundedReplacements.length,
+        fundedReplacementsAvgNetR: avgNetR(fundedReplacements),
+        availableSlotsCap: Number.isFinite(availableSlots) ? slotCap : null,
+        tookSimulatedAvgR: avgNetR(took.filter(x => x.counterfactual.triggered)),
+        byReason,
+        unresolvedCount: items.filter(x => x.counterfactual.stillOpen).length,
+        attributionNote: realisedAvgR !== null && avgNetR(allTriggered) !== null
+          ? (realisedAvgR >= avgNetR(allTriggered)
+              ? `Realised execution (+${realisedAvgR}R) matched or outperformed raw qualified universe (${avgNetR(allTriggered)}R net).`
+              : `Selection / skipped opportunities (${avgNetR(fundedReplacements) ?? '—'}R slot-capped net) beat actual realised R (${realisedAvgR}R) — review skipped triggers vs sizing/exits.`)
           : 'Hypothetical simulations kept strictly separate from realised broker execution.',
       },
       items,
@@ -438,7 +485,7 @@
   }
 
   return {
-    REVISION: 't1-journal-intel-r1',
+    REVISION: 't1-journal-intel-r2',
     CATEGORIES,
     analyzePerformance,
     readLedger,

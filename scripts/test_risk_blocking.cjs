@@ -244,4 +244,72 @@ assert.equal(qRepro.swing.rejected.length, 0);
 assert.ok(qRepro.swing.waitingCapacity.every(r => r.reasonCode === 'LEGACY_EXCESS_SLOTS'));
 assert.ok(!qRepro.swing.waitingCapacity.some(r => r.reasonCode === 'REGIME_OFF' || /0% cap/i.test(r.strongestPassReason)));
 
-console.log('test_risk_blocking.cjs: OK (13/13 scenarios + Dec 29 21-candidate reproduction verified)');
+// Task 01 Acceptance Tests: Allocate the last slot once (order-invariant, unknown exposure, 98% cap, idempotent refresh, combined dedup, release before fill)
+const mkAllocPicks = arr => ({
+  schema: 2,
+  session_date: '2026-12-29',
+  market_regime: mixedDetPicks.market_regime,
+  high_confluence: { picks: arr },
+  technical_alpha: { picks: [] },
+  emerging_before_breakout: [],
+});
+const allocCands = [
+  { symbol: 'C1', primary_setup: '52WH_BREAKOUT', lifecycle: 'Breakout', close: 100.5, pivot: 100, stop_ref: 95, risk_pct: 5, rs_pct: 90, deliv20_pct: 55, aturn20_cr: 50 },
+  { symbol: 'C2', primary_setup: '52WH_BREAKOUT', lifecycle: 'Breakout', close: 200.5, pivot: 200, stop_ref: 190, risk_pct: 5, rs_pct: 95, deliv20_pct: 55, aturn20_cr: 50 },
+  { symbol: 'C3', primary_setup: '52WH_BREAKOUT', lifecycle: 'Breakout', close: 300.5, pivot: 300, stop_ref: 285, risk_pct: 5, rs_pct: 85, deliv20_pct: 55, aturn20_cr: 50 },
+];
+const openTwo = [
+  { symbol: 'H1', entry: 100, qty: 800, positionVal: 80000, stop: 95, sector: 'IT' },
+  { symbol: 'H2', entry: 100, qty: 800, positionVal: 80000, stop: 95, sector: 'Auto' },
+];
+const pFwd01 = mkAllocPicks(allocCands);
+const pRev01 = mkAllocPicks([...allocCands].reverse());
+const ctx01 = { loaded: true, weather: wMixed, analogues, taxonomy, dealsAgg: { bySymbol: new Map() }, events: [], picksMetaMap: new Map() };
+const qF1 = EM.buildPreTradeQueues(pFwd01, null, () => null, { brainCtx: ctx01, alphaOpenPositions: openTwo, alphaOpenCount: 2 });
+const qR1 = EM.buildPreTradeQueues(pRev01, null, () => null, { brainCtx: ctx01, alphaOpenPositions: openTwo, alphaOpenCount: 2 });
+const qF2 = EM.buildPreTradeQueues(pFwd01, null, () => null, { brainCtx: ctx01, alphaOpenPositions: openTwo, alphaOpenCount: 2 });
+assert.deepEqual(qF1.alpha.actionable.map(x => x.symbol), ['C2'], 'Only 1 highest-priority candidate may reserve last slot');
+assert.deepEqual(qR1.alpha.actionable.map(x => x.symbol), ['C2'], 'Reversed input order must select identical winner');
+assert.deepEqual(qF2.alpha.allocation.afterSnapshot, qF1.alpha.allocation.afterSnapshot, 'Double refresh must keep identical reservations & remaining cash');
+assert.deepEqual(qF1.alpha.waitingCapacity.map(x => [x.symbol, x.reasonCode, x.alternativeRank]), [['C1', 'SLOT_CAP', 1], ['C3', 'SLOT_CAP', 2]]);
+
+// Unknown exposure must never silently become 0
+const qMiss01 = EM.buildPreTradeQueues(pFwd01, null, () => null, { brainCtx: ctx01, alphaOpenPositions: [{ symbol: 'H1', entry: 100, stop: 95 }], alphaOpenCount: 1 });
+assert.equal(qMiss01.alpha.actionable.length, 0);
+assert.equal(qMiss01.alpha.bookSnapshot.exposureUnknown, true);
+assert.ok(qMiss01.alpha.waitingCapacity.every(x => x.reasonCode === 'UNKNOWN_EXPOSURE'));
+
+// ₹2.45L deployed against ₹2.50L (25% cap) hits 98% exposure guard
+const open245 = [
+  { symbol: 'H1', entry: 100, qty: 1250, positionVal: 125000, stop: 95 },
+  { symbol: 'H2', entry: 100, qty: 1200, positionVal: 120000, stop: 95 },
+];
+const q245 = EM.buildPreTradeQueues(pFwd01, null, () => null, { brainCtx: ctx01, alphaOpenPositions: open245, alphaOpenCount: 2 });
+assert.equal(q245.alpha.actionable.length, 0);
+assert.ok(q245.alpha.waitingCapacity.every(x => x.reasonCode === 'EXPOSURE_CAP'));
+
+// Combined book deduplicates dual-lab pending reservations by symbol
+const books01 = EM.buildLabBooks(
+  pFwd01,
+  { lastDate: '2026-12-29', mktUpNow: true, mktUpKnown: true, signals: [{ sym: 'C2', trigger: 200, stop: 190, target: 230 }], openTrades: [] },
+  { open: openTwo, pending: [{ symbol: 'C2', originalPivot: 200, stop: 190, qty: 350, positionVal: 70000, riskRs: 3500, estCharges: 180 }], closed: [] },
+  () => null,
+  () => null,
+  { weather: wMixed }
+);
+assert.equal(books01.combined.pendingOrders.filter(x => x.symbol === 'C2').length, 1, 'Dual-lab pending reservation must deduplicate');
+
+// Pending order released before fill when live open count hits slot cap
+const ledRel = EM.syncAlphaPaperLedger(
+  { ...pFwd01, session_date: '2026-12-30' },
+  [],
+  { open: [...openTwo, { symbol: 'H3', entry: 100, qty: 500, positionVal: 50000, stop: 95 }], pending: [{ key: 'C2|2026-12-29', symbol: 'C2', setup: '52WH_BREAKOUT', signalDate: '2026-12-29', originalPivot: 200, stop: 190, qty: 350, sector: 'IT' }], closed: [], skipped: [] },
+  () => null,
+  sym => (sym === 'C2' ? { date: '2026-12-30', open: 201, high: 204, low: 199, close: 203, volume: 100000 } : null),
+  { brainCtx: ctx01 }
+);
+assert.equal(ledRel.ledger.pending.length, 0, 'Pending order must be released when slot limit breached before fill');
+assert.equal(ledRel.ledger.open.length, 3, 'Must not exceed 3 slots on fill');
+assert.ok(ledRel.ledger.skipped.some(s => s.symbol === 'C2' && /Released reservation/.test(s.reason)));
+
+console.log('test_risk_blocking.cjs: OK (13/13 scenarios + Dec 29 21-candidate + Task 01 allocation verified)');

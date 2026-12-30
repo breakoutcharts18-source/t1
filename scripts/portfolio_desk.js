@@ -669,7 +669,15 @@
     }
     const rVals = (book.closed || []).map(c => c.r).filter(BC.finite);
 
-    const openHtml = !openRows.length
+    const capSnap = book.capacitySnapshot || null;
+    const capStripHtml = capSnap ? `<div class="rd-grid" style="margin-bottom:10px">
+      <div class="rd-cell"><small>Open / Max Slots</small><strong>${capSnap.totalCommittedSlots} / ${capSnap.maxSlots}</strong><span>${capSnap.openCount} open · ${capSnap.pendingCount} pending</span></div>
+      <div class="rd-cell"><small>Committed Exposure</small><strong>${capSnap.exposureUnknown ? 'Unknown' : '₹' + Math.round(capSnap.totalCommittedExposureRs || 0).toLocaleString('en-IN')}</strong><span>${capSnap.exposureUnknown ? BC.esc('Missing: ' + capSnap.missingExposureSymbols.join(', ')) : `Cap ₹${Math.round(capSnap.maxExposureRs || 0).toLocaleString('en-IN')}`}</span></div>
+      <div class="rd-cell"><small>Remaining Budget</small><strong>${capSnap.exposureUnknown ? '—' : '₹' + Math.round(capSnap.remainingExposureRs || 0).toLocaleString('en-IN')}</strong><span>${capSnap.exposureUnknown ? 'Blocked until valued' : `${capSnap.availableSlots} slot(s) free`}</span></div>
+      <div class="rd-cell"><small>Open Risk</small><strong>${capSnap.openRiskRs !== null ? '₹' + Math.round(capSnap.openRiskRs).toLocaleString('en-IN') : 'Unknown'}</strong><span>${capSnap.missingRiskSymbols?.length ? BC.esc('Missing: ' + capSnap.missingRiskSymbols.join(', ')) : 'Initial stop basis'}</span></div>
+    </div>${capSnap.exposureUnknown ? `<div class="bc-note warn" style="margin-bottom:8px"><strong>Unknown exposure:</strong> ${BC.esc(capSnap.sizingBlockedReason)}</div>` : ''}` : '';
+
+    const openHtml = capStripHtml + (!openRows.length
       ? `<div class="bc-empty">${book.open?.length ? 'No open trades match your filter.' : (isAlpha ? 'No active ALPHA Lab trades recorded yet. Check back after the next EOD refresh or live pivot trigger.' : 'No open Swing Lab VCP trades on the latest snapshot.')}</div>`
       : `<div class="bc-table-wrap"><table class="bc-table compact">
           <thead><tr>
@@ -688,7 +696,7 @@
             <td class="num">${BC.finite(r.days) ? r.days : '—'}</td>
             <td class="num"><button type="button" class="bc-btn sm" data-copy-real="${i}">Copy to Real</button></td>
           </tr>`).join('')}</tbody>
-        </table></div>`;
+        </table></div>`);
 
     const closedHtml = !closedRows.length
       ? `<div class="bc-empty">${book.closed?.length ? 'No closed trades match your filter.' : (isAlpha ? 'No closed ALPHA Lab forward trades yet. Triggered paper trades auto-close here on Failed Breakout / Invalidated, Stop Hit, or 20D Time Exit.' : 'No closed Swing Lab trades exported yet — rebuild eod/swinglab.json to populate historical closed VCP trades.')}</div>`

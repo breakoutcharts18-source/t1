@@ -1115,13 +1115,64 @@
     return `<svg class="bc-g-spark" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${title}"><title>${title}</title>${rects}</svg>`;
   }
 
+  /**
+   * Task 08: Distinguish broad advancing participation from a move driven by one heavyweight.
+   */
+  function analyzeSectorLeadership(groupList = [], benchRet21 = null) {
+    const out = [];
+    const round1 = v => (finite(v) ? Math.round(v * 10) / 10 : null);
+    for (const g of (Array.isArray(groupList) ? groupList : [])) {
+      const members = Array.isArray(g?.members) ? g.members : [];
+      const rets = members
+        .map(m => ({ sym: String(m?.symbol || '').toUpperCase(), r: finite(m?.r21) ? Number(m.r21) : (finite(m?.r1) ? Number(m.r1) : null) }))
+        .filter(x => x.r !== null)
+        .sort((a, b) => b.r - a.r);
+      const n = rets.length;
+      if (!n) {
+        out.push({ name: g?.name || '', eligibleCount: 0, tinyGroupFlag: true, medianReturn: null, leaderReturn: null, exLeaderMeanReturn: null, advancingPct: null, narrowParticipation: false, classification: 'Insufficient data' });
+        continue;
+      }
+      const sortedVals = rets.map(x => x.r).sort((a, b) => a - b);
+      const mid = sortedVals.length >> 1;
+      const medRet = sortedVals.length % 2 ? sortedVals[mid] : (sortedVals[mid - 1] + sortedVals[mid]) / 2;
+      const leader = rets[0];
+      const exLeader = rets.slice(1);
+      const exLeaderMean = exLeader.length ? exLeader.reduce((s, x) => s + x.r, 0) / exLeader.length : null;
+      const advCount = rets.filter(x => x.r > 0).length;
+      const advPct = (advCount / n) * 100;
+      const relVsBench = finite(benchRet21) ? round1(medRet - benchRet21) : null;
+      const narrowParticipation = n >= 3 && (leader.r - medRet >= 12) && advPct < 40;
+      const tinyGroupFlag = n < 5;
+      const classification = tinyGroupFlag ? 'Tiny group (low sample)'
+        : narrowParticipation ? 'Narrow heavyweight-driven'
+          : (advPct >= 65 && medRet > 0) ? 'Broad leader'
+            : (medRet > 0 && advPct >= 45) ? 'Emerging participation'
+              : 'Weakening / Lagging';
+      out.push({
+        name: g?.name || '',
+        eligibleCount: n,
+        tinyGroupFlag,
+        leaderSymbol: leader.sym,
+        leaderReturn: round1(leader.r),
+        medianReturn: round1(medRet),
+        exLeaderMeanReturn: round1(exLeaderMean),
+        advancingCount: advCount,
+        advancingPct: round1(advPct),
+        relVsBench,
+        narrowParticipation,
+        classification,
+      });
+    }
+    return out;
+  }
+
   return {
     DAILY_COLORS, RS_SOLID_COLORS, QUADRANT_COLORS, CAP_TIERS, HORIZONS,
     capTierFor, rsTone, rsCellStyle, matrixColor, rankColor,
     setTaxonomy, getTaxonomy, ensureTaxonomy, resolveTaxonomy, mergeCompanyMaster,
     percentileRatings, computeBalancedRS, retAt,
     ema, centeredZScore, bucketWeekly, classifyQuadrant, computeGroupRRGSeries,
-    deriveStage, computeFullGroups, computeBreadthAttribution,
+    deriveStage, computeFullGroups, computeBreadthAttribution, analyzeSectorLeadership,
     buildMatrixModel, packCircles,
     catmullRomSegments, splinePathD, segmentMidpointArrow, layoutRrgLabels,
     sortGroupRows, priceSparklineSVG, rsBarSparklineSVG,

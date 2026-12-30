@@ -722,7 +722,8 @@ const swingPayload = {
     validationStatus: r.validationStatus || (r.working ? 'Shadow test' : 'Insufficient evidence'),
     years: (r.years || []).map(y => ({ y: y.y, avg: sanitizeNum(y.avg, 2), n: y.n })),
   })),
-  forming: (lab.forming || []).slice(0, 40).map(x => ({
+  forming: (lab.forming || []).map(x => ({
+    id: `${x.sym}|${lab.lastDate || latest}|VCP_FORMING`,
     sym: x.sym,
     sector: x.sector || '',
     close: sanitizeNum(x.close, 2),
@@ -737,7 +738,8 @@ const swingPayload = {
     rs63: sanitizeNum(x.rs63, 1),
     mkt_up: x.mkt_up === true,
   })),
-  signals: (lab.signals || []).slice(0, 30).map(x => ({
+  signals: (lab.signals || []).map(x => ({
+    id: `${x.sym}|${lab.lastDate || latest}|VCP_SIGNAL`,
     sym: x.sym,
     sector: x.sector || '',
     close: sanitizeNum(x.close, 2),
@@ -800,6 +802,22 @@ const swingPayload = {
   portFiltered: slimPort(lab.portFiltered, true),
   portUnfiltered: slimPort(lab.portUnfiltered, true),
   comboCurves,
+  exportCounts: {
+    preCap: {
+      forming: (lab.forming || []).length,
+      signals: (lab.signals || []).length,
+      openTrades: (lab.openTrades || []).length,
+      closedTrades: (lab.closedTrades || []).length,
+      bestStocks: (lab.bestStocks || []).length,
+    },
+    postCap: {
+      forming: (lab.forming || []).length,
+      signals: (lab.signals || []).length,
+      openTrades: Math.min((lab.openTrades || []).length, 40),
+      closedTrades: Math.min((lab.closedTrades || []).length, 200),
+      bestStocks: Math.min((lab.bestStocks || []).length, 30),
+    },
+  },
 };
 const swingJson = JSON.stringify(swingPayload);
 assert(Buffer.byteLength(swingJson) <= 6_000_000, `swinglab.json exceeds budget (${Buffer.byteLength(swingJson)} bytes)`);
@@ -931,3 +949,29 @@ const tapeJson = JSON.stringify(tapePayload);
 assert(Buffer.byteLength(tapeJson) <= 6_000_000, `smarttape.json exceeds budget (${Buffer.byteLength(tapeJson)} bytes)`);
 writeAtomic(path.join(outDir, 'smarttape.json'), tapeJson);
 console.log(`Built smarttape.json: ${frames.length} replay frames; ${Buffer.byteLength(tapeJson)} bytes (total ${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+
+// Publish suite-manifest.json pointer LAST, only after all versioned snapshot files succeed.
+const DH = require('./data_health_engine.js');
+const manifestPayload = DH.buildSuiteManifest({
+  sessionDate: latest,
+  revision: version,
+  schemaVersion: 1,
+  modelVersion: 't1-lab-v1',
+  policyId: SW.POLICY_ID || 'EXEC_3PCT_V1',
+  generatedAt: new Date().toISOString(),
+  dependencies: {
+    alphaLab: ['data/daily_picks.json'],
+    swingLab: ['eod/swinglab.json'],
+    crossLabCombined: ['data/daily_picks.json', 'eod/swinglab.json'],
+    smartTape: ['eod/smarttape.json'],
+    groups: ['eod/groups.json'],
+  },
+  preCapCounts: swingPayload.exportCounts.preCap,
+  postCapCounts: swingPayload.exportCounts.postCap,
+  files: {
+    swinglab: { schema: swingPayload.schema, sessionDate: swingPayload.lastDate || latest, bytes: Buffer.byteLength(swingJson) },
+    smarttape: { schema: tapePayload.schema, sessionDate: tapePayload.latest, bytes: Buffer.byteLength(tapeJson) },
+  },
+});
+writeAtomic(path.join(outDir, 'suite-manifest.json'), JSON.stringify(manifestPayload));
+console.log(`Published suite-manifest.json for session ${latest} (rev ${version})`);

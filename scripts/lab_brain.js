@@ -587,6 +587,8 @@
     ALREADY_OPEN: 'ALREADY_OPEN',
     INVALID_STOP: 'INVALID_STOP',
     CAUTION_REGIME_STRICT: 'CAUTION_REGIME_STRICT',
+    UNKNOWN_EXPOSURE: 'UNKNOWN_EXPOSURE',
+    CASH_EXHAUSTED: 'CASH_EXHAUSTED',
     OK: 'OK',
   });
 
@@ -739,12 +741,20 @@
     }
     const coveragePct = Math.round(totalW * 100);
     const score = totalW > 0 ? Math.round(wSum / totalW) : null;
+    const unscaledScore = totalW > 0 ? Math.round(wSum) : null;
+    const coreKeys = ['relativeStrength', 'baseQuality', 'breakoutReadiness', 'riskRewardQuality'];
+    const coreEvidenceComplete = coreKeys.every(k => factors.find(f => f.key === k)?.score !== null);
+    const coverageLabel = score !== null ? `${score}/100 · ${coveragePct}% of factor weight available` : `— · 0% of factor weight available`;
     return {
       score,
+      unscaledScore,
       coveragePct,
+      coverageLabel,
+      coreEvidenceComplete,
       missingFactors,
       factors,
       experimental: true,
+      probabilityDisclaimer: 'Informational composite only — not a win probability.',
     };
   }
 
@@ -808,8 +818,10 @@
     const rawSlotsFree = hasSlotCap ? Math.max(0, maxSlots - openCount) : 0;
     const explicitSlotsZero = !openCountProvided && opts.slotsFree === 0;
     const effectiveSlotsFree = (!hasSlotCap || explicitSlotsZero) ? 0 : rawSlotsFree;
-    const remainingExposureRs = openExposureRs !== null ? Math.max(0, maxExposureRs - openExposureRs) : maxExposureRs;
-    const exposureExhausted = openExposureRs !== null && maxExposureRs > 0 && openExposureRs >= maxExposureRs * 0.98;
+    const exposureUnknown = opts.exposureUnknown === true;
+    const missingExposureSymbols = Array.isArray(opts.missingExposureSymbols) ? opts.missingExposureSymbols.filter(Boolean) : [];
+    const remainingExposureRs = exposureUnknown ? null : (openExposureRs !== null ? Math.max(0, maxExposureRs - openExposureRs) : maxExposureRs);
+    const exposureExhausted = !exposureUnknown && openExposureRs !== null && maxExposureRs > 0 && openExposureRs >= maxExposureRs * 0.98;
 
     let capacityAllowsNewEntries = true;
     let capacityReasonCode = REASON_CODES.OK;
@@ -821,6 +833,10 @@
       legacyExcessMsg = `Portfolio capacity exceeded: ${openCount} existing open position(s) exceed the ${maxSlots}-position limit (0 available slots). Continue monitoring qualified setups and managing existing exits.`;
       capacityReason = legacyExcessMsg;
       overrideReasons.push(legacyExcessMsg);
+    } else if (exposureUnknown) {
+      capacityAllowsNewEntries = false;
+      capacityReasonCode = REASON_CODES.UNKNOWN_EXPOSURE;
+      capacityReason = `Open exposure unknown — missing quantity/mark for ${missingExposureSymbols.length ? missingExposureSymbols.join(', ') : 'open position(s)'}. Never treated as ₹0.`;
     } else if (hasSlotCap && (rawSlotsFree === 0 || explicitSlotsZero)) {
       capacityAllowsNewEntries = false;
       capacityReasonCode = REASON_CODES.SLOT_CAP;
@@ -872,7 +888,9 @@
       maxSlots,
       availableSlots: effectiveSlotsFree,
       legacyExcess,
-      openExposureRs,
+      openExposureRs: exposureUnknown ? null : openExposureRs,
+      exposureUnknown,
+      missingExposureSymbols,
       maxExposureRs,
       remainingExposureRs,
       exposureExhausted,
@@ -912,6 +930,247 @@
     };
   }
 
+  /* ---------- 2c-ii. Consistent Book Snapshot & Deterministic Joint Allocator ---------- */
+  function buildBookSnapshot(openPositions = [], pendingOrders = [], effRegime = null, opts = {}) {
+    const capital = finite(effRegime?.capital ?? opts.capital) ? Number(effRegime?.capital ?? opts.capital) : 1000000;
+    const maxExposureRs = finite(effRegime?.maxExposureRs) ? Number(effRegime.maxExposureRs) : capital;
+    const maxSlots = finite(effRegime?.maxSlots) ? Number(effRegime.maxSlots) : 0;
+    const maxPerSector = finite(opts.maxPerSector) ? Number(opts.maxPerSector) : 3;
+    const openArr = Array.isArray(openPositions) ? openPositions : [];
+    const pendArr = Array.isArray(pendingOrders) ? pendingOrders : [];
+
+    const openSymSet = new Set();
+    const pendingSymSet = new Set();
+    const sectorCounts = {};
+    const missingExposureSymbols = [];
+    const missingPendingSymbols = [];
+    const missingRiskSymbols = [];
+
+    let openExposureRs = 0;
+    let pendingExposureRs = 0;
+    let pendingChargesRs = 0;
+    let openRiskRs = 0;
+
+    const valOf = p => {
+      if (finite(p?.positionVal) && Number(p.positionVal) > 0) return Number(p.positionVal);
+      const q = num(p?.qty ?? p?.sh);
+      const px = num(p?.markPx ?? p?.ltp ?? p?.originalPivot ?? p?.entry ?? p?.refClose);
+      if (q !== null && q > 0 && px !== null && px > 0) return round2(q * px);
+      return null;
+    };
+    const riskOf = p => {
+      if (finite(p?.riskRs) && Number(p.riskRs) >= 0) return Number(p.riskRs);
+      const q = num(p?.qty ?? p?.sh);
+      const entry = num(p?.entry ?? p?.originalPivot ?? p?.refClose);
+      const stop = num(p?.initialStop ?? p?.stop);
+      if (q !== null && q > 0 && entry !== null && stop !== null && stop > 0 && entry > stop) {
+        return round2(q * (entry - stop));
+      }
+      return null;
+    };
+
+    for (const p of openArr) {
+      const sym = String(p?.symbol || p?.sym || '').trim().toUpperCase();
+      if (sym) openSymSet.add(sym);
+      const sec = String(p?.sector || '').trim();
+      if (sec) sectorCounts[sec] = (sectorCounts[sec] || 0) + 1;
+      const v = valOf(p);
+      if (v === null) missingExposureSymbols.push(sym || 'UNKNOWN');
+      else openExposureRs += v;
+      const r = riskOf(p);
+      if (r === null) missingRiskSymbols.push(sym || 'UNKNOWN');
+      else openRiskRs += r;
+    }
+
+    for (const p of pendArr) {
+      const sym = String(p?.symbol || p?.sym || '').trim().toUpperCase();
+      if (sym) pendingSymSet.add(sym);
+      const sec = String(p?.sector || '').trim();
+      if (sec) sectorCounts[sec] = (sectorCounts[sec] || 0) + 1;
+      const v = valOf(p);
+      if (v === null) missingPendingSymbols.push(sym || 'UNKNOWN');
+      else pendingExposureRs += v;
+      if (finite(p?.estCharges) && Number(p.estCharges) > 0) pendingChargesRs += Number(p.estCharges);
+      const r = riskOf(p);
+      if (r === null) missingRiskSymbols.push(sym || 'UNKNOWN');
+      else openRiskRs += r;
+    }
+
+    const exposureUnknown = missingExposureSymbols.length > 0 || missingPendingSymbols.length > 0;
+    const allMissingExp = [...new Set([...missingExposureSymbols, ...missingPendingSymbols])];
+    const totalCommittedExposureRs = exposureUnknown ? null : round2(openExposureRs + pendingExposureRs + pendingChargesRs);
+    const remainingExposureRs = exposureUnknown ? null : Math.max(0, round2(maxExposureRs - totalCommittedExposureRs));
+    const usableCashRs = exposureUnknown ? null : Math.max(0, round2(Math.min(capital, maxExposureRs) - totalCommittedExposureRs));
+    const openCount = openArr.length;
+    const pendingCount = pendArr.length;
+    const totalCommittedSlots = openCount + pendingCount;
+    const availableSlots = maxSlots > 0 ? Math.max(0, maxSlots - totalCommittedSlots) : 0;
+    const exposureExhausted = !exposureUnknown && maxExposureRs > 0 && totalCommittedExposureRs >= maxExposureRs * 0.98;
+    const legacyExcess = maxSlots > 0 && totalCommittedSlots > maxSlots;
+
+    return {
+      capital,
+      maxExposureRs,
+      maxSlots,
+      maxPerSector,
+      openCount,
+      pendingCount,
+      totalCommittedSlots,
+      availableSlots,
+      openExposureRs: missingExposureSymbols.length ? null : round2(openExposureRs),
+      pendingExposureRs: missingPendingSymbols.length ? null : round2(pendingExposureRs),
+      pendingChargesRs: round2(pendingChargesRs),
+      totalCommittedExposureRs,
+      remainingExposureRs,
+      usableCashRs,
+      openRiskRs: missingRiskSymbols.length ? null : round2(openRiskRs),
+      missingExposureSymbols: allMissingExp,
+      missingRiskSymbols: [...new Set(missingRiskSymbols)],
+      exposureUnknown,
+      exposureExhausted,
+      legacyExcess,
+      sectorCounts,
+      reservedSymbols: [...new Set([...openSymSet, ...pendingSymSet])],
+      sizingBlockedReason: exposureUnknown
+        ? `Missing position value/qty/mark for: ${allMissingExp.join(', ')} (never treated as ₹0)`
+        : '',
+    };
+  }
+
+  // Declared, outcome-free deterministic priority for joint slot allocation (independent of input order)
+  function compareAllocationPriority(a, b) {
+    const scoreA = finite(a?.opportunityScore ?? a?.opportunity?.score) ? Number(a.opportunityScore ?? a.opportunity.score) : -1;
+    const scoreB = finite(b?.opportunityScore ?? b?.opportunity?.score) ? Number(b.opportunityScore ?? b.opportunity.score) : -1;
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    const rsA = finite(a?.rs ?? a?.rsPct ?? a?.rs63) ? Number(a.rs ?? a.rsPct ?? a.rs63) : -999;
+    const rsB = finite(b?.rs ?? b?.rsPct ?? b?.rs63) ? Number(b.rs ?? b.rsPct ?? b.rs63) : -999;
+    if (rsB !== rsA) return rsB - rsA;
+    const riskA = finite(a?.riskPct) ? Number(a.riskPct) : 999;
+    const riskB = finite(b?.riskPct) ? Number(b.riskPct) : 999;
+    if (riskA !== riskB) return riskA - riskB;
+    const dtA = String(a?.signalDate || '');
+    const dtB = String(b?.signalDate || '');
+    if (dtA !== dtB) return dtA.localeCompare(dtB);
+    return String(a?.symbol || '').localeCompare(String(b?.symbol || ''));
+  }
+
+  function allocateConfirmedCandidates(candidates = [], bookSnap, effRegime, opts = {}) {
+    const sorted = [...candidates].sort(compareAllocationPriority);
+    const capital = finite(effRegime?.capital ?? bookSnap?.capital) ? Number(effRegime?.capital ?? bookSnap?.capital) : 1000000;
+    const maxSlots = finite(effRegime?.maxSlots ?? bookSnap?.maxSlots) ? Number(effRegime?.maxSlots ?? bookSnap?.maxSlots) : 0;
+    const maxExposureRs = finite(effRegime?.maxExposureRs ?? bookSnap?.maxExposureRs) ? Number(effRegime?.maxExposureRs ?? bookSnap?.maxExposureRs) : capital;
+    const riskPctBudget = finite(effRegime?.riskPerTradePct) ? Number(effRegime.riskPerTradePct) : 0.5;
+    const maxPerSector = finite(opts.maxPerSector ?? bookSnap?.maxPerSector) ? Number(opts.maxPerSector ?? bookSnap.maxPerSector) : 3;
+    const Costs = root.BCLabCosts;
+
+    let slotsLeft = finite(bookSnap?.availableSlots) ? Number(bookSnap.availableSlots) : 0;
+    let remainingExposureRs = bookSnap?.exposureUnknown ? null : (finite(bookSnap?.remainingExposureRs) ? Number(bookSnap.remainingExposureRs) : maxExposureRs);
+    let committedExposureRs = bookSnap?.exposureUnknown ? null : (finite(bookSnap?.totalCommittedExposureRs) ? Number(bookSnap.totalCommittedExposureRs) : 0);
+    let openRiskRs = finite(bookSnap?.openRiskRs) ? Number(bookSnap.openRiskRs) : 0;
+    const sectorCounts = { ...(bookSnap?.sectorCounts || {}) };
+    const reservedSyms = new Set((bookSnap?.reservedSymbols || []).map(s => String(s || '').toUpperCase()));
+    const exposureUnknown = Boolean(bookSnap?.exposureUnknown);
+
+    const reserved = [];
+    const deferred = [];
+    let priRank = 0;
+    let altRank = 0;
+
+    for (const c of sorted) {
+      const sym = String(c?.symbol || '').trim().toUpperCase();
+      const sec = String(c?.sector || '').trim();
+      const px = num(c?.execPx ?? c?.originalPivot ?? c?.pivot ?? c?.close);
+      const stop = num(c?.initialStop ?? c?.stop);
+      const turnInr = (num(c?.turnCr) || 10) * 1e7;
+
+      const reject = (code, reason) => {
+        altRank++;
+        deferred.push({ ...c, reserved: false, alternativeRank: altRank, deferCode: code, deferReason: reason });
+      };
+
+      if (reservedSyms.has(sym)) {
+        reject(REASON_CODES.ALREADY_OPEN, 'Position or pending reservation already exists for ' + sym);
+        continue;
+      }
+      if (exposureUnknown) {
+        reject(REASON_CODES.UNKNOWN_EXPOSURE, bookSnap.sizingBlockedReason || 'Open exposure unknown — missing qty/mark');
+        continue;
+      }
+      if (bookSnap?.legacyExcess) {
+        reject(REASON_CODES.LEGACY_EXCESS_SLOTS, `Portfolio capacity exceeded (${bookSnap.totalCommittedSlots}/${maxSlots} positions)`);
+        continue;
+      }
+      if (slotsLeft <= 0) {
+        reject(REASON_CODES.SLOT_CAP, `No slots left (${maxSlots - slotsLeft}/${maxSlots} reserved)`);
+        continue;
+      }
+      if (maxExposureRs > 0 && committedExposureRs >= maxExposureRs * 0.98) {
+        reject(REASON_CODES.EXPOSURE_CAP, `Exposure cap reached (₹${Math.round(committedExposureRs).toLocaleString('en-IN')} / ₹${Math.round(maxExposureRs).toLocaleString('en-IN')}, ${effRegime?.exposureCapPct ?? 0}%)`);
+        continue;
+      }
+      if (sec && (sectorCounts[sec] || 0) >= maxPerSector) {
+        reject(REASON_CODES.SECTOR_CAP, `Sector cap reached (${sectorCounts[sec]}/${maxPerSector} in ${sec})`);
+        continue;
+      }
+      if (!(px > 0) || !(stop > 0) || stop >= px) {
+        reject(REASON_CODES.INVALID_STOP, 'Missing or invalid entry/stop for position sizing');
+        continue;
+      }
+
+      const riskRsBudget = (capital * riskPctBudget) / 100;
+      const rPerShare = px - stop;
+      const capPerSlot = maxSlots > 0 ? maxExposureRs / maxSlots : capital * 0.1;
+      const qtyByRisk = Math.floor(riskRsBudget / rPerShare);
+      const qtyByCap = Math.floor(Math.min(capPerSlot, Math.max(0, remainingExposureRs)) / px);
+      let qty = Math.max(0, Math.min(qtyByRisk, qtyByCap));
+      let estCharges = 0;
+      while (qty > 0) {
+        estCharges = Costs?.roundTripSummary
+          ? Costs.roundTripSummary(px, px, qty, turnInr, stop).totalFees
+          : (root.BCTradePlanner?.estimateDeliveryCharges
+            ? root.BCTradePlanner.estimateDeliveryCharges({ buyVal: px * qty, sellVal: px * qty }).total
+            : 0);
+        if ((qty * px + estCharges) <= remainingExposureRs + 0.01) break;
+        qty--;
+      }
+      if (qty <= 0) {
+        reject(REASON_CODES.CASH_EXHAUSTED, `Remaining budget ₹${Math.round(remainingExposureRs).toLocaleString('en-IN')} cannot fund 1 share + charges`);
+        continue;
+      }
+
+      const positionVal = round2(qty * px);
+      const riskRs = round2(qty * rPerShare);
+      priRank++;
+      slotsLeft--;
+      committedExposureRs = round2(committedExposureRs + positionVal + estCharges);
+      remainingExposureRs = Math.max(0, round2(maxExposureRs - committedExposureRs));
+      openRiskRs = round2(openRiskRs + riskRs);
+      reservedSyms.add(sym);
+      if (sec) sectorCounts[sec] = (sectorCounts[sec] || 0) + 1;
+
+      reserved.push({
+        ...c,
+        reserved: true,
+        priorityRank: priRank,
+        sizing: { qty, positionVal: Math.round(positionVal), riskRs: Math.round(riskRs), riskPctBudget, estCharges: round2(estCharges) },
+      });
+    }
+
+    return {
+      reserved,
+      deferred,
+      priorityRule: 'opportunityScore DESC -> RS DESC -> riskPct ASC -> signalDate ASC -> symbol ASC',
+      afterSnapshot: {
+        slotsLeft,
+        reservedExposureRs: committedExposureRs,
+        remainingExposureRs,
+        openRiskRs: round2(openRiskRs),
+        sectorCounts,
+        exposureUnknown,
+      },
+    };
+  }
+
   /* ---------- 2d. Canonical Shared Decision Object ---------- */
   const CANONICAL_STATES = Object.freeze([
     'WATCH',
@@ -947,7 +1206,11 @@
       }];
     const originalPivot = num(input.originalPivot ?? input.pivot);
     const initialStop = num(input.initialStop ?? input.stop);
-    const latestAcceptableEntry = originalPivot > 0 ? round2(originalPivot * 1.03) : null;
+    const Costs = root.BCLabCosts;
+    const pol = Costs?.resolveExecutionPolicy ? Costs.resolveExecutionPolicy(input.policyId) : { policyId: 'EXEC_3PCT_V1', maxChasePct: 3.0 };
+    const latestAcceptableEntry = originalPivot > 0
+      ? (Costs?.maxChasePrice ? Costs.maxChasePrice(originalPivot, pol.policyId) : round2(originalPivot * 1.03))
+      : null;
     return {
       id,
       symbol,
@@ -956,6 +1219,7 @@
       book,
       strategy,
       exitPolicy,
+      policyId: pol.policyId,
       modelVersion,
       dataVersion,
       state: stateVal,
@@ -978,6 +1242,8 @@
 
   /* ---------- 3. Independent 5-Component Auto-Paper-Trade Decision ---------- */
   function evaluateAutoTradeDecision(candidate, enriched, weather, opts = {}) {
+    const Costs = root.BCLabCosts;
+    const pol = Costs?.resolveExecutionPolicy ? Costs.resolveExecutionPolicy(opts.policyId || candidate?.policyId) : { policyId: 'EXEC_3PCT_V1', maxChasePct: 3.0 };
     const capital = finite(opts.capital) ? Number(opts.capital) : 1000000;
     const originalPivot = num(candidate?.originalPivot ?? candidate?.pivot ?? candidate?.trigger);
     const execPx = num(candidate?.execPx ?? candidate?.fillPx ?? originalPivot ?? candidate?.close);
@@ -987,7 +1253,7 @@
     const isLiveCross = candidate?.status === 'LIVE_TRIGGER';
     const isFreshSignal = isConfirmedBreakout || isLiveCross;
     const isExpired = candidate?.status === 'EXPIRED';
-    const isExtended = candidate?.status === 'EXTENDED' || (num(enriched?.extAbovePivotPct) !== null && enriched.extAbovePivotPct > 3.0);
+    const isExtended = candidate?.status === 'EXTENDED' || (num(enriched?.extAbovePivotPct) !== null && enriched.extAbovePivotPct > pol.maxChasePct);
     const maxPerSector = finite(opts.maxPerSector) ? Number(opts.maxPerSector) : 3;
     const sectorOpenCount = finite(opts.sectorOpenCount) ? Number(opts.sectorOpenCount) : 0;
     const openCount = finite(opts.openCount) ? Number(opts.openCount) : undefined;
@@ -1004,7 +1270,9 @@
     const cap = eff.capacityState;
     const riskPctBudget = weather || opts.effectiveRegime ? eff.riskPerTradePct : 0.5;
     const capRs = weather || opts.effectiveRegime ? eff.maxExposureRs : capital;
-    const latestAcceptableEntry = originalPivot > 0 ? round2(originalPivot * 1.03) : null;
+    const latestAcceptableEntry = originalPivot > 0
+      ? (Costs?.maxChasePrice ? Costs.maxChasePrice(originalPivot, pol.policyId) : round2(originalPivot * (1 + pol.maxChasePct / 100)))
+      : null;
 
     // Component 1: Market regime & benchmark filter check (independent of portfolio slots)
     const marketCheck = {
@@ -1431,7 +1699,10 @@
     const analogue = lookupAnalogue(setup, regLbl, analogues);
     const pivot = num(candidate?.pivot ?? candidate?.trigger ?? candidate?.close);
     const stop = num(candidate?.stop);
-    const maxChase = pivot > 0 ? round2(pivot * 1.03) : null;
+    const Costs = root.BCLabCosts;
+    const maxChase = pivot > 0
+      ? (Costs?.maxChasePrice ? Costs.maxChasePrice(pivot, candidate?.policyId) : round2(pivot * 1.03))
+      : null;
     const riskPct = pivot > 0 && stop > 0 && stop < pivot ? round1(((pivot - stop) / pivot) * 100) : num(candidate?.riskPct);
 
     // Devil's Advocate: actively seek contradictions between technicals, flows, fundamentals, and regime
@@ -1850,6 +2121,9 @@
     computeMarketWeather,
     computeOpportunityScore,
     resolveEffectiveRegime,
+    buildBookSnapshot,
+    compareAllocationPriority,
+    allocateConfirmedCandidates,
     buildDecisionRecord,
     enrichStock,
     evaluateAutoTradeDecision,

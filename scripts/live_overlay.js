@@ -140,6 +140,8 @@
     const rawChg = numOrNull(rec[2]);
     const chgPct = rawChg !== null ? rawChg : prev && prev > 0 ? ((price / prev) - 1) * 100 : null;
     const tsSec = numOrNull(rec[6]);
+    const tsDate = tsSec !== null && tsSec > 0 ? new Date(tsSec * 1000) : null;
+    const ageMin = tsDate ? Math.round((Date.now() - tsDate.getTime()) / 60000) : null;
     return {
       symbol: sym,
       label: isIndex ? String(rec[7] || INDEX_SHORT[sym] || sym) : sym,
@@ -149,7 +151,13 @@
       dayHigh: numOrNull(rec[3]),
       dayLow: numOrNull(rec[4]),
       volume: numOrNull(rec[5]),
-      timestamp: tsSec !== null && tsSec > 0 ? new Date(tsSec * 1000) : null,
+      timestamp: tsDate,
+      publishedAt: snapshot?.fetchedAt || '',
+      receivedAt: snapshot?.receivedAt || '',
+      delayed: true,
+      delayMinutes: snapshot?.delayedMinutes || '15',
+      source: snapshot?.source || '',
+      ageMin,
       isIndex,
     };
   }
@@ -241,11 +249,13 @@
 
   function mergeRecordsByTimestamp(prevMap, nextMap) {
     const out = { ...(prevMap || {}) };
+    const maxTsSec = Math.floor((Date.now() + 120 * 1000) / 1000);
     for (const [sym, nextRec] of Object.entries(nextMap || {})) {
       if (!Array.isArray(nextRec)) continue;
       const prevRec = out[sym];
       const prevTs = Array.isArray(prevRec) ? (numOrNull(prevRec[6]) ?? 0) : 0;
       const nextTs = numOrNull(nextRec[6]) ?? 0;
+      if (nextTs > maxTsSec) continue;
       if (!prevRec || nextTs >= prevTs) out[sym] = nextRec;
     }
     return out;
@@ -253,11 +263,13 @@
 
   function mergePatch(patch) {
     if (!isValidSnapshot(patch)) return false;
+    const receivedAt = new Date().toISOString();
     if (!snapshot) {
       snapshot = {
         ...patch,
-        indices: { ...patch.indices },
-        quotes: { ...patch.quotes },
+        receivedAt,
+        indices: mergeRecordsByTimestamp({}, patch.indices),
+        quotes: mergeRecordsByTimestamp({}, patch.quotes),
       };
     } else {
       const prevFetched = Date.parse(snapshot.fetchedAt || '') || 0;
@@ -269,6 +281,7 @@
         source: isNewerMeta || (nextIsWorker && snapshot.source !== 'cloudflare-yahoo-spark') ? (patch.source || snapshot.source) : snapshot.source,
         delayedMinutes: patch.delayedMinutes || snapshot.delayedMinutes || '3-5',
         fetchedAt: isNewerMeta ? (patch.fetchedAt || snapshot.fetchedAt) : snapshot.fetchedAt,
+        receivedAt: isNewerMeta ? receivedAt : (snapshot.receivedAt || receivedAt),
         marketOpen: isNewerMeta && typeof patch.marketOpen === 'boolean' ? patch.marketOpen : snapshot.marketOpen,
         sessionDate: patch.sessionDate && (!snapshot.sessionDate || patch.sessionDate >= snapshot.sessionDate) ? patch.sessionDate : snapshot.sessionDate,
         indices: mergeRecordsByTimestamp(snapshot.indices, patch.indices),

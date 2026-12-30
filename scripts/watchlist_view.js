@@ -554,6 +554,89 @@
     }
   }
 
+  function diffSinceLastClose(prevSnapshot, curRows, opts = {}) {
+    const rows = Array.isArray(curRows) ? curRows : [];
+    const snoozed = opts.snoozed && typeof opts.snoozed === 'object' ? opts.snoozed : {};
+    if (!prevSnapshot || !Array.isArray(prevSnapshot.rows) || !prevSnapshot.rows.length) {
+      return {
+        firstObservation: true,
+        baselineDate: prevSnapshot?.sessionDate || '',
+        changed: [],
+        unchangedCount: rows.length,
+        message: 'First observation — snapshot saved for next session comparison.',
+      };
+    }
+    const prevBySym = new Map(prevSnapshot.rows.map(r => [String(r.symbol || '').toUpperCase(), r]));
+    const rfRank = lv => ({ NONE: 0, LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 }[String(lv || 'NONE').toUpperCase()] ?? 0);
+    const changed = [];
+    let unchangedCount = 0;
+
+    for (const r of rows) {
+      const sym = String(r.symbol || '').toUpperCase();
+      const prev = prevBySym.get(sym);
+      const reasons = [];
+      let materialRisk = false;
+      let priority = 3;
+      if (!prev) {
+        reasons.push('Added to watchlist since last close');
+        priority = 2;
+      } else {
+        if (rfRank(r.rfLevel) > rfRank(prev.rfLevel)) {
+          reasons.push(`Risk worsened (${prev.rfLevel || 'NONE'} → ${r.rfLevel})`);
+          materialRisk = true;
+          priority = 0;
+        }
+        if (finite(prev.vs50Pct) && finite(r.vs50Pct) && prev.vs50Pct >= 0 && r.vs50Pct < 0) {
+          reasons.push(`Crossed below 50 DMA (${prev.vs50Pct.toFixed(1)}% → ${r.vs50Pct.toFixed(1)}%)`);
+          materialRisk = true;
+          priority = Math.min(priority, 0);
+        } else if (finite(prev.vs50Pct) && finite(r.vs50Pct) && prev.vs50Pct < 0 && r.vs50Pct >= 0) {
+          reasons.push(`Reclaimed 50 DMA (${prev.vs50Pct.toFixed(1)}% → ${r.vs50Pct.toFixed(1)}%)`);
+          priority = Math.min(priority, 1);
+        }
+        if (finite(prev.near52w) && finite(r.near52w) && prev.near52w < -5 && r.near52w >= -5) {
+          reasons.push(`Moved within 5% of 52W high (${prev.near52w.toFixed(1)}% → ${r.near52w.toFixed(1)}%)`);
+          priority = Math.min(priority, 1);
+        }
+        if (finite(prev.rs) && finite(r.rs) && Math.abs(r.rs - prev.rs) >= 5) {
+          reasons.push(`RS moved ${prev.rs.toFixed(0)} → ${r.rs.toFixed(0)}`);
+          priority = Math.min(priority, 2);
+        }
+        if (r.evCount > (prev.evCount || 0)) {
+          reasons.push(`New filing/event (${prev.evCount || 0} → ${r.evCount})`);
+          priority = Math.min(priority, 1);
+        }
+      }
+      if (!reasons.length) {
+        unchangedCount++;
+        continue;
+      }
+      const isSnoozed = Boolean(snoozed[sym]) && !materialRisk;
+      if (isSnoozed) {
+        unchangedCount++;
+        continue;
+      }
+      changed.push({
+        symbol: sym,
+        priority,
+        materialRisk,
+        unsnoozedByRisk: Boolean(snoozed[sym]) && materialRisk,
+        whatChanged: reasons.join(' · '),
+        whyItMatters: materialRisk ? 'Risk/trend threshold crossed — review stop or invalidation before open.' : 'Setup state shifted since prior close.',
+        prevValues: prev || null,
+        currValues: r,
+      });
+    }
+    changed.sort((a, b) => a.priority - b.priority || a.symbol.localeCompare(b.symbol));
+    return {
+      firstObservation: false,
+      baselineDate: prevSnapshot.sessionDate || '',
+      changed,
+      unchangedCount,
+      message: changed.length ? `${changed.length} changed · ${unchangedCount} unchanged since ${prevSnapshot.sessionDate || 'last close'}` : `No material changes across ${unchangedCount} watched stocks.`,
+    };
+  }
+
   const api = {
     render,
     title: 'Watchlist',
@@ -562,6 +645,7 @@
     filterAndSortRows,
     stepSymbol,
     miniChartSVG,
+    diffSinceLastClose,
   };
 
   if (typeof module === 'object' && module.exports) module.exports = api;

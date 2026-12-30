@@ -122,6 +122,19 @@ jobs:
           node scripts/test_suite_snapshot_security_master.cjs
           node scripts/test_data_adapter_server_eod_sync.cjs
           node scripts/test_eod_adjustment_guard.cjs
+          node --check scripts/lab_costs.js
+          node --check scripts/lab_brain.js
+          node --check scripts/entry_monitor.js
+          node --check scripts/swing_lab_engine.js
+          node --check scripts/live_overlay.js
+          node --check scripts/watchlist_view.js
+          node scripts/test_risk_blocking.cjs
+          node scripts/test_entry_monitor.cjs
+          node scripts/test_watchlist.cjs
+          node scripts/test_lab_brain.cjs
+          node scripts/test_swing_lab.cjs
+          node scripts/test_tasks_05_11.cjs
+          python3 alpha/experiments/test_experiments.py
           node validation/test_build.cjs
           node validation/test_prices.cjs
           node validation/test_performance.cjs

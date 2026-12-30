@@ -91,33 +91,55 @@
 
   function replayMissedSessions(eventLog, barsBySym = {}, opts = {}) {
     let events = Array.isArray(eventLog) ? [...eventLog] : [];
-    const expirySessions = finite(opts.expirySessions) ? Number(opts.expirySessions) : 3;
     const Costs = root.BCLabCosts;
+    const policy = Costs?.resolveExecutionPolicy ? Costs.resolveExecutionPolicy(opts.policyId) : { policyId: 'EXEC_3PCT_V1', maxChasePct: 3.0, expirySessions: 3 };
+    const expirySessions = finite(opts.expirySessions) ? Number(opts.expirySessions) : (policy.expirySessions || 3);
+    const holidays = opts.holidays instanceof Set ? opts.holidays : NSE_HOLIDAYS_DEFAULT;
     const pendingById = new Map();
     const resolvedIds = new Set();
+    const openFillByKey = new Map();
+    const exitedFillIds = new Set();
+    const unresolved = [];
+
     for (const ev of events) {
       if (ev.type === 'SIGNAL_PENDING' && ev.state === 'PENDING_NEXT_OPEN') pendingById.set(ev.id, ev);
       if ((ev.type === 'FILL' || ev.type === 'EXPIRE' || ev.type === 'CANCEL') && ev.payload?.refEventId) {
         resolvedIds.add(ev.payload.refEventId);
       }
+      if (ev.type === 'FILL' && ev.state === 'OPEN') openFillByKey.set(ev.id, ev);
+      if (ev.type === 'EXIT' && ev.payload?.refFillId) exitedFillIds.add(ev.payload.refFillId);
     }
+
+    const sortedBars = sym => (Array.isArray(barsBySym[sym]) ? [...barsBySym[sym]].sort((a, b) => String(a[0]).localeCompare(String(b[0]))) : []);
+    const isTradingDay = d => {
+      if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+      const dow = new Date(Date.parse(d + 'T00:00:00Z')).getUTCDay();
+      return dow !== 0 && dow !== 6 && !holidays.has(d);
+    };
     const newEvents = [];
+
+    // Phase 1: Resolve PENDING_NEXT_OPEN signals to FILL or EXPIRE (strictly skipping holidays/locked/incomplete bars)
     for (const [pendId, pend] of pendingById) {
       if (resolvedIds.has(pendId)) continue;
       const sym = pend.symbol;
-      const bars = Array.isArray(barsBySym[sym]) ? [...barsBySym[sym]].sort((a, b) => String(a[0]).localeCompare(String(b[0]))) : [];
+      const bars = sortedBars(sym);
       const sigDate = pend.sessionDate;
+      const pendPol = Costs?.resolveExecutionPolicy ? Costs.resolveExecutionPolicy(pend.payload?.policyId || policy.policyId) : policy;
       const origPivot = num(pend.payload?.originalPivot ?? pend.payload?.pivot);
-      const maxChase = origPivot > 0 ? round2(origPivot * 1.03) : null;
+      const maxChase = origPivot > 0
+        ? (Costs?.maxChasePrice ? Costs.maxChasePrice(origPivot, pendPol.policyId) : round2(origPivot * (1 + pendPol.maxChasePct / 100)))
+        : null;
       const pubDate = pend.payload?.publishedSessionDate || sigDate;
       let sessionsSeen = 0;
       let resolved = false;
       for (const b of bars) {
         const bd = String(b[0] || '');
-        if (!bd || bd <= sigDate || bd <= pubDate) continue; // never grant an earlier open than publication
-        const tradable = Costs?.isTradableBar ? Costs.isTradableBar(Number(b[1]), Number(b[2]), Number(b[3]), Number(b[4]), Number(b[5])) : (b[1] > 0 && b[5] > 0);
-        sessionsSeen++;
+        if (!bd || bd <= sigDate || bd <= pubDate || !isTradingDay(bd)) continue; // never grant an earlier open or holiday fill
+        const complete = b.length >= 6 && finite(b[1]) && finite(b[2]) && finite(b[3]) && finite(b[4]) && finite(b[5]);
+        const tradable = complete && (Costs?.isTradableBar ? Costs.isTradableBar(Number(b[1]), Number(b[2]), Number(b[3]), Number(b[4]), Number(b[5])) : (Number(b[1]) > 0 && Number(b[5]) > 0));
         if (!tradable) {
+          unresolved.push({ symbol: sym, date: bd, refEventId: pendId, reason: complete ? 'LOCKED_OR_FLAT_BAR' : 'INCOMPLETE_BAR' });
+          sessionsSeen++;
           if (sessionsSeen >= expirySessions) {
             const r = appendEvent(events, {
               type: 'EXPIRE',
@@ -128,7 +150,7 @@
               modelVersion: pend.modelVersion,
               state: 'EXPIRED',
               reasonCode: 'UNTRADABLE_EXPIRED',
-              payload: { refEventId: pendId, signalDate: sigDate, sessionsSeen },
+              payload: { refEventId: pendId, signalDate: sigDate, sessionsSeen, policyId: pendPol.policyId },
             });
             if (r.appended) { events = r.events; newEvents.push(r.entry); }
             resolved = true;
@@ -136,8 +158,12 @@
           }
           continue;
         }
+        sessionsSeen++;
         const openPx = Number(b[1]);
-        if (maxChase !== null && openPx > maxChase) {
+        const chase = Costs?.evaluateEntryChase
+          ? Costs.evaluateEntryChase(openPx, origPivot, pendPol.policyId)
+          : { allowed: maxChase === null || round2(openPx) <= maxChase, maxChasePx: maxChase };
+        if (!chase.allowed) {
           const r = appendEvent(events, {
             type: 'EXPIRE',
             lab: pend.lab,
@@ -147,7 +173,24 @@
             modelVersion: pend.modelVersion,
             state: 'BLOCKED',
             reasonCode: 'GAP_CHASE_EXCEEDED',
-            payload: { refEventId: pendId, signalDate: sigDate, openPx: round2(openPx), maxChase },
+            payload: { refEventId: pendId, signalDate: sigDate, openPx: round2(openPx), maxChase: chase.maxChasePx, policyId: pendPol.policyId },
+          });
+          if (r.appended) { events = r.events; newEvents.push(r.entry); }
+          resolved = true;
+          break;
+        }
+        const initStop = num(pend.payload?.initialStop ?? pend.payload?.stop);
+        if (initStop !== null && initStop > 0 && openPx <= initStop) {
+          const r = appendEvent(events, {
+            type: 'EXPIRE',
+            lab: pend.lab,
+            symbol: sym,
+            sessionDate: bd,
+            strategy: pend.strategy,
+            modelVersion: pend.modelVersion,
+            state: 'BLOCKED',
+            reasonCode: 'OPEN_BELOW_STOP',
+            payload: { refEventId: pendId, signalDate: sigDate, openPx: round2(openPx), initialStop: initStop, policyId: pendPol.policyId },
           });
           if (r.appended) { events = r.events; newEvents.push(r.entry); }
           resolved = true;
@@ -166,14 +209,22 @@
           reasonCode: 'NEXT_OPEN_FILL',
           payload: {
             refEventId: pendId,
+            policyId: pendPol.policyId,
             signalDate: sigDate,
             fillPx: round2(openPx),
             originalPivot: origPivot,
-            initialStop: num(pend.payload?.initialStop ?? pend.payload?.stop),
+            initialStop: initStop,
+            initialRiskPerShare: (initStop !== null && initStop > 0 && openPx > initStop) ? round2(openPx - initStop) : null,
+            maxChasePx: chase.maxChasePx,
             qty: num(pend.payload?.qty),
+            targetPx: num(pend.payload?.targetPx ?? pend.payload?.target),
           },
         });
-        if (r.appended) { events = r.events; newEvents.push(r.entry); }
+        if (r.appended) {
+          events = r.events;
+          newEvents.push(r.entry);
+          openFillByKey.set(r.entry.id, r.entry);
+        }
         resolved = true;
         break;
       }
@@ -187,12 +238,75 @@
           modelVersion: pend.modelVersion,
           state: 'EXPIRED',
           reasonCode: 'TTL_EXPIRED',
-          payload: { refEventId: pendId, signalDate: sigDate, sessionsSeen },
+          payload: { refEventId: pendId, signalDate: sigDate, sessionsSeen, policyId: pendPol.policyId },
         });
         if (r.appended) { events = r.events; newEvents.push(r.entry); }
       }
     }
-    return { events, newEvents };
+
+    // Phase 2: Replay every subsequent tradable bar chronologically for OPEN fills (closed browser matches open browser!)
+    if (Costs?.processPositionBars && opts.replayExits !== false) {
+      for (const [fillId, fillEv] of openFillByKey) {
+        if (exitedFillIds.has(fillId)) continue;
+        const sym = fillEv.symbol;
+        const bars = sortedBars(sym);
+        if (!bars.length) continue;
+        const res = Costs.processPositionBars(
+          {
+            entryDate: fillEv.sessionDate,
+            entryPx: fillEv.payload?.fillPx,
+            initialStop: fillEv.payload?.initialStop,
+            activeStop: fillEv.payload?.activeStop ?? fillEv.payload?.initialStop,
+            originalPivot: fillEv.payload?.originalPivot,
+            targetPx: fillEv.payload?.targetPx,
+          },
+          bars,
+          {
+            holidays,
+            beAtR: finite(opts.beAtR) ? Number(opts.beAtR) : 0,
+            earlyFailBars: finite(opts.earlyFailBars) ? Number(opts.earlyFailBars) : 0,
+            maxSessions: finite(opts.maxSessions) ? Number(opts.maxSessions) : 0,
+            smaExit: opts.smaExit === true,
+            closeOnFinalBar: opts.closeOnFinalBar === true,
+            includeEntryBar: true,
+          }
+        );
+        for (const u of res.unresolvedBars) unresolved.push({ symbol: sym, refFillId: fillId, ...u });
+        if (res.exit) {
+          const r = appendEvent(events, {
+            type: 'EXIT',
+            lab: fillEv.lab,
+            symbol: sym,
+            sessionDate: res.exit.date,
+            strategy: fillEv.strategy,
+            exitPolicy: fillEv.exitPolicy,
+            modelVersion: fillEv.modelVersion,
+            dataVersion: fillEv.dataVersion,
+            state: 'CLOSED',
+            reasonCode: res.exit.reasonCode,
+            payload: {
+              refFillId: fillId,
+              policyId: fillEv.payload?.policyId || policy.policyId,
+              exitPx: res.exit.px,
+              reason: res.exit.reason,
+              qty: num(fillEv.payload?.qty),
+              ambiguousCollision: !!res.exit.ambiguousCollision,
+              initialStop: res.exit.initialStop,
+              activeStop: res.exit.activeStop,
+              initialRiskPerShare: res.exit.initialRiskPerShare,
+              sessionsHeld: res.exit.sessionsHeld,
+            },
+          });
+          if (r.appended) {
+            events = r.events;
+            newEvents.push(r.entry);
+            exitedFillIds.add(fillId);
+          }
+        }
+      }
+    }
+
+    return { events, newEvents, unresolved };
   }
 
   const ALPHA_SETUP_RULES = {
@@ -265,11 +379,17 @@
     const tsRaw = raw.timestamp ?? raw.ts ?? null;
     const tsDate = tsRaw instanceof Date ? tsRaw : (tsRaw ? new Date(tsRaw) : null);
     const tsIso = tsDate && !Number.isNaN(tsDate.getTime()) ? tsDate.toISOString() : '';
+    const rxDate = raw.receivedAt ? new Date(raw.receivedAt) : null;
+    const pubDate = raw.publishedAt ? new Date(raw.publishedAt) : null;
     return {
       price,
       changePct: num(raw.changePct),
       volume: num(raw.volume),
       tsIso,
+      receivedAt: rxDate && !Number.isNaN(rxDate.getTime()) ? rxDate.toISOString() : '',
+      publishedAt: pubDate && !Number.isNaN(pubDate.getTime()) ? pubDate.toISOString() : '',
+      delayMinutes: raw.delayMinutes ? String(raw.delayMinutes) : '',
+      source: raw.source ? String(raw.source) : '',
       delayed: raw.delayed !== false,
     };
   }
@@ -281,14 +401,84 @@
     return new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   }
 
-  function isQuoteEligibleForTrigger(quote, sessionDate) {
-    if (!quote || !finite(quote.price) || quote.price <= 0) return false;
-    const qDay = quoteIstDate(quote);
-    if (!qDay) return false; // Undated quotes cannot trigger live entry alerts
-    if (sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(sessionDate) && qDay < sessionDate) return false;
-    const nowIstDay = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-    if (qDay > nowIstDay) return false;
-    return true;
+  const FEED_FRESHNESS_RULES = Object.freeze({
+    maxFutureSkewMs: 120 * 1000, // 2 min clock skew ceiling
+    nseOpenMinIst: 9 * 60 + 15,  // 09:15 IST
+    nseCloseMinIst: 15 * 60 + 30, // 15:30 IST
+    delayedFeedExpectedDelayMin: 15,
+    delayedFeedStaleWarnMin: 60,
+    eodStaleAfterTradingDays: 2,
+    feeds: Object.freeze({
+      delayedQuotes: 'Delayed feed (~15m expected delay, valid 09:15–15:30 IST on NSE trading days; observation only, stale warning >60m)',
+      eodSnapshots: 'Confirmed EOD close snapshot (stale after 2 NSE trading days)',
+    }),
+  });
+
+  function quoteIstParts(quote) {
+    if (!quote?.tsIso) return null;
+    const ms = Date.parse(quote.tsIso);
+    if (!Number.isFinite(ms)) return null;
+    const istDateObj = new Date(ms + 5.5 * 3600 * 1000);
+    return {
+      ms,
+      day: istDateObj.toISOString().slice(0, 10),
+      dow: istDateObj.getUTCDay(),
+      minutesIst: istDateObj.getUTCHours() * 60 + istDateObj.getUTCMinutes(),
+    };
+  }
+
+  function validateQuoteForTrigger(quote, sessionDate, opts = {}) {
+    if (!quote || !finite(quote.price) || quote.price <= 0) {
+      return { eligible: false, reason: 'missing_price', ageMin: null, delayed: true, staleWarning: false };
+    }
+    const nowMs = finite(opts.nowMs) ? Number(opts.nowMs) : Date.now();
+    const parts = quoteIstParts(quote);
+    if (!parts) return { eligible: false, reason: 'undated_quote', ageMin: null, delayed: quote.delayed !== false, staleWarning: false };
+    const ageMin = Math.round((nowMs - parts.ms) / 60000);
+    // Reject future exchange timestamps (including later the same IST day!)
+    if (parts.ms > nowMs + FEED_FRESHNESS_RULES.maxFutureSkewMs) {
+      return { eligible: false, reason: 'future_exchange_ts', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+    }
+    // Reject future local receipt timestamps if supplied
+    if (quote.receivedAt) {
+      const rxMs = Date.parse(quote.receivedAt);
+      if (Number.isFinite(rxMs) && rxMs > nowMs + FEED_FRESHNESS_RULES.maxFutureSkewMs) {
+        return { eligible: false, reason: 'future_receipt_ts', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+      }
+    }
+    // Reject future publication timestamps if supplied
+    if (quote.publishedAt) {
+      const pubMs = Date.parse(quote.publishedAt);
+      if (Number.isFinite(pubMs) && pubMs > nowMs + FEED_FRESHNESS_RULES.maxFutureSkewMs) {
+        return { eligible: false, reason: 'future_published_ts', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+      }
+    }
+    // Reject observations strictly before the signal session
+    if (sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(sessionDate) && parts.day < sessionDate) {
+      return { eligible: false, reason: 'before_signal_session', ageMin, delayed: quote.delayed !== false, staleWarning: true };
+    }
+    // Reject weekends, NSE holidays, and out-of-session quotes for live trigger events
+    if (opts.requireSession !== false) {
+      const holidays = opts.holidays instanceof Set ? opts.holidays : NSE_HOLIDAYS_DEFAULT;
+      if (parts.dow === 0 || parts.dow === 6 || holidays.has(parts.day)) {
+        return { eligible: false, reason: 'non_trading_day', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+      }
+      if (parts.minutesIst < FEED_FRESHNESS_RULES.nseOpenMinIst || parts.minutesIst > FEED_FRESHNESS_RULES.nseCloseMinIst) {
+        return { eligible: false, reason: 'out_of_session', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+      }
+    }
+    return {
+      eligible: true,
+      reason: 'ok',
+      ageMin,
+      delayed: quote.delayed !== false,
+      staleWarning: ageMin > FEED_FRESHNESS_RULES.delayedFeedStaleWarnMin,
+      istDay: parts.day,
+    };
+  }
+
+  function isQuoteEligibleForTrigger(quote, sessionDate, opts = {}) {
+    return validateQuoteForTrigger(quote, sessionDate, opts).eligible;
   }
 
   function defaultQuoteLookup(sym) {
@@ -318,9 +508,9 @@
 
   function statusBadgeMeta(status) {
     switch (status) {
-      case 'ENTERED_EOD': return { label: 'Entered (EOD)', cls: 'pos' };
+      case 'ENTERED_EOD': return { label: 'Confirmed (Next Open)', cls: 'pos' };
       case 'ENTERED_NEW': return { label: 'New Signal', cls: 'pos' };
-      case 'LIVE_TRIGGER': return { label: 'Live ≥ Trigger', cls: 'pos' };
+      case 'LIVE_TRIGGER': return { label: 'Price Crossed (Obs)', cls: 'warn' };
       case 'EXTENDED': return { label: 'Skip · Extended', cls: 'warn' };
       case 'OPEN': return { label: 'Open Trade', cls: 'info' };
       case 'READY': return { label: 'Ready', cls: 'warn' };
@@ -329,12 +519,13 @@
     }
   }
 
-  function classifyAlphaPick(pick, sessionDate, quoteRaw) {
+  function classifyAlphaPick(pick, sessionDate, quoteRaw, opts = {}) {
     const sym = String(pick?.symbol || '').trim().toUpperCase();
     const close = num(pick?.close);
     const pivot = num(pick?.pivot);
     const stop = num(pick?.stop_ref ?? pick?.stop);
     const quote = normalizeQuote(quoteRaw);
+    const quoteCheck = validateQuoteForTrigger(quote, sessionDate, opts);
     const setup = String(pick?.primary_setup || '').trim();
     const lifecycle = String(pick?.lifecycle || '').trim();
     const maxChasePx = pivot !== null && pivot > 0 ? round2(pivot * (1 + DEFAULT_MAX_CHASE_PCT / 100)) : null;
@@ -361,13 +552,13 @@
         status = 'ENTERED_EOD';
         triggerNote = `${lifecycle} close on ${sessionDate || 'latest EOD'} · backtest fills next-day open`;
       }
-    } else if (isQuoteEligibleForTrigger(quote, sessionDate) && pivot !== null && pivot > 0 && quote.price >= pivot) {
+    } else if (quoteCheck.eligible && pivot !== null && pivot > 0 && quote.price >= pivot) {
       if (maxChasePx !== null && quote.price > maxChasePx) {
         status = 'EXTENDED';
         triggerNote = `Delayed quote ${fmtPx(quote.price)} extended +${liveGapPct}% past max chase ${fmtPx(maxChasePx)} — skip chase`;
       } else {
         status = 'LIVE_TRIGGER';
-        triggerNote = `Delayed quote ${fmtPx(quote.price)} ≥ pivot ${fmtPx(pivot)} (within ${DEFAULT_MAX_CHASE_PCT}% chase cap)`;
+        triggerNote = `Observation only: delayed quote ${fmtPx(quote.price)} ≥ pivot ${fmtPx(pivot)} (not a fill; within ${DEFAULT_MAX_CHASE_PCT}% chase cap)`;
       }
     } else if (lcLow === 'breakout' || lcLow === 'retest') {
       status = 'READY';
@@ -386,6 +577,11 @@
       triggerNote = 'Pivot level unavailable';
     }
 
+    const canonicalStage = status === 'ENTERED_EOD' ? 'BREAKOUT_CONFIRMED'
+      : status === 'LIVE_TRIGGER' ? 'PRICE_CROSSED'
+        : status === 'EXTENDED' ? 'EXTENDED'
+          : status === 'READY' ? 'SETUP_OBSERVED'
+            : 'WATCH';
     const entryRule = ALPHA_SETUP_RULES[setup] || (setup ? `${setup} setup — verify breakout pivot & volume; backtest fills next-day open.` : 'No technical entry rule assigned.');
     return {
       lab: 'ALPHA',
@@ -395,6 +591,9 @@
       lifecycle: lifecycle || '—',
       lanes: Array.isArray(pick?._lanes) ? pick._lanes : [],
       status,
+      canonicalStage,
+      observationOnly: status === 'LIVE_TRIGGER',
+      isFill: false,
       entered: isEnteredStatus(status),
       freshEntry: isFreshEntryStatus(status),
       sessionDate: sessionDate || '',
@@ -407,7 +606,8 @@
       volNeed: null,
       eodGapPct,
       distToPivotPct: pivot !== null && close !== null ? distToPivotPct : null,
-      liveQuote: quote ? { ...quote, vsPivotPct: liveGapPct } : null,
+      liveQuote: quote ? { ...quote, vsPivotPct: liveGapPct, eligible: quoteCheck.eligible, rejectReason: quoteCheck.eligible ? '' : quoteCheck.reason, ageMin: quoteCheck.ageMin, staleWarning: quoteCheck.staleWarning } : null,
+      quoteCheck,
       entryRule,
       exitRule: ALPHA_EXIT_PLAN,
       triggerNote,
@@ -424,9 +624,10 @@
     };
   }
 
-  function classifySwingItem(item, kind, lastDate, quoteRaw) {
+  function classifySwingItem(item, kind, lastDate, quoteRaw, opts = {}) {
     const sym = String(item?.sym || item?.symbol || '').trim().toUpperCase();
     const quote = normalizeQuote(quoteRaw);
+    const quoteCheck = validateQuoteForTrigger(quote, lastDate, opts);
     const trigger = num(item?.trigger ?? item?.entry);
     const stop = num(item?.stop);
     const target = num(item?.target);
@@ -451,13 +652,13 @@
     } else if (kind === 'open') {
       status = 'OPEN';
       triggerNote = dIn ? `Opened ${dIn}${finite(item?.days) ? ` · ${item.days}d held` : ''}` : 'Active simulated VCP trade';
-    } else if (isQuoteEligibleForTrigger(quote, lastDate) && trigger !== null && trigger > 0 && quote.price >= trigger) {
+    } else if (quoteCheck.eligible && trigger !== null && trigger > 0 && quote.price >= trigger) {
       if (maxChasePx !== null && quote.price > maxChasePx) {
         status = 'EXTENDED';
         triggerNote = `Delayed quote ${fmtPx(quote.price)} extended +${liveGapPct}% past max chase ${fmtPx(maxChasePx)} — skip chase`;
       } else {
         status = 'LIVE_TRIGGER';
-        triggerNote = `Delayed quote ${fmtPx(quote.price)} ≥ trigger ${fmtPx(trigger)} (within ${DEFAULT_MAX_CHASE_PCT}% chase cap)`;
+        triggerNote = `Observation only: delayed quote ${fmtPx(quote.price)} ≥ trigger ${fmtPx(trigger)} (not a fill; within ${DEFAULT_MAX_CHASE_PCT}% chase cap)`;
       }
     } else if (distPct !== null && distPct <= READY_DIST_PCT) {
       status = 'READY';
@@ -467,6 +668,12 @@
       triggerNote = distPct !== null ? `Wait: ${fmtPct(distPct)} below trigger ${fmtPx(trigger)}` : 'Tightening near 52W high';
     }
 
+    const canonicalStage = status === 'OPEN' ? 'OPEN'
+      : status === 'ENTERED_NEW' ? 'BREAKOUT_CONFIRMED'
+        : status === 'LIVE_TRIGGER' ? 'PRICE_CROSSED'
+          : status === 'EXTENDED' ? 'EXTENDED'
+            : status === 'READY' ? 'SETUP_OBSERVED'
+              : 'WATCH';
     return {
       lab: 'SWING',
       symbol: sym,
@@ -474,6 +681,9 @@
       setup: item?.stratName || 'VCP',
       lifecycle: kind === 'signal' ? 'Signal' : kind === 'open' ? 'Open' : 'Forming',
       status,
+      canonicalStage,
+      observationOnly: status === 'LIVE_TRIGGER',
+      isFill: status === 'OPEN',
       entered: isEnteredStatus(status),
       freshEntry: isFreshEntryStatus(status),
       sessionDate: dIn || lastDate || '',
@@ -485,7 +695,8 @@
       maxChasePx,
       volNeed,
       distToPivotPct: distPct,
-      liveQuote: quote ? { ...quote, vsPivotPct: liveGapPct } : null,
+      liveQuote: quote ? { ...quote, vsPivotPct: liveGapPct, eligible: quoteCheck.eligible, rejectReason: quoteCheck.eligible ? '' : quoteCheck.reason, ageMin: quoteCheck.ageMin, staleWarning: quoteCheck.staleWarning } : null,
+      quoteCheck,
       days: num(item?.days),
       net: num(item?.net),
       R: num(item?.R),
@@ -525,16 +736,16 @@
     return [...bySym.values()];
   }
 
-  function buildMonitorSnapshot(picksPayload, swingPayload, quoteLookup = () => null) {
+  function buildMonitorSnapshot(picksPayload, swingPayload, quoteLookup = () => null, opts = {}) {
     const alphaDate = String(picksPayload?.session_date || '');
     const swingDate = String(swingPayload?.lastDate || '');
 
-    const alphaItems = extractAlphaRows(picksPayload).map(r => classifyAlphaPick(r, alphaDate, quoteLookup(r.symbol)));
+    const alphaItems = extractAlphaRows(picksPayload).map(r => classifyAlphaPick(r, alphaDate, quoteLookup(r.symbol), opts));
     const alphaMap = new Map(alphaItems.map(x => [x.symbol, x]));
 
     const swingMap = new Map();
     const putSwing = (item, kind) => {
-      const row = classifySwingItem(item, kind, swingDate, quoteLookup(item?.sym || item?.symbol));
+      const row = classifySwingItem(item, kind, swingDate, quoteLookup(item?.sym || item?.symbol), opts);
       if (!row.symbol) return;
       const prev = swingMap.get(row.symbol);
       if (!prev || statusRank(row.status) > statusRank(prev.status)) swingMap.set(row.symbol, row);
@@ -576,6 +787,15 @@
     bothEntered.sort((x, y) => x.symbol.localeCompare(y.symbol));
     bothWatching.sort((x, y) => x.symbol.localeCompare(y.symbol));
 
+    const simOpenCount = finite(swingPayload?.simOpenCount) ? Number(swingPayload.simOpenCount) : null;
+    const rawOpenCount = Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades.length : 0;
+    const simOpenSyms = Array.isArray(swingPayload?.simOpenSyms) ? swingPayload.simOpenSyms.map(x => String(x || '').toUpperCase()).filter(Boolean) : [];
+    const regimeObj = picksPayload?.market_regime || null;
+    const regimeLabel = String(regimeObj?.label || '');
+    const regimeCapPct = num(regimeObj?.exposure_cap_pct);
+    const mktUpKnown = swingPayload?.mktUpKnown !== false;
+    const mktUpNow = mktUpKnown ? (swingPayload?.mktUpNow !== false) : null;
+
     return {
       checkedAt: new Date().toISOString(),
       alphaDate,
@@ -589,45 +809,162 @@
       bothEntered,
       bothWatching,
       combined,
+      simOpenCount,
+      rawOpenCount,
+      simOpenSyms,
+      regimeLabel,
+      regimeCapPct,
+      mktUpNow,
+      mktUpKnown,
+      sessionMismatch: Boolean(alphaDate && swingDate && alphaDate !== swingDate),
     };
   }
 
-  function detectNewAlerts(snap, prevLog, prefs = {}) {
+  function detectNewAlerts(snap, prevLog, prefs = {}, opts = {}) {
     const existing = Array.isArray(prevLog) ? prevLog : [];
     const seen = new Set(existing.map(x => x.dedupeKey));
     const bothOnly = prefs.notifyScope !== 'all';
+    const includeInfo = prefs.includeInformational === true;
     const nowIso = new Date().toISOString();
     const emitted = [];
+    const pushAlert = ev => {
+      if (seen.has(ev.dedupeKey)) return;
+      seen.add(ev.dedupeKey);
+      emitted.push({ ...ev, ts: nowIso });
+    };
 
-    // 1. Highest priority: BOTH labs entered the same symbol
-    for (const row of (snap?.bothEntered || [])) {
-      const sess = [snap.alphaDate || 'na', snap.swingDate || 'na', row.alpha?.status || '', row.swing?.status || ''].join(':');
-      const dedupeKey = `BOTH|${row.symbol}|${sess}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      emitted.push({
-        dedupeKey,
-        ts: nowIso,
-        scope: 'BOTH',
-        symbol: row.symbol,
-        session: snap.alphaDate || snap.swingDate || '',
-        title: `BOTH LABS ENTERED: ${row.symbol}`,
-        body: `ALPHA: ${row.alpha?.setup} (${statusBadgeMeta(row.alpha?.status).label}${row.alpha?.pivot ? ' @ ' + fmtPx(row.alpha.pivot) : ''}) · Swing: ${row.swing?.setup} (${statusBadgeMeta(row.swing?.status).label}${row.swing?.pivot ? ' @ ' + fmtPx(row.swing.pivot) : ''})`,
-        alphaStatus: row.alpha?.status || '',
-        swingStatus: row.swing?.status || '',
-      });
+    // Durable fill-backed path (production recompute passes opts.eventLog)
+    if (Array.isArray(opts.eventLog)) {
+      const fills = opts.eventLog.filter(ev => ev && ev.type === 'FILL' && ev.state === 'OPEN' && ev.symbol);
+      const fillsBySym = new Map();
+      for (const f of fills) {
+        const sym = String(f.symbol).toUpperCase();
+        if (!fillsBySym.has(sym)) fillsBySym.set(sym, []);
+        fillsBySym.get(sym).push(f);
+      }
+      for (const [sym, list] of fillsBySym.entries()) {
+        const labs = new Set(list.map(x => String(x.lab || '').toUpperCase()));
+        if (labs.has('ALPHA') && labs.has('SWING') && !snap?.sessionMismatch) {
+          const aF = list.find(x => x.lab === 'ALPHA');
+          const sF = list.find(x => x.lab === 'SWING');
+          pushAlert({
+            dedupeKey: `FILL_BOTH|${sym}|${aF?.sessionDate || 'na'}|${sF?.sessionDate || 'na'}`,
+            scope: 'BOTH',
+            symbol: sym,
+            session: aF?.sessionDate || sF?.sessionDate || '',
+            title: `BOTH LABS FILLED: ${sym}`,
+            body: `ALPHA filled ${aF?.sessionDate || ''} · Swing filled ${sF?.sessionDate || ''}`,
+            alphaStatus: 'OPEN',
+            swingStatus: 'OPEN',
+          });
+        }
+      }
+      if (!bothOnly) {
+        for (const f of fills) {
+          const lab = String(f.lab || 'ALPHA').toUpperCase();
+          const sym = String(f.symbol || '').toUpperCase();
+          const strat = String(f.strategy || 'GEN').toUpperCase();
+          // Durable key intentionally excludes dataVersion/modelVersion so new snapshots never re-announce!
+          const dedupeKey = `FILL|${lab}|${sym}|${f.sessionDate || 'na'}|${strat}`;
+          if (fillsBySym.get(sym)?.some(x => x.lab !== lab) && !snap?.sessionMismatch) continue;
+          pushAlert({
+            dedupeKey,
+            scope: lab,
+            symbol: sym,
+            session: f.sessionDate || '',
+            title: `${lab === 'SWING' ? 'Swing Lab' : 'ALPHA'} Entry Filled: ${sym}`,
+            body: `${f.strategy || lab} filled on ${f.sessionDate || '—'}${finite(f.payload?.fillPx) ? ' @ ' + fmtPx(f.payload.fillPx) : ''}`,
+            alphaStatus: lab === 'ALPHA' ? 'OPEN' : '',
+            swingStatus: lab === 'SWING' ? 'OPEN' : '',
+          });
+        }
+      }
+      if (includeInfo && opts.queues) {
+        for (const labKey of ['alpha', 'swing']) {
+          const labLbl = labKey === 'swing' ? 'Swing Lab' : 'ALPHA';
+          for (const w of (opts.queues[labKey]?.waitingCapacity || [])) {
+            if (!w.confirmedBreakout) continue;
+            pushAlert({
+              dedupeKey: `WAIT_CAP|${labKey.toUpperCase()}|${w.symbol}|${w.signalDate || 'na'}|${w.reasonCode}`,
+              scope: 'INFO',
+              symbol: w.symbol,
+              session: w.signalDate || '',
+              title: `Breakout confirmed · waiting for a slot: ${w.symbol} (${labLbl})`,
+              body: `${w.reasonCode}: ${w.strongestPassReason || 'Capacity restricted'}`,
+              alphaStatus: labKey === 'alpha' ? 'WAITING_CAPACITY' : '',
+              swingStatus: labKey === 'swing' ? 'WAITING_CAPACITY' : '',
+            });
+          }
+        }
+      }
+      return { emitted, nextLog: [...emitted, ...existing].slice(0, MAX_LOG) };
     }
 
-    // 2. Single-lab fresh entries (unless user restricted notifications to both-only)
+    // Legacy / direct snapshot path: still enforce capacity, market filter, and session-match guards!
+    const LB = root.BCLabBrain;
+    const swCapKnown = snap?.simOpenCount !== null && snap?.simOpenCount !== undefined;
+    const derivedMaxSlots = opts.maxSlots !== undefined
+      ? Number(opts.maxSlots)
+      : (opts.queues?.swing?.maxSlots !== undefined && opts.queues?.swing?.maxSlots !== null
+        ? Number(opts.queues.swing.maxSlots)
+        : (snap?.mktUpNow === false || snap?.mktUpKnown === false ? 0
+          : (snap?.regimeCapPct === 0 ? 0
+            : (snap?.regimeCapPct !== null && snap?.regimeCapPct !== undefined && snap.regimeCapPct <= 25 ? 3
+              : (snap?.regimeCapPct !== null && snap?.regimeCapPct !== undefined && snap.regimeCapPct <= 50 ? 6 : 10)))));
+    const swingCapFull = opts.queues?.swing
+      ? (opts.queues.swing.slotsFree === 0 || opts.queues.swing.mktUpNow === false || opts.queues.swing.mktUpKnown === false)
+      : (swCapKnown && Number(snap.simOpenCount) >= derivedMaxSlots);
+    const swingAllowedSyms = opts.queues?.swing
+      ? new Set((opts.queues.swing.actionable || []).map(x => x.symbol))
+      : null;
+    const alphaAllowedSyms = opts.queues?.alpha
+      ? new Set((opts.queues.alpha.actionable || []).map(x => x.symbol))
+      : null;
+    const alphaCapFull = opts.queues?.alpha
+      ? (opts.queues.alpha.slotsFree === 0 || opts.queues.alpha.regimeCapPct === 0)
+      : (snap?.regimeCapPct === 0);
+
+    // 1. Combined alerts suppressed if sessions mismatch or capacity blocks either lab
+    if (!snap?.sessionMismatch) {
+      for (const row of (snap?.bothEntered || [])) {
+        const aOk = !alphaCapFull && (!alphaAllowedSyms || alphaAllowedSyms.has(row.symbol));
+        const sOk = !swingCapFull && (!swingAllowedSyms || swingAllowedSyms.has(row.symbol));
+        if (!aOk || !sOk) continue;
+        const sess = [snap.alphaDate || 'na', snap.swingDate || 'na', row.alpha?.status || '', row.swing?.status || ''].join(':');
+        pushAlert({
+          dedupeKey: `BOTH|${row.symbol}|${sess}`,
+          scope: 'BOTH',
+          symbol: row.symbol,
+          session: snap.alphaDate || snap.swingDate || '',
+          title: `BOTH LABS ENTERED: ${row.symbol}`,
+          body: `ALPHA: ${row.alpha?.setup} (${statusBadgeMeta(row.alpha?.status).label}${row.alpha?.pivot ? ' @ ' + fmtPx(row.alpha.pivot) : ''}) · Swing: ${row.swing?.setup} (${statusBadgeMeta(row.swing?.status).label}${row.swing?.pivot ? ' @ ' + fmtPx(row.swing.pivot) : ''})`,
+          alphaStatus: row.alpha?.status || '',
+          swingStatus: row.swing?.status || '',
+        });
+      }
+    }
+
+    // 2. Single-lab fresh entries (never alert on capacity-blocked / market-off setups!)
     if (!bothOnly) {
       for (const a of (snap?.alphaItems || [])) {
         if (!a.freshEntry || snap.bothEntered?.some(b => b.symbol === a.symbol)) continue;
-        const dedupeKey = `ALPHA|${a.symbol}|${a.sessionDate || 'na'}|${a.status}`;
-        if (seen.has(dedupeKey)) continue;
-        seen.add(dedupeKey);
-        emitted.push({
-          dedupeKey,
-          ts: nowIso,
+        if (alphaCapFull || (alphaAllowedSyms && !alphaAllowedSyms.has(a.symbol))) {
+          if (includeInfo && a.status === 'ENTERED_EOD') {
+            pushAlert({
+              dedupeKey: `WAIT_CAP|ALPHA|${a.symbol}|${a.sessionDate || 'na'}`,
+              scope: 'INFO',
+              symbol: a.symbol,
+              session: a.sessionDate || '',
+              title: `Breakout confirmed · waiting for a slot: ${a.symbol} (ALPHA)`,
+              body: `${a.setup} blocked by capacity/regime guard`,
+              alphaStatus: 'WAITING_CAPACITY',
+              swingStatus: '',
+            });
+          }
+          continue;
+        }
+        pushAlert({
+          dedupeKey: `ALPHA|${a.symbol}|${a.sessionDate || 'na'}|${a.status}`,
           scope: 'ALPHA',
           symbol: a.symbol,
           session: a.sessionDate || '',
@@ -639,12 +976,23 @@
       }
       for (const s of (snap?.swingItems || [])) {
         if (!s.freshEntry || snap.bothEntered?.some(b => b.symbol === s.symbol)) continue;
-        const dedupeKey = `SWING|${s.symbol}|${s.sessionDate || 'na'}|${s.status}`;
-        if (seen.has(dedupeKey)) continue;
-        seen.add(dedupeKey);
-        emitted.push({
-          dedupeKey,
-          ts: nowIso,
+        if (swingCapFull || (swingAllowedSyms && !swingAllowedSyms.has(s.symbol))) {
+          if (includeInfo && s.status === 'ENTERED_NEW') {
+            pushAlert({
+              dedupeKey: `WAIT_CAP|SWING|${s.symbol}|${s.sessionDate || 'na'}`,
+              scope: 'INFO',
+              symbol: s.symbol,
+              session: s.sessionDate || '',
+              title: `Breakout confirmed · waiting for a slot: ${s.symbol} (Swing Lab)`,
+              body: `${s.setup} blocked by capacity/market filter`,
+              alphaStatus: '',
+              swingStatus: 'WAITING_CAPACITY',
+            });
+          }
+          continue;
+        }
+        pushAlert({
+          dedupeKey: `SWING|${s.symbol}|${s.sessionDate || 'na'}|${s.status}`,
           scope: 'SWING',
           symbol: s.symbol,
           session: s.sessionDate || '',
@@ -656,6 +1004,8 @@
       }
     }
 
+    // Touch LB silently to keep lint clean when referenced in future rules
+    void LB;
     return {
       emitted,
       nextLog: [...emitted, ...existing].slice(0, MAX_LOG),
@@ -846,18 +1196,21 @@
       const sigDate = pend.signalDate || pend.entryDate || '';
       const pubDate = pend.publishedSessionDate || sigDate;
       const origPivot = num(pend.originalPivot ?? pend.pivot);
-      const maxChase = origPivot > 0 ? round2(origPivot * 1.03) : null;
+      const pendPol = Costs?.resolveExecutionPolicy ? Costs.resolveExecutionPolicy(pend.policyId) : { policyId: 'EXEC_3PCT_V1', maxChasePct: DEFAULT_MAX_CHASE_PCT };
+      const maxChase = origPivot > 0
+        ? (Costs?.maxChasePrice ? Costs.maxChasePrice(origPivot, pendPol.policyId) : round2(origPivot * (1 + pendPol.maxChasePct / 100)))
+        : null;
       const bars = Array.isArray(barsBySym[pend.symbol])
         ? [...barsBySym[pend.symbol]].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
         : [];
       let candidateBar = bars.find(b => String(b[0] || '') > sigDate && String(b[0] || '') > pubDate) || null;
       if (!candidateBar) {
         const eod = eodLookup(pend.symbol);
-        if (eod && eod.date && eod.date > sigDate && eod.date > pubDate && finite(eod.open) && eod.open > 0) {
-          const cPx = finite(eod.close) && eod.close > 0 ? eod.close : eod.open;
-          const hPx = finite(eod.high) && eod.high > 0 ? eod.high : Math.max(eod.open, cPx);
-          const lPx = finite(eod.low) && eod.low > 0 ? eod.low : Math.min(eod.open, cPx);
-          candidateBar = [eod.date, eod.open, hPx, lPx, cPx, eod.volume ?? 1000];
+        // Never fabricate high, low, or volume from an incomplete quote — require genuine OHLCV bar fields!
+        const hasFullBar = eod && eod.date && eod.date > sigDate && eod.date > pubDate
+          && finite(eod.open) && finite(eod.high) && finite(eod.low) && finite(eod.close) && finite(eod.volume);
+        if (hasFullBar) {
+          candidateBar = [eod.date, Number(eod.open), Number(eod.high), Number(eod.low), Number(eod.close), Number(eod.volume)];
         }
       }
       if (!candidateBar) {
@@ -870,15 +1223,15 @@
             entryDate: sigDate,
             decision: 'EXPIRED',
             state: 'EXPIRED',
-            reason: `Expired after ${waited} session(s) without verified next-open fill`,
+            reason: `Expired after ${waited} session(s) without verified complete OHLCV next-open bar`,
           });
         } else {
-          stillPending.push(pend);
+          stillPending.push({ ...pend, unresolvedReason: 'AWAITING_COMPLETE_BAR' });
         }
         continue;
       }
       const fillDate = String(candidateBar[0]);
-      const tradable = Costs?.isTradableBar ? Costs.isTradableBar(Number(candidateBar[1]), Number(candidateBar[2]), Number(candidateBar[3]), Number(candidateBar[4]), Number(candidateBar[5])) : (candidateBar[1] > 0 && (candidateBar[5] === undefined || candidateBar[5] > 0));
+      const tradable = Costs?.isTradableBar ? Costs.isTradableBar(Number(candidateBar[1]), Number(candidateBar[2]), Number(candidateBar[3]), Number(candidateBar[4]), Number(candidateBar[5])) : (candidateBar[1] > 0 && candidateBar[5] > 0);
       if (!tradable) {
         const waited = nseTradingDaysBetween(sigDate, fillDate);
         if (waited >= (pend.expirySessions || expirySessions)) {
@@ -891,19 +1244,22 @@
             reason: `Untradable session(s) — expired on ${fillDate}`,
           });
         } else {
-          stillPending.push(pend);
+          stillPending.push({ ...pend, unresolvedReason: 'LOCKED_OR_UNTRADABLE_BAR' });
         }
         continue;
       }
       const fillPx = round2(Number(candidateBar[1]));
-      if (maxChase !== null && fillPx > maxChase) {
+      const chase = Costs?.evaluateEntryChase
+        ? Costs.evaluateEntryChase(fillPx, origPivot, pendPol.policyId)
+        : { allowed: maxChase === null || fillPx <= maxChase, maxChasePx: maxChase };
+      if (!chase.allowed) {
         addSkipped({
           symbol: pend.symbol,
           setup: pend.setup || 'ALPHA',
           entryDate: fillDate,
           decision: 'SKIP_BLOCKED',
           state: 'BLOCKED',
-          reason: `Gap-chase exceeded at open ${fmtPx(fillPx)} > max ${fmtPx(maxChase)}`,
+          reason: `Gap-chase exceeded at open ${fmtPx(fillPx)} > max ${fmtPx(chase.maxChasePx)} (${pendPol.policyId})`,
         });
         continue;
       }
@@ -914,10 +1270,45 @@
           setup: pend.setup || 'ALPHA',
           entryDate: fillDate,
           decision: 'SKIP_BLOCKED',
+          reasonCode: 'INVALID_STOP',
           state: 'BLOCKED',
           reason: `Opened at/below initial stop (${fmtPx(fillPx)} ≤ ${fmtPx(initStop)})`,
         });
         continue;
+      }
+      // Recheck live portfolio capacity & exposure limits strictly before filling (release reservation if breached)
+      const pendBrainCtx = opts.brainCtx || null;
+      if (pendBrainCtx?.weather && LB?.buildBookSnapshot && LB?.resolveEffectiveRegime) {
+        const preSnap = LB.buildBookSnapshot(ledger.open, [], { capital: 1000000, maxExposureRs: 1000000, maxSlots: 0 });
+        const fillEff = LB.resolveEffectiveRegime(pendBrainCtx.weather, {
+          capital: 1000000,
+          openCount: ledger.open.length,
+          openExposureRs: preSnap.openExposureRs,
+          exposureUnknown: preSnap.exposureUnknown,
+          missingExposureSymbols: preSnap.missingExposureSymbols,
+        });
+        const fillSecCount = pend.sector ? ledger.open.filter(o => o.sector && o.sector === pend.sector).length : 0;
+        const fillCost = finite(pend.qty) && pend.qty > 0 ? pend.qty * fillPx : 0;
+        if (!fillEff.marketState.allowsNewEntries) {
+          addSkipped({ symbol: pend.symbol, setup: pend.setup || 'ALPHA', entryDate: fillDate, decision: 'SKIP_BLOCKED', reasonCode: fillEff.marketState.reasonCode, state: 'BLOCKED', reason: `Released reservation before fill: ${fillEff.marketState.reason}` });
+          continue;
+        }
+        if (fillEff.capacityState.exposureUnknown) {
+          addSkipped({ symbol: pend.symbol, setup: pend.setup || 'ALPHA', entryDate: fillDate, decision: 'WAIT_SLOT', reasonCode: 'UNKNOWN_EXPOSURE', state: 'BLOCKED', reason: `Released reservation before fill: ${fillEff.capacityState.reason}` });
+          continue;
+        }
+        if (fillEff.maxSlots > 0 && ledger.open.length >= fillEff.maxSlots) {
+          addSkipped({ symbol: pend.symbol, setup: pend.setup || 'ALPHA', entryDate: fillDate, decision: 'WAIT_SLOT', reasonCode: fillEff.capacityState.legacyExcess ? 'LEGACY_EXCESS_SLOTS' : 'SLOT_CAP', state: 'BLOCKED', reason: `Released reservation before fill: ${ledger.open.length}/${fillEff.maxSlots} slots occupied` });
+          continue;
+        }
+        if (pend.sector && fillSecCount >= 3) {
+          addSkipped({ symbol: pend.symbol, setup: pend.setup || 'ALPHA', entryDate: fillDate, decision: 'WAIT_SECTOR', reasonCode: 'SECTOR_CAP', state: 'BLOCKED', reason: `Released reservation before fill: sector cap reached in ${pend.sector}` });
+          continue;
+        }
+        if (preSnap.openExposureRs !== null && fillEff.maxExposureRs > 0 && (preSnap.openExposureRs >= fillEff.maxExposureRs * 0.98 || (fillCost > 0 && preSnap.openExposureRs + fillCost > fillEff.maxExposureRs + 0.01))) {
+          addSkipped({ symbol: pend.symbol, setup: pend.setup || 'ALPHA', entryDate: fillDate, decision: 'WAIT_SLOT', reasonCode: 'EXPOSURE_CAP', state: 'BLOCKED', reason: `Released reservation before fill: open exposure would exceed ${fillEff.exposureCapPct}% cap` });
+          continue;
+        }
       }
       const openPos = {
         ...pend,
@@ -925,6 +1316,7 @@
         entryDate: fillDate,
         signalDate: sigDate,
         entry: fillPx,
+        positionVal: finite(pend.qty) && pend.qty > 0 ? Math.round(pend.qty * fillPx) : (pend.positionVal ?? null),
         originalPivot: origPivot,
         stop: initStop,
         initStop,
@@ -957,7 +1349,8 @@
     const hasExplicitCostPct = finite(opts.costPct);
     const roundTripCostPct = hasExplicitCostPct ? Number(opts.costPct) : 0.34;
 
-    // 1. Live/EOD triggered entries -> queue as PENDING_NEXT_OPEN (never book signal close as a fill!)
+    // 1. Live/EOD triggered entries -> evaluate eligibility first, then allocate confirmed signals jointly in deterministic priority order!
+    const eligibleToQueue = [];
     for (const a of (alphaItems || [])) {
       if (!a.entered) continue;
       if (ALPHA_REJECTED_LANES.has(String(a.setup || '').toUpperCase())) {
@@ -966,6 +1359,7 @@
           setup: a.setup || 'ALPHA',
           entryDate: a.sessionDate || sessionDate,
           decision: 'SKIP_BLOCKED',
+          reasonCode: 'TRAP_RISK',
           state: 'BLOCKED',
           reason: `Rejected/research-only lane (${a.setup})`,
           trapLevel: 'TRAP RISK',
@@ -983,11 +1377,28 @@
       const pendKey = `${a.symbol}|${sigDate}`;
       if (seenKeys.has(pendKey)) continue;
 
-      let brainMeta = {};
-      let evalRes = null;
       if (decisionFn) {
-        evalRes = decisionFn(a, refPx, sigDate);
-      } else if (brainCtx && LB?.enrichStock && LB?.evaluateAutoTradeDecision) {
+        const evalRes = decisionFn(a, refPx, sigDate);
+        if (evalRes?.decision?.decision === 'SKIP_BLOCKED' || evalRes?.decision?.decision === 'WAIT_SLOT' || evalRes?.decision?.decision === 'WAIT_SECTOR') {
+          addSkipped({
+            symbol: a.symbol,
+            setup: a.setup || 'ALPHA',
+            entryDate: sigDate,
+            decision: evalRes.decision.decision,
+            reasonCode: evalRes.decision.reasonCode || evalRes.decision.decision,
+            state: evalRes.decision.canonicalState || 'BLOCKED',
+            reason: (evalRes.decision.blockReasons || []).join('; ') || 'Blocked by situational check',
+            trapLevel: evalRes.enriched?.trapLevel || '',
+            stance: brainCtx?.weather?.stance || '',
+          });
+          continue;
+        }
+        if (evalRes?.decision?.decision === 'ALREADY_OPEN') continue;
+        eligibleToQueue.push({ a, origPivot, refPx, sigDate, pendKey, evalRes, preAllocated: true });
+        continue;
+      }
+
+      if (brainCtx && LB?.enrichStock && LB?.evaluateAutoTradeDecision) {
         const enriched = LB.enrichStock(a.symbol, {
           sector: a.sector || '',
           setup: a.setup || '',
@@ -1001,45 +1412,91 @@
           livePx: a.liveQuote?.price ?? null,
           asOf: sessionDate,
         }, brainCtx);
-        const sectorOpenCount = enriched?.sector
-          ? [...ledger.open, ...ledger.pending].filter(o => o.sector && o.sector === enriched.sector).length
-          : 0;
-        const openExposureRs = ledger.open.reduce((sum, o) => sum + (finite(o.positionVal) ? Number(o.positionVal) : 0), 0);
-        const effReg = LB.resolveEffectiveRegime
-          ? LB.resolveEffectiveRegime(brainCtx.weather, {
-            capital: 1000000,
-            openCount: ledger.open.length + ledger.pending.length,
-            openExposureRs: ledger.open.some(o => finite(o.positionVal)) ? openExposureRs : null,
-          })
-          : null;
+        // Check pure market + stock quality + readiness FIRST (capacity allocated jointly below!)
+        const mktEff = LB.resolveEffectiveRegime(brainCtx.weather, { capital: 1000000, openCount: 0 });
         const decision = LB.evaluateAutoTradeDecision(
-          { ...a, originalPivot: origPivot, execPx: refPx, stop: a.stop, alreadyOpen: ledger.open.some(o => o.symbol === a.symbol) },
+          { lab: 'ALPHA', ...a, originalPivot: origPivot, execPx: refPx, stop: a.stop, rsPct: a.rs ?? null, alreadyOpen: false },
           enriched,
           brainCtx.weather,
-          {
-            effectiveRegime: effReg,
-            openCount: ledger.open.length + ledger.pending.length,
-            sectorOpenCount,
-            openExposureRs: ledger.open.some(o => finite(o.positionVal)) ? openExposureRs : undefined,
-          }
+          { effectiveRegime: mktEff, openCount: 0 }
         );
-        evalRes = { enriched, decision };
-      }
-      if (evalRes?.decision?.decision === 'SKIP_BLOCKED' || evalRes?.decision?.decision === 'WAIT_SLOT' || evalRes?.decision?.decision === 'WAIT_SECTOR') {
-        addSkipped({
+        if (decision.decision === 'SKIP_BLOCKED') {
+          addSkipped({
+            symbol: a.symbol,
+            setup: a.setup || 'ALPHA',
+            entryDate: sigDate,
+            decision: decision.decision,
+            reasonCode: decision.reasonCode || decision.decision,
+            state: decision.canonicalState || 'BLOCKED',
+            reason: (decision.blockReasons || []).join('; ') || 'Blocked by situational check',
+            trapLevel: enriched?.trapLevel || '',
+            stance: brainCtx?.weather?.stance || '',
+          });
+          continue;
+        }
+        eligibleToQueue.push({
+          a,
           symbol: a.symbol,
-          setup: a.setup || 'ALPHA',
-          entryDate: sigDate,
-          decision: evalRes.decision.decision,
-          reasonCode: evalRes.decision.reasonCode || evalRes.decision.decision,
-          state: evalRes.decision.canonicalState || 'BLOCKED',
-          reason: (evalRes.decision.blockReasons || []).join('; ') || 'Blocked by situational check',
-          trapLevel: evalRes.enriched?.trapLevel || '',
+          sector: enriched?.sector || a.sector || '',
+          origPivot,
+          originalPivot: origPivot,
+          execPx: refPx,
+          refPx,
+          stop: a.stop,
+          initialStop: a.stop,
+          turnCr: enriched?.turnCr ?? a.turnCr ?? null,
+          riskPct: a.riskPct,
+          rs: a.rs ?? null,
+          opportunityScore: decision.opportunity?.score ?? null,
+          signalDate: sigDate,
+          sigDate,
+          pendKey,
+          evalRes: { enriched, decision },
+          preAllocated: false,
+        });
+      } else {
+        eligibleToQueue.push({ a, symbol: a.symbol, origPivot, refPx, sigDate, pendKey, evalRes: null, preAllocated: true });
+      }
+    }
+
+    const toReserve = [];
+    const jointPool = eligibleToQueue.filter(x => !x.preAllocated);
+    for (const x of eligibleToQueue) if (x.preAllocated) toReserve.push(x);
+
+    if (jointPool.length && brainCtx?.weather && LB?.buildBookSnapshot && LB?.resolveEffectiveRegime && LB?.allocateConfirmedCandidates) {
+      const rawSnap = LB.buildBookSnapshot(ledger.open, ledger.pending, { capital: 1000000, maxExposureRs: 1000000, maxSlots: 0 });
+      const effReg = LB.resolveEffectiveRegime(brainCtx.weather, {
+        capital: 1000000,
+        openCount: rawSnap.totalCommittedSlots,
+        openExposureRs: rawSnap.totalCommittedExposureRs,
+        exposureUnknown: rawSnap.exposureUnknown,
+        missingExposureSymbols: rawSnap.missingExposureSymbols,
+      });
+      const bookSnap = LB.buildBookSnapshot(ledger.open, ledger.pending, effReg);
+      const alloc = LB.allocateConfirmedCandidates(jointPool, bookSnap, effReg);
+      for (const r of alloc.reserved) {
+        toReserve.push({ ...r, evalRes: { ...r.evalRes, decision: { ...r.evalRes.decision, sizing: r.sizing } } });
+      }
+      for (const d of alloc.deferred) {
+        addSkipped({
+          symbol: d.symbol,
+          setup: d.a?.setup || 'ALPHA',
+          entryDate: d.sigDate,
+          decision: d.deferCode === 'SECTOR_CAP' ? 'WAIT_SECTOR' : 'WAIT_SLOT',
+          reasonCode: d.deferCode,
+          state: 'BLOCKED',
+          reason: d.deferReason,
+          trapLevel: d.evalRes?.enriched?.trapLevel || '',
           stance: brainCtx?.weather?.stance || '',
         });
-        continue;
       }
-      if (evalRes?.decision?.decision === 'ALREADY_OPEN') continue;
+    } else {
+      toReserve.push(...jointPool);
+    }
+
+    for (const item of toReserve) {
+      const { a, origPivot, refPx, sigDate, pendKey, evalRes } = item;
+      let brainMeta = {};
       if (evalRes) {
         const sz = evalRes.decision?.sizing;
         brainMeta = {
@@ -1062,13 +1519,16 @@
         setup: a.setup || 'ALPHA',
         source: a.status === 'LIVE_TRIGGER' ? 'Live ≥ Pivot (pending bar)' : (a.lanes?.[0] || 'ALPHA EOD (pending open)'),
         state: a.status === 'LIVE_TRIGGER' ? 'AWAITING_TRIGGER' : 'PENDING_NEXT_OPEN',
+        policyId: Costs?.DEFAULT_POLICY_ID || 'EXEC_3PCT_V1',
         signalDate: sigDate,
         publishedSessionDate: sigDate,
         entryDate: sigDate,
         originalPivot: round2(origPivot),
         pivot: round2(origPivot),
         refClose: round2(refPx),
-        maxChasePx: origPivot > 0 ? round2(origPivot * 1.03) : null,
+        maxChasePx: origPivot > 0
+          ? (Costs?.maxChasePrice ? Costs.maxChasePrice(origPivot, Costs.DEFAULT_POLICY_ID) : round2(origPivot * (1 + DEFAULT_MAX_CHASE_PCT / 100)))
+          : null,
         stop: a.stop,
         initialStop: a.stop,
         target: null,
@@ -1082,17 +1542,22 @@
         ? [...barsBySym[a.symbol]].sort((x, y) => String(x[0]).localeCompare(String(y[0])))
         : [];
       const nextBar = bars.find(b => String(b[0] || '') > sigDate) || null;
-      if (nextBar && (Costs?.isTradableBar ? Costs.isTradableBar(nextBar) : nextBar[1] > 0)) {
+      const nextBarTradable = nextBar && nextBar.length >= 6 && (Costs?.isTradableBar
+        ? Costs.isTradableBar(Number(nextBar[1]), Number(nextBar[2]), Number(nextBar[3]), Number(nextBar[4]), Number(nextBar[5]))
+        : Number(nextBar[1]) > 0 && Number(nextBar[5]) > 0);
+      if (nextBarTradable) {
         const fillPx = round2(Number(nextBar[1]));
-        const maxChase = origPivot > 0 ? round2(origPivot * 1.03) : null;
-        if (maxChase !== null && fillPx > maxChase) {
+        const chase = Costs?.evaluateEntryChase
+          ? Costs.evaluateEntryChase(fillPx, origPivot, pendRow.policyId)
+          : { allowed: pendRow.maxChasePx === null || fillPx <= pendRow.maxChasePx, maxChasePx: pendRow.maxChasePx };
+        if (!chase.allowed) {
           addSkipped({
             symbol: a.symbol,
             setup: a.setup || 'ALPHA',
             entryDate: String(nextBar[0]),
             decision: 'SKIP_BLOCKED',
             state: 'BLOCKED',
-            reason: `Gap-chase exceeded at open ${fmtPx(fillPx)} > max ${fmtPx(maxChase)}`,
+            reason: `Gap-chase exceeded at open ${fmtPx(fillPx)} > max ${fmtPx(chase.maxChasePx)} (${pendRow.policyId})`,
           });
           continue;
         }
@@ -1117,7 +1582,7 @@
           strategy: pendRow.setup,
           state: 'OPEN',
           reasonCode: 'NEXT_OPEN_FILL',
-          payload: { signalDate: sigDate, fillPx, originalPivot: pendRow.originalPivot, initialStop: a.stop, qty: pendRow.qty ?? null },
+          payload: { policyId: pendRow.policyId, signalDate: sigDate, fillPx, originalPivot: pendRow.originalPivot, initialStop: a.stop, qty: pendRow.qty ?? null },
         });
       } else {
         ledger.pending.unshift(pendRow);
@@ -1130,7 +1595,7 @@
           strategy: pendRow.setup,
           state: pendRow.state,
           reasonCode: a.status === 'LIVE_TRIGGER' ? 'QUOTE_CROSSED_OBSERVATION' : 'SIGNAL_CONFIRMED_PENDING_OPEN',
-          payload: { originalPivot: pendRow.originalPivot, initialStop: a.stop, maxChasePx: pendRow.maxChasePx, qty: pendRow.qty ?? null },
+          payload: { policyId: pendRow.policyId, originalPivot: pendRow.originalPivot, initialStop: a.stop, maxChasePx: pendRow.maxChasePx, qty: pendRow.qty ?? null },
         });
       }
       changed = true;
@@ -1475,10 +1940,25 @@
       }
     }
     const combinedOpen = [...combinedBySym.values()];
+    const combinedPendBySym = new Map();
+    for (const p of alphaPending) combinedPendBySym.set(p.symbol, { ...p, labs: ['ALPHA'] });
+    for (const p of swingPending) {
+      const prev = combinedPendBySym.get(p.symbol);
+      if (prev) prev.labs.push('SWING');
+      else combinedPendBySym.set(p.symbol, { ...p, labs: ['SWING'] });
+    }
+    const combinedPending = [...combinedPendBySym.values()];
     const weather = opts.weather || (root.BCLabBrain?.computeMarketWeather && picksPayload ? root.BCLabBrain.computeMarketWeather({ picks: picksPayload }) : null);
-    const effRegime = root.BCLabBrain?.resolveEffectiveRegime
-      ? root.BCLabBrain.resolveEffectiveRegime(weather, { capital: opts.capital ?? 1000000, openCount: combinedOpen.length, mktUpNow: swingPayload?.mktUpNow, mktUpKnown: swingPayload?.mktUpKnown })
+    const LBb = root.BCLabBrain;
+    const capCapital = opts.capital ?? 1000000;
+    const alphaEff = LBb?.resolveEffectiveRegime ? LBb.resolveEffectiveRegime(weather, { capital: capCapital, openCount: alphaOpen.length + alphaPending.length }) : null;
+    const swingEff = LBb?.resolveEffectiveRegime ? LBb.resolveEffectiveRegime(weather, { capital: capCapital, openCount: swingOpen.length, mktUpNow: swingPayload?.mktUpNow, mktUpKnown: swingPayload?.mktUpKnown }) : null;
+    const effRegime = LBb?.resolveEffectiveRegime
+      ? LBb.resolveEffectiveRegime(weather, { capital: capCapital, openCount: combinedOpen.length + combinedPending.length, mktUpNow: swingPayload?.mktUpNow, mktUpKnown: swingPayload?.mktUpKnown })
       : null;
+    const alphaCapSnap = LBb?.buildBookSnapshot ? LBb.buildBookSnapshot(alphaOpen, alphaPending, alphaEff) : null;
+    const swingCapSnap = LBb?.buildBookSnapshot ? LBb.buildBookSnapshot(swingOpen, swingPending, swingEff) : null;
+    const combinedCapSnap = LBb?.buildBookSnapshot ? LBb.buildBookSnapshot(combinedOpen, combinedPending, effRegime) : null;
 
     return {
       alpha: {
@@ -1492,6 +1972,7 @@
         closed: alphaClosed,
         skipped: alphaSkipped,
         watchlist: alphaWatchlist,
+        capacitySnapshot: alphaCapSnap,
         stats: summarize(alphaOpen, alphaClosed),
       },
       swing: {
@@ -1504,6 +1985,7 @@
         capacityRejections: swingCapRej,
         open: swingOpen,
         closed: swingClosed,
+        capacitySnapshot: swingCapSnap,
         stats: summarize(swingOpen, swingClosed),
       },
       combined: {
@@ -1511,7 +1993,9 @@
         name: 'Combined Dual-Lab Book (Deduplicated)',
         asOf: alphaDate >= swingDate ? alphaDate : swingDate,
         open: combinedOpen,
+        pendingOrders: combinedPending,
         closed: [...alphaClosed.map(c => ({ ...c, lab: 'ALPHA' })), ...swingClosed.map(c => ({ ...c, lab: 'SWING' }))],
+        capacitySnapshot: combinedCapSnap,
         budget: effRegime ? {
           exposureCapPct: effRegime.exposureCapPct,
           maxSlots: effRegime.maxSlots,
@@ -1555,14 +2039,27 @@
     const alphaWeather = brainCtx?.weather
       || (LB?.computeMarketWeather && picksPayload ? LB.computeMarketWeather({ picks: picksPayload }) : null);
     const alphaOpenArr = Array.isArray(opts.alphaOpenPositions) ? opts.alphaOpenPositions : [];
-    const alphaOpenCount = finite(opts.alphaOpenCount) ? Number(opts.alphaOpenCount) : alphaOpenArr.length;
-    const alphaOpenSymSet = new Set(alphaOpenArr.map(o => String(o?.symbol || '').toUpperCase()).filter(Boolean));
-    const alphaExposureRs = alphaOpenArr.some(o => finite(o?.positionVal))
-      ? alphaOpenArr.reduce((s, o) => s + (finite(o?.positionVal) ? Number(o.positionVal) : 0), 0)
+    const alphaPendingArr = Array.isArray(opts.alphaPendingPositions) ? opts.alphaPendingPositions : [];
+    const alphaOpenCount = finite(opts.alphaOpenCount) ? Number(opts.alphaOpenCount) : (alphaOpenArr.length + alphaPendingArr.length);
+    const alphaOpenSymSet = new Set([...alphaOpenArr, ...alphaPendingArr].map(o => String(o?.symbol || '').toUpperCase()).filter(Boolean));
+    const alphaRawSnap = LB?.buildBookSnapshot
+      ? LB.buildBookSnapshot(alphaOpenArr, alphaPendingArr, { capital, maxExposureRs: capital, maxSlots: 0 })
+      : null;
+    const alphaExposureRs = alphaRawSnap
+      ? alphaRawSnap.totalCommittedExposureRs
       : (finite(opts.alphaOpenExposureRs) ? Number(opts.alphaOpenExposureRs) : null);
     const alphaEff = opts.alphaEffectiveRegime || (LB?.resolveEffectiveRegime
-      ? LB.resolveEffectiveRegime(alphaWeather, { capital, openCount: alphaOpenCount, openExposureRs: alphaExposureRs })
+      ? LB.resolveEffectiveRegime(alphaWeather, {
+        capital,
+        openCount: alphaOpenCount,
+        openExposureRs: alphaExposureRs,
+        exposureUnknown: Boolean(alphaRawSnap?.exposureUnknown),
+        missingExposureSymbols: alphaRawSnap?.missingExposureSymbols || [],
+      })
       : null);
+    const alphaBookSnap = LB?.buildBookSnapshot && alphaEff
+      ? LB.buildBookSnapshot(alphaOpenArr, alphaPendingArr, alphaEff)
+      : alphaRawSnap;
     const regimeLabel = String(picksPayload?.market_regime?.label || alphaWeather?.regimeLabel || '');
     const regimeGuidance = String(picksPayload?.market_regime?.guidance || '');
     const explicitCapPct = num(picksPayload?.market_regime?.exposure_cap_pct);
@@ -1782,10 +2279,38 @@
     };
 
     const allAlphaEntries = snap.alphaItems.map(buildAlphaEntry);
-    const alphaActionable = allAlphaEntries.filter(r => r.category === 'ACTIONABLE').sort(byOppDesc);
-    const alphaWaitingCap = allAlphaEntries.filter(r => r.category === 'WAITING_CAPACITY').sort((a, b) => Number(b.confirmedBreakout) - Number(a.confirmedBreakout) || byOppDesc(a, b));
+    const alphaActionablePre = allAlphaEntries.filter(r => r.category === 'ACTIONABLE');
+    const alphaWaitingCap = allAlphaEntries.filter(r => r.category === 'WAITING_CAPACITY');
     const alphaRejected = allAlphaEntries.filter(r => r.category === 'REJECTED').sort(byOppDesc);
     const alphaExisting = allAlphaEntries.filter(r => r.category === 'EXISTING');
+    let alphaActionable = alphaActionablePre;
+    let alphaAllocation = null;
+    if (alphaActionablePre.length && alphaBookSnap && alphaEff && LB?.allocateConfirmedCandidates) {
+      alphaAllocation = LB.allocateConfirmedCandidates(alphaActionablePre, alphaBookSnap, alphaEff);
+      alphaActionable = alphaAllocation.reserved.map(r => ({
+        ...r,
+        sizing: r.sizing,
+        action: `Buy next open (#${r.priorityRank})`,
+      }));
+      for (const d of alphaAllocation.deferred) {
+        alphaWaitingCap.push({
+          ...d,
+          status: 'BLOCKED',
+          state: 'BLOCKED',
+          category: 'WAITING_CAPACITY',
+          reasonCode: d.deferCode,
+          reasonCodes: [...new Set([d.deferCode, ...(d.reasonCodes || [])])],
+          action: d.deferCode === 'UNKNOWN_EXPOSURE' ? 'Exposure Unknown' : 'Waiting Cap',
+          condition: d.deferReason,
+          strongestPassReason: d.deferReason,
+          activationCondition: d.deferCode === 'UNKNOWN_EXPOSURE'
+            ? 'Populate missing position qty/mark values so exposure can be verified.'
+            : (d.alternativeRank ? `Alternative #${d.alternativeRank}: activates if a higher-priority reservation releases/expires and entry stays ≤ +3% above pivot.` : 'Activates when slot/exposure frees up.'),
+        });
+      }
+    }
+    alphaActionable.sort((a, b) => (a.priorityRank ?? 999) - (b.priorityRank ?? 999) || byOppDesc(a, b));
+    alphaWaitingCap.sort((a, b) => Number(b.confirmedBreakout) - Number(a.confirmedBreakout) || (a.alternativeRank ?? 999) - (b.alternativeRank ?? 999) || byOppDesc(a, b));
     // Watchlist keeps ALL clean untriggered setups visible, even when portfolio capacity is restricted!
     const alphaWatchlist = allAlphaEntries
       .filter(r => r.category === 'WATCHLIST' || (r.category === 'WAITING_CAPACITY' && !r.confirmedBreakout))
@@ -1796,11 +2321,6 @@
     const mktUpNow = mktUpKnown ? (swingPayload?.mktUpNow !== false) : null;
     const rawOpenCount = Array.isArray(swingPayload?.openTrades) ? swingPayload.openTrades.length : 0;
     const simOpenCount = finite(swingPayload?.simOpenCount) ? Number(swingPayload.simOpenCount) : null;
-    const swingEff = opts.swingEffectiveRegime || opts.effectiveRegime || (LB?.resolveEffectiveRegime
-      ? LB.resolveEffectiveRegime(alphaWeather, { capital, openCount: simOpenCount ?? 0, mktUpNow, mktUpKnown })
-      : null);
-    const swingMaxSlots = swingEff ? swingEff.maxSlots : null;
-    const slotsFree = simOpenCount !== null && swingEff ? swingEff.effectiveSlotsFree : null;
 
     const simOpenSymList = Array.isArray(swingPayload?.simOpenSyms)
       ? swingPayload.simOpenSyms.map(x => String(x || '').toUpperCase()).filter(Boolean)
@@ -1814,22 +2334,47 @@
     ].filter(Boolean));
     const openTradeBySym = new Map((swingPayload?.openTrades || []).map(t => [String(t?.sym || '').toUpperCase(), t]));
     const simPosBySym = new Map((swingPayload?.portFiltered?.openPositions || []).map(p => [String(p?.sym || '').toUpperCase(), p]));
+    const hasRichSimPos = Array.isArray(swingPayload?.portFiltered?.openPositions) && swingPayload.portFiltered.openPositions.length > 0;
     const swingExistingPositions = simOpenSymList.map(sym => {
       const p = simPosBySym.get(sym) || openTradeBySym.get(sym) || {};
       return {
         symbol: sym,
         setup: p.stratName || 'VCP',
         entryDate: String(p.d_in || ''),
+        qty: num(p.sh ?? p.qty),
+        sh: num(p.sh ?? p.qty),
         entry: num(p.entry),
         markPx: num(p.markPx ?? p.exitPx),
         stop: num(p.initialStop ?? p.stop),
         target: num(p.target),
         days: num(p.days),
         netPct: num(p.unrealizedPct ?? p.net),
+        sector: p.sector || '',
         source: 'Simulated Portfolio Position',
         category: 'EXISTING',
       };
     });
+    const swingRawSnap = hasRichSimPos && LB?.buildBookSnapshot
+      ? LB.buildBookSnapshot(swingExistingPositions, [], { capital, maxExposureRs: capital, maxSlots: 0 })
+      : null;
+    const swingEff = opts.swingEffectiveRegime || opts.effectiveRegime || (LB?.resolveEffectiveRegime
+      ? LB.resolveEffectiveRegime(alphaWeather, {
+        capital,
+        openCount: simOpenCount ?? 0,
+        openExposureRs: swingRawSnap ? swingRawSnap.openExposureRs : null,
+        exposureUnknown: Boolean(swingRawSnap?.exposureUnknown),
+        missingExposureSymbols: swingRawSnap?.missingExposureSymbols || [],
+        mktUpNow,
+        mktUpKnown,
+      })
+      : null);
+    const swingMaxSlots = swingEff ? swingEff.maxSlots : null;
+    const slotsFree = simOpenCount !== null && swingEff ? swingEff.effectiveSlotsFree : null;
+    const swingBookSnap = hasRichSimPos && LB?.buildBookSnapshot && swingEff
+      ? LB.buildBookSnapshot(swingExistingPositions, [], swingEff)
+      : (swingEff && LB?.buildBookSnapshot
+        ? { ...LB.buildBookSnapshot([], [], swingEff), openCount: simOpenCount ?? 0, totalCommittedSlots: simOpenCount ?? 0, availableSlots: slotsFree ?? 0, reservedSymbols: [...simOpenSymSet] }
+        : null);
 
     const swingBlockedReason = !mktUpKnown
       ? 'Market data unavailable (200-DMA proxy needs ≥200 sessions) — Swing Lab pauses new entries.'
@@ -1969,9 +2514,37 @@
     }
     const allSwingCands = [...allSwingSignals, ...allSwingForming];
 
-    const swingActionable = allSwingCands.filter(r => r.category === 'ACTIONABLE').sort(byOppDesc);
-    const swingWaitingCap = allSwingCands.filter(r => r.category === 'WAITING_CAPACITY').sort((a, b) => Number(b.confirmedBreakout) - Number(a.confirmedBreakout) || byOppDesc(a, b));
+    const swingActionablePre = allSwingCands.filter(r => r.category === 'ACTIONABLE');
+    const swingWaitingCap = allSwingCands.filter(r => r.category === 'WAITING_CAPACITY');
     const swingRejected = allSwingCands.filter(r => r.category === 'REJECTED').sort(byOppDesc);
+    let swingActionable = swingActionablePre;
+    let swingAllocation = null;
+    if (swingActionablePre.length && swingBookSnap && swingEff && LB?.allocateConfirmedCandidates) {
+      swingAllocation = LB.allocateConfirmedCandidates(swingActionablePre, swingBookSnap, swingEff);
+      swingActionable = swingAllocation.reserved.map(r => ({
+        ...r,
+        sizing: r.sizing,
+        action: `Buy next open (#${r.priorityRank})`,
+      }));
+      for (const d of swingAllocation.deferred) {
+        swingWaitingCap.push({
+          ...d,
+          status: 'BLOCKED',
+          state: 'BLOCKED',
+          category: 'WAITING_CAPACITY',
+          reasonCode: d.deferCode,
+          reasonCodes: [...new Set([d.deferCode, ...(d.reasonCodes || [])])],
+          action: d.deferCode === 'UNKNOWN_EXPOSURE' ? 'Exposure Unknown' : 'Waiting Cap',
+          condition: d.deferReason,
+          strongestPassReason: d.deferReason,
+          activationCondition: d.deferCode === 'UNKNOWN_EXPOSURE'
+            ? 'Populate missing position qty/mark values so exposure can be verified.'
+            : (d.alternativeRank ? `Alternative #${d.alternativeRank}: activates if a higher-priority reservation releases/expires and entry stays ≤ +3% above trigger.` : 'Activates when slot/exposure frees up.'),
+        });
+      }
+    }
+    swingActionable.sort((a, b) => (a.priorityRank ?? 999) - (b.priorityRank ?? 999) || byOppDesc(a, b));
+    swingWaitingCap.sort((a, b) => Number(b.confirmedBreakout) - Number(a.confirmedBreakout) || (a.alternativeRank ?? 999) - (b.alternativeRank ?? 999) || byOppDesc(a, b));
     // High-Quality Watchlist shows ALL clean untriggered setups, ranked independently of capacity
     const swingWatchlist = allSwingCands
       .filter(r => r.category === 'WATCHLIST' || (r.category === 'WAITING_CAPACITY' && !r.confirmedBreakout))
@@ -1993,6 +2566,8 @@
         maxRiskPerTradeRs: alphaEff?.maxRiskPerTradeRs ?? null,
         overrideReasons: alphaOverrideReasons,
         effectiveRegime: alphaEff,
+        bookSnapshot: alphaBookSnap,
+        allocation: alphaAllocation ? { priorityRule: alphaAllocation.priorityRule, reserved: alphaAllocation.reserved.map(r => r.symbol), alternatives: alphaAllocation.deferred.map(d => ({ symbol: d.symbol, rank: d.alternativeRank, code: d.deferCode, reason: d.deferReason })), afterSnapshot: alphaAllocation.afterSnapshot } : null,
         regimeGuidance,
         blockedReason: alphaEff?.legacyExcess
           ? alphaEff.legacyExcessMsg
@@ -2017,6 +2592,8 @@
         maxSlots: swingMaxSlots,
         slotsFree,
         effectiveRegime: swingEff,
+        bookSnapshot: swingBookSnap,
+        allocation: swingAllocation ? { priorityRule: swingAllocation.priorityRule, reserved: swingAllocation.reserved.map(r => r.symbol), alternatives: swingAllocation.deferred.map(d => ({ symbol: d.symbol, rank: d.alternativeRank, code: d.deferCode, reason: d.deferReason })), afterSnapshot: swingAllocation.afterSnapshot } : null,
         blockedReason: swingBlockedReason,
         actionable: swingActionable,
         watchlist: swingWatchlist,
@@ -2036,12 +2613,13 @@
     const sw = swingOverride || (swingIsDemo ? null : cachedSwing);
     const brainCtx = opts.brainCtx || (root.BCLabBrain?.getContext ? root.BCLabBrain.getContext(cachedPicks) : null);
     const openArr = Array.isArray(opts.alphaOpenPositions) ? opts.alphaOpenPositions : (alphaPaper?.open || []);
-    const pendCount = alphaPaper?.pending?.length || 0;
+    const pendArr = Array.isArray(opts.alphaPendingPositions) ? opts.alphaPendingPositions : (alphaPaper?.pending || []);
     return buildPreTradeQueues(cachedPicks, sw, defaultQuoteLookup, {
       ...opts,
       brainCtx,
       alphaOpenPositions: openArr,
-      alphaOpenCount: finite(opts.alphaOpenCount) ? opts.alphaOpenCount : (openArr.length + pendCount),
+      alphaPendingPositions: pendArr,
+      alphaOpenCount: finite(opts.alphaOpenCount) ? opts.alphaOpenCount : (openArr.length + pendArr.length),
     });
   }
 
@@ -2077,8 +2655,10 @@
       const opp = r.opportunity;
       if (!opp || opp.score === null) return '<span class="bc-pill" title="Experimental 7-factor score unavailable (missing inputs)">Score —</span>';
       const miss = opp.missingFactors?.length ? ` · missing: ${opp.missingFactors.join(', ')}` : '';
+      const unscaled = opp.unscaledScore != null ? ` · unscaled ${opp.unscaledScore}/100` : '';
       const cls = opp.score >= 75 ? 'pos' : opp.score >= 60 ? 'info' : 'warn';
-      return `<span class="bc-pill ${cls}" title="Experimental 7-factor opportunity score (${opp.coveragePct}% factor coverage${miss})">Score ${opp.score} <small>(${opp.coveragePct}% exp.)</small></span>`;
+      const lbl = opp.coverageLabel || `${opp.score}/100 · ${opp.coveragePct}% of factor weight available`;
+      return `<span class="bc-pill ${cls}" title="${esc(lbl + unscaled + miss + ' · Not a win probability')}">${opp.score}/100 <small>· ${opp.coveragePct}% wt</small></span>`;
     };
 
     const renderWaitingCard = r => {
@@ -2262,11 +2842,35 @@
     }
   }
 
+  function deriveSwingFillEvents(swingPayload) {
+    if (!swingPayload || !Array.isArray(swingPayload.simOpenSyms) || !swingPayload.simOpenSyms.length) return [];
+    const simSet = new Set(swingPayload.simOpenSyms.map(s => String(s || '').toUpperCase()).filter(Boolean));
+    const openRows = Array.isArray(swingPayload.openTrades) ? swingPayload.openTrades : [];
+    const out = [];
+    const seen = new Set();
+    for (const row of openRows) {
+      const sym = String(row?.sym || row?.symbol || '').toUpperCase();
+      if (!sym || !simSet.has(sym) || seen.has(sym)) continue;
+      seen.add(sym);
+      out.push({
+        type: 'FILL',
+        lab: 'SWING',
+        symbol: sym,
+        sessionDate: String(row?.d_in || swingPayload.lastDate || ''),
+        strategy: String(row?.stratName || 'VCP'),
+        state: 'OPEN',
+        payload: { fillPx: num(row?.entry) },
+      });
+    }
+    return out;
+  }
+
   function recompute(opts = {}) {
     if (!cachedPicks && !cachedSwing) return null;
-    lastSnap = buildMonitorSnapshot(cachedPicks, swingIsDemo ? null : cachedSwing, defaultQuoteLookup);
+    const activeSwing = swingIsDemo ? null : cachedSwing;
+    lastSnap = buildMonitorSnapshot(cachedPicks, activeSwing, defaultQuoteLookup);
+    const brainCtx = cachedPicks && root.BCLabBrain?.getContext ? root.BCLabBrain.getContext(cachedPicks) : null;
     if (cachedPicks) {
-      const brainCtx = root.BCLabBrain?.getContext ? root.BCLabBrain.getContext(cachedPicks) : null;
       const synced = syncAlphaPaperLedger(cachedPicks, lastSnap.alphaItems, alphaPaper, defaultQuoteLookup, defaultEodLookup, { brainCtx, eventLog: labEventLog });
       if (synced.changed) {
         alphaPaper = synced.ledger;
@@ -2277,7 +2881,14 @@
         }
       }
     }
-    const { emitted, nextLog } = detectNewAlerts(lastSnap, alertLog, prefs);
+    const queues = buildPreTradeQueues(cachedPicks, activeSwing, defaultQuoteLookup, {
+      brainCtx,
+      alphaOpenCount: alphaPaper.open.length,
+      alphaPendingPositions: alphaPaper.pending || [],
+      alphaExistingPositions: alphaPaper.open,
+    });
+    const combinedEventLog = [...labEventLog, ...deriveSwingFillEvents(activeSwing)];
+    const { emitted, nextLog } = detectNewAlerts(lastSnap, alertLog, prefs, { queues, eventLog: combinedEventLog });
     if (emitted.length) {
       alertLog = nextLog;
       saveLog();
@@ -2289,44 +2900,216 @@
     return lastSnap;
   }
 
-  function setPicksPayload(picks, opts = {}) {
-    if (picks && picks.schema === 2) {
-      cachedPicks = picks;
-      return recompute(opts);
+  let lastFetchSeq = 0;
+  let lastCommittedSeq = 0;
+  let lastSuccessfulUpdateIso = '';
+  let syncStatus = {
+    state: 'IDLE',
+    label: 'Waiting',
+    allowAutoActions: true,
+    crossLabPaused: false,
+    affectedFeatures: [],
+    retryTarget: 'both',
+    alphaDate: '',
+    swingDate: '',
+    sourceTime: '',
+    lastSuccessfulUpdate: '',
+    reason: '',
+    error: '',
+  };
+
+  function validateSuitePayload(kind, payload) {
+    if (!payload || typeof payload !== 'object') return { ok: false, error: `${kind}: empty or non-object payload` };
+    if (kind === 'alpha') {
+      if (payload.schema !== 2) return { ok: false, error: `alpha: unsupported schema (${payload.schema})` };
+      const d = String(payload.session_date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { ok: false, error: `alpha: invalid session_date (${d})` };
+      return { ok: true, sessionDate: d, generatedAt: String(payload.generated_at || payload.generatedAt || '') };
     }
-    return lastSnap;
+    if (kind === 'swing') {
+      if (payload.schema !== undefined && payload.schema !== 1) return { ok: false, error: `swing: unsupported schema (${payload.schema})` };
+      if (!Array.isArray(payload.forming) && !Array.isArray(payload.signals) && !Array.isArray(payload.openTrades)) {
+        return { ok: false, error: 'swing: missing forming/signals/openTrades arrays' };
+      }
+      const d = String(payload.lastDate || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { ok: false, error: `swing: invalid lastDate (${d})` };
+      return { ok: true, sessionDate: d, generatedAt: String(payload.generatedAt || payload.generated_at || '') };
+    }
+    return { ok: false, error: `unknown payload kind: ${kind}` };
+  }
+
+  function stageAndCommitPayloads(nextPicks, nextSwing, meta = {}) {
+    const seq = finite(meta.requestSeq) ? Number(meta.requestSeq) : ++lastFetchSeq;
+    const allowReset = meta.allowReset === true;
+    const nowDate = meta.now instanceof Date ? meta.now : (finite(meta.nowMs) ? new Date(meta.nowMs) : new Date());
+    const DH = root.BCDataHealth;
+
+    // Reject late / out-of-order responses that would roll state back
+    if (!allowReset && seq < lastCommittedSeq) {
+      return { committed: false, rejectedReason: 'STALE_RESPONSE_SEQ', syncStatus: { ...syncStatus }, snapshot: lastSnap };
+    }
+
+    const pickValid = nextPicks !== undefined && nextPicks !== null ? validateSuitePayload('alpha', nextPicks) : null;
+    const swingValid = nextSwing !== undefined && nextSwing !== null ? validateSuitePayload('swing', nextSwing) : null;
+    const errList = [];
+    if (meta.picksError) errList.push(`ALPHA: ${meta.picksError}`);
+    if (meta.swingError) errList.push(`Swing: ${meta.swingError}`);
+    if (pickValid && !pickValid.ok) errList.push(pickValid.error);
+    if (swingValid && !swingValid.ok) errList.push(swingValid.error);
+
+    const candPicks = pickValid?.ok ? nextPicks : cachedPicks;
+    const candSwing = swingValid?.ok ? nextSwing : (swingIsDemo ? null : cachedSwing);
+    const curAlphaDate = String(cachedPicks?.session_date || '');
+    const curSwingDate = String((!swingIsDemo && cachedSwing?.lastDate) || '');
+    const candAlphaDate = String(candPicks?.session_date || '');
+    const candSwingDate = String(candSwing?.lastDate || '');
+
+    // Reject any session rollback relative to already committed session dates
+    if (!allowReset && ((curAlphaDate && pickValid?.ok && pickValid.sessionDate < curAlphaDate)
+      || (curSwingDate && swingValid?.ok && swingValid.sessionDate < curSwingDate))) {
+      syncStatus = {
+        ...syncStatus,
+        state: 'ROLLBACK_REJECTED',
+        label: 'Stale response ignored',
+        reason: `Ignored older response (${pickValid?.sessionDate || swingValid?.sessionDate}) to prevent rolling back active session (${curAlphaDate || curSwingDate}).`,
+      };
+      return { committed: false, rejectedReason: 'SESSION_ROLLBACK', syncStatus: { ...syncStatus }, snapshot: lastSnap };
+    }
+
+    // Refuse mixed-session commits: keep last compatible snapshot & pause cross-lab combined actions only!
+    const mismatch = Boolean(candAlphaDate && candSwingDate && candAlphaDate !== candSwingDate);
+    if (mismatch) {
+      const olderTarget = candAlphaDate < candSwingDate ? 'alpha' : 'swing';
+      const feedState = DH?.classifyFeedState
+        ? DH.classifyFeedState({ sessionMismatch: true, now: nowDate })
+        : { state: 'SESSION_MISMATCH', label: 'Session mismatch', allowAutoActions: false, reason: `ALPHA (${candAlphaDate}) vs Swing (${candSwingDate}) mismatch` };
+      syncStatus = {
+        state: feedState.state,
+        label: feedState.label,
+        allowAutoActions: false,
+        crossLabPaused: true,
+        affectedFeatures: ['CROSS_LAB_COMBINED_ENTRIES', 'JOINT_RESERVATIONS'],
+        retryTarget: olderTarget,
+        alphaDate: curAlphaDate || candAlphaDate,
+        swingDate: curSwingDate || candSwingDate,
+        sourceTime: pickValid?.generatedAt || swingValid?.generatedAt || '',
+        lastSuccessfulUpdate: lastSuccessfulUpdateIso,
+        reason: `Session mismatch staged: ALPHA ${candAlphaDate} vs Swing ${candSwingDate}. Kept compatible snapshot (${curAlphaDate || '—'} / ${curSwingDate || '—'}); combined entries paused until ${olderTarget.toUpperCase()} updates.`,
+        error: errList.join(' · '),
+      };
+      // If we have NO committed snapshot yet, still avoid creating cross-lab combined entries
+      if (!lastSnap && (pickValid?.ok || swingValid?.ok)) {
+        if (pickValid?.ok) cachedPicks = nextPicks;
+        if (swingValid?.ok && !meta.isDemo) { cachedSwing = nextSwing; swingIsDemo = false; }
+        lastSnap = buildMonitorSnapshot(cachedPicks, swingIsDemo ? null : cachedSwing, defaultQuoteLookup);
+      }
+      return { committed: false, rejectedReason: 'SESSION_MISMATCH', syncStatus: { ...syncStatus }, snapshot: lastSnap };
+    }
+
+    // Partial failure with no valid new update -> retain last compatible snapshot
+    if (errList.length && !(pickValid?.ok || swingValid?.ok)) {
+      const retryTarget = meta.picksError || (pickValid && !pickValid.ok) ? (meta.swingError || (swingValid && !swingValid.ok) ? 'both' : 'alpha') : 'swing';
+      syncStatus = {
+        state: 'REFRESH_FAILED',
+        label: 'Refresh failed',
+        allowAutoActions: false,
+        crossLabPaused: true,
+        affectedFeatures: retryTarget === 'alpha' ? ['ALPHA_REFRESH', 'CROSS_LAB_COMBINED_ENTRIES'] : (retryTarget === 'swing' ? ['SWING_REFRESH', 'CROSS_LAB_COMBINED_ENTRIES'] : ['ALPHA_REFRESH', 'SWING_REFRESH', 'CROSS_LAB_COMBINED_ENTRIES']),
+        retryTarget,
+        alphaDate: curAlphaDate,
+        swingDate: curSwingDate,
+        sourceTime: syncStatus.sourceTime,
+        lastSuccessfulUpdate: lastSuccessfulUpdateIso,
+        reason: `${errList.join(' · ')} — retained last compatible snapshot.`,
+        error: errList.join(' · '),
+      };
+      return { committed: false, rejectedReason: 'REFRESH_FAILED', syncStatus: { ...syncStatus }, snapshot: lastSnap };
+    }
+
+    // Atomic commit when compatible (note: delayed quotes NEVER upgrade closing session date!)
+    if (pickValid?.ok) cachedPicks = nextPicks;
+    if (swingValid?.ok) {
+      swingIsDemo = meta.isDemo === true;
+      if (!swingIsDemo) cachedSwing = nextSwing;
+    }
+    lastCommittedSeq = Math.max(lastCommittedSeq, seq);
+    lastSuccessfulUpdateIso = nowDate.toISOString();
+    const activeDate = String(cachedPicks?.session_date || (!swingIsDemo ? cachedSwing?.lastDate : '') || '');
+    const alphaSetupCount = cachedPicks ? extractAlphaRows(cachedPicks).length : 0;
+    const swingSetupCount = (!swingIsDemo && cachedSwing) ? ((cachedSwing.signals?.length || 0) + (cachedSwing.forming?.length || 0)) : 0;
+    const totalCandidates = alphaSetupCount + swingSetupCount;
+    const feed = DH?.classifyFeedState
+      ? DH.classifyFeedState({
+        latestSession: activeDate,
+        expectedSession: meta.expectedSession || activeDate,
+        holidaySet: meta.holidays || NSE_HOLIDAYS_DEFAULT,
+        now: nowDate,
+        isMissingHistory: !activeDate,
+        refreshError: errList.join(' · '),
+        candidateCount: totalCandidates,
+      })
+      : { state: activeDate ? (totalCandidates === 0 ? 'VALID_ZERO_CANDIDATES' : 'READY') : 'MISSING_HISTORY', label: activeDate ? 'Up to date' : 'History missing', allowAutoActions: !!activeDate, reason: '' };
+    syncStatus = {
+      state: feed.state,
+      label: feed.label,
+      allowAutoActions: feed.allowAutoActions && !errList.length,
+      crossLabPaused: !!errList.length || !feed.allowAutoActions,
+      affectedFeatures: errList.length ? ['PARTIAL_FEED_RETRY'] : [],
+      retryTarget: meta.picksError ? 'alpha' : (meta.swingError ? 'swing' : 'both'),
+      alphaDate: String(cachedPicks?.session_date || ''),
+      swingDate: String((!swingIsDemo && cachedSwing?.lastDate) || ''),
+      sourceTime: pickValid?.generatedAt || swingValid?.generatedAt || lastSuccessfulUpdateIso,
+      lastSuccessfulUpdate: lastSuccessfulUpdateIso,
+      reason: errList.length ? `${errList.join(' · ')} — compatible snapshot active.` : feed.reason,
+      error: errList.join(' · '),
+    };
+    return { committed: true, rejectedReason: '', syncStatus: { ...syncStatus }, snapshot: recompute({ silent: meta.silent === true }) };
+  }
+
+  function setPicksPayload(picks, opts = {}) {
+    if (!picks || picks.schema !== 2) return lastSnap;
+    return stageAndCommitPayloads(picks, undefined, { silent: opts.silent, allowReset: opts.allowReset, expectedSession: opts.expectedSession, now: opts.now }).snapshot;
   }
 
   function setSwingPayload(swing, opts = {}) {
-    if (swing && typeof swing === 'object' && (Array.isArray(swing.forming) || Array.isArray(swing.signals) || Array.isArray(swing.openTrades))) {
-      swingIsDemo = opts.silent === true;
-      if (!swingIsDemo) cachedSwing = swing;
-      return recompute(opts);
+    if (!swing || typeof swing !== 'object' || (!Array.isArray(swing.forming) && !Array.isArray(swing.signals) && !Array.isArray(swing.openTrades))) {
+      return lastSnap;
     }
-    return lastSnap;
+    if (opts.isDemo === true) {
+      swingIsDemo = true;
+      return lastSnap;
+    }
+    return stageAndCommitPayloads(undefined, swing, { silent: opts.silent, allowReset: opts.allowReset, expectedSession: opts.expectedSession, now: opts.now }).snapshot;
   }
 
-  async function refresh(force = false) {
-    if (fetching || typeof root.fetch !== 'function') return lastSnap;
+  async function refresh(force = false, opts = {}) {
+    if (typeof root.fetch !== 'function') return lastSnap;
     const now = Date.now();
     if (!force && lastSnap && (now - lastFetchMs) < REFRESH_COOLDOWN_MS) return recompute();
+    const target = opts.target === 'alpha' || opts.target === 'swing' ? opts.target : 'both';
+    const seq = ++lastFetchSeq;
     fetching = true;
     lastFetchMs = now;
     try {
+      const fetchJson = async (url, label) => {
+        const res = await root.fetch(url, { cache: 'no-store' });
+        if (!res || !res.ok) throw Error(`${label} HTTP ${res?.status ?? 'error'}`);
+        return await res.json();
+      };
       const [pRes, sRes] = await Promise.allSettled([
-        root.fetch('./data/daily_picks.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)),
-        root.fetch('./eod/swinglab.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)),
+        target === 'swing' ? Promise.resolve(undefined) : fetchJson('./data/daily_picks.json', 'daily_picks.json'),
+        target === 'alpha' ? Promise.resolve(undefined) : fetchJson('./eod/swinglab.json', 'swinglab.json'),
       ]);
-      if (pRes.status === 'fulfilled' && pRes.value?.schema === 2) cachedPicks = pRes.value;
-      if (sRes.status === 'fulfilled' && sRes.value?.schema === 1) {
-        cachedSwing = sRes.value;
-        swingIsDemo = false;
-      }
-      return recompute();
-    } catch {
+      const nextPicks = pRes.status === 'fulfilled' ? pRes.value : undefined;
+      const nextSwing = sRes.status === 'fulfilled' ? sRes.value : undefined;
+      const picksError = pRes.status === 'rejected' ? (pRes.reason?.message || String(pRes.reason)) : '';
+      const swingError = sRes.status === 'rejected' ? (sRes.reason?.message || String(sRes.reason)) : '';
+      return stageAndCommitPayloads(nextPicks, nextSwing, { requestSeq: seq, picksError, swingError, silent: opts.silent === true }).snapshot;
+    } catch (e) {
+      stageAndCommitPayloads(undefined, undefined, { requestSeq: seq, picksError: e?.message || 'refresh error', silent: true });
       return lastSnap;
     } finally {
-      fetching = false;
+      if (seq === lastFetchSeq) fetching = false;
     }
   }
 
@@ -2359,7 +3142,7 @@
 
   /* ---------- Shared Monitor Panel UI (reused by ALPHA Lab & Swing Lab) ---------- */
   function renderMonitorPanel(opts = {}) {
-    const snap = lastSnap || (cachedPicks || cachedSwing ? recompute({ silent: true }) : null);
+    const snap = opts.snapshot || lastSnap || (cachedPicks || cachedSwing ? recompute({ silent: true }) : null);
     const liveSnap = root.BCLive?.getSnapshot?.();
     const liveTs = liveSnap?.fetchedAt ? fmtIstTime(liveSnap.fetchedAt) : '';
     const notifSupported = typeof root.Notification !== 'undefined';
@@ -2388,11 +3171,12 @@
 
     const bodyRows = rows.slice(0, 20).map(r => {
       const q = r.liveQuote;
+      const ageTxt = q && finite(q.ageMin) ? ` · ${q.ageMin}m old${q.staleWarning ? ' (stale)' : ''}` : '';
       const qHtml = q
-        ? `<div><strong>${fmtPx(q.price)}</strong></div><small class="${q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : 'muted'}">${fmtPct(q.changePct, true, 2)} · delayed</small>`
+        ? `<div><strong>${fmtPx(q.price)}</strong></div><small class="${q.changePct > 0 ? 'bc-pos' : q.changePct < 0 ? 'bc-neg' : 'muted'}">${fmtPct(q.changePct, true, 2)} · delayed${ageTxt}</small>`
         : '<span class="muted">EOD only</span>';
       const crossBadge = r.bothEntered
-        ? '<span class="bc-pill pos em-both-pill">BOTH ENTERED</span>'
+        ? '<span class="bc-pill warn em-both-pill">OVERLAP ACTIVE</span>'
         : r.bothPresent
           ? '<span class="bc-pill warn">Watching Both</span>'
           : '';
@@ -2401,48 +3185,59 @@
         <td>${labCell(r.alpha)}</td>
         <td>${labCell(r.swing)}</td>
         <td class="num">${qHtml}</td>
-        <td><small>${esc((r.bothEntered ? 'Both labs active · ' : '') + (r.alpha?.triggerNote || r.swing?.triggerNote || ''))}</small></td>
+        <td><small>${esc((r.bothEntered ? 'Both labs flagged · ' : '') + (r.alpha?.triggerNote || r.swing?.triggerNote || ''))}</small></td>
       </tr>`;
     }).join('');
 
-    const logHtml = alertLog.slice(0, 12).map(ev => `<li><span class="bc-pill ${ev.scope === 'BOTH' ? 'pos' : 'info'}">${esc(ev.scope)}</span> <strong>${esc(ev.title)}</strong> <small class="muted">${esc(fmtIstTime(ev.ts))}</small><div><small>${esc(ev.body)}</small></div></li>`).join('');
+    const logHtml = alertLog.slice(0, 12).map(ev => `<li><span class="bc-pill ${ev.scope === 'BOTH' ? 'pos' : ev.scope === 'INFO' ? 'warn' : 'info'}">${esc(ev.scope)}</span> <strong>${esc(ev.title)}</strong> <small class="muted">${esc(fmtIstTime(ev.ts))}</small><div><small>${esc(ev.body)}</small></div></li>`).join('');
 
     const bothCount = snap?.bothEntered?.length || 0;
     const alphaCount = snap?.alphaEntered?.length || 0;
     const swingCount = snap?.swingEntered?.length || 0;
+    const swingHeld = snap?.simOpenCount !== null && snap?.simOpenCount !== undefined ? snap.simOpenCount : null;
+    const swingRaw = finite(snap?.rawOpenCount) ? snap.rawOpenCount : 0;
     const watchBothCount = snap?.bothWatching?.length || 0;
     const drawerOpen = opts.expanded === true || panelFilter !== 'all' ? ' open' : '';
+
+    const syncNote = syncStatus && syncStatus.state && syncStatus.state !== 'IDLE' && syncStatus.state !== 'READY'
+      ? `<div class="bc-note ${syncStatus.state === 'HOLIDAY_EXPECTED' || syncStatus.state === 'VALID_ZERO_CANDIDATES' ? 'info' : 'warn'}" style="margin:6px 0;font-size:11px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span><strong>${esc(syncStatus.label)}</strong> · ${esc(syncStatus.reason)}${syncStatus.affectedFeatures?.length ? ` · Suspended: ${esc(syncStatus.affectedFeatures.join(', '))}` : ''}${syncStatus.lastSuccessfulUpdate ? ` · Last ok: ${esc(fmtIstTime(syncStatus.lastSuccessfulUpdate))}` : ''}</span>
+          ${syncStatus.state !== 'HOLIDAY_EXPECTED' && syncStatus.state !== 'VALID_ZERO_CANDIDATES' ? `<button type="button" class="bc-btn sm" data-em-retry-target="${esc(syncStatus.retryTarget || 'both')}">Retry ${esc((syncStatus.retryTarget || 'both').toUpperCase())}</button>` : ''}
+        </div>`
+      : '';
 
     return `<section class="bc-panel em-panel em-strip" id="${esc(opts.id || 'bcEntryMonitorPanel')}">
       <div class="em-strip-row">
         <div class="em-strip-stats">
           <span class="em-strip-title">Cross-Lab Alerts</span>
-          <span class="bc-pill ${bothCount ? 'pos em-both-pill' : ''}">Both Entered: ${snap ? bothCount : '—'}</span>
+          <span class="bc-pill ${bothCount ? 'warn em-both-pill' : ''}">Overlap: ${snap ? bothCount : '—'}</span>
           <span class="bc-pill">ALPHA: ${snap ? alphaCount : '—'}</span>
-          <span class="bc-pill">Swing: ${snap ? swingCount : '—'}</span>
+          <span class="bc-pill">Swing Held: ${snap && swingHeld !== null ? swingHeld : '—'} · Raw Signals: ${snap ? swingRaw : '—'}</span>
           <span class="bc-pill ${watchBothCount ? 'warn' : ''}">Watching Both: ${snap ? watchBothCount : '—'}</span>
+          ${snap?.sessionMismatch ? `<span class="bc-pill neg">Session mismatch (${esc(snap.alphaDate)} vs ${esc(snap.swingDate)})</span>` : ''}
           <small class="muted">${liveTs ? `Delayed feed ${esc(liveTs)}` : 'EOD active'}</small>
         </div>
         <div class="em-controls">
           <select class="bc-select" data-em-scope aria-label="Alert trigger scope" style="height:28px;font-size:11px">
-            <option value="both" ${prefs.notifyScope === 'both' ? 'selected' : ''}>Notify: Both labs only</option>
-            <option value="all" ${prefs.notifyScope === 'all' ? 'selected' : ''}>Notify: Any lab entry</option>
+            <option value="both" ${prefs.notifyScope === 'both' ? 'selected' : ''}>Notify: Both labs filled</option>
+            <option value="all" ${prefs.notifyScope === 'all' ? 'selected' : ''}>Notify: Any lab fill</option>
           </select>
           <button type="button" class="bc-btn sm ${prefs.browserNotify && notifPerm === 'granted' ? 'primary' : ''}" data-em-notify ${notifSupported && notifPerm !== 'denied' ? '' : 'disabled'}>${esc(notifyLabel)}</button>
           <button type="button" class="bc-btn sm" data-em-test>Test Alert</button>
           <button type="button" class="bc-btn sm" data-em-refresh>${fetching ? 'Checking…' : 'Check Now'}</button>
         </div>
       </div>
+      ${syncNote}
 
       <details class="em-drawer"${drawerOpen}>
         <summary>View combined ALPHA + Swing overlap table (${snap?.combined?.length || 0}) &amp; alert log (${alertLog.length})</summary>
-        <p class="td-meta" style="margin:8px 0">Alerts fire once per session/event when both labs trigger the same stock (or any single lab if toggled). Uses 15-min delayed quotes while T1 is open + EOD snapshots — not real-time ticks or closed-tab push.</p>
+        <p class="td-meta" style="margin:8px 0">Entry alerts fire once per durable FILL event only — raw signals, blocked setups, and delayed quote crossings never establish a holding or trigger a fill alert. Uses ~15-min delayed quotes while T1 is open + confirmed EOD snapshots.</p>
         <div class="ss-seg em-filters">
           <button type="button" class="${panelFilter === 'all' ? 'active' : ''}" data-em-filter="all">All (${snap?.combined?.length || 0})</button>
-          <button type="button" class="${panelFilter === 'both_entered' ? 'active' : ''}" data-em-filter="both_entered">Both Entered (${bothCount})</button>
-          <button type="button" class="${panelFilter === 'entered' ? 'active' : ''}" data-em-filter="entered">Any Entered (${(snap?.combined || []).filter(r => r.alpha?.entered || r.swing?.entered).length})</button>
+          <button type="button" class="${panelFilter === 'both_entered' ? 'active' : ''}" data-em-filter="both_entered">Overlap (${bothCount})</button>
+          <button type="button" class="${panelFilter === 'entered' ? 'active' : ''}" data-em-filter="entered">Any Flagged (${(snap?.combined || []).filter(r => r.alpha?.entered || r.swing?.entered).length})</button>
           <button type="button" class="${panelFilter === 'alpha_entered' ? 'active' : ''}" data-em-filter="alpha_entered">ALPHA (${alphaCount})</button>
-          <button type="button" class="${panelFilter === 'swing_entered' ? 'active' : ''}" data-em-filter="swing_entered">Swing (${swingCount})</button>
+          <button type="button" class="${panelFilter === 'swing_entered' ? 'active' : ''}" data-em-filter="swing_entered">Swing Flagged (${swingCount})</button>
           <button type="button" class="${panelFilter === 'both_all' ? 'active' : ''}" data-em-filter="both_all">Watching Both (${watchBothCount})</button>
         </div>
         ${bodyRows ? `<div class="bc-table-wrap"><table class="bc-table compact em-monitor-table">
@@ -2507,6 +3302,10 @@
         refresh(true),
       ]).finally(() => onChange?.());
     });
+    host.querySelector('[data-em-retry-target]')?.addEventListener('click', e => {
+      const target = e.currentTarget?.dataset?.emRetryTarget || 'both';
+      refresh(true, { target }).finally(() => onChange?.());
+    });
     host.querySelector('[data-em-clear-log]')?.addEventListener('click', () => {
       alertLog = [];
       saveLog();
@@ -2528,6 +3327,8 @@
     SWING_VCP_ENTRY_RULE,
     SWING_VCP_EXIT_RULE,
     DEFAULT_MAX_CHASE_PCT,
+    POLICY_ID: root.BCLabCosts?.DEFAULT_POLICY_ID || 'EXEC_3PCT_V1',
+    reconcileBookLedger: opts => (root.BCLabCosts?.reconcileBookLedger ? root.BCLabCosts.reconcileBookLedger(opts) : null),
     EVENT_LOG_KEY,
     NSE_HOLIDAYS_DEFAULT,
     nseTradingDaysBetween,
@@ -2544,7 +3345,12 @@
     getPreTradeQueues,
     renderPreTradePanel,
     detectNewAlerts,
+    FEED_FRESHNESS_RULES,
+    validateQuoteForTrigger,
     isQuoteEligibleForTrigger,
+    validateSuitePayload,
+    stageAndCommitPayloads,
+    getSyncStatus: () => ({ ...syncStatus }),
     statusBadgeMeta,
     fmtPx,
     fmtPct,

@@ -253,4 +253,76 @@ const viewSrc = fs.readFileSync(require('node:path').join(__dirname, 'swing_lab_
 assert.ok(viewSrc.includes('userSelectedCombo') && viewSrc.includes('resolveActiveCombo'), 'swing_lab_view.js must separate fallback from explicit user combo selection');
 assert.ok(!viewSrc.includes('if (!state.selectedCombo) state.selectedCombo = res.simCombo;'), 'Fallback runFullLab must never lock state.selectedCombo');
 
+// 7k. Task 03 acceptance tests: single versioned execution policy (3.0% inclusive vs 3.25% rejected vs legacy 3.5% identifiable)
+const LabCosts = require('./lab_costs.js');
+assert.equal(SW.POLICY_ID, 'EXEC_3PCT_V1');
+const makeChaseFeat = open61 => ({
+  n: 65,
+  d: Array.from({ length: 65 }, (_, i) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)),
+  o: Float64Array.from({ length: 65 }, (_, i) => (i === 61 ? open61 : 100)),
+  h: Float64Array.from({ length: 65 }, (_, i) => (i === 61 ? open61 + 1 : 101)),
+  l: Float64Array.from({ length: 65 }, (_, i) => (i === 61 ? open61 - 1 : 99)),
+  c: Float64Array.from({ length: 65 }, (_, i) => (i === 61 ? open61 + 0.25 : 100)),
+  vavg: Float64Array.from({ length: 65 }, () => 100000),
+  chg: Float64Array.from({ length: 65 }, () => 0.5),
+  atr: Float64Array.from({ length: 65 }, () => 2),
+  sma5: Float64Array.from({ length: 65 }, () => 100),
+  ema20: Float64Array.from({ length: 65 }, () => 99),
+  mktUp: new Uint8Array(65).fill(1),
+  rs63: Float64Array.from({ length: 65 }, () => 20),
+  roc126: Float64Array.from({ length: 65 }, () => 30),
+});
+const piv100Strat = { key: 'p100', name: 'P100', fn: (f, i) => ({ ok: i === 60, stop: 95, pivot: 100 }) };
+const ok103 = SW.runSymbolStrategy('EX103', makeChaseFeat(103), piv100Strat, 'rr3_40', 60);
+assert.equal(ok103.length, 1, 'Pivot ₹100 -> open ₹103.00 must be inclusive OK under EXEC_3PCT_V1');
+assert.equal(ok103[0].policyId, 'EXEC_3PCT_V1');
+assert.equal(ok103[0].initialRiskPerShare, 8);
+const rej10325 = SW.runSymbolStrategy('EX10325', makeChaseFeat(103.25), piv100Strat, 'rr3_40', 60);
+assert.equal(rej10325.length, 0, 'Pivot ₹100 -> open ₹103.25 must be rejected under EXEC_3PCT_V1');
+const leg10325 = SW.runSymbolStrategy('LEG10325', makeChaseFeat(103.25), piv100Strat, 'rr3_40', 60, { policyId: 'SWING_LEGACY_35PCT_V0' });
+assert.equal(leg10325.length, 1, 'Legacy SWING_LEGACY_35PCT_V0 study stays reproducible');
+assert.equal(leg10325[0].policyId, 'SWING_LEGACY_35PCT_V0');
+assert.equal(leg10325[0].maxChasePct, 3.5);
+
+// Shared processPositionBars: locked open stays unresolved, gap-through-stop fills at open, holiday skipped, final-day exit, fixed initialRisk
+const pBars = [
+  ['2026-12-23', 100, 102, 99, 101, 50000],
+  ['2026-12-24', 101, 101, 101, 101, 50000], // locked flat bar
+  ['2026-12-25', 85, 86, 84, 85, 50000],    // NSE holiday (Christmas) - must be ignored!
+  ['2026-12-28', 92, 95, 91, 94, 50000],    // gap through ₹94 stop -> fill at ₹92
+];
+const pRes = LabCosts.processPositionBars({ entryDate: '2026-12-23', entryPx: 100, initialStop: 94 }, pBars, {
+  holidays: new Set(['2026-12-25']),
+  includeEntryBar: true,
+});
+assert.equal(pRes.unresolvedBars.length, 1);
+assert.equal(pRes.unresolvedBars[0].reason, 'LOCKED_OR_FLAT_BAR');
+assert.equal(pRes.exit.date, '2026-12-28', 'Holiday 2026-12-25 must not trigger exit');
+assert.equal(pRes.exit.px, 92, 'Gap through stop exits at open ₹92');
+assert.equal(pRes.exit.initialRiskPerShare, 6);
+
+const finRes = LabCosts.processPositionBars(
+  { entryDate: '2026-12-21', entryPx: 100, initialStop: 94 },
+  [['2026-12-21', 100, 102, 99, 101, 50000], ['2026-12-22', 101, 104, 100, 103.5, 50000]],
+  { includeEntryBar: true, closeOnFinalBar: true }
+);
+assert.equal(finRes.exit.reason, 'Final-Day Exit');
+assert.equal(finRes.exit.px, 103.5);
+
+// Reconciliation across event log, cash, fees applied once, and equity
+const rec = LabCosts.reconcileBookLedger({
+  initialCash: 100000,
+  events: [
+    { id: 'f1', seq: 1, type: 'FILL', state: 'OPEN', symbol: 'AAA', sessionDate: '2026-12-21', payload: { fillPx: 100, qty: 100, initialStop: 94 } },
+    { id: 'x1', seq: 2, type: 'EXIT', state: 'CLOSED', symbol: 'AAA', sessionDate: '2026-12-22', payload: { exitPx: 110, qty: 100 } },
+    { id: 'x1', seq: 2, type: 'EXIT', state: 'CLOSED', symbol: 'AAA', sessionDate: '2026-12-22', payload: { exitPx: 110, qty: 100 } }, // duplicate ignored
+  ],
+  openPositions: [],
+});
+assert.equal(rec.ok, true);
+const rtExpected = LabCosts.roundTripSummary(100, 110, 100, 1e8, 94);
+assert.equal(rec.realizedNetPnl, rtExpected.netPnl);
+assert.equal(rec.totalFees, rtExpected.totalFees);
+assert.equal(rec.equity, LabCosts.roundPaise(100000 + rtExpected.netPnl));
+
 console.log('All Market Lab Swing Lab (23 strategies), Portfolio Sim & Research Note tests passed.');

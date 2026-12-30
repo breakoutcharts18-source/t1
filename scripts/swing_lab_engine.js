@@ -477,6 +477,7 @@
     // Fixed indicator warm-up (zero dependence on final dataset length f.n!)
     const start = Math.max(minStart, strat.minBars || 0);
     if (f.n < start + 2) return trades;
+    const policy = LabCosts?.resolveExecutionPolicy ? LabCosts.resolveExecutionPolicy(opts.policyId || 'EXEC_3PCT_V1') : { policyId: 'EXEC_3PCT_V1', maxChasePct: 3.0, maxRiskPct: 12.0 };
     const cm1 = DEFAULT_CM;
     const cm2 = DOUBLE_CM;
     for (let i = start; i < f.n - 1; i++) {
@@ -486,9 +487,14 @@
       if (!sig.ok || !finite(sig.stop)) continue;
       const e = f.o[ie];
       const r = e - sig.stop;
-      // Reject wide stops (>12% risk) and morning chase gap-ups (>+3.5% above pivot)
-      if (!finite(e) || e <= 0 || r <= 0 || r / e > 0.12) continue;
-      if (finite(sig.pivot) && sig.pivot > 0 && e > sig.pivot * 1.035) continue;
+      // Reject wide stops (>policy.maxRiskPct, default 12%) and morning chase gap-ups (>+policy.maxChasePct above pivot, default 3.0% inclusive)
+      if (!finite(e) || e <= 0 || r <= 0 || r / e > (policy.maxRiskPct || 12) / 100) continue;
+      if (finite(sig.pivot) && sig.pivot > 0) {
+        const chase = LabCosts?.evaluateEntryChase
+          ? LabCosts.evaluateEntryChase(e, sig.pivot, policy)
+          : { allowed: round2(e) <= round2(sig.pivot * (1 + (policy.maxChasePct || 3.0) / 100)) };
+        if (!chase.allowed) continue;
+      }
       // Causal pre-entry jump check only (past bars <= i); NEVER delete a trade using future bars!
       let preJump = false;
       for (let k = Math.max(0, i - 5); k <= i; k++) if (Math.abs(f.chg[k]) > 35) { preJump = true; break; }
@@ -512,6 +518,8 @@
         strat: strat.key,
         stratName: strat.name,
         exit: exitKey,
+        policyId: policy.policyId,
+        maxChasePct: policy.maxChasePct,
         d_sig: f.d[i],
         d_in: f.d[ie],
         d_out: f.d[j],
@@ -522,6 +530,7 @@
         pivot: finite(sig.pivot) ? sig.pivot : null,
         stop: sig.stop,
         initialStop: sig.stop,
+        initialRiskPerShare: round2(r),
         target: EXITS[exitKey]?.rr ? e + EXITS[exitKey].rr * r : null,
         exitPx: px,
         reason,
@@ -540,6 +549,7 @@
         val_cr: valCr,
         open: !!isOpen,
         collision: !!collision,
+        ambiguousCollision: !!collision,
         anomalyFlag,
       });
       busy = j;
@@ -912,7 +922,12 @@
       avgDeltaR: pairs.length ? round2(deltaRSum / pairs.length) : null,
       ctrlAvgR: ctrlTrades.length ? round2(mean(ctrlTrades.map(x => x.R))) : null,
       chalAvgR: chalTrades.length ? round2(mean(chalTrades.map(x => x.R))) : null,
-      status: pairs.length >= 100 ? 'Ready for review' : 'Insufficient evidence',
+      autoPromotion: false,
+      evaluatorVersion: 't1-exp-eval-v2',
+      status: 'Insufficient evidence',
+      statusNote: pairs.length >= 100
+        ? 'Sample count met; requires dated walk-forward windows, adjusted CI, 2x costs, and shadow check via alpha/experiments/run_experiments.py before review.'
+        : 'Below minimum sample (100 pairs) and missing full gate evaluation.',
     };
   }
 
@@ -1164,6 +1179,7 @@
 
   return {
     COST, STRATS, EXITS,
+    POLICY_ID: LabCosts?.DEFAULT_POLICY_ID || 'EXEC_3PCT_V1',
     deliveryCostFrac, buildMarketProxy, computeFeatures,
     runSymbolStrategy, followExit, vcpState,
     simulatePortfolio, buildLossBreakdown, compareEarlyFailVcp,

@@ -366,4 +366,236 @@ const stripHtml = EM.renderMonitorPanel({ id: 'testStrip' });
 assert.match(stripHtml, /Cross-Lab Alerts/);
 assert.match(stripHtml, /<details class="em-drawer">/);
 
+// 8. Task 02 acceptance tests: false entry alert prevention, quote validation, explicit counts, durable fill dedupe
+// 8a. 3-slot limit, 3 holdings, 3 fresh breakouts, notifyScope = 'all' -> ZERO entry alerts & ZERO fills
+const fullBookSwing = {
+  schema: 1,
+  lastDate: '2026-12-29',
+  mktUpNow: true,
+  mktUpKnown: true,
+  simOpenCount: 3,
+  simOpenSyms: ['H1', 'H2', 'H3'],
+  openTrades: [{ sym: 'H1', d_in: '2026-12-20', entry: 100 }, { sym: 'H2', d_in: '2026-12-21', entry: 100 }, { sym: 'H3', d_in: '2026-12-22', entry: 100 }],
+  signals: [
+    { sym: 'S1', trigger: 100, stop: 94, target: 118 },
+    { sym: 'S2', trigger: 200, stop: 190, target: 230 },
+    { sym: 'S3', trigger: 300, stop: 285, target: 345 },
+  ],
+  forming: [],
+};
+const fullBookPicks = {
+  schema: 2,
+  session_date: '2026-12-29',
+  market_regime: { label: 'Mixed', exposure_cap_pct: 25 },
+  high_confluence: { picks: [] },
+  technical_alpha: { picks: [] },
+  emerging_before_breakout: [],
+};
+const fullSnap = EM.buildMonitorSnapshot(fullBookPicks, fullBookSwing, () => null);
+const legacyBlocked = EM.detectNewAlerts(fullSnap, [], { notifyScope: 'all' });
+assert.equal(legacyBlocked.emitted.length, 0, 'Full 3/3 book must emit zero entry alerts on legacy path');
+const fillBackedBlocked = EM.detectNewAlerts(fullSnap, [], { notifyScope: 'all' }, { eventLog: [] });
+assert.equal(fillBackedBlocked.emitted.length, 0, 'Full 3/3 book with no FILL events must emit zero entry alerts');
+const infoBlocked = EM.detectNewAlerts(fullSnap, [], { notifyScope: 'all', includeInformational: true });
+assert.equal(infoBlocked.emitted.filter(e => e.scope !== 'INFO').length, 0, 'Informational mode must never emit Entry alerts');
+assert.ok(infoBlocked.emitted.length >= 1 && /waiting for a slot/i.test(infoBlocked.emitted[0].title), 'Informational alerts use waiting-for-a-slot wording');
+
+// 8b. At 13:30 IST (2026-12-29T08:00:00Z), reject 14:30 IST same-day, future receipt/published, out-of-session, holiday, and prior-session quotes
+const now1330IstMs = Date.parse('2026-12-29T08:00:00Z');
+assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-29T09:00:00Z' }, '2026-12-29', { nowMs: now1330IstMs }).reason, 'future_exchange_ts');
+assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-29T07:30:00Z', receivedAt: '2026-12-29T08:15:00Z' }, '2026-12-29', { nowMs: now1330IstMs }).reason, 'future_receipt_ts');
+assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-29T07:30:00Z', publishedAt: '2026-12-29T08:15:00Z' }, '2026-12-29', { nowMs: now1330IstMs }).reason, 'future_published_ts');
+assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-28T07:30:00Z' }, '2026-12-29', { nowMs: now1330IstMs }).reason, 'before_signal_session');
+assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-29T10:30:00Z' }, '2026-12-29', { nowMs: Date.parse('2026-12-29T11:00:00Z') }).reason, 'out_of_session');
+assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-25T05:30:00Z' }, '2026-12-25', { nowMs: now1330IstMs }).reason, 'non_trading_day');
+const validObs = EM.classifySwingItem(
+  { sym: 'OBS1', trigger: 100, stop: 94, target: 118, dist_pct: 1.5 },
+  'forming',
+  '2026-12-29',
+  { price: 101, timestamp: new Date('2026-12-29T07:30:00Z'), receivedAt: '2026-12-29T07:46:00Z', publishedAt: '2026-12-29T07:45:00Z' },
+  { nowMs: now1330IstMs }
+);
+assert.equal(validObs.status, 'LIVE_TRIGGER');
+assert.equal(validObs.observationOnly, true, 'Delayed quote crossing must be observation only');
+assert.equal(validObs.isFill, false, 'Delayed quote crossing must never establish a fill');
+assert.equal(validObs.canonicalStage, 'PRICE_CROSSED');
+assert.ok(EM.FEED_FRESHNESS_RULES.feeds.delayedQuotes && EM.FEED_FRESHNESS_RULES.feeds.eodSnapshots, 'Freshness thresholds must be documented per feed');
+const obsSnap = EM.buildMonitorSnapshot(fullBookPicks, { ...fullBookSwing, simOpenCount: 0, signals: [], forming: [{ sym: 'OBS1', trigger: 100, stop: 94, target: 118, dist_pct: 1.5 }] }, () => ({ price: 101, timestamp: new Date('2026-12-29T07:30:00Z') }), { nowMs: now1330IstMs });
+assert.equal(EM.detectNewAlerts(obsSnap, [], { notifyScope: 'all' }, { eventLog: [] }).emitted.length, 0, 'Valid delayed crossing without persisted FILL produces zero entry alerts');
+
+// 8c. 38 raw open signals and 7 simulated holdings must label both counts explicitly
+const raw38Snap = EM.buildMonitorSnapshot(fullBookPicks, {
+  schema: 1,
+  lastDate: '2026-12-29',
+  simOpenCount: 7,
+  simOpenSyms: Array.from({ length: 7 }, (_, i) => 'SIM' + i),
+  openTrades: Array.from({ length: 38 }, (_, i) => ({ sym: 'RAW' + i, d_in: '2026-12-10', entry: 100 })),
+  signals: [],
+  forming: [],
+}, () => null);
+const raw38Html = EM.renderMonitorPanel({ id: 'test38', snapshot: raw38Snap });
+assert.match(raw38Html, /Swing Held: 7/);
+assert.match(raw38Html, /Raw Signals: 38/);
+
+// 8d. Replay one actual FILL event twice (even across dataVersion / modelVersion changes) -> exactly 1 entry alert
+const fillV1 = [{ type: 'FILL', lab: 'ALPHA', symbol: 'FILLED1', sessionDate: '2026-12-29', strategy: 'VCP', modelVersion: 'v1', dataVersion: 'rev-1', state: 'OPEN', payload: { fillPx: 102 } }];
+const fillV2 = [{ type: 'FILL', lab: 'ALPHA', symbol: 'FILLED1', sessionDate: '2026-12-29', strategy: 'VCP', modelVersion: 'v2', dataVersion: 'rev-2', state: 'OPEN', payload: { fillPx: 102 } }];
+const alertFill1 = EM.detectNewAlerts(fullSnap, [], { notifyScope: 'all' }, { eventLog: fillV1 });
+assert.equal(alertFill1.emitted.length, 1);
+assert.match(alertFill1.emitted[0].title, /ALPHA Entry Filled: FILLED1/);
+const alertFill2 = EM.detectNewAlerts(fullSnap, alertFill1.nextLog, { notifyScope: 'all' }, { eventLog: fillV2 });
+assert.equal(alertFill2.emitted.length, 0, 'Changing dataVersion/modelVersion must not re-announce the same FILL');
+
+// 8e. Combined BOTH LABS FILLED requires both fills AND matching sessions
+const dualFills = [
+  { type: 'FILL', lab: 'ALPHA', symbol: 'DUALF', sessionDate: '2026-12-29', strategy: 'VCP', state: 'OPEN', payload: { fillPx: 100 } },
+  { type: 'FILL', lab: 'SWING', symbol: 'DUALF', sessionDate: '2026-12-29', strategy: 'VCP', state: 'OPEN', payload: { fillPx: 100 } },
+];
+const mismatchSnap = { ...fullSnap, sessionMismatch: true, alphaDate: '2026-12-29', swingDate: '2026-12-28' };
+assert.equal(EM.detectNewAlerts(mismatchSnap, [], { notifyScope: 'both' }, { eventLog: dualFills }).emitted.length, 0, 'Session mismatch must suppress BOTH LABS FILLED');
+const matchedBoth = EM.detectNewAlerts(fullSnap, [], { notifyScope: 'both' }, { eventLog: dualFills });
+assert.equal(matchedBoth.emitted.length, 1);
+assert.match(matchedBoth.emitted[0].title, /BOTH LABS FILLED: DUALF/);
+
+// 9. Task 03 acceptance tests: paper chase parity, day-2 stop breach + day-3 recovery replay, incomplete bars, NSE holiday, duplicate refresh
+assert.equal(EM.POLICY_ID, 'EXEC_3PCT_V1');
+const emOk103 = EM.classifyAlphaPick({ symbol: 'C103', primary_setup: 'VCP', lifecycle: 'Breakout', close: 103.00, pivot: 100, stop_ref: 95 }, '2026-12-29', null);
+assert.equal(emOk103.status, 'ENTERED_EOD', 'Pivot ₹100 -> ₹103.00 inclusive OK under EXEC_3PCT_V1');
+const emRej10325 = EM.classifyAlphaPick({ symbol: 'C10325', primary_setup: 'VCP', lifecycle: 'Breakout', close: 103.25, pivot: 100, stop_ref: 95 }, '2026-12-29', null);
+assert.equal(emRej10325.status, 'EXTENDED', 'Pivot ₹100 -> ₹103.25 rejected under EXEC_3PCT_V1');
+
+// Incomplete EOD quote (missing high/low/volume) must NOT fabricate a bar or fill pending order
+const pendIncomplete = { open: [], pending: [{ symbol: 'INC', setup: 'VCP', signalDate: '2026-12-21', originalPivot: 100, pivot: 100, stop: 94, initialStop: 94, expirySessions: 3 }], closed: [] };
+const incRes = EM.syncAlphaPaperLedger({ session_date: '2026-12-22' }, [], pendIncomplete, () => null, () => ({ date: '2026-12-22', open: 100, close: 101 }));
+assert.equal(incRes.ledger.open.length, 0, 'Incomplete EOD quote without H/L/V must never fabricate a bar or fill');
+assert.equal(incRes.ledger.pending[0].unresolvedReason, 'AWAITING_COMPLETE_BAR');
+
+// Day-2 stop breach followed by day-3 recovery: browser closed across both sessions emits FILL (day 1) and EXIT (day 2 @ stop), matching open browser!
+let closedBrowserLog = EM.appendEvent([], {
+  type: 'SIGNAL_PENDING', lab: 'ALPHA', symbol: 'STOPREC', sessionDate: '2026-12-21',
+  strategy: 'VCP', modelVersion: 'v1', state: 'PENDING_NEXT_OPEN',
+  payload: { policyId: 'EXEC_3PCT_V1', originalPivot: 100, initialStop: 94, qty: 50 },
+}).events;
+const dayBars = {
+  STOPREC: [
+    ['2026-12-22', 100, 102, 99, 101, 50000],  // Day 1: next-open fill @ 100
+    ['2026-12-23', 98, 99, 93, 97, 50000],     // Day 2: stop breached intraday (low 93 <= 94)
+    ['2026-12-24', 98, 106, 98, 105, 50000],   // Day 3: recovery
+  ],
+};
+const closedRun = EM.replayMissedSessions(closedBrowserLog, dayBars);
+assert.equal(closedRun.newEvents.filter(e => e.type === 'FILL').length, 1);
+assert.equal(closedRun.newEvents.filter(e => e.type === 'EXIT').length, 1);
+assert.equal(closedRun.newEvents.find(e => e.type === 'EXIT').sessionDate, '2026-12-23');
+assert.equal(closedRun.newEvents.find(e => e.type === 'EXIT').payload.exitPx, 94);
+// Continuously open browser processing one day at a time yields identical events!
+let openBrowserLog = closedBrowserLog;
+openBrowserLog = EM.replayMissedSessions(openBrowserLog, { STOPREC: dayBars.STOPREC.slice(0, 1) }).events;
+openBrowserLog = EM.replayMissedSessions(openBrowserLog, { STOPREC: dayBars.STOPREC.slice(0, 2) }).events;
+openBrowserLog = EM.replayMissedSessions(openBrowserLog, { STOPREC: dayBars.STOPREC }).events;
+assert.deepEqual(
+  closedRun.events.map(e => `${e.id}|${e.payload.fillPx ?? e.payload.exitPx ?? ''}`),
+  openBrowserLog.map(e => `${e.id}|${e.payload.fillPx ?? e.payload.exitPx ?? ''}`),
+  'Closed browser replay must match continuously open browser bar-for-bar'
+);
+assert.equal(EM.replayMissedSessions(closedRun.events, dayBars).newEvents.length, 0, 'Duplicate refresh must produce zero extra events');
+
+// Holiday skip on pending next-open fill: 2026-12-25 ignored, fills 2026-12-28
+const holPend = EM.appendEvent([], {
+  type: 'SIGNAL_PENDING', lab: 'ALPHA', symbol: 'HOL1', sessionDate: '2026-12-24',
+  strategy: 'VCP', modelVersion: 'v1', state: 'PENDING_NEXT_OPEN',
+  payload: { policyId: 'EXEC_3PCT_V1', originalPivot: 100, initialStop: 94, qty: 20 },
+}).events;
+const holRun = EM.replayMissedSessions(holPend, { HOL1: [['2026-12-25', 100, 102, 99, 101, 50000], ['2026-12-28', 101, 103, 100, 102, 50000]] });
+assert.equal(holRun.newEvents.find(e => e.type === 'FILL').sessionDate, '2026-12-28', 'NSE holiday must never produce a fill');
+assert.equal(holRun.newEvents.find(e => e.type === 'FILL').payload.fillPx, 101);
+
+// 10. Task 12 acceptance tests: atomic staging, mixed-session guard, rollback rejection, holiday/zero-candidate/corrupt states, manifest
+globalThis.BCDataHealth = require('./data_health_engine.js');
+const alpha28 = { schema: 2, session_date: '2026-12-28', high_confluence: { picks: [] }, technical_alpha: { picks: [] }, emerging_before_breakout: [] };
+const swing28 = { schema: 1, lastDate: '2026-12-28', signals: [], openTrades: [], forming: [{ sym: 'W1', trigger: 100, stop: 94 }] };
+const alpha29 = { schema: 2, session_date: '2026-12-29', high_confluence: { picks: [{ symbol: 'NEW1', primary_setup: 'VCP', lifecycle: 'Breakout', close: 101, pivot: 100, stop_ref: 95 }] }, technical_alpha: { picks: [] }, emerging_before_breakout: [] };
+const swing29 = { schema: 1, lastDate: '2026-12-29', signals: [{ sym: 'NEW1', trigger: 100, stop: 95, target: 115 }], openTrades: [], forming: [] };
+
+// 10a. Initial compatible pair commits atomically at seq=10
+const c1 = EM.stageAndCommitPayloads(alpha28, swing28, { requestSeq: 10, allowReset: true, silent: true, expectedSession: '2026-12-28' });
+assert.equal(c1.committed, true);
+assert.equal(c1.syncStatus.state, 'READY');
+assert.equal(c1.snapshot.alphaDate, '2026-12-28');
+assert.equal(c1.snapshot.swingDate, '2026-12-28');
+
+// 10b. Mixed session (new ALPHA 2026-12-29 + Swing 1 session behind 2026-12-28) -> refused, combined paused, last compatible retained!
+const cMix = EM.stageAndCommitPayloads(alpha29, swing28, { requestSeq: 11, silent: true });
+assert.equal(cMix.committed, false);
+assert.equal(cMix.rejectedReason, 'SESSION_MISMATCH');
+assert.equal(cMix.syncStatus.crossLabPaused, true);
+assert.equal(cMix.syncStatus.retryTarget, 'swing');
+assert.equal(EM.getSnapshot().alphaDate, '2026-12-28', 'Mixed-session staging must not partially upgrade ALPHA');
+
+// 10c. Corrupt payload & refresh timeout -> retained last compatible snapshot with REFRESH_FAILED
+const cCorrupt = EM.stageAndCommitPayloads({ bad: true }, undefined, { requestSeq: 12, silent: true });
+assert.equal(cCorrupt.committed, false);
+assert.equal(cCorrupt.rejectedReason, 'REFRESH_FAILED');
+assert.equal(cCorrupt.syncStatus.state, 'REFRESH_FAILED');
+const cTimeout = EM.stageAndCommitPayloads(undefined, undefined, { requestSeq: 13, swingError: 'Request timed out', silent: true });
+assert.equal(cTimeout.committed, false);
+assert.equal(cTimeout.syncStatus.retryTarget, 'swing');
+assert.equal(EM.getSnapshot().swingDate, '2026-12-28');
+
+// 10d. Two responses arriving in reverse order -> newer seq=20 commits 2026-12-29, late seq=19 for 2026-12-28 rejected!
+const cNew = EM.stageAndCommitPayloads(alpha29, swing29, { requestSeq: 20, silent: true, expectedSession: '2026-12-29' });
+assert.equal(cNew.committed, true);
+assert.equal(cNew.snapshot.alphaDate, '2026-12-29');
+assert.equal(cNew.snapshot.swingDate, '2026-12-29');
+const cLate = EM.stageAndCommitPayloads(alpha28, swing28, { requestSeq: 19, silent: true });
+assert.equal(cLate.committed, false);
+assert.equal(cLate.rejectedReason, 'STALE_RESPONSE_SEQ');
+assert.equal(EM.getSnapshot().alphaDate, '2026-12-29', 'Late response must not roll back session');
+const cRollback = EM.stageAndCommitPayloads(alpha28, swing28, { requestSeq: 21, silent: true });
+assert.equal(cRollback.committed, false);
+assert.equal(cRollback.rejectedReason, 'SESSION_ROLLBACK');
+
+// 10e. Holiday vs valid zero-candidate vs delayed feed vs manifest schema
+const holState = globalThis.BCDataHealth.classifyFeedState({
+  latestSession: '2026-12-24',
+  expectedSession: '2026-12-25',
+  holidaySet: EM.NSE_HOLIDAYS_DEFAULT,
+  now: new Date('2026-12-25T09:00:00Z'),
+});
+assert.equal(holState.state, 'HOLIDAY_EXPECTED');
+assert.equal(holState.allowAutoActions, true);
+
+const zeroState = globalThis.BCDataHealth.classifyFeedState({
+  latestSession: '2026-12-29',
+  expectedSession: '2026-12-29',
+  now: new Date('2026-12-29T12:00:00Z'),
+  candidateCount: 0,
+});
+assert.equal(zeroState.state, 'VALID_ZERO_CANDIDATES');
+
+const delayedState = globalThis.BCDataHealth.classifyFeedState({
+  latestSession: '2026-12-28',
+  expectedSession: '2026-12-29',
+  now: new Date('2026-12-29T12:00:00Z'),
+});
+assert.equal(delayedState.state, 'FEED_DELAYED');
+assert.equal(delayedState.allowAutoActions, false);
+
+const manifest = globalThis.BCDataHealth.buildSuiteManifest({
+  sessionDate: '2026-12-29',
+  revision: 'abc123',
+  policyId: 'EXEC_3PCT_V1',
+  preCapCounts: { forming: 42, signals: 31 },
+  postCapCounts: { forming: 40, signals: 30 },
+});
+assert.equal(manifest.schema, 't1-suite-manifest-v1');
+assert.equal(manifest.exportCounts.preCap.forming, 42);
+assert.equal(manifest.exportCounts.postCap.forming, 40);
+
+// 10f. Reconnect banner renders targeted Retry button when paused
+EM.stageAndCommitPayloads(undefined, undefined, { requestSeq: 22, swingError: 'HTTP 503', silent: true });
+const syncBannerHtml = EM.renderMonitorPanel({ id: 'syncTest' });
+assert.match(syncBannerHtml, /Refresh failed/);
+assert.match(syncBannerHtml, /data-em-retry-target="swing"/);
+
 console.log('Entry monitor unit tests passed.');

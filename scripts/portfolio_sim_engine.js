@@ -332,11 +332,167 @@
     };
   }
 
+  /**
+   * Task 09: Before-and-after stress test & largest whole-share sizer for one proposed position.
+   * Never consumes a slot or mutates the ledger.
+   */
+  function stressTestNextPosition({
+    capital = 1000000,
+    positions = [],
+    reservedCash = 0,
+    proposed = null,
+    limits = {},
+    scenarios = {},
+    seriesFn = null,
+    costPct = 0.34,
+  } = {}) {
+    const cap = Math.max(1, Number(capital) || 1000000);
+    const maxHeatPct = Number(limits.maxHeatPct ?? 6);
+    const maxSectorPct = Number(limits.maxSectorPct ?? 30);
+    const maxStockPct = Number(limits.maxStockPct ?? 20);
+    const maxExposurePct = Number(limits.maxExposurePct ?? 100);
+    const maxSingleRiskPct = Number(limits.maxSingleRiskPct ?? 1.0);
+    const costFrac = Math.max(0, Number(costPct) || 0) / 100;
+    const indGapPct = Number(scenarios.industryGapPct ?? 5) / 100;
+    const beyondStopGapPct = Number(scenarios.beyondStopGapPct ?? 2) / 100;
+
+    let investedCapital = 0;
+    let openMtm = 0;
+    let originalTradeRiskRs = 0;
+    let markToStopDownsideRs = 0;
+    let protectedGainVsEntryRs = 0;
+    let unknownRiskCount = 0;
+    const sectorVal = new Map();
+    const bookRows = [];
+
+    for (const p of (Array.isArray(positions) ? positions : [])) {
+      const sym = String(p?.symbol || '').toUpperCase();
+      const qty = Math.max(0, Number(p?.qty) || 0);
+      const entry = Number(p?.entry) || 0;
+      const mark = Number(p?.ltp ?? p?.mark ?? entry) || 0;
+      const stop = Number(p?.stop);
+      const initStop = Number(p?.initialStop ?? p?.initStop ?? stop);
+      const sec = String(p?.sector || 'Unclassified');
+      const cost = entry * qty;
+      const val = mark * qty;
+      investedCapital += cost;
+      openMtm += val;
+      sectorVal.set(sec, (sectorVal.get(sec) || 0) + val);
+      const hasStop = finite(stop) && stop > 0;
+      if (!hasStop) unknownRiskCount++;
+      const origR = finite(initStop) && initStop > 0 && entry > initStop ? (entry - initStop) * qty : 0;
+      const m2s = hasStop && mark > stop ? (mark - stop) * qty : 0;
+      const prot = hasStop && stop > entry ? (stop - entry) * qty : 0;
+      originalTradeRiskRs += origR;
+      markToStopDownsideRs += m2s;
+      protectedGainVsEntryRs += prot;
+      bookRows.push({ symbol: sym, sector: sec, qty, entry, mark, stop: hasStop ? stop : null, val, origR, markToStop: m2s, protectedGain: prot });
+    }
+
+    const availableCash = Math.max(0, cap - investedCapital - Math.max(0, Number(reservedCash) || 0));
+    const calcScenarios = rows => {
+      const allStopsLoss = rows.reduce((s, r) => s + (r.markToStop > 0 ? r.markToStop + r.val * costFrac : 0), 0);
+      const topSec = [...rows.reduce((m, r) => m.set(r.sector, (m.get(r.sector) || 0) + r.val), new Map()).entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      const indLoss = rows.filter(r => r.sector === topSec).reduce((s, r) => s + r.val * (indGapPct + costFrac), 0);
+      const gap2Loss = rows.reduce((s, r) => s + (r.markToStop > 0 ? r.markToStop + r.val * (beyondStopGapPct + costFrac) : r.val * beyondStopGapPct), 0);
+      const topContribs = rows
+        .map(r => ({ symbol: r.symbol, sector: r.sector, lossRs: round(r.markToStop + r.val * (beyondStopGapPct + costFrac), 0) }))
+        .sort((a, b) => b.lossRs - a.lossRs)
+        .slice(0, 3);
+      return {
+        allReachStops: { lossRs: round(allStopsLoss, 0), lossPctEquity: round((allStopsLoss / cap) * 100, 2) },
+        industryGap5Pct: { sector: topSec, lossRs: round(indLoss, 0), lossPctEquity: round((indLoss / cap) * 100, 2) },
+        gapBeyondStops2Pct: { lossRs: round(gap2Loss, 0), lossPctEquity: round((gap2Loss / cap) * 100, 2) },
+        top3Contributors: topContribs,
+      };
+    };
+
+    const corrMeta = [];
+    if (proposed && typeof seriesFn === 'function') {
+      const pSym = String(proposed.symbol || '').toUpperCase();
+      const sProp = seriesFn(pSym);
+      for (const r of bookRows) {
+        if (r.symbol === pSym) continue;
+        const sH = seriesFn(r.symbol);
+        let obsCount = 0;
+        if (Array.isArray(sProp) && Array.isArray(sH)) {
+          const dH = new Set(sH.map(b => b[0]));
+          obsCount = sProp.filter(b => dH.has(b[0])).length;
+        }
+        const corr = obsCount >= 20 ? computePairwiseCorr(sProp, sH) : null;
+        corrMeta.push({ with: r.symbol, corr, obsCount, status: corr === null ? 'UNKNOWN_SHORT_HISTORY' : 'OK' });
+      }
+    }
+
+    let maxWholeShares = 0;
+    let limitingConstraint = 'NONE';
+    let afterRows = [...bookRows];
+    if (proposed && Number(proposed.entry) > 0) {
+      const pSym = String(proposed.symbol || '').toUpperCase();
+      const pEntry = Number(proposed.entry);
+      const pStop = Number(proposed.stop);
+      const pSec = String(proposed.sector || 'Unclassified');
+      const dup = bookRows.some(r => r.symbol === pSym);
+      if (dup) {
+        limitingConstraint = 'DUPLICATE_HOLDING';
+      } else if (!(finite(pStop) && pStop > 0 && pStop < pEntry)) {
+        limitingConstraint = 'MISSING_OR_INVALID_STOP';
+      } else {
+        const riskSh = pEntry - pStop;
+        const byCash = Math.floor(availableCash / (pEntry * (1 + costFrac)));
+        const byExp = Math.floor(Math.max(0, cap * (maxExposurePct / 100) - openMtm) / pEntry);
+        const byStock = Math.floor((cap * (maxStockPct / 100)) / pEntry);
+        const bySec = Math.floor(Math.max(0, cap * (maxSectorPct / 100) - (sectorVal.get(pSec) || 0)) / pEntry);
+        const bySingleRisk = Math.floor((cap * (maxSingleRiskPct / 100)) / riskSh);
+        const byHeat = Math.floor(Math.max(0, cap * (maxHeatPct / 100) - markToStopDownsideRs) / riskSh);
+        const caps = [
+          ['CASH', byCash], ['EXPOSURE', byExp], ['STOCK_CAP', byStock],
+          ['SECTOR_CAP', bySec], ['SINGLE_RISK', bySingleRisk], ['PORTFOLIO_HEAT', byHeat],
+        ].sort((a, b) => a[1] - b[1]);
+        maxWholeShares = Math.max(0, caps[0][1]);
+        limitingConstraint = caps[0][0];
+      }
+      const simQty = finite(Number(proposed.qty)) && Number(proposed.qty) >= 0 ? Math.floor(Number(proposed.qty)) : maxWholeShares;
+      if (simQty > 0 && finite(pStop) && pStop > 0 && pStop < pEntry && !dup) {
+        const pVal = pEntry * simQty;
+        const pRisk = (pEntry - pStop) * simQty;
+        afterRows = [...bookRows, { symbol: pSym, sector: pSec, qty: simQty, entry: pEntry, mark: pEntry, stop: pStop, val: pVal, origR: pRisk, markToStop: pRisk, protectedGain: 0 }];
+      }
+    }
+
+    const before = calcScenarios(bookRows);
+    const after = calcScenarios(afterRows);
+    const halfRows = proposed && maxWholeShares >= 2
+      ? [...bookRows, { symbol: String(proposed.symbol || '').toUpperCase(), sector: String(proposed.sector || 'Unclassified'), qty: Math.floor(maxWholeShares / 2), entry: Number(proposed.entry), mark: Number(proposed.entry), stop: Number(proposed.stop), val: Number(proposed.entry) * Math.floor(maxWholeShares / 2), origR: (Number(proposed.entry) - Number(proposed.stop)) * Math.floor(maxWholeShares / 2), markToStop: (Number(proposed.entry) - Number(proposed.stop)) * Math.floor(maxWholeShares / 2), protectedGain: 0 }]
+      : bookRows;
+
+    return {
+      capital: cap,
+      investedCapital: round(investedCapital, 2),
+      reservedCash: round(Math.max(0, Number(reservedCash) || 0), 2),
+      availableCash: round(availableCash, 2),
+      originalTradeRiskRs: round(originalTradeRiskRs, 2),
+      markToStopDownsideRs: round(markToStopDownsideRs, 2),
+      protectedGainVsEntryRs: round(protectedGainVsEntryRs, 2),
+      unknownRiskCount,
+      hasUnknownDiversification: corrMeta.some(c => c.corr === null),
+      correlations: corrMeta,
+      maxWholeShares,
+      limitingConstraint,
+      before,
+      after,
+      halfSize: calcScenarios(halfRows),
+      skipEffect: before,
+      previewOnly: true,
+    };
+  }
+
   return {
-    REVISION: 't1-portfolio-sim-r1',
+    REVISION: 't1-portfolio-sim-r2',
     computePairwiseCorr,
     analyzeBook,
     evaluateOpportunitySuitability,
     simulateConcurrentTrigger,
+    stressTestNextPosition,
   };
 });

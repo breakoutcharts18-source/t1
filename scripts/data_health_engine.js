@@ -342,8 +342,82 @@
     };
   }
 
+  /**
+   * Distinguish expected holiday, delayed feed, missing history, failed refresh,
+   * valid zero-candidate day, and ready state for cross-screen sync UI & automation guards.
+   */
+  function classifyFeedState({
+    latestSession = '',
+    expectedSession = '',
+    holidaySet = null,
+    now = new Date(),
+    isMissingHistory = false,
+    refreshError = '',
+    candidateCount = null,
+    sessionMismatch = false,
+  } = {}) {
+    if (refreshError) {
+      return { state: 'REFRESH_FAILED', label: 'Refresh failed', allowAutoActions: false, retryable: true, reason: String(refreshError) };
+    }
+    if (sessionMismatch) {
+      return { state: 'SESSION_MISMATCH', label: 'Session mismatch', allowAutoActions: false, retryable: true, reason: 'Sources are on different market sessions — combined entries suspended' };
+    }
+    if (isMissingHistory || !isValidIso(latestSession)) {
+      return { state: 'MISSING_HISTORY', label: 'History missing', allowAutoActions: false, retryable: true, reason: 'Required market history or session date is unavailable' };
+    }
+    const ist = toIstDate(now);
+    const hol = holidaySet instanceof Set ? holidaySet : new Set(Array.isArray(holidaySet) ? holidaySet : []);
+    const exp = isValidIso(expectedSession) ? expectedSession : expectedEodSession(now);
+    const isTodayHolidayOrWeekend = ist.dow === 0 || ist.dow === 6 || hol.has(ist.iso);
+    if (latestSession < exp) {
+      // Preceding session while calendar day is an expected NSE holiday/weekend
+      let cursor = previousWeekdayIso(exp);
+      while (cursor && hol.has(cursor)) cursor = previousWeekdayIso(cursor);
+      if (isTodayHolidayOrWeekend && (latestSession === cursor || latestSession === exp)) {
+        return { state: 'HOLIDAY_EXPECTED', label: 'Holiday (expected)', allowAutoActions: true, retryable: false, reason: `Market closed on ${ist.iso}; showing latest session ${latestSession}` };
+      }
+      if (hol.has(exp) && latestSession === cursor) {
+        return { state: 'HOLIDAY_EXPECTED', label: 'Holiday (expected)', allowAutoActions: true, retryable: false, reason: `${exp} is an NSE holiday; showing ${latestSession}` };
+      }
+      return { state: 'FEED_DELAYED', label: 'Feed delayed', allowAutoActions: false, retryable: true, reason: `Latest session ${latestSession} lags expected ${exp}` };
+    }
+    if (candidateCount === 0) {
+      return { state: 'VALID_ZERO_CANDIDATES', label: '0 setups (valid)', allowAutoActions: true, retryable: false, reason: `Verified ${latestSession} close — zero qualifying candidates today` };
+    }
+    return { state: 'READY', label: 'Up to date', allowAutoActions: true, retryable: false, reason: `Aligned on session ${latestSession}` };
+  }
+
+  function buildSuiteManifest({
+    sessionDate = '',
+    revision = '',
+    schemaVersion = 1,
+    modelVersion = 't1-lab-v1',
+    policyId = 'EXEC_3PCT_V1',
+    generatedAt = new Date().toISOString(),
+    dependencies = {},
+    preCapCounts = {},
+    postCapCounts = {},
+    files = {},
+  } = {}) {
+    return {
+      schema: 't1-suite-manifest-v1',
+      sessionDate: String(sessionDate || ''),
+      revision: String(revision || ''),
+      schemaVersion,
+      modelVersion: String(modelVersion || ''),
+      policyId: String(policyId || ''),
+      generatedAt: String(generatedAt || ''),
+      dependencies: { ...dependencies },
+      exportCounts: {
+        preCap: { ...preCapCounts },
+        postCap: { ...postCapCounts },
+      },
+      files: { ...files },
+    };
+  }
+
   return {
-    REVISION: 't1-data-health-r1',
+    REVISION: 't1-data-health-r2',
     isValidIso,
     toIstDate,
     previousWeekdayIso,
@@ -351,6 +425,8 @@
     expectedEodSession,
     calendarDaysBetween,
     classifyFreshness,
+    classifyFeedState,
+    buildSuiteManifest,
     safePctGrowth,
     checkBasisConsistency,
     checkStatementConsistency,

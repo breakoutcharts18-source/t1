@@ -172,6 +172,11 @@ def main(argv: list[str]) -> int:
             assert page.locator("#swingRiskDashboard").count() == 1, "Swing Risk Dashboard missing"
             assert page.locator("#swingPreTrade").count() == 1, "Swing Before-Trade queue missing"
             assert "Qualified — Waiting for Capacity" in swing_text, "Swing 5-section Waiting for Capacity panel missing"
+            assert "Regime Mixed (0% cap" not in swing_text, "Regression: false Mixed (0% cap) message detected in Swing Lab"
+            # Reload check: Risk Dashboard remains stable across reload
+            page.reload(wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1500)
+            assert page.locator("#swingRiskDashboard").count() == 1, "Swing Risk Dashboard missing after reload"
 
             # 4. 5-Pillar Equity Research Scanner (#genesis)
             page.goto(f"{base_url}/#genesis", wait_until="domcontentloaded", timeout=30000)
@@ -276,6 +281,11 @@ def main(argv: list[str]) -> int:
             assert mp.locator("#t1SwingBoard").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
             overflow_mobile = mp.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             assert overflow_mobile <= 20, f"Mobile horizontal overflow: {overflow_mobile}px"
+            mp.goto(f"{base_url}/#swinglab", wait_until="domcontentloaded", timeout=30000)
+            mp.wait_for_timeout(1500)
+            assert mp.locator("#swingRiskDashboard").is_visible(), "Mobile Swing Risk Dashboard missing"
+            overflow_sw_mobile = mp.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+            assert overflow_sw_mobile <= 20, f"Mobile Swing Lab overflow: {overflow_sw_mobile}px"
 
             browser.close()
     finally:

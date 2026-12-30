@@ -666,8 +666,34 @@
       debtReduced, debtToEquity, mcap,
     });
 
+    // Point-in-time filter: exclude filings strictly after context.asOfDate when replaying an earlier session
+    const asOfDate = typeof context.asOfDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(context.asOfDate) ? context.asOfDate : null;
+    const isFutureFiling = Boolean(asOfDate && latestQ?.filedDate && /^\d{4}-\d{2}-\d{2}$/.test(String(latestQ.filedDate).slice(0, 10)) && String(latestQ.filedDate).slice(0, 10) > asOfDate);
+    const effectiveQ = isFutureFiling && quarters.length >= 2 ? quarters.at(-2) : latestQ;
+    const opmDeltaPp = finite(opmDeltaBps) ? round(opmDeltaBps / 100, 2) : null;
+    const npmDeltaPp = finite(npmDeltaBps) ? round(npmDeltaBps / 100, 2) : null;
+    const lowBaseRecovery = Boolean(effectiveQ?.epsYoyMeta?.lowBase || effectiveQ?.patYoyMeta?.lowBase);
+    const oneOffProfit = Boolean(
+      (effectiveQ && finite(effectiveQ.exc) && Math.abs(effectiveQ.exc) > Math.max(1, Math.abs(effectiveQ.pat || 1) * 0.15))
+      || (effectiveQ && finite(effectiveQ.oi) && finite(effectiveQ.pbt) && effectiveQ.pbt > 0 && effectiveQ.oi / effectiveQ.pbt >= 0.45)
+    );
+    const earningsChangeType = !effectiveQ ? 'INSUFFICIENT_DATA'
+      : earningsTurnaround ? 'TURNAROUND'
+        : oneOffProfit ? 'ONE_OFF_PROFIT'
+          : lowBaseRecovery ? 'LOW_BASE_RECOVERY'
+            : (salesAccelerating && epsAccelerating && highCount === 0) ? 'RECURRING_ACCELERATION'
+              : 'STABLE_OR_MIXED';
+    const refNowIso = asOfDate || new Date().toISOString().slice(0, 10);
+    const filedIso = effectiveQ?.filedDate ? String(effectiveQ.filedDate).slice(0, 10) : '';
+    const catalystAgeDays = filedIso && /^\d{4}-\d{2}-\d{2}$/.test(filedIso)
+      ? Math.max(0, Math.round((Date.parse(refNowIso + 'T00:00:00Z') - Date.parse(filedIso + 'T00:00:00Z')) / 86400000))
+      : null;
+    const whatImproved = positiveEvidence.slice(0, 4);
+    const whatCouldInvalidate = qualityFlags.map(w => w.label).slice(0, 4);
+    if (!whatCouldInvalidate.length && effectiveQ) whatCouldInvalidate.push('Break in sales/OPM momentum or negative filing revision next quarter.');
+
     const missingInputs = [];
-    if (!latestQ) missingInputs.push('Quarterly XBRL results');
+    if (!effectiveQ) missingInputs.push('Quarterly XBRL results');
     if (!ttmReady) missingInputs.push('8-quarter TTM series');
     if (!finite(latestCfo) && !isFinancial) missingInputs.push('Annual CFO/FCF');
     if (!finite(roce) && !isFinancial) missingInputs.push('ROCE %');
@@ -676,28 +702,38 @@
       symbol: sym,
       basis: basisCheck.primaryBasis,
       basisStatus: basisCheck.status,
-      filedDate: latestQ?.filedDate || st?.filed_date || null,
-      xbrlUrl: latestQ?.xbrlUrl || st?.xbrl_url || null,
-      latestQuarter: latestQ?.period || null,
+      asOfDate: asOfDate || null,
+      futureFilingExcluded: isFutureFiling,
+      filedDate: effectiveQ?.filedDate || st?.filed_date || null,
+      catalystAgeDays,
+      amendmentVersion: Number.isInteger(st?.amendment_version) ? st.amendment_version : (effectiveQ?.amendmentVersion ?? 0),
+      xbrlUrl: effectiveQ?.xbrlUrl || st?.xbrl_url || null,
+      latestQuarter: effectiveQ?.period || null,
       quarterCount: quarters.length,
       quarters: quarters.slice(-12),
+      earningsChangeType,
+      whatImproved,
+      whatCouldInvalidate,
       growth: {
         revYoy, revQoq, epsYoy, epsQoq, opYoy, patYoy, ebitdaYoy,
-        opm, npm, opmDeltaBps, npmDeltaBps,
+        opm, npm, opmDeltaBps, npmDeltaBps, opmDeltaPp, npmDeltaPp,
         annualEpsGrowth, ttmRev, priorTtmRev, ttmRevGrowth, ttmOp, ttmOpGrowth,
         ttmPat, ttmPatGrowth, ttmEps, priorTtmEps, ttmEpsGrowth, ttmReady,
         cagr3YRev, cagr5YRev, cagr3YPat, cagr5YPat, cagr3YEps, cagr5YEps,
       },
-      capital: {
-        roe, roce, priorRoce, roceDelta, pe, pb, mcap, debtToEquity,
-        latestCfo, priorCfo, cfoGrowth, latestFcf, priorFcf, fcfGrowth,
-        cashConversionPct, latestDebt, priorDebt, debtChangePct, debtReduced,
-        latestDebtors, debtorDaysDelta, latestInv, invDaysDelta, assetTurnover, capexIntensity,
-      },
+      capital: tmpl.id === 'BANK_NBFC'
+        ? { roe, roce: null, priorRoce: null, roceDelta: null, pe, pb, mcap, debtToEquity: null, latestCfo: null, priorCfo: null, cfoGrowth: null, latestFcf: null, priorFcf: null, fcfGrowth: null, cashConversionPct: null, latestDebt: null, priorDebt: null, debtChangePct: null, debtReduced: false, latestDebtors: null, debtorDaysDelta: null, latestInv: null, invDaysDelta: null, assetTurnover: null, capexIntensity: null }
+        : {
+          roe, roce, priorRoce, roceDelta, pe, pb, mcap, debtToEquity,
+          latestCfo, priorCfo, cfoGrowth, latestFcf, priorFcf, fcfGrowth,
+          cashConversionPct, latestDebt, priorDebt, debtChangePct, debtReduced,
+          latestDebtors, debtorDaysDelta, latestInv, invDaysDelta, assetTurnover, capexIntensity,
+        },
       ownership: { prom: finite(prom) ? round(prom, 2) : null, promDelta, fiiDelta, diiDelta, instDelta, pledgePct },
       acceleration: {
         salesAccelerating, epsAccelerating, operatingLeverage, marginExpanding,
         returnRatiosImproving, simultaneousGrowth, earningsTurnaround, sustainedMomentum, outperformingIndustry,
+        lowBaseRecovery, oneOffProfit, earningsChangeType,
       },
       driverBridge,
       qualityStatus,
