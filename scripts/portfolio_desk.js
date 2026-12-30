@@ -290,6 +290,7 @@
           marketRegimeLabel: reg,
         });
         if (!plan.ok) return '';
+        const primaryCap = window.BCRegime?.getPrimary?.(snap)?.exposureCapPct;
         const suit = PS?.evaluateOpportunitySuitability && bookSummary ? PS.evaluateOpportunitySuitability({
           symbol: symCode,
           stockQualityScore: null,
@@ -300,6 +301,8 @@
           bookAnalysis: bookSummary,
           seriesFn: s => snap.series(s),
           upcomingEarnings: !!plan.upcomingResults,
+          exposureCapPct: Number.isFinite(Number(primaryCap)) ? Number(primaryCap) : null,
+          accountConfigured: !!(store && Number.isFinite(Number(store.capital)) && Number(store.capital) > 0),
         }) : null;
         return `<section class="bc-panel" style="margin-top:12px">
           <div class="bc-panel-head">

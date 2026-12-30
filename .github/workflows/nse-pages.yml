@@ -134,6 +134,12 @@ jobs:
           node scripts/test_lab_brain.cjs
           node scripts/test_swing_lab.cjs
           node scripts/test_tasks_05_11.cjs
+          node scripts/test_today_tools.cjs
+          node scripts/test_scan_engine.cjs
+          node scripts/test_three_bo.cjs
+          node scripts/test_regime_engine.cjs
+          node scripts/test_live_overlay.cjs
+          python3 scripts/test_fetch_live_yahoo.py
           python3 alpha/experiments/test_experiments.py
           node validation/test_build.cjs
           node validation/test_prices.cjs

@@ -64,4 +64,40 @@ R.setPrimaryFromPicks({
 });
 assert.equal(R.getPrimary({ latest: '2026-12-29', active: [] }).exposureCapPct, 0, '0% cap must never fall back to non-zero');
 
-console.log('T1 unified regime engine tests passed (all 7 adaptive states + parity + zero-cap verified).');
+// Follow-up Task 04: Partial local chart cache must NEVER emit 100%/0% market-wide 5D hold rate
+const RP = require('./regime_perf_engine.js');
+function make100Bars(winner) {
+  return Array.from({ length: 100 }, (_, i) => {
+    const day = new Date(Date.UTC(2019, 0, 1 + i)).toISOString().slice(0, 10);
+    if (i < 90) return [day, 100, 101, 99, 100, 1000];
+    if (i === 90) return [day, 100, 103, 100, 102, 2000];
+    return winner ? [day, 102, 104, 101, 103, 1000] : [day, 102, 103, 95, 96, 1000];
+  });
+}
+const activeAB = [{ symbol: 'A' }, { symbol: 'B' }];
+const resOnlyA = RP.buildDashboard({ snap: { active: activeAB, series: s => (s === 'A' ? make100Bars(true) : null) } });
+const resOnlyB = RP.buildDashboard({ snap: { active: activeAB, series: s => (s === 'B' ? make100Bars(false) : null) } });
+const resBoth = RP.buildDashboard({ snap: { active: activeAB, series: s => make100Bars(s === 'A') } });
+const resNone = RP.buildDashboard({ snap: { active: activeAB, series: () => null } });
+assert.equal(resOnlyA.coverageStatus, 'partial_cache');
+assert.equal(resOnlyA.rolling[20].hold5DRate, null, 'Partial cache (A only) must NOT claim 100% hold rate');
+assert.equal(resOnlyB.coverageStatus, 'partial_cache');
+assert.equal(resOnlyB.rolling[20].hold5DRate, null, 'Partial cache (B only) must NOT claim 0% hold rate');
+assert.equal(resBoth.coverageStatus, 'complete');
+assert.equal(resBoth.rolling[20].completed5D, 2);
+assert.equal(resBoth.rolling[20].hold5DRate, 50);
+assert.equal(resBoth.rolling[20].failed5DRate, 50);
+assert.equal(resBoth.rolling[20].neutral5Count, 0);
+assert.equal(resNone.coverageStatus, 'unavailable');
+assert.equal(resNone.rolling[20].hold5DRate, null);
+// Frozen published snapshot returns identically regardless of local cache
+const pubA = RP.buildDashboard({ snap: { active: activeAB, series: () => null }, published: resBoth });
+const pubB = RP.buildDashboard({ snap: { active: activeAB, series: s => (s === 'A' ? make100Bars(true) : null) }, published: resBoth });
+assert.equal(pubA.rolling[20].hold5DRate, 50);
+assert.equal(pubB.rolling[20].hold5DRate, 50);
+// Today Fresh Earnings must reject zero/null revYoy and map completed5D
+const tdSrc04 = require('node:fs').readFileSync(require('node:path').join(__dirname, 'today_desk.js'), 'utf8');
+assert.ok(tdSrc04.includes('roll20.completed5D'), 'Today must map completed5D');
+assert.ok(!tdSrc04.includes('(!pr.revYoy || pr.revYoy > 0)'), 'Fresh Earnings must reject null/0 revenue growth');
+
+console.log('T1 unified regime engine tests passed (all 7 adaptive states + parity + zero-cap + partial-cache guard verified).');

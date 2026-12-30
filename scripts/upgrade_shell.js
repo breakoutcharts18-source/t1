@@ -1180,8 +1180,11 @@
       'breakouts-custom-screens-v1',
       'breakouts-alerts-v1',
       'breakouts-alert-history-v1',
-      't1-swing-board-v1',
       'breakouts-swing-trials-v1',
+      'breakouts-theme-v1',
+      'bcl-log-scale-v1',
+      't1-swing-board-v1',
+      't1-today-wf-v1',
       'bc-catalysts-manual-v1',
       'bc-catalysts-notes-v1',
       'bc-catalysts-last-visit-v1',
@@ -1193,11 +1196,55 @@
         try {
           const raw = localStorage.getItem(k);
           if (raw !== null) store[k] = JSON.parse(raw);
-        } catch {}
+        } catch {
+          try { const raw = localStorage.getItem(k); if (raw !== null) store[k] = raw; } catch {}
+        }
       }
-      const payload = { schema: 't1-workspace-backup-v1', exportedAt: new Date().toISOString(), keys: store };
+      const payload = {
+        schema: 't1-workspace-backup-v1',
+        exportedAt: new Date().toISOString(),
+        excluded: ['IndexedDB EOD price cache', 'IndexedDB broker fills & tags (export via Journal CSV)'],
+        keys: store,
+      };
       BC.downloadFile(`t1-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(payload, null, 2), 'application/json');
-      BC.toast(`Workspace backup exported (${Object.keys(store).length} sections)`);
+      try { localStorage.setItem('t1-last-backup-v1', payload.exportedAt); } catch {}
+      BC.toast(`Workspace backup exported (${Object.keys(store).length} sections; IndexedDB excluded)`);
+    }
+    function safeRestoreLocal(parsed) {
+      if (window.__t1TodayTools?.restoreBackupPayload) {
+        return window.__t1TodayTools.restoreBackupPayload(parsed, localStorage);
+      }
+      if (!parsed || parsed.schema !== 't1-workspace-backup-v1' || !parsed.keys || typeof parsed.keys !== 'object' || Array.isArray(parsed.keys)) {
+        throw new Error('Invalid workspace backup schema');
+      }
+      const allow = new Set(BACKUP_KEYS);
+      const entries = Object.entries(parsed.keys).filter(([k, v]) => allow.has(k) && v !== undefined);
+      if (!entries.length) throw new Error('Backup contains no recognized workspace sections');
+      const snapPrev = entries.map(([k]) => [k, localStorage.getItem(k)]);
+      const modified = [];
+      try {
+        for (const [k, v] of entries) {
+          const next = typeof v === 'string' ? v : JSON.stringify(v);
+          localStorage.setItem(k, next);
+          if (localStorage.getItem(k) !== next) throw new Error(`Write verification failed for ${k}`);
+          modified.push(k);
+        }
+        return modified.length;
+      } catch (err) {
+        for (let i = modified.length - 1; i >= 0; i--) {
+          const k = modified[i];
+          const oldVal = snapPrev.find(([sk]) => sk === k)?.[1];
+          try {
+            if (oldVal === null || oldVal === undefined) localStorage.removeItem(k);
+            else localStorage.setItem(k, oldVal);
+          } catch {}
+        }
+        const differing = snapPrev.filter(([k, oldVal]) => localStorage.getItem(k) !== oldVal).map(([k]) => k);
+        if (differing.length) {
+          throw new Error(`PARTIAL RECOVERY WARNING (${err.message || 'write failed'}) — could not restore: ${differing.join(', ')}. Export current state before reloading.`);
+        }
+        throw new Error(`Restore rolled back (${err.message || 'write failed'}) — all ${snapPrev.length} checked key(s) verified equal to original.`);
+      }
     }
     function importWorkspaceBackup() {
       const input = document.createElement('input');
@@ -1208,17 +1255,7 @@
         if (!f || f.size > 5 * 1024 * 1024) { BC.toast('Select a JSON backup under 5 MB', 'warn'); return; }
         try {
           const parsed = JSON.parse(await f.text());
-          if (!parsed || parsed.schema !== 't1-workspace-backup-v1' || !parsed.keys || typeof parsed.keys !== 'object') {
-            throw new Error('Invalid workspace backup schema');
-          }
-          let restored = 0;
-          for (const k of BACKUP_KEYS) {
-            if (Object.hasOwn(parsed.keys, k) && parsed.keys[k] !== undefined) {
-              localStorage.setItem(k, JSON.stringify(parsed.keys[k]));
-              restored++;
-            }
-          }
-          if (!restored) throw new Error('Backup contains no recognized workspace sections');
+          const restored = safeRestoreLocal(parsed);
           BC.toast(`Restored ${restored} workspace section(s) — reload to apply all views`);
           updateBadge();
           rerenderActive();

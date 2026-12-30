@@ -304,6 +304,43 @@ class DailyPickerTests(unittest.TestCase):
         self.assertEqual(RE.gate_label(40, 20, 3, 0.2, 0.1), 'Insufficient evidence')
         self.assertEqual(RE.gate_label(120, 60, 3, 0.1, 0.05, 60, 30), 'Ready for review')
 
+    def test_ledger_reconciliation_overlap_flat_pending_disputed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            _write_synthetic_market(t / 'pm', weak_regime=False, include_failed=True, n_days=260)
+            _write_fake_index(t / 'index.html')
+            hist = t / 'history.json'
+            hist.write_text(json.dumps({
+                'schema': 2,
+                'model_version': 'ALPHA-PICKER-v2.0',
+                'records': [
+                    {'date': '2026-11-01', 'bucket': 'technical', 'symbol': 'A', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {'5d': 2.0}},
+                    {'date': '2026-11-01', 'bucket': 'confluence', 'symbol': 'A', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {'5d': 2.0}},
+                    {'date': '2026-11-01', 'bucket': 'technical', 'symbol': 'B', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {'5d': -1.0}},
+                    {'date': '2026-11-01', 'bucket': 'technical', 'symbol': 'C', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {'5d': 0.0}},
+                    {'date': '2026-11-02', 'bucket': 'technical', 'symbol': 'D', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {}},
+                    {'date': '2026-11-03', 'bucket': 'technical', 'symbol': 'E', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {'5d': 2.0}},
+                    {'date': '2026-11-03', 'bucket': 'confluence', 'symbol': 'E', 'entry_ref_close': 100, 'model_version': 'ALPHA-PICKER-v2.0', 'outcomes': {'5d': -2.0}},
+                ],
+            }), encoding='utf-8')
+            rep1 = generate_daily_picks(t / 'pm', t / 'index.html', t / 'out.json', hist, None)
+            rep2 = generate_daily_picks(t / 'pm', t / 'index.html', t / 'out.json', hist, None)
+            self.assertEqual(rep1['selection_history']['total_recorded'], rep2['selection_history']['total_recorded'], 'Double rebuild must be idempotent')
+            v20 = rep1['selection_history']['by_version']['ALPHA-PICKER-v2.0']
+            self.assertEqual(v20['bucket_rows'], 7)
+            self.assertEqual(v20['unique_pairs'], 5)
+            self.assertEqual(v20['duplicate_bucket_rows_removed'], 2)
+            self.assertEqual(v20['disputed_pairs'], 1)
+            h5 = v20['horizons']['5d']
+            self.assertEqual(h5['n'], 3)
+            self.assertEqual(h5['pos_count'], 1)
+            self.assertEqual(h5['flat_count'], 1)
+            self.assertEqual(h5['neg_count'], 1)
+            self.assertEqual(h5['pending_count'], 1)
+            self.assertEqual(h5['disputed_count'], 1)
+            self.assertEqual(h5['hit_pos_pct'], 33.3)
+            self.assertEqual(rep1['selection_history']['active_version'], 'ALPHA-PICKER-v2.4')
+
 
 if __name__ == '__main__':
     unittest.main()

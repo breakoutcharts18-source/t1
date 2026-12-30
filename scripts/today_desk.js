@@ -17,15 +17,39 @@
     'AVG', 'COST', 'SERIES', 'BUY', 'SELL', 'CODE', 'SCRIP', 'CHANGE', 'PCT', 'CUR', 'NET',
     'CLOSE', 'OPEN', 'HIGH', 'LOW', 'VOLUME', 'MARKET', 'CAP', 'STATUS', 'TYPE', 'NOTES',
   ]);
-  const BACKUP_SKIP_KEYS = new Set([
-    'breakouts-server-radar-v1',
-    'breakouts-server-radar-next-auto-v1',
-    'breakouts-index-500',
+  const CURRENT_PLAN_PATH = (typeof location !== 'undefined' && location?.pathname ? location.pathname : '/t1/').replace(/index\.html$/, '');
+  const BACKUP_SCHEMA = 't1-workspace-backup-v1';
+  const BACKUP_KEYS = Object.freeze([
+    'breakouts-watchlist-v1',
+    'breakouts-research-v1',
+    'breakouts-portfolios-v2',
+    'breakouts-portfolio-v1',
+    'breakouts-custom-screens-v1',
+    'breakouts-alerts-v1',
+    'breakouts-alert-history-v1',
+    'breakouts-swing-trials-v1',
+    'breakouts-theme-v1',
+    'bcl-log-scale-v1',
+    't1-swing-board-v1',
+    't1-today-wf-v1',
+    'bc-catalysts-manual-v1',
+    'bc-catalysts-notes-v1',
+    'bc-catalysts-last-visit-v1',
+    `breakouts-swing-v1:${CURRENT_PLAN_PATH}plans-actual`,
+  ]);
+  const BACKUP_KEY_SET = new Set(BACKUP_KEYS);
+  const BACKUP_EXCLUDED = Object.freeze([
+    'IndexedDB EOD chart price cache (auto-refreshed from NSE/GitHub)',
+    'IndexedDB tradebook broker fills & tags (export via Journal CSV)',
+    'Delayed quote cache & market snapshot caches',
   ]);
   function isBackupKey(k) {
     const key = String(k || '');
-    if (!key || BACKUP_SKIP_KEYS.has(key)) return false;
-    return key.startsWith('breakouts-') || key.startsWith('bcl-') || key === 't1-swing-board-v1';
+    return BACKUP_KEY_SET.has(key);
+  }
+  function isCrossProjectPlanKey(k) {
+    const key = String(k || '');
+    return key.startsWith('breakouts-swing-v1:') && key.endsWith('plans-actual') && !BACKUP_KEY_SET.has(key);
   }
   function splitCsvLine(line) {
     const out = [];
@@ -138,41 +162,108 @@
     if (!d.open) d.showModal();
   }
 
-  function restoreBackupPayload(parsed, storage = localStorage) {
-    if (!parsed || typeof parsed !== 'object' || !parsed.keys || typeof parsed.keys !== 'object' || Array.isArray(parsed.keys)) {
+  function inspectBackupPayload(parsed, storage = localStorage) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid backup JSON (expected object payload)');
+    }
+    if (parsed.schema !== BACKUP_SCHEMA) {
+      throw new Error(`Unsupported backup schema (${String(parsed.schema || 'missing')}); expected ${BACKUP_SCHEMA}`);
+    }
+    if (!parsed.keys || typeof parsed.keys !== 'object' || Array.isArray(parsed.keys)) {
       throw new Error('Invalid backup JSON (missing keys object)');
     }
-    const entries = Object.entries(parsed.keys).filter(([k, v]) => isBackupKey(k) && v !== undefined);
-    const snapshotPrev = [];
-    for (const [k] of entries) {
-      snapshotPrev.push([k, storage.getItem(k)]);
+    const entries = [];
+    const skippedKeys = [];
+    const rejectedKeys = [];
+    let newCount = 0;
+    let replacedCount = 0;
+    let unchangedCount = 0;
+    for (const [k, v] of Object.entries(parsed.keys)) {
+      if (v === undefined) { skippedKeys.push(k); continue; }
+      if (isCrossProjectPlanKey(k)) { rejectedKeys.push(k); continue; }
+      if (!isBackupKey(k)) { skippedKeys.push(k); continue; }
+      const rawNext = typeof v === 'string' ? v : JSON.stringify(v);
+      const rawPrev = storage.getItem(k);
+      if (rawPrev === null || rawPrev === undefined) newCount++;
+      else if (rawPrev === rawNext) unchangedCount++;
+      else replacedCount++;
+      entries.push([k, rawNext, rawPrev ?? null]);
     }
-    const applied = [];
+    return {
+      entries,
+      preview: { newCount, replacedCount, unchangedCount, skippedKeys, rejectedKeys },
+    };
+  }
+
+  function restoreBackupPayload(parsed, storage = localStorage) {
+    const { entries, preview } = inspectBackupPayload(parsed, storage);
+    if (!entries.length) {
+      const msg = preview.rejectedKeys.length
+        ? `Backup rejected (${preview.rejectedKeys.join(', ')}) — cross-project path or unrecognized keys only`
+        : 'Backup contains no recognized workspace sections';
+      throw new Error(msg);
+    }
+    const snapshotPrev = entries.map(([k, , prev]) => [k, prev]);
+    const modified = [];
     try {
-      for (const [k, v] of entries) {
-        storage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
-        applied.push(k);
+      for (const [k, rawNext, rawPrev] of entries) {
+        if (rawPrev === rawNext) continue;
+        storage.setItem(k, rawNext);
+        modified.push(k);
+        if (storage.getItem(k) !== rawNext) {
+          throw new Error(`readback mismatch on ${k}`);
+        }
       }
-      return applied.length;
+      return modified.length;
     } catch (err) {
-      for (const [k, oldVal] of snapshotPrev) {
+      const reason = err?.message || 'storage write failed';
+      // Reverse-order compensating writes (localStorage is NOT transactional).
+      const rollbackErrors = [];
+      for (let i = modified.length - 1; i >= 0; i--) {
+        const k = modified[i];
+        const prev = snapshotPrev.find(([sk]) => sk === k)?.[1];
         try {
-          if (oldVal === null || oldVal === undefined) storage.removeItem?.(k);
-          else storage.setItem(k, oldVal);
-        } catch {}
+          if (prev === null || prev === undefined) storage.removeItem?.(k);
+          else storage.setItem(k, prev);
+        } catch (rbErr) {
+          rollbackErrors.push(`${k}: ${rbErr?.message || 'rollback write failed'}`);
+        }
       }
-      throw new Error(`Restore rolled back (${err?.message || 'storage write failed'}) — previous records intact`);
+      // Strictly verify EVERY touched key against its original bytes/absence before claiming intact.
+      const differingKeys = [];
+      for (const [k, prev] of snapshotPrev) {
+        let cur = null;
+        try { cur = storage.getItem(k) ?? null; } catch { differingKeys.push(k); continue; }
+        if (cur !== prev) differingKeys.push(k);
+      }
+      if (differingKeys.length > 0) {
+        const partialErr = new Error(
+          `PARTIAL RECOVERY WARNING (${reason}) — rollback could NOT restore: ${differingKeys.join(', ')}. Export current state before reloading.`
+        );
+        partialErr.recovery = { status: 'partial_recovery', verified: false, modifiedKeys: modified, differingKeys, rollbackErrors, preview };
+        throw partialErr;
+      }
+      const rbErr = new Error(`Restore rolled back (${reason}) — all ${snapshotPrev.length} checked key(s) verified equal to original.`);
+      rbErr.recovery = { status: 'rolled_back', verified: true, modifiedKeys: modified, differingKeys: [], rollbackErrors, preview };
+      throw rbErr;
     }
   }
   window.__t1TodayTools.restoreBackupPayload = restoreBackupPayload;
+  window.__t1TodayTools.inspectBackupPayload = inspectBackupPayload;
+  window.__t1TodayTools.BACKUP_INVENTORY = { schema: BACKUP_SCHEMA, included: [...BACKUP_KEYS], excluded: [...BACKUP_EXCLUDED] };
 
   function openBackupDialog(host) {
     let count = 0;
-    try { for (let i = 0; i < localStorage.length; i++) if (isBackupKey(localStorage.key(i))) count++; } catch {}
+    let lastBackup = '';
+    try {
+      for (let i = 0; i < localStorage.length; i++) if (isBackupKey(localStorage.key(i))) count++;
+      lastBackup = localStorage.getItem('t1-last-backup-v1') || '';
+    } catch {}
     const d = ensureTdDialog();
     d.querySelector('#tdToolsTitle').textContent = 'Local Workspace Backup & Restore';
     d.querySelector('#tdToolsBody').innerHTML = `
-      <p class="td-meta" style="margin-top:0">Offline JSON backup covering <strong>${count}</strong> local browser section(s) (watchlist, notes, drawings, portfolios, alerts, swing plans). Schema: <code>t1-workspace-backup-v1</code>.</p>
+      <p class="td-meta" style="margin-top:0">Offline JSON backup covering <strong>${count}</strong> local browser section(s) on this app path. Schema: <code>${BACKUP_SCHEMA}</code>${lastBackup ? ` · Last export: <strong>${BC.esc(lastBackup.slice(0, 16).replace('T', ' '))} UTC</strong>` : ''}.</p>
+      <p class="td-meta" style="margin-top:-4px"><strong>Not included:</strong> ${BC.esc(BACKUP_EXCLUDED.join(' · '))}.</p>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px">
         <button type="button" class="bc-btn primary" id="tdBkDownBtn">Download JSON Backup</button>
         <label class="bc-btn" style="cursor:pointer">Restore JSON<input type="file" id="tdBkFile" accept=".json,application/json" hidden></label>
@@ -181,16 +272,15 @@
     d.querySelector('#tdBkDownBtn').addEventListener('click', () => {
       const keys = {};
       try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!isBackupKey(k)) continue;
+        for (const k of BACKUP_KEYS) {
           const raw = localStorage.getItem(k);
           if (raw === null) continue;
           try { keys[k] = JSON.parse(raw); } catch { keys[k] = raw; }
         }
       } catch {}
-      const payload = { schema: 't1-workspace-backup-v1', exportedAt: new Date().toISOString(), keys };
-      const fname = `t1-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const exportedAt = new Date().toISOString();
+      const payload = { schema: BACKUP_SCHEMA, exportedAt, excluded: [...BACKUP_EXCLUDED], keys };
+      const fname = `t1-workspace-backup-${exportedAt.slice(0, 10)}.json`;
       if (typeof BC.downloadFile === 'function') {
         BC.downloadFile(fname, JSON.stringify(payload, null, 2), 'application/json');
       } else {
@@ -198,7 +288,8 @@
         const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
-      d.querySelector('#tdBkStatus').textContent = `Downloaded ${Object.keys(keys).length} local section(s).`;
+      try { localStorage.setItem('t1-last-backup-v1', exportedAt); } catch {}
+      d.querySelector('#tdBkStatus').textContent = `Downloaded ${Object.keys(keys).length} local section(s). IndexedDB caches excluded.`;
     });
     d.querySelector('#tdBkFile').addEventListener('change', async e => {
       const st = d.querySelector('#tdBkStatus');
@@ -206,8 +297,9 @@
       if (!f || f.size > 5 * 1024 * 1024) { st.textContent = 'Select a JSON file under 5 MB.'; return; }
       try {
         const parsed = JSON.parse(await f.text());
+        const { preview } = inspectBackupPayload(parsed, localStorage);
         const restored = restoreBackupPayload(parsed, localStorage);
-        st.textContent = `Restored ${restored} local section(s). Reload page to apply all views.`;
+        st.textContent = `Restored ${restored} changed section(s) (new: ${preview.newCount}, replaced: ${preview.replacedCount}, unchanged: ${preview.unchangedCount}${preview.rejectedKeys.length ? `, rejected: ${preview.rejectedKeys.length}` : ''}). Reload page to apply all views.`;
         window.BCHub?.updateBadge?.();
         if (host && window.BCHub?.current?.() === 'today') render(host);
       } catch (err) {
@@ -872,9 +964,16 @@
               rawBars: b,
               earnings: EA?.analyzeCompany ? EA.analyzeCompany(ev.symbol, { mc: mcCC, liveFundamentals: lfCC }) : null,
             });
-            if (pr && (pr.dayChangePct > 0 || pr.ret5d > 0) && (!pr.revYoy || pr.revYoy > 0)) freshEarnings.push(pr);
-            if (freshEarnings.length >= 6) break;
+            if (pr && (pr.dayChangePct > 0 || pr.ret5d > 0) && (typeof pr.revYoy === 'number' && Number.isFinite(pr.revYoy) && pr.revYoy > 0)) {
+              freshEarnings.push(pr);
+            }
           }
+          freshEarnings.sort((a, b) => {
+            const scoreA = (Number.isFinite(a.dayChangePct) ? a.dayChangePct : 0) + (Number.isFinite(a.ret5d) ? a.ret5d : 0);
+            const scoreB = (Number.isFinite(b.dayChangePct) ? b.dayChangePct : 0) + (Number.isFinite(b.ret5d) ? b.ret5d : 0);
+            return (scoreB - scoreA) || String(a.symbol).localeCompare(String(b.symbol));
+          });
+          freshEarnings.splice(6);
         }
         const emergingSecs = (snap.sectors || []).filter(s => s.quadrant === 'Improving' || (s.move1w || 0) > 2 || ((s.r10 || s.r5 || 0) > 1.5 && (s.r21 || 0) > 0)).slice(0, 6);
         const perfStats = JI?.analyzePerformance ? JI.analyzePerformance({ closedTrades: pfBook.closed || [], plans: [], capital: pfBook.capital || 500000, metricsMap: snap.metricsMap }) : null;
@@ -887,11 +986,22 @@
         const primaryCap = toNum(reg.exposure_cap_pct ?? primaryReg?.exposureCapPct);
         const primaryCapTxt = primaryCap !== null ? `${primaryCap}%` : 'Unable to assess';
         const compCap = toNum(env.maxExposurePct);
-        const hold5dTxt = roll20.hold5DRate != null ? `${roll20.hold5DRate}% hold` : `Insufficient 5D obs (n=${roll20.completed5 ?? 0}, 20-bar)`;
-        const fail5dTxt = roll20.failed5DRate != null ? `Fail 5D: ${roll20.failed5DRate}%` : `Fail 5D: insufficient obs (n=${roll20.completed5 ?? 0})`;
-        const savedPlans = (() => {
-          try { return BC.readStore?.('t1-swing-board-v1', {})?.plans || []; } catch { return []; }
+        const completed5Count = roll20.completed5D ?? roll20.completed5 ?? 0;
+        const holdPartial = regDash?.coverageStatus === 'partial_cache';
+        const hold5dTxt = holdPartial
+          ? `Partial cache (${regDash.universeEvaluated}/${regDash.activeUniverseCount} bars) — unavailable`
+          : (roll20.hold5DRate != null ? `${roll20.hold5DRate}% hold (n=${completed5Count})` : `Insufficient 5D obs (n=${completed5Count}, 20-bar)`);
+        const fail5dTxt = holdPartial
+          ? 'Fail 5D: requires full universe'
+          : (roll20.failed5DRate != null ? `Fail 5D: ${roll20.failed5DRate}%` : `Fail 5D: insufficient obs (n=${completed5Count})`);
+        const rawSavedPlans = (() => {
+          if (snap.isDemo) return [];
+          try {
+            if (typeof window.swingUI?.readPlans === 'function') return window.swingUI.readPlans() || [];
+            return [];
+          } catch { return []; }
         })();
+        const resolvedPlans = PS?.resolveActivePlans ? PS.resolveActivePlans(rawSavedPlans, { bookId: pfBook?.id || null }) : { activeBySym: new Map(), activeList: [] };
         const pfConfigured = !!(pfBook && Number.isFinite(Number(pfBook.capital)) && Number(pfBook.capital) > 0 && (pfBook.isConfigured !== false));
 
         return `<section class="bc-panel" style="margin:12px 0;border-left:3px solid var(--bc-accent)">
@@ -914,10 +1024,13 @@
               ${bestOpps.length ? `<div class="bc-table-wrap"><table class="bc-table">
                 <thead><tr><th>Stock (Score)</th><th>Setup / Stage</th><th>Pivot / Risk</th><th>Suitability &amp; Why / Risk</th></tr></thead>
                 <tbody>${bestOpps.map(o => {
-                  const symPlan = Array.isArray(savedPlans) ? savedPlans.find(p => p && !p.pass && String(p.symbol).toUpperCase() === o.symbol) : null;
+                  const symPlan = resolvedPlans.activeBySym.get(o.symbol) || null;
                   const plannedQty = toNum(symPlan?.qty);
                   const plannedEntry = toNum(symPlan?.entry) ?? o.st.close;
                   const plannedStop = toNum(symPlan?.stop) ?? o.structuralLow;
+                  const otherPending = resolvedPlans.activeList.filter(p => p.symbol !== o.symbol);
+                  const pendingCapitalRs = otherPending.reduce((s, p) => s + ((toNum(p.entry) || 0) * (toNum(p.qty) || 0)), 0);
+                  const pendingHeatRs = otherPending.reduce((s, p) => s + Math.max(0, ((toNum(p.entry) || 0) - (toNum(p.stop) || 0)) * (toNum(p.qty) || 0)), 0);
                   const suit = PS?.evaluateOpportunitySuitability ? PS.evaluateOpportunitySuitability({
                     symbol: o.symbol,
                     stockQualityScore: o.score,
@@ -927,15 +1040,19 @@
                     isPlaceholderQty: !(plannedQty > 0),
                     sector: o.st.sector || o.sector,
                     bookAnalysis: pfAnalysis,
+                    pendingCapitalRs,
+                    pendingHeatRs,
                     accountConfigured: pfConfigured && !!pfAnalysis,
                     exposureCapPct: primaryCap,
                   }) : null;
                   const suitLabel = suit?.label || suit?.portfolioSuitability || 'Unable to assess';
+                  const limitHint = suit && suit.maxPermittedQty != null && symPlan ? ` · Max ${suit.maxPermittedQty} sh (${suit.bindingRule})` : '';
+                  const revHint = symPlan ? ` · Plan ${BC.esc(symPlan.saved || symPlan.date || 'saved')}${symPlan.legacyPlan ? ' (legacy)' : ''}` : '';
                   return `<tr>
                     <td><button type="button" class="bc-link-sym" data-open="${BC.esc(o.symbol)}">${BC.esc(o.symbol)}</button> <span class="bc-pill pos">${o.score}</span><div class="muted" style="font-size:10px">${BC.esc((o.st.industry || o.sector || '').slice(0, 22))} · RS ${o.rs}</div></td>
                     <td style="font-size:11px"><strong>${BC.esc(o.base?.pattern || 'Base')}</strong><div><span class="bc-pill info">${BC.esc(o.stage)}</span></div></td>
                     <td style="font-size:11px">Piv ₹${o.pivot}<div>Stop Risk <strong class="${o.trueRiskPct > 8 ? 'bc-neg' : 'bc-pos'}">${o.trueRiskPct != null ? o.trueRiskPct + '%' : '—'}</strong></div></td>
-                    <td style="font-size:10.5px;white-space:normal"><strong>${BC.esc(suitLabel)}</strong> · ${BC.esc(o.volume?.classification || '')} · <em>Risk:</em> ${BC.esc(o.ea?.qualityFlags?.[0]?.label || 'Hold pivot')}</td>
+                    <td style="font-size:10.5px;white-space:normal"><strong>${BC.esc(suitLabel)}</strong>${BC.esc(limitHint)}${revHint} · ${BC.esc(o.volume?.classification || '')} · <em>Risk:</em> ${BC.esc(o.ea?.qualityFlags?.[0]?.label || 'Hold pivot')}</td>
                   </tr>`;
                 }).join('')}</tbody>
               </table></div>` : apRes?.status === 'complete' ? '<div class="bc-note"><strong>0 qualifying setups on this fully evaluated session.</strong> Cash / selective stance strictly enforced over forced picks.</div>' : ''}
@@ -998,12 +1115,29 @@
           <section class="bc-panel">
             <div class="bc-panel-head">
               <h2>Forward Selection Ledger</h2>
-              <span class="bc-panel-meta">${hist.total_recorded || 0} recorded · ${hist.dates_tracked || 0} session(s)</span>
+              <span class="bc-panel-meta">Selection follow-up (close-to-close, not executable fills)</span>
             </div>
-            ${histRows ? `<div class="bc-table-wrap"><table class="bc-table">
-              <thead><tr><th>Horizon</th><th class="num">Resolved N</th><th class="num">Median Return</th><th class="num">Hit &gt;0%</th></tr></thead>
-              <tbody>${histRows}</tbody>
-            </table></div>` : `<div class="bc-note">Immutable ledger initialized (${hist.total_recorded || 0} recorded · ${BC.esc(d.model_version || '—')}). Horizon outcomes (5–252D) populate automatically as subsequent sessions complete.</div>`}
+            ${(() => {
+              const activeVer = hist.active_version || d.model_version || '';
+              const byVer = hist.by_version || null;
+              const activeInfo = activeVer && byVer ? byVer[activeVer] : null;
+              const active5 = activeInfo?.horizons?.['5d'] || null;
+              const activeRows = activeInfo?.horizons
+                ? Object.entries(activeInfo.horizons).filter(([, v]) => v && v.n > 0).map(([hk, v]) => `<tr>
+                    <td><strong>${BC.esc(hk)}</strong></td>
+                    <td class="num">${v.n}</td>
+                    <td class="num ${BC.clsSign(v.median_ret_pct)}">${BC.fmtSigned(v.median_ret_pct, 2, '%')}</td>
+                    <td class="num">${v.hit_pos_pct != null ? BC.fmt(v.hit_pos_pct, 1) + '%' : '—'}</td>
+                  </tr>`).join('')
+                : '';
+              const activeHead = activeInfo
+                ? `<div class="bc-note info"><strong>${BC.esc(activeVer)}:</strong> ${activeInfo.unique_pairs || 0} recorded · ${active5?.n || 0} completed · ${active5?.n ? `median 5D ${BC.fmtSigned(active5.median_ret_pct, 2, '%')}${activeInfo.disputed_pairs ? ` · ${activeInfo.disputed_pairs} disputed quarantined` : ''}` : 'awaiting five sessions'}. Older version rates are never applied to ${BC.esc(activeVer)}.</div>`
+                : `<div class="bc-note">Active version <strong>${BC.esc(activeVer || '—')}</strong>: ${hist.total_recorded || 0} category row(s) recorded across ${hist.dates_tracked || 0} session(s). Horizon outcomes (5–252D) populate automatically as subsequent sessions complete.</div>`;
+              const verTable = byVer && Object.keys(byVer).length
+                ? `<details class="td-meta" style="margin-top:8px"><summary style="cursor:pointer">All versions &amp; overlapping category rows (${hist.total_recorded || 0} raw rows · never blended)</summary><div class="bc-table-wrap" style="margin-top:6px"><table class="bc-table"><thead><tr><th>Version</th><th class="num">Unique</th><th class="num">Mature 5D</th><th class="num">Median 5D</th><th class="num">Hit &gt;0%</th></tr></thead><tbody>${Object.entries(byVer).map(([ver, info]) => { const h5 = info.horizons?.['5d']; return `<tr><td><code>${BC.esc(ver)}</code></td><td class="num">${info.unique_pairs || 0}</td><td class="num">${h5?.n || 0}</td><td class="num ${BC.clsSign(h5?.median_ret_pct)}">${h5?.n ? BC.fmtSigned(h5.median_ret_pct, 2, '%') : 'Pending'}</td><td class="num">${h5?.hit_pos_pct != null ? BC.fmt(h5.hit_pos_pct, 1) + '%' : '—'}</td></tr>`; }).join('')}</tbody></table></div>${histRows ? `<div class="td-meta" style="margin-top:6px"><strong>Combined category rows (includes overlapping buckets):</strong></div><div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Horizon</th><th class="num">Bucket Rows</th><th class="num">Median</th><th class="num">Hit &gt;0%</th></tr></thead><tbody>${histRows}</tbody></table></div>` : ''}</details>`
+                : (histRows ? `<details class="td-meta" style="margin-top:8px"><summary style="cursor:pointer">Combined category rows (includes overlapping buckets)</summary><div class="bc-table-wrap" style="margin-top:6px"><table class="bc-table"><thead><tr><th>Horizon</th><th class="num">Resolved N</th><th class="num">Median Return</th><th class="num">Hit &gt;0%</th></tr></thead><tbody>${histRows}</tbody></table></div></details>` : '');
+              return `${activeHead}${activeRows ? `<div class="bc-table-wrap" style="margin-top:8px"><table class="bc-table"><thead><tr><th>Horizon</th><th class="num">Unique N</th><th class="num">Median Return</th><th class="num">Hit &gt;0%</th></tr></thead><tbody>${activeRows}</tbody></table></div>` : ''}${verTable}`;
+            })()}
           </section>
         </div>
 

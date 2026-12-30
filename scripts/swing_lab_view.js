@@ -462,12 +462,14 @@
         const stMeta = cls && EM?.statusBadgeMeta ? EM.statusBadgeMeta(cls.status) : { label: 'Watch', cls: '' };
         const maxChase = BC.finite(x.trigger) ? x.trigger * 1.03 : NaN;
         const volTxt = BC.finite(x.vol_need) && x.vol_need > 0 ? (EM?.fmtVol ? EM.fmtVol(x.vol_need) : x.vol_need.toLocaleString('en-IN')) : '—';
-        const bInfo = enrichSwingRow(x.sym, x, cls?.status || 'WATCH', x.trigger, x.stop, cls?.riskPct ?? x.risk_pct, cls?.liveQuote?.price ?? null);
+        const qLbl = cls?.liveQuote ? (cls.liveQuote.eligible ? (cls.liveQuote.badgeLabel || 'Delayed') : (cls.liveQuote.badgeLabel || 'Stale')) : '';
+        const qTs = cls?.liveQuote?.tsIso && EM?.fmtShortIst ? ` ${EM.fmtShortIst(cls.liveQuote.tsIso)}` : '';
+        const bInfo = enrichSwingRow(x.sym, x, cls?.status || 'WATCH', x.trigger, x.stop, cls?.riskPct ?? x.risk_pct, cls?.liveQuote?.eligible ? cls.liveQuote.price : null);
         return `<button type="button" class="smr-wf-row em-swing-row${bInfo?.decision?.category === 'REJECTED' ? ' lb-card-blocked' : ''}" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
           <span class="smr-wf-sym">
             <div>${alphaBadgeFor(x.sym, !!cls?.entered)}<strong>${BC.esc(x.sym)}</strong> <span class="bc-pill ${stMeta.cls}">${BC.esc(stMeta.label)}</span></div>
             <div class="muted" style="font-size:9.8px">Trig ₹${BC.fmt(x.trigger, 1)} · Stop ₹${BC.fmt(x.stop, 1)} (${fmtRisk(x, x.trigger)}) · Chase ≤₹${BC.finite(maxChase) ? BC.fmt(maxChase, 1) : '—'}</div>
-            <div class="muted" style="font-size:9.6px">Vol need &gt;1.3× (≈ ${BC.esc(volTxt)})${q ? ` · Live ₹${BC.fmt(q.price, 1)}` : ''} · 3R ₹${BC.fmt(x.target, 0)}</div>
+            <div class="muted" style="font-size:9.6px">Vol need &gt;1.3× (≈ ${BC.esc(volTxt)})${cls?.liveQuote && cls.liveQuote.canDisplay !== false ? ` · ${BC.esc(qLbl)} ₹${BC.fmt(cls.liveQuote.price, 1)}${BC.esc(qTs)}` : ''} · 3R ₹${BC.fmt(x.target, 0)}</div>
             ${bInfo?.badgesHtml || ''}
           </span>
           <span class="num ${cls?.status === 'LIVE_TRIGGER' ? 'bc-pos' : 'muted'}">${cls?.status === 'LIVE_TRIGGER' ? '≥ Trig' : x.dist_pct.toFixed(1) + '%'}</span>
@@ -476,13 +478,16 @@
 
       const signalRows = res.signals.slice(0, 8).map(x => {
         const q = getLiveQ(x.sym);
+        const qChk = EM?.validateQuoteForTrigger && q ? EM.validateQuoteForTrigger(EM.normalizeQuote ? EM.normalizeQuote(q) : q, res.lastDate) : null;
+        const qLbl = qChk ? (qChk.eligible ? (qChk.badgeLabel || 'Delayed') : (qChk.badgeLabel || 'Stale')) : 'Delayed';
+        const qShow = q && (!qChk || qChk.canDisplay !== false);
         const volTxt = BC.finite(x.vol_need) && x.vol_need > 0 ? (EM?.fmtVol ? EM.fmtVol(x.vol_need) : x.vol_need.toLocaleString('en-IN')) : '—';
-        const bInfo = enrichSwingRow(x.sym, x, 'ENTERED_NEW', x.trigger, x.stop, x.risk_pct ?? x.risk, q?.price ?? null);
+        const bInfo = enrichSwingRow(x.sym, x, 'ENTERED_NEW', x.trigger, x.stop, x.risk_pct ?? x.risk, qChk?.eligible ? q.price : null);
         return `<button type="button" class="smr-wf-row em-swing-row${bInfo?.decision?.category === 'REJECTED' ? ' lb-card-blocked' : ''}" data-slsym="${BC.esc(x.sym)}" data-slstrat="vcp">
           <span class="smr-wf-sym">
             <div>${alphaBadgeFor(x.sym, true)}<span class="bc-pill pos">NEW</span> <strong>${BC.esc(x.sym)}</strong> <span class="muted">RS63 ${BC.fmtSigned(x.rs63, 0, '')}</span></div>
             <div class="muted" style="font-size:9.8px">Fill next open · Trig ₹${BC.fmt(x.trigger, 1)} · Stop ₹${BC.fmt(x.stop, 1)} (${fmtRisk(x, x.trigger)}) · 3R ₹${BC.fmt(x.target, 0)}</div>
-            <div class="muted" style="font-size:9.6px">VCP breakout &gt;1.3× vol (≈ ${BC.esc(volTxt)})${q ? ` · Live ₹${BC.fmt(q.price, 1)}` : ''}</div>
+            <div class="muted" style="font-size:9.6px">VCP breakout &gt;1.3× vol (≈ ${BC.esc(volTxt)})${qShow ? ` · ${BC.esc(qLbl)} ₹${BC.fmt(q.price, 1)}` : ''}</div>
             ${bInfo?.badgesHtml || ''}
           </span>
           <span class="num">₹${BC.fmt(x.trigger, 1)}</span>

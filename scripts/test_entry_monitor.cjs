@@ -40,20 +40,26 @@ assert.equal(watchPick.status, 'WATCH');
 assert.equal(watchPick.entered, false);
 assert.ok(watchPick.distToPivotPct > 9 && watchPick.distToPivotPct < 11);
 
+const FRESH_NOW_MS = Date.parse('2026-12-29T05:34:00Z'); // 11:04 IST (4m after 11:00 IST quote)
 const liveTrig = EM.classifyAlphaPick(
   { symbol: 'KDDL', primary_setup: 'VCP', lifecycle: 'Contracting', close: 4432.3, pivot: 4895.5, stop_ref: 4195.77, risk_pct: 5.6 },
   '2026-12-18',
-  { price: 4910, changePct: 10.7, timestamp: new Date('2026-12-29T05:30:00Z') }
+  { price: 4910, changePct: 10.7, timestamp: new Date('2026-12-29T05:30:00Z') },
+  { nowMs: FRESH_NOW_MS }
 );
 assert.equal(liveTrig.status, 'LIVE_TRIGGER');
 assert.equal(liveTrig.entered, true);
 assert.equal(liveTrig.freshEntry, true);
+assert.equal(liveTrig.isFill, false);
+assert.equal(liveTrig.observationOnly, true);
+assert.equal(liveTrig.liveQuote.badgeLabel, 'Delayed');
 assert.match(liveTrig.triggerNote, /4,910/);
 
 const liveChase = EM.classifyAlphaPick(
   { symbol: 'KDDL', primary_setup: 'VCP', lifecycle: 'Contracting', close: 4432.3, pivot: 4895.5, stop_ref: 4195.77, risk_pct: 5.6 },
   '2026-12-18',
-  { price: 5150, changePct: 16.2, timestamp: new Date('2026-12-29T05:30:00Z') }
+  { price: 5150, changePct: 16.2, timestamp: new Date('2026-12-29T05:30:00Z') },
+  { nowMs: FRESH_NOW_MS }
 );
 assert.equal(liveChase.status, 'EXTENDED', 'Live quote >+3% past pivot must skip chase');
 assert.equal(liveChase.entered, false);
@@ -70,19 +76,54 @@ assert.equal(swOpen.status, 'OPEN');
 assert.equal(swOpen.entered, true);
 assert.equal(swOpen.freshEntry, false);
 
-const swFormLive = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 4910, changePct: 3.1, timestamp: new Date('2026-12-29T05:30:00Z') });
+const swFormLive = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 4910, changePct: 3.1, timestamp: new Date('2026-12-29T05:30:00Z') }, { nowMs: FRESH_NOW_MS });
 assert.equal(swFormLive.status, 'LIVE_TRIGGER');
 assert.equal(swFormLive.entered, true);
 
-const swChase = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 5200, changePct: 9.0, timestamp: new Date('2026-12-29T05:30:00Z') });
+const swChase = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 5200, changePct: 9.0, timestamp: new Date('2026-12-29T05:30:00Z') }, { nowMs: FRESH_NOW_MS });
 assert.equal(swChase.status, 'EXTENDED', 'Swing quote >+3% past trigger must skip chase');
 assert.equal(swChase.entered, false);
 
-// Stale and undated quotes must NEVER trigger LIVE_TRIGGER
-const swStale = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 4950, changePct: 3.1, timestamp: new Date('2026-12-24T05:30:00Z') });
+// Stale, closed, next-day, 1ms-past-6m, holiday, and undated quotes must NEVER trigger LIVE_TRIGGER
+const swStale = EM.classifySwingItem({ sym: 'KDDL', trigger: 4895, stop: 4600, target: 5780, dist_pct: 2.5, vol_need: 125000 }, 'forming', '2026-12-28', { price: 4950, changePct: 3.1, timestamp: new Date('2026-12-24T05:30:00Z') }, { nowMs: FRESH_NOW_MS });
 assert.equal(swStale.status, 'READY', 'Stale quote dated before EOD session must not trigger LIVE_TRIGGER');
-const alphaUndated = EM.classifyAlphaPick({ symbol: 'KDDL', primary_setup: 'VCP', lifecycle: 'Contracting', close: 4780, pivot: 4895.5, stop_ref: 4550 }, '2026-12-28', { price: 4950, changePct: 3.1 });
+const alphaUndated = EM.classifyAlphaPick({ symbol: 'KDDL', primary_setup: 'VCP', lifecycle: 'Contracting', close: 4780, pivot: 4895.5, stop_ref: 4550 }, '2026-12-28', { price: 4950, changePct: 3.1 }, { nowMs: FRESH_NOW_MS });
 assert.equal(alphaUndated.status, 'READY', 'Undated quote must not trigger LIVE_TRIGGER');
+
+// Follow-up Task 02: Frozen-clock parity between entry_monitor and swing_board
+const board02 = require('./swing_board.js');
+const q02 = { price: 101, timestamp: new Date('2026-12-29T05:30:00Z'), delayed: true };
+for (const [iso, expectElig, expectStatus, expectBadge] of [
+  ['2026-12-29T05:34:00Z', true, 'LIVE_TRIGGER', 'Delayed'],   // +4m: active obs only
+  ['2026-12-29T05:36:00Z', true, 'LIVE_TRIGGER', 'Delayed'],   // +6m00.000s exact boundary
+  ['2026-12-29T05:36:00.001Z', false, 'READY', 'Stale'],       // +6m00.001s: stale
+  ['2026-12-29T08:00:00Z', false, 'READY', 'Stale'],           // 13:30 IST (+2h30m)
+  ['2026-12-29T14:00:00Z', false, 'READY', 'Closed'],          // 19:30 IST (+8h30m)
+  ['2026-12-30T05:30:00Z', false, 'READY', 'Stale'],           // next day 11:00 IST
+]) {
+  const nowMs = Date.parse(iso);
+  const res02 = EM.classifySwingItem({ sym: 'SYNTH', trigger: 100, stop: 94, target: 118, dist_pct: 1.5 }, 'forming', '2026-12-29', q02, { nowMs });
+  const b02 = board02.quoteStatus(q02, nowMs);
+  assert.equal(res02.quoteCheck.eligible, expectElig, `EM eligible mismatch at ${iso}`);
+  assert.equal(b02.valid, expectElig, `Board valid mismatch at ${iso}`);
+  assert.equal(res02.status, expectStatus, `EM status mismatch at ${iso}`);
+  assert.equal(res02.quoteCheck.badgeLabel, expectBadge, `EM badge mismatch at ${iso}`);
+  assert.equal(b02.badgeLabel, expectBadge, `Board badge mismatch at ${iso}`);
+  assert.equal(res02.isFill, false);
+}
+// Holiday quote must be ineligible / Closed
+const holRes = EM.validateQuoteForTrigger(
+  EM.normalizeQuote({ price: 101, timestamp: new Date('2026-01-26T05:30:00Z'), delayed: true }),
+  '2026-01-26',
+  { nowMs: Date.parse('2026-01-26T05:33:00Z') }
+);
+assert.equal(holRes.eligible, false);
+assert.equal(holRes.badgeLabel, 'Closed');
+// No misleading Live card labels in views
+const avSrc02 = require('node:fs').readFileSync(require('node:path').join(__dirname, 'alpha_view.js'), 'utf8');
+const slvSrc02 = require('node:fs').readFileSync(require('node:path').join(__dirname, 'swing_lab_view.js'), 'utf8');
+assert.ok(!avSrc02.includes('· Live '), 'ALPHA cards must not display hardcoded Live label for delayed quotes');
+assert.ok(!slvSrc02.includes('· Live ₹'), 'Swing Lab cards must not display hardcoded Live label for delayed quotes');
 
 // 3. Cross-lab overlap + dedupe alert detection
 const picks = {
@@ -118,8 +159,8 @@ assert.equal(alertAllFirst.emitted.length, 2);
 const alertAllSecond = EM.detectNewAlerts(snapBefore, alertAllFirst.nextLog, { notifyScope: 'all' });
 assert.equal(alertAllSecond.emitted.length, 0, 'Duplicate alerts must be suppressed');
 
-// Once fresh delayed live quote crosses 4895.5, BOTH labs enter KDDL!
-const snapAfter = EM.buildMonitorSnapshot(picks, swing, sym => (sym === 'KDDL' ? { price: 4910, changePct: 2.7, timestamp: new Date('2026-12-29T05:30:00Z') } : null));
+// Once fresh delayed live quote crosses 4895.5, BOTH labs observe KDDL!
+const snapAfter = EM.buildMonitorSnapshot(picks, swing, sym => (sym === 'KDDL' ? { price: 4910, changePct: 2.7, timestamp: new Date('2026-12-29T05:30:00Z') } : null), { nowMs: FRESH_NOW_MS });
 assert.equal(snapAfter.bothEntered.length, 1);
 assert.equal(snapAfter.bothEntered[0].symbol, 'KDDL');
 
@@ -408,11 +449,24 @@ assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-29T07:30:0
 assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-28T07:30:00Z' }, '2026-12-29', { nowMs: now1330IstMs }).reason, 'before_signal_session');
 assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-29T10:30:00Z' }, '2026-12-29', { nowMs: Date.parse('2026-12-29T11:00:00Z') }).reason, 'out_of_session');
 assert.equal(EM.validateQuoteForTrigger({ price: 101, tsIso: '2026-12-25T05:30:00Z' }, '2026-12-25', { nowMs: now1330IstMs }).reason, 'non_trading_day');
-const validObs = EM.classifySwingItem(
+// Old 30-minute fixture (07:30Z vs 08:00Z): stale historical quote must NOT remain an active crossing
+const stale30Obs = EM.classifySwingItem(
   { sym: 'OBS1', trigger: 100, stop: 94, target: 118, dist_pct: 1.5 },
   'forming',
   '2026-12-29',
   { price: 101, timestamp: new Date('2026-12-29T07:30:00Z'), receivedAt: '2026-12-29T07:46:00Z', publishedAt: '2026-12-29T07:45:00Z' },
+  { nowMs: now1330IstMs }
+);
+assert.equal(stale30Obs.quoteCheck.eligible, false, '30-minute-old delayed quote exceeds 6-minute limit');
+assert.equal(stale30Obs.quoteCheck.reason, 'stale_quote');
+assert.equal(stale30Obs.status, 'READY', 'Stale 30-minute crossing must stay historical only');
+assert.equal(stale30Obs.isFill, false);
+// Fresh 4-minute delayed crossing (07:56Z vs 08:00Z): observation only, never a fill
+const validObs = EM.classifySwingItem(
+  { sym: 'OBS1', trigger: 100, stop: 94, target: 118, dist_pct: 1.5 },
+  'forming',
+  '2026-12-29',
+  { price: 101, timestamp: new Date('2026-12-29T07:56:00Z'), receivedAt: '2026-12-29T07:59:00Z', publishedAt: '2026-12-29T07:58:00Z' },
   { nowMs: now1330IstMs }
 );
 assert.equal(validObs.status, 'LIVE_TRIGGER');
@@ -420,7 +474,7 @@ assert.equal(validObs.observationOnly, true, 'Delayed quote crossing must be obs
 assert.equal(validObs.isFill, false, 'Delayed quote crossing must never establish a fill');
 assert.equal(validObs.canonicalStage, 'PRICE_CROSSED');
 assert.ok(EM.FEED_FRESHNESS_RULES.feeds.delayedQuotes && EM.FEED_FRESHNESS_RULES.feeds.eodSnapshots, 'Freshness thresholds must be documented per feed');
-const obsSnap = EM.buildMonitorSnapshot(fullBookPicks, { ...fullBookSwing, simOpenCount: 0, signals: [], forming: [{ sym: 'OBS1', trigger: 100, stop: 94, target: 118, dist_pct: 1.5 }] }, () => ({ price: 101, timestamp: new Date('2026-12-29T07:30:00Z') }), { nowMs: now1330IstMs });
+const obsSnap = EM.buildMonitorSnapshot(fullBookPicks, { ...fullBookSwing, simOpenCount: 0, signals: [], forming: [{ sym: 'OBS1', trigger: 100, stop: 94, target: 118, dist_pct: 1.5 }] }, () => ({ price: 101, timestamp: new Date('2026-12-29T07:56:00Z') }), { nowMs: now1330IstMs });
 assert.equal(EM.detectNewAlerts(obsSnap, [], { notifyScope: 'all' }, { eventLog: [] }).emitted.length, 0, 'Valid delayed crossing without persisted FILL produces zero entry alerts');
 
 // 8c. 38 raw open signals and 7 simulated holdings must label both counts explicitly

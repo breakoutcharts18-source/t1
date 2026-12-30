@@ -182,7 +182,8 @@ assert.equal(noMatchRes.status, 'complete');
 assert.equal(noMatchRes.counts.eligible, 0);
 assert.equal(noMatchRes.counts.displayed, 0);
 
-// Task 14: Atomic backup restore rollback on quota failure + corrupt payload rejection
+// Task 14 & Follow-up 03: Verified backup restore rollback, partial-recovery warning, strict schema & cross-project rejection
+const BK_SCHEMA = 't1-workspace-backup-v1';
 const storeData = new Map([['breakouts-research-v1', '{"old":1}'], ['t1-swing-board-v1', '{"plans":["keep"]}']]);
 let writes = 0;
 const flakyStorage = {
@@ -194,12 +195,51 @@ const flakyStorage = {
   },
   removeItem: k => storeData.delete(k),
 };
-assert.throws(() => tools.restoreBackupPayload({ keys: [] }, flakyStorage), /Invalid backup JSON/);
+assert.throws(() => tools.restoreBackupPayload({ keys: [] }, flakyStorage), /Unsupported backup schema/);
+assert.throws(() => tools.restoreBackupPayload({ schema: BK_SCHEMA, keys: [] }, flakyStorage), /Invalid backup JSON/);
+assert.throws(() => tools.restoreBackupPayload({ schema: 'unknown-v9', keys: { 'breakouts-research-v1': {} } }, flakyStorage), /Unsupported backup schema/);
+assert.throws(() => tools.restoreBackupPayload({ schema: BK_SCHEMA, keys: { 'breakouts-swing-v1:/other/plans-actual': [] } }, flakyStorage), /cross-project/);
 assert.throws(
-  () => tools.restoreBackupPayload({ keys: { 'breakouts-research-v1': { new: 2 }, 't1-swing-board-v1': { plans: ['overwrite'] } } }, flakyStorage),
-  /rolled back/
+  () => tools.restoreBackupPayload({ schema: BK_SCHEMA, keys: { 'breakouts-research-v1': { new: 2 }, 't1-swing-board-v1': { plans: ['overwrite'] } } }, flakyStorage),
+  /verified equal to original/
 );
-assert.equal(storeData.get('breakouts-research-v1'), '{"old":1}', 'prior key must be restored on quota failure');
+assert.equal(storeData.get('breakouts-research-v1'), '{"old":1}', 'prior key must be restored and verified equal on recoverable quota failure');
 assert.equal(storeData.get('t1-swing-board-v1'), '{"plans":["keep"]}', 'untouched key must stay intact');
+
+// Probe 03: First write succeeds, second AND all rollback writes fail -> MUST report PARTIAL RECOVERY WARNING naming differing key (never intact!)
+const p03Orig = new Map([['breakouts-watchlist-v1', '["TESTA"]'], ['breakouts-portfolio-v1', '{"capital":100000}']]);
+let p03Writes = 0;
+const unrecoverableStore = {
+  getItem: k => (p03Orig.has(k) ? p03Orig.get(k) : null),
+  setItem: (k, v) => {
+    if (++p03Writes > 1) throw new Error('simulated write failure');
+    p03Orig.set(k, String(v));
+  },
+  removeItem: k => p03Orig.delete(k),
+};
+let p03Err = null;
+try {
+  tools.restoreBackupPayload({
+    schema: BK_SCHEMA,
+    keys: { 'breakouts-watchlist-v1': ['TESTB'], 'breakouts-portfolio-v1': { capital: 200000 } },
+  }, unrecoverableStore);
+} catch (e) { p03Err = e; }
+assert.ok(p03Err, 'Unrecoverable restore must throw');
+assert.match(p03Err.message, /PARTIAL RECOVERY WARNING/);
+assert.match(p03Err.message, /breakouts-watchlist-v1/);
+assert.ok(!/previous records intact/i.test(p03Err.message), 'Must never claim intact when differing keys exist');
+assert.deepEqual(Array.from(p03Err.recovery.differingKeys), ['breakouts-watchlist-v1']);
+
+// Idempotent re-import & absent-key removal on rollback
+const okMap = new Map([['breakouts-watchlist-v1', '["A"]']]);
+let okWrites = 0;
+const okStore = {
+  getItem: k => (okMap.has(k) ? okMap.get(k) : null),
+  setItem: (k, v) => { okWrites++; okMap.set(k, String(v)); },
+  removeItem: k => okMap.delete(k),
+};
+assert.equal(tools.restoreBackupPayload({ schema: BK_SCHEMA, keys: { 'breakouts-watchlist-v1': ['A'] } }, okStore), 0);
+assert.equal(okWrites, 0, 'Idempotent re-import must perform zero writes');
+assert.equal(tools.restoreBackupPayload({ schema: BK_SCHEMA, keys: { 'breakouts-research-v1': { x: 1 } } }, okStore), 1);
 
 console.log('test_today_tools.cjs: all assertions passed');
