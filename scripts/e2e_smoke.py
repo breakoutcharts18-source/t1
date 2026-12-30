@@ -131,12 +131,16 @@ def main(argv: list[str]) -> int:
             assert page.locator("[data-tdtab='bulk']").count() == 1, "Overview Bulk Buys shortlist tab missing"
             assert page.locator("#tdBestOppsPanel").count() == 1, "Today Best Opportunities panel missing on cold start"
             assert page.locator("#tdBestOppsPanel").get_attribute("data-ap-status") in ("complete", "incomplete", "loading", "unavailable")
+            today_top_syms = page.locator("#tdBestOppsPanel button[data-open]").evaluate_all("els => els.map(e => e.dataset.open)")
             page.locator("[data-tdtab='bulk']").click()
             page.wait_for_timeout(400)
             assert "Same-day round-trip flips" in page.inner_text("#hubView"), "Overview Bulk Buys disclosure missing"
             page.locator("#tdOpenAplus").click()
             page.wait_for_timeout(1200)
             assert page.locator("#smrExclEarly").count() == 1 and page.locator("#smrExclEarly").is_checked(), "Open A+ did not select Exclude Early Watch to match Today"
+            if today_top_syms:
+                radar_top_syms = page.locator("#hubView tr[data-pick]").evaluate_all("rows => rows.map(r => r.dataset.pick)")[:len(today_top_syms)]
+                assert radar_top_syms == today_top_syms, f"Today vs Radar top-N order mismatch: today={today_top_syms} radar={radar_top_syms}"
             page.goto(f"{base_url}/#today", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(800)
 
@@ -208,11 +212,21 @@ def main(argv: list[str]) -> int:
             for mode in ("all", "pro"):
                 page.locator(f"[data-bo-mode='{mode}']").click()
                 allowed = {x["symbol"] for x in bo["rows"] if mode == "all" or x["pro"]}
-                shown = set(page.locator("#hubView tr[data-pick]").evaluate_all(
-                    "rows => rows.map(r => r.dataset.pick)"))
-                assert shown <= allowed, f"Unexpected {mode} 3BO rows"
-                assert bool(shown) == page.locator("[data-bo-copy]").is_enabled()
-                print(f"3BO {mode} verified for {bo['latest']}, {len(shown)} visible rows")
+                shown_list = page.locator("#hubView tr[data-pick]").evaluate_all(
+                    "rows => rows.map(r => r.dataset.pick)")
+                assert len(shown_list) == len(set(shown_list)), f"Duplicate {mode} 3BO rows: {shown_list}"
+                assert set(shown_list) <= allowed, f"Unexpected {mode} 3BO rows: {set(shown_list) - allowed}"
+                btn_txt = page.locator(f"[data-bo-mode='{mode}']").inner_text()
+                expected_cnt = int(btn_txt.split("·")[-1].strip()) if "·" in btn_txt else len(allowed)
+                assert len(shown_list) == min(expected_cnt, 60), f"3BO {mode} omitted rows: shown={len(shown_list)} expected={min(expected_cnt, 60)}"
+                assert bool(shown_list) == page.locator("[data-bo-copy]").is_enabled()
+                if shown_list:
+                    with page.expect_download() as dl:
+                        page.locator("#smrCsv").click()
+                    with dl.value.path().open(encoding="utf-8-sig", newline="") as f:
+                        csv_syms = [r["Symbol"] for r in csv.DictReader(f)]
+                    assert csv_syms[:60] == shown_list, f"3BO {mode} CSV order diverged from table: csv={csv_syms[:10]} table={shown_list[:10]}"
+                print(f"3BO {mode} exact-verified for {bo['latest']}, {len(shown_list)}/{expected_cnt} ordered rows")
             page.locator("[data-bo-research] summary").click()
             page.locator("[data-bo-research] table").wait_for(state="visible")
             page.locator("[data-rfilt='aplus']").click()

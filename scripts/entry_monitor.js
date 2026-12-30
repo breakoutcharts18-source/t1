@@ -406,10 +406,12 @@
     nseOpenMinIst: 9 * 60 + 15,  // 09:15 IST
     nseCloseMinIst: 15 * 60 + 30, // 15:30 IST
     delayedFeedExpectedDelayMin: 15,
-    delayedFeedStaleWarnMin: 60,
+    delayedMaxAgeMs: 6 * 60 * 1000, // 6 min max age matching swing_board.js
+    brokerMaxAgeMs: 90 * 1000,      // 90s max age matching swing_board.js
+    delayedFeedStaleWarnMin: 6,
     eodStaleAfterTradingDays: 2,
     feeds: Object.freeze({
-      delayedQuotes: 'Delayed feed (~15m expected delay, valid 09:15–15:30 IST on NSE trading days; observation only, stale warning >60m)',
+      delayedQuotes: 'Delayed feed (~15m expected delay, valid 09:15–15:30 IST same NSE trading day, ≤6m old; observation only, never a fill)',
       eodSnapshots: 'Confirmed EOD close snapshot (stale after 2 NSE trading days)',
     }),
   });
@@ -427,53 +429,88 @@
     };
   }
 
+  function msIstParts(ms) {
+    if (!Number.isFinite(ms)) return null;
+    const istDateObj = new Date(ms + 5.5 * 3600 * 1000);
+    return {
+      ms,
+      day: istDateObj.toISOString().slice(0, 10),
+      dow: istDateObj.getUTCDay(),
+      minutesIst: istDateObj.getUTCHours() * 60 + istDateObj.getUTCMinutes(),
+    };
+  }
+
   function validateQuoteForTrigger(quote, sessionDate, opts = {}) {
     if (!quote || !finite(quote.price) || quote.price <= 0) {
-      return { eligible: false, reason: 'missing_price', ageMin: null, delayed: true, staleWarning: false };
+      return { eligible: false, canDisplay: false, canFill: false, badgeLabel: 'Unavailable', reason: 'missing_price', ageMs: null, ageMin: null, delayed: true, staleWarning: false };
     }
     const nowMs = finite(opts.nowMs) ? Number(opts.nowMs) : Date.now();
     const parts = quoteIstParts(quote);
-    if (!parts) return { eligible: false, reason: 'undated_quote', ageMin: null, delayed: quote.delayed !== false, staleWarning: false };
-    const ageMin = Math.round((nowMs - parts.ms) / 60000);
+    if (!parts) return { eligible: false, canDisplay: false, canFill: false, badgeLabel: 'Unavailable', reason: 'undated_quote', ageMs: null, ageMin: null, delayed: quote.delayed !== false, staleWarning: false };
+    const isBroker = quote.source === 'broker';
+    const maxAgeMs = isBroker ? FEED_FRESHNESS_RULES.brokerMaxAgeMs : FEED_FRESHNESS_RULES.delayedMaxAgeMs;
+    const ageMs = nowMs - parts.ms;
+    const ageMin = Math.round(ageMs / 60000);
+    const tsIst = `${parts.day} ${String(Math.floor(parts.minutesIst / 60)).padStart(2, '0')}:${String(parts.minutesIst % 60).padStart(2, '0')} IST`;
     // Reject future exchange timestamps (including later the same IST day!)
     if (parts.ms > nowMs + FEED_FRESHNESS_RULES.maxFutureSkewMs) {
-      return { eligible: false, reason: 'future_exchange_ts', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+      return { eligible: false, canDisplay: false, canFill: false, badgeLabel: 'Unavailable', reason: 'future_exchange_ts', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: false, tsIst };
     }
     // Reject future local receipt timestamps if supplied
     if (quote.receivedAt) {
       const rxMs = Date.parse(quote.receivedAt);
       if (Number.isFinite(rxMs) && rxMs > nowMs + FEED_FRESHNESS_RULES.maxFutureSkewMs) {
-        return { eligible: false, reason: 'future_receipt_ts', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+        return { eligible: false, canDisplay: false, canFill: false, badgeLabel: 'Unavailable', reason: 'future_receipt_ts', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: false, tsIst };
       }
     }
     // Reject future publication timestamps if supplied
     if (quote.publishedAt) {
       const pubMs = Date.parse(quote.publishedAt);
       if (Number.isFinite(pubMs) && pubMs > nowMs + FEED_FRESHNESS_RULES.maxFutureSkewMs) {
-        return { eligible: false, reason: 'future_published_ts', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+        return { eligible: false, canDisplay: false, canFill: false, badgeLabel: 'Unavailable', reason: 'future_published_ts', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: false, tsIst };
       }
     }
     // Reject observations strictly before the signal session
     if (sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(sessionDate) && parts.day < sessionDate) {
-      return { eligible: false, reason: 'before_signal_session', ageMin, delayed: quote.delayed !== false, staleWarning: true };
+      return { eligible: false, canDisplay: true, canFill: false, badgeLabel: 'Stale', reason: 'before_signal_session', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: true, istDay: parts.day, tsIst };
     }
-    // Reject weekends, NSE holidays, and out-of-session quotes for live trigger events
+    // Unified session, trading-day, same-day, and exact millisecond age gate matching swing_board.js
     if (opts.requireSession !== false) {
       const holidays = opts.holidays instanceof Set ? opts.holidays : NSE_HOLIDAYS_DEFAULT;
+      const nowParts = msIstParts(nowMs);
+      const qOpen = parts.dow !== 0 && parts.dow !== 6 && !holidays.has(parts.day)
+        && parts.minutesIst >= FEED_FRESHNESS_RULES.nseOpenMinIst && parts.minutesIst <= FEED_FRESHNESS_RULES.nseCloseMinIst;
+      const nowOpen = nowParts && nowParts.dow !== 0 && nowParts.dow !== 6 && !holidays.has(nowParts.day)
+        && nowParts.minutesIst >= FEED_FRESHNESS_RULES.nseOpenMinIst && nowParts.minutesIst <= FEED_FRESHNESS_RULES.nseCloseMinIst;
       if (parts.dow === 0 || parts.dow === 6 || holidays.has(parts.day)) {
-        return { eligible: false, reason: 'non_trading_day', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+        return { eligible: false, canDisplay: true, canFill: false, badgeLabel: 'Closed', reason: 'non_trading_day', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: true, istDay: parts.day, tsIst };
       }
-      if (parts.minutesIst < FEED_FRESHNESS_RULES.nseOpenMinIst || parts.minutesIst > FEED_FRESHNESS_RULES.nseCloseMinIst) {
-        return { eligible: false, reason: 'out_of_session', ageMin, delayed: quote.delayed !== false, staleWarning: false };
+      if (!qOpen) {
+        return { eligible: false, canDisplay: true, canFill: false, badgeLabel: 'Closed', reason: 'out_of_session', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: true, istDay: parts.day, tsIst };
+      }
+      if (!nowOpen) {
+        return { eligible: false, canDisplay: true, canFill: false, badgeLabel: 'Closed', reason: 'market_closed', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: true, istDay: parts.day, tsIst };
+      }
+      if (nowParts.day !== parts.day) {
+        return { eligible: false, canDisplay: true, canFill: false, badgeLabel: 'Stale', reason: 'prior_session_quote', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: true, istDay: parts.day, tsIst };
+      }
+      if (ageMs > maxAgeMs) {
+        return { eligible: false, canDisplay: true, canFill: false, badgeLabel: 'Stale', reason: 'stale_quote', ageMs, ageMin, maxAgeMs, delayed: quote.delayed !== false, staleWarning: true, istDay: parts.day, tsIst };
       }
     }
     return {
       eligible: true,
+      canDisplay: true,
+      canFill: false,
+      badgeLabel: isBroker ? 'Broker' : 'Delayed',
       reason: 'ok',
+      ageMs,
       ageMin,
+      maxAgeMs,
       delayed: quote.delayed !== false,
-      staleWarning: ageMin > FEED_FRESHNESS_RULES.delayedFeedStaleWarnMin,
+      staleWarning: false,
       istDay: parts.day,
+      tsIst,
     };
   }
 
@@ -606,7 +643,7 @@
       volNeed: null,
       eodGapPct,
       distToPivotPct: pivot !== null && close !== null ? distToPivotPct : null,
-      liveQuote: quote ? { ...quote, vsPivotPct: liveGapPct, eligible: quoteCheck.eligible, rejectReason: quoteCheck.eligible ? '' : quoteCheck.reason, ageMin: quoteCheck.ageMin, staleWarning: quoteCheck.staleWarning } : null,
+      liveQuote: quote ? { ...quote, vsPivotPct: liveGapPct, eligible: quoteCheck.eligible, canDisplay: quoteCheck.canDisplay, canFill: false, badgeLabel: quoteCheck.badgeLabel, tsIst: quoteCheck.tsIst || '', rejectReason: quoteCheck.eligible ? '' : quoteCheck.reason, ageMs: quoteCheck.ageMs, ageMin: quoteCheck.ageMin, staleWarning: quoteCheck.staleWarning } : null,
       quoteCheck,
       entryRule,
       exitRule: ALPHA_EXIT_PLAN,
@@ -695,7 +732,7 @@
       maxChasePx,
       volNeed,
       distToPivotPct: distPct,
-      liveQuote: quote ? { ...quote, vsPivotPct: liveGapPct, eligible: quoteCheck.eligible, rejectReason: quoteCheck.eligible ? '' : quoteCheck.reason, ageMin: quoteCheck.ageMin, staleWarning: quoteCheck.staleWarning } : null,
+      liveQuote: quote ? { ...quote, vsPivotPct: liveGapPct, eligible: quoteCheck.eligible, canDisplay: quoteCheck.canDisplay, canFill: false, badgeLabel: quoteCheck.badgeLabel, tsIst: quoteCheck.tsIst || '', rejectReason: quoteCheck.eligible ? '' : quoteCheck.reason, ageMs: quoteCheck.ageMs, ageMin: quoteCheck.ageMin, staleWarning: quoteCheck.staleWarning } : null,
       quoteCheck,
       days: num(item?.days),
       net: num(item?.net),
@@ -2640,10 +2677,11 @@
       } catch { return ''; }
     };
     const renderLiveSpan = r => {
-      if (!r.liveQuote) return '';
+      if (!r.liveQuote || r.liveQuote.canDisplay === false) return '';
       const t = fmtShortIst(r.liveQuote.tsIso);
+      const lbl = r.liveQuote.eligible ? (r.liveQuote.badgeLabel || 'Delayed') : (r.liveQuote.badgeLabel || 'Stale');
       const vsPiv = finite(r.liveQuote.vsPivotPct) ? ` (${r.liveQuote.vsPivotPct >= 0 ? '+' : ''}${Number(r.liveQuote.vsPivotPct).toFixed(1)}% vs ${isAlpha ? 'piv' : 'trig'})` : '';
-      return `<span class="em-live-span" title="Delayed market quote${t ? ' at ' + t : ''}${vsPiv}">Live <b>${fmtPx(r.liveQuote.price)}</b>${t ? ` <small>${esc(t)}</small>` : ''}</span>`;
+      return `<span class="em-live-span" title="${esc(lbl)} market quote${t ? ' at ' + t : ''}${vsPiv}">${esc(lbl)} <b>${fmtPx(r.liveQuote.price)}</b>${t ? ` <small>${esc(t)}</small>` : ''}</span>`;
     };
     const enrichRow = typeof opts.enrichRow === 'function' ? opts.enrichRow : null;
     const regDisplay = mkt ? `${mkt.regimeLabel || 'Unknown'}${/deteriorat/i.test(mkt.adaptiveState || '') ? ' / Deteriorating' : ''}` : (queue.regimeLabel || '—');
@@ -3346,6 +3384,7 @@
     renderPreTradePanel,
     detectNewAlerts,
     FEED_FRESHNESS_RULES,
+    normalizeQuote,
     validateQuoteForTrigger,
     isQuoteEligibleForTrigger,
     validateSuitePayload,

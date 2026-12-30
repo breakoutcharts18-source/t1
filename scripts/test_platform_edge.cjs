@@ -247,6 +247,7 @@ console.log('6. Testing BCTradePlanner & BCPortfolioSim (Phases 7 & 8)...');
     qty: 50,
     sector: 'Chemicals',
     bookAnalysis: book,
+    exposureCapPct: 100,
   });
   assert.equal(suit.stockQualityScore, 95);
   assert.equal(suit.portfolioSuitability, 'UNSUITABLE');

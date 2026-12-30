@@ -1357,9 +1357,12 @@
         portfolioState: { availableCapital: pfBookInfo?.availableCapital ?? (pfBook.capital || 500000), currentHeatPct: pfBookInfo?.currentHeatPct ?? 0 },
         capital: pfBook.capital || 500000, riskBudgetPct: 0.5, marketRegimeLabel: regLabel,
       }) : null;
+      const primaryCapHub = window.BCRegime?.getPrimary?.(snap)?.exposureCapPct;
       const suit = PS?.evaluateOpportunitySuitability && pfBookInfo && tp?.ok ? PS.evaluateOpportunitySuitability({
         symbol: sym, stockQualityScore: ap?.score ?? null, entryPrice: tp.currentPrice, stopPrice: tp.invalidationLevel,
         qty: tp.positionSize, sector: st?.sector || st?.industry, bookAnalysis: pfBookInfo, seriesFn: s => snap?.series(s), upcomingEarnings: !!tp.upcomingResults,
+        exposureCapPct: Number.isFinite(Number(primaryCapHub)) ? Number(primaryCapHub) : null,
+        accountConfigured: !!(pfBook && Number.isFinite(Number(pfBook.capital)) && Number(pfBook.capital) > 0 && pfBook.isConfigured !== false),
       }) : null;
 
       // Assemble positive & negative evidence bullets strictly from real engine outputs

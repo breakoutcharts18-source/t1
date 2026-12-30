@@ -320,16 +320,69 @@ assert.ok(!tdSrc.includes("|| 'FIT'"), 'Today must never fall back to FIT when s
 assert.ok(!tdSrc.includes("?? '—'}%"), 'Today must never render a stray percent sign on a missing value');
 
 const sampleBook = PS.analyzeBook({ capital: 100000, positions: [{ symbol: 'HOLD1', qty: 10, entry: 2000, stop: 1850, sector: 'IT' }], metricsMap: new Map([['HOLD1', { close: 2000, sector: 'IT' }]]) });
-assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: null }).portfolioSuitability, 'UNABLE_TO_ASSESS');
-assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: sampleBook, accountConfigured: false }).portfolioSuitability, 'UNABLE_TO_ASSESS');
-assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: null, qty: 10, bookAnalysis: sampleBook }).portfolioSuitability, 'UNABLE_TO_ASSESS');
-assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: null, bookAnalysis: sampleBook }).label, 'Plan size required');
-assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1, isPlaceholderQty: true, bookAnalysis: sampleBook }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: null, exposureCapPct: 100 }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: sampleBook, accountConfigured: false, exposureCapPct: 100 }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: null, qty: 10, bookAnalysis: sampleBook, exposureCapPct: 100 }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: null, bookAnalysis: sampleBook, exposureCapPct: 100 }).label, 'Plan size required');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1, isPlaceholderQty: true, bookAnalysis: sampleBook, exposureCapPct: 100 }).portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10.5, bookAnalysis: sampleBook, exposureCapPct: 100 }).bindingRule, 'INVALID_QUANTITY');
 assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: sampleBook, exposureCapPct: 0 }).label, 'Blocked (0% cap)');
 // 1 share fits while planned 1000 shares exceeds available cash (₹80,000)
-assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1, bookAnalysis: sampleBook }).portfolioSuitability, 'FIT');
-assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1000, bookAnalysis: sampleBook }).portfolioSuitability, 'UNSUITABLE');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1, bookAnalysis: sampleBook, exposureCapPct: 100 }).portfolioSuitability, 'FIT');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 1000, bookAnalysis: sampleBook, exposureCapPct: 100 }).portfolioSuitability, 'UNSUITABLE');
 // Full slots
-assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: sampleBook, maxSlots: 1 }).portfolioSuitability, 'UNSUITABLE');
+assert.equal(PS.evaluateOpportunitySuitability({ symbol: 'NEW1', stockQualityScore: 80, entryPrice: 100, stopPrice: 95, qty: 10, bookAnalysis: sampleBook, maxSlots: 1, exposureCapPct: 100 }).portfolioSuitability, 'UNSUITABLE');
 
-console.log('test_risk_blocking.cjs: OK (13/13 scenarios + Dec 29 21-candidate + Task 01 allocation + Task 04 suitability verified)');
+// Follow-up Task 01: Exposure cap enforcement, rupee-first pendingHeatRs, exact boundary 49/50/51, missing/invalid caps, unknown open stop, fees & resolveActivePlans
+assert.ok(tdSrc.includes('window.swingUI?.readPlans'), 'Today must read plans via shared window.swingUI.readPlans()');
+assert.ok(!tdSrc.includes("readStore?.('t1-swing-board-v1', {})?.plans"), 'Today must not read stale .plans from t1-swing-board-v1');
+const t01Book = PS.analyzeBook({
+  capital: 100000,
+  positions: [{ symbol: 'A', sector: 'One', entry: 100, qty: 200, stop: 98 }],
+});
+const t01Base = { bookAnalysis: t01Book, symbol: 'B', sector: 'Two', entryPrice: 100, stopPrice: 98, accountConfigured: true };
+// 25% cap: 200 held @100 = 20%, proposing 100 @100 = 30% -> UNSUITABLE, maxPermittedQty=50
+const r25 = PS.evaluateOpportunitySuitability({ ...t01Base, qty: 100, exposureCapPct: 25 });
+assert.equal(r25.portfolioSuitability, 'UNSUITABLE');
+assert.ok(r25.reasonCodes.includes('EXPOSURE_CAP'));
+assert.equal(r25.bindingRule, 'EXPOSURE_CAP');
+assert.equal(r25.maxPermittedQty, 50);
+assert.equal(r25.projectedExposurePct, 30);
+assert.equal(PS.evaluateOpportunitySuitability({ ...t01Base, qty: 49, exposureCapPct: 25 }).portfolioSuitability, 'FIT');
+assert.equal(PS.evaluateOpportunitySuitability({ ...t01Base, qty: 50, exposureCapPct: 25 }).portfolioSuitability, 'FIT');
+assert.equal(PS.evaluateOpportunitySuitability({ ...t01Base, qty: 51, exposureCapPct: 25 }).portfolioSuitability, 'UNSUITABLE');
+// 30% cap: exactly 30% passes exposure rule
+assert.equal(PS.evaluateOpportunitySuitability({ ...t01Base, qty: 100, exposureCapPct: 30 }).portfolioSuitability, 'FIT');
+// 50% cap with ₹500 pending loss: (400 + 200 + 500) / 100000 = 1.1% (NOT 500.6%!)
+const r50Heat = PS.evaluateOpportunitySuitability({ ...t01Base, qty: 100, exposureCapPct: 50, pendingHeatRs: 500 });
+assert.equal(r50Heat.projectedHeatPct, 1.1);
+assert.equal(r50Heat.projectedHeatRs, 1100);
+assert.equal(r50Heat.portfolioSuitability, 'FIT');
+// Missing / invalid caps -> UNABLE_TO_ASSESS (never FIT)
+for (const badCap of [null, undefined, NaN, -5, 120]) {
+  const rb = PS.evaluateOpportunitySuitability({ ...t01Base, qty: 10, exposureCapPct: badCap });
+  assert.equal(rb.portfolioSuitability, 'UNABLE_TO_ASSESS', `cap=${String(badCap)} must be UNABLE_TO_ASSESS`);
+  assert.ok(rb.reasonCodes.includes('MISSING_OR_INVALID_CAP'));
+}
+// Fees counted once in rupees before converting to %
+const rFees = PS.evaluateOpportunitySuitability({ ...t01Base, qty: 50, exposureCapPct: 25, feesRs: 100 });
+assert.equal(rFees.portfolioSuitability, 'UNSUITABLE', 'Fees push 25,000 -> 25,100 over 25% cap');
+assert.equal(rFees.projectedExposureRs, 25100);
+// Unknown open stop risk
+const unkBook = PS.analyzeBook({ capital: 100000, positions: [{ symbol: 'A', sector: 'One', entry: 100, qty: 100, stop: null }] });
+const rUnk = PS.evaluateOpportunitySuitability({ bookAnalysis: unkBook, symbol: 'B', sector: 'Two', entryPrice: 100, stopPrice: 98, qty: 50, exposureCapPct: 50, accountConfigured: true });
+assert.equal(rUnk.portfolioSuitability, 'UNABLE_TO_ASSESS');
+assert.ok(rUnk.reasonCodes.includes('UNKNOWN_OPEN_STOP'));
+assert.equal(rUnk.projectedHeatPct, null);
+// Account isolation & superseding pass in resolveActivePlans
+const rp = PS.resolveActivePlans([
+  { symbol: 'ABC', bookId: 'b1', qty: 10, entry: 100, stop: 95, saved: '2026-12-29T10:00:00' },
+  { symbol: 'ABC', bookId: 'b1', qty: 0, entry: 100, stop: 95, saved: '2026-12-29T11:00:00', pass: true },
+  { symbol: 'XYZ', bookId: 'b2', qty: 20, entry: 100, stop: 95, saved: '2026-12-29T10:00:00' },
+  { symbol: 'LEG', qty: 5, entry: 100, stop: 95, saved: '2026-12-29T09:00:00' },
+], { bookId: 'b1' });
+assert.equal(rp.activeBySym.has('ABC'), false, 'Superseding pass must deactivate earlier draft');
+assert.equal(rp.activeBySym.has('XYZ'), false, 'Other account plan must be isolated');
+assert.equal(rp.activeBySym.get('LEG')?.legacyPlan, true, 'Legacy plan without bookId must be flagged explicitly');
+
+console.log('test_risk_blocking.cjs: OK (13/13 scenarios + Dec 29 + Task 01 allocation + follow-up 01 exposure/heat/plans verified)');

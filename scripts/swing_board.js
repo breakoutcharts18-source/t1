@@ -235,13 +235,13 @@
     const maxAge = broker ? 90000 : 6 * 60000;
     const age = now - ms;
     if (!positive(q?.price) || !positive(ms) || ms > now || !Number.isFinite(new Date(ms).getTime())) {
-      return { valid: false, label: 'No dated price' };
+      return { valid: false, canDisplay: false, canFill: false, badgeLabel: 'Unavailable', label: 'No dated price' };
     }
     const elapsed = age < 60000 ? Math.floor(age / 1000) + 's' :
       age < 3600000 ? Math.floor(age / 60000) + 'm' : age < DAY ? Math.floor(age / 3600000) + 'h' : Math.floor(age / DAY) + 'd';
     const valid = marketOpen(now) && marketOpen(ms) && day(now) === day(ms) && age <= maxAge;
     const text = !marketOpen(now) ? 'Closed' : !valid ? 'Stale' : broker ? 'Broker' : 'Delayed';
-    return { valid, ms, maxAge, label: text + ' · ' + elapsed + ' ago' };
+    return { valid, canDisplay: true, canFill: false, badgeLabel: text, ms, maxAge, label: text + ' · ' + elapsed + ' ago' };
   }
 
   // Observations are discrete. Never infer an uninterrupted hold across gaps or a fill from a quote.

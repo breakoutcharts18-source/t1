@@ -191,16 +191,23 @@
 
     const hold5Count = c5.filter(s => s.hold5D === true).length;
     const fail5Count = c5.filter(s => s.failed5D === true).length;
+    const neutral5Count = c5.filter(s => s.hold5D !== true && s.failed5D !== true).length;
+    const distinctSymbols5D = new Set(c5.map(s => s.symbol)).size;
     const succ20Count = c20.filter(s => s.ret20 > 0).length;
     const hit1RCount = c20.filter(s => s.hit1RBeforeStop === true).length;
     const hit2RCount = c20.filter(s => s.hit2RBeforeStop === true).length;
 
     return {
       rawSignals: rawCount,
+      incomplete5D: rawCount - c5.length,
       incomplete20DExcluded: excludedIncomplete,
       completed5D: c5.length,
+      distinctSymbols5D,
       completed10D: c10.length,
       completed20D: c20.length,
+      hold5Count,
+      fail5Count,
+      neutral5Count,
       hold5DRate: c5.length ? round((hold5Count / c5.length) * 100, 1) : null,
       failed5DRate: c5.length ? round((fail5Count / c5.length) * 100, 1) : null,
       successRate20D: c20.length ? round((succ20Count / c20.length) * 100, 1) : null,
@@ -212,6 +219,7 @@
       pctHit2RBeforeMinus1R: c20.length ? round((hit2RCount / c20.length) * 100, 1) : null,
       avgMfe20D: round(mean(c20.map(s => s.mfe20)), 2),
       avgMae20D: round(mean(c20.map(s => s.mae20)), 2),
+      lowSample5D: c5.length < 15,
       lowSampleUncertainty: c20.length < 15,
     };
   }
@@ -336,8 +344,18 @@
   /**
    * Full Phase 5 evaluation combining breadth history, sectors, Nifty/VIX benchmark, and completed signal performance.
    */
-  function buildDashboard({ snap, sectors, breadthHistory, benchmark, exposureConfig } = {}) {
+  function buildDashboard({ snap, sectors, breadthHistory, benchmark, exposureConfig, published = null, minCoveragePct = 80 } = {}) {
+    if (published && typeof published === 'object' && published.schema === 't1-regime-perf-v1') {
+      return {
+        ...published,
+        engineVersion: published.engineVersion || 't1-regime-perf-r2',
+        source: 'published',
+        coverageStatus: published.coverageStatus || 'complete',
+        isPartialCoverage: false,
+      };
+    }
     const active = (Array.isArray(snap?.active) ? snap.active : []).filter(s => !s.excluded);
+    const activeUniverseCount = active.length;
     const eaBySym = new Map();
     const universe = active.map(st => ({
       symbol: st.symbol,
@@ -347,6 +365,13 @@
       mcap: st.mcap,
       eaQuality: eaBySym.get(st.symbol) || 'Not computed in tape',
     })).filter(u => Array.isArray(u.bars) && u.bars.length >= 70);
+    const unavailableHistories = Math.max(0, activeUniverseCount - universe.length);
+    const coveragePct = activeUniverseCount > 0 ? round((universe.length / activeUniverseCount) * 100, 1) : 0;
+    const threshold = finite(Number(minCoveragePct)) ? Number(minCoveragePct) : 80;
+    const coverageStatus = universe.length === 0
+      ? 'unavailable'
+      : (activeUniverseCount > 0 && coveragePct < threshold ? 'partial_cache' : 'complete');
+    const isPartialCoverage = coverageStatus === 'partial_cache';
 
     // Date-indexed >20DMA breadth from loaded series
     const brDateCounts = new Map();
@@ -375,7 +400,23 @@
     for (const win of [20, 60, 120, 252]) {
       const cutoffDate = sortedDates.length > win ? sortedDates[sortedDates.length - win] : (sortedDates[0] || '');
       const slice = signals.filter(s => s.date >= cutoffDate);
-      rolling[win] = { windowSessions: win, fromDate: cutoffDate, ...summarizeCompletedSignals(slice) };
+      const sum = summarizeCompletedSignals(slice);
+      if (coverageStatus !== 'complete') {
+        // Never emit a partial local chart cache as a market-wide hold/failure statistic.
+        rolling[win] = {
+          windowSessions: win,
+          fromDate: cutoffDate,
+          ...sum,
+          hold5DRate: null,
+          failed5DRate: null,
+          successRate20D: null,
+          pctHit1RBeforeMinus1R: null,
+          pctHit2RBeforeMinus1R: null,
+          suppressedReason: coverageStatus === 'partial_cache' ? 'partial_local_cache' : 'no_history',
+        };
+      } else {
+        rolling[win] = { windowSessions: win, fromDate: cutoffDate, ...sum, suppressedReason: null };
+      }
     }
 
     const allCompleted = signals.filter(s => s.completed20D || s.completed5D);
@@ -427,8 +468,15 @@
 
     return {
       schema: 't1-regime-perf-v1',
+      engineVersion: 't1-regime-perf-r2',
+      source: 'local_bars',
       latestSession: sortedDates.at(-1) || snap?.latest || '',
+      activeUniverseCount,
       universeEvaluated: universe.length,
+      unavailableHistories,
+      coveragePct,
+      coverageStatus,
+      isPartialCoverage,
       environment: env,
       breadthMetrics: {
         pctAbove20: round(pctAbove20, 1),
@@ -444,16 +492,20 @@
       },
       rolling,
       breakdowns,
-      answerToUser: env.uncertainty
-        ? `Insufficient completed signal sample (n=${rolling[60]?.completed20D || 0} completed 20D breakouts) — manage exposure cautiously.`
-        : (rolling[60]?.pctHit1RBeforeMinus1R >= 45 && rolling[20]?.hold5DRate >= 50
-            ? `YES — Setups are holding (${rolling[20].hold5DRate}% 5D hold, ${rolling[60].pctHit1RBeforeMinus1R}% reach +1R before -1R).`
-            : `SELECTIVE / NO — Follow-through is mixed/weak (${rolling[20]?.hold5DRate ?? '—'}% 5D hold, ${rolling[60]?.pctHit1RBeforeMinus1R ?? '—'}% reach +1R before -1R). Tighten selection or hold cash.`),
+      answerToUser: coverageStatus === 'partial_cache'
+        ? `Partial local chart cache (${universe.length}/${activeUniverseCount} bars loaded, ${coveragePct}%) — market-wide 5D hold unavailable.`
+        : coverageStatus === 'unavailable'
+          ? 'No usable chart history loaded — market-wide 5D hold unavailable.'
+          : env.uncertainty
+            ? `Insufficient completed signal sample (n=${rolling[60]?.completed20D || 0} completed 20D breakouts) — manage exposure cautiously.`
+            : (rolling[60]?.pctHit1RBeforeMinus1R >= 45 && rolling[20]?.hold5DRate >= 50
+                ? `YES — Setups are holding (${rolling[20].hold5DRate}% 5D hold, ${rolling[60].pctHit1RBeforeMinus1R}% reach +1R before -1R).`
+                : `SELECTIVE / NO — Follow-through is mixed/weak (${rolling[20]?.hold5DRate ?? '—'}% 5D hold, ${rolling[60]?.pctHit1RBeforeMinus1R ?? '—'}% reach +1R before -1R). Tighten selection or hold cash.`),
     };
   }
 
   return {
-    REVISION: 't1-regime-perf-r1',
+    REVISION: 't1-regime-perf-r2',
     extractSignals,
     summarizeCompletedSignals,
     classifyEnvironment,

@@ -1178,13 +1178,13 @@ def _update_selection_history(
     reset_dates = market.get('reset_dates', set())
 
     if not read_only:
-        seen_keys = {(r['date'], r['bucket'], r['symbol']) for r in existing['records']}
+        seen_keys = {(r['date'], r['bucket'], r['symbol'], str(r.get('model_version') or '')) for r in existing['records']}
         for bucket, picks in [('technical', tech_picks), ('fundamental', fund_picks), ('confluence', conf_picks)]:
             for p in picks:
                 px = p.get('close')
                 if not px or px <= 0:
                     continue
-                key = (latest, bucket, p['symbol'])
+                key = (latest, bucket, p['symbol'], MODEL_VERSION)
                 if key in seen_keys:
                     continue
                 now_utc = datetime.now(timezone.utc).isoformat()
@@ -1218,6 +1218,7 @@ def _update_selection_history(
     # Evaluate forward returns ONLY for dates strictly after original signal date (never alter entry_ref_close!)
     horizon_stats: dict[str, list[float]] = {f'{h}d': [] for h in HORIZONS}
     by_ver_pairs: dict[str, dict[tuple[str, str], dict]] = {}
+    by_ver_bucket_rows: dict[str, int] = {}
     for rec in existing['records']:
         if 'first_published_at_utc' not in rec:
             rec['first_published_at_utc'] = rec.get('recorded_at_utc') or ''
@@ -1250,15 +1251,32 @@ def _update_selection_history(
                                 outcomes[hk] = ret
                                 horizon_stats[hk].append(ret)
         ver = str(rec.get('model_version') or 'unknown')
+        by_ver_bucket_rows[ver] = by_ver_bucket_rows.get(ver, 0) + 1
         pair_key = (str(rec.get('symbol') or ''), str(rec.get('date') or ''))
-        # Deduplicate (symbol, date) within each model_version so technical+confluence never double-count
+        # Deduplicate (symbol, date) within each model_version so technical+confluence never double-count.
+        # Quarantine conflicting reference closes or outcome returns instead of counting them as wins/losses.
         bucket_map = by_ver_pairs.setdefault(ver, {})
+        ref_px = rec.get('entry_ref_close')
         if pair_key not in bucket_map:
-            bucket_map[pair_key] = {'outcomes': dict(outcomes), 'buckets': {str(rec.get('bucket') or '')}}
+            bucket_map[pair_key] = {
+                'outcomes': dict(outcomes),
+                'buckets': {str(rec.get('bucket') or '')},
+                'entry_ref_close': ref_px,
+                'disputed': False,
+                'disputed_horizons': set(),
+            }
         else:
-            bucket_map[pair_key]['buckets'].add(str(rec.get('bucket') or ''))
+            slot = bucket_map[pair_key]
+            slot['buckets'].add(str(rec.get('bucket') or ''))
+            if isinstance(ref_px, (int, float)) and isinstance(slot.get('entry_ref_close'), (int, float)) and abs(float(ref_px) - float(slot['entry_ref_close'])) > 1e-4:
+                slot['disputed'] = True
             for hk, val in outcomes.items():
-                bucket_map[pair_key]['outcomes'].setdefault(hk, val)
+                if hk in slot['outcomes'] and isinstance(val, (int, float)) and isinstance(slot['outcomes'][hk], (int, float)):
+                    if abs(float(val) - float(slot['outcomes'][hk])) > 1e-4:
+                        slot['disputed'] = True
+                        slot['disputed_horizons'].add(hk)
+                elif hk not in slot['outcomes']:
+                    slot['outcomes'][hk] = val
 
     if history_path and not read_only:
         history_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1271,32 +1289,58 @@ def _update_selection_history(
         if vals:
             perf[hk] = {
                 'n': len(vals),
+                'pos_count': sum(1 for v in vals if v > 0),
+                'flat_count': sum(1 for v in vals if v == 0),
+                'neg_count': sum(1 for v in vals if v < 0),
                 'median_ret_pct': round(statistics.median(vals), 2),
                 'hit_pos_pct': round(100.0 * sum(1 for v in vals if v > 0) / len(vals), 1),
             }
     by_version = {}
     for ver, pmap in sorted(by_ver_pairs.items()):
         v_hor = {}
+        disputed_pairs = sum(1 for v in pmap.values() if v.get('disputed'))
         for h in HORIZONS:
             hk = f'{h}d'
-            vals = [v['outcomes'][hk] for v in pmap.values() if isinstance(v['outcomes'].get(hk), (int, float)) and math.isfinite(v['outcomes'][hk])]
-            if vals:
+            vals = []
+            pending_cnt = 0
+            disputed_cnt = 0
+            for v in pmap.values():
+                if v.get('disputed') or hk in v.get('disputed_horizons', ()):
+                    disputed_cnt += 1
+                    continue
+                ov = v['outcomes'].get(hk)
+                if isinstance(ov, (int, float)) and math.isfinite(ov):
+                    vals.append(float(ov))
+                else:
+                    pending_cnt += 1
+            if vals or disputed_cnt:
                 v_hor[hk] = {
                     'n': len(vals),
-                    'median_ret_pct': round(statistics.median(vals), 2),
-                    'hit_pos_pct': round(100.0 * sum(1 for x in vals if x > 0) / len(vals), 1),
+                    'pos_count': sum(1 for x in vals if x > 0),
+                    'flat_count': sum(1 for x in vals if x == 0),
+                    'neg_count': sum(1 for x in vals if x < 0),
+                    'pending_count': pending_cnt,
+                    'disputed_count': disputed_cnt,
+                    'median_ret_pct': round(statistics.median(vals), 2) if vals else None,
+                    'hit_pos_pct': round(100.0 * sum(1 for x in vals if x > 0) / len(vals), 1) if vals else None,
                 }
+        b_rows = by_ver_bucket_rows.get(ver, len(pmap))
         by_version[ver] = {
+            'bucket_rows': b_rows,
             'unique_pairs': len(pmap),
+            'duplicate_bucket_rows_removed': max(0, b_rows - len(pmap)),
+            'disputed_pairs': disputed_pairs,
             'signal_dates': len({d for _, d in pmap.keys() if d}),
             'horizons': v_hor,
         }
     return {
+        'active_version': MODEL_VERSION,
         'total_recorded': len(existing['records']),
         'dates_tracked': len({r['date'] for r in existing['records']}),
         'horizons': perf,
         'by_version': by_version,
         'blend_warning': 'Do not compare mixed model versions; evaluate each model_version separately via by_version (deduped by symbol/date).',
+        'category_rows_warning': 'horizons counts overlapping bucket rows (technical + fundamental + confluence); by_version deduplicates (symbol, date) within each version.',
         'recent': existing['records'][-15:][::-1],
         'policy': 'Immutable append-only forward ledger. Past picks, first_published_at_utc & reference closes are never modified.',
     }

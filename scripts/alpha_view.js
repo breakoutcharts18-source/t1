@@ -213,14 +213,18 @@
       const distTxt = plan?.distToPivotPct != null
         ? (plan.close >= plan.pivot ? `+${BC.fmt(Math.abs(plan.eodGapPct || 0), 1)}% above` : `${BC.fmt(plan.distToPivotPct, 1)}% below`)
         : '';
-      const liveTxt = plan?.liveQuote
-        ? `${EM.fmtPx(plan.liveQuote.price)} (${plan.liveQuote.vsPivotPct != null ? (plan.liveQuote.vsPivotPct >= 0 ? '+' : '') + BC.fmt(plan.liveQuote.vsPivotPct, 1) + '% vs piv' : EM.fmtPct(plan.liveQuote.changePct, true, 1)})`
-        : '—';
+      const liveLabel = plan?.liveQuote
+        ? (plan.liveQuote.eligible ? (plan.liveQuote.badgeLabel || 'Delayed') : (plan.liveQuote.badgeLabel || 'Stale'))
+        : '';
+      const liveTs = plan?.liveQuote?.tsIst || (plan?.liveQuote?.tsIso ? EM.fmtShortIst?.(plan.liveQuote.tsIso) || '' : '');
+      const liveTxt = plan?.liveQuote && plan.liveQuote.canDisplay !== false
+        ? `${EM.fmtPx(plan.liveQuote.price)}${plan.liveQuote.vsPivotPct != null ? ` (${plan.liveQuote.vsPivotPct >= 0 ? '+' : ''}${BC.fmt(plan.liveQuote.vsPivotPct, 1)}% vs piv)` : ` (${EM.fmtPct(plan.liveQuote.changePct, true, 1)})`}${liveTs ? ` · ${liveTs}` : ''}`
+        : '';
       const fullThesisHtml = brainInfo?.thesis && LB?.renderThesisBlockHTML ? LB.renderThesisBlockHTML(brainInfo.thesis) : '';
       return `<button type="button" class="alpha-candidate em-card${brainInfo?.decision?.category === 'REJECTED' ? ' lb-card-blocked' : ''}" data-alpha-stock="${BC.esc(x.symbol)}" aria-label="Open ${BC.esc(x.symbol)} research">
         <span class="alpha-candidate-top"><strong>${BC.esc(x.symbol)}</strong><span class="em-card-pills">${bothBadge}<span class="bc-pill ${stMeta.cls}">${BC.esc(stMeta.label)}</span><span class="bc-pill">${BC.esc(x.primary_setup || x.lifecycle || 'Candidate')}</span></span></span>
         ${brainInfo?.badgesHtml || ''}
-        <span class="alpha-candidate-name">${BC.esc(x.name || x.symbol)} · ${BC.esc(x.lifecycle || '—')}${plan?.liveQuote ? ` · Live ${BC.esc(liveTxt)}` : ''}</span>
+        <span class="alpha-candidate-name">${BC.esc(x.name || x.symbol)} · ${BC.esc(x.lifecycle || '—')}${liveTxt ? ` · ${BC.esc(liveLabel)} ${BC.esc(liveTxt)}` : ''}</span>
         <span class="em-levels">
           <span><small>EOD Close</small><b>${BC.fmtINR(x.close, 2)}</b></span>
           <span><small>Entry Pivot</small><b>${plan?.pivot != null ? EM.fmtPx(plan.pivot) : '—'}</b>${distTxt ? `<em>${BC.esc(distTxt)}</em>` : ''}</span>

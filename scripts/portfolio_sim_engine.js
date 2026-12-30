@@ -93,7 +93,7 @@
       const daysToExit5PctAdv = avgVol20 > 0 ? round(qty / (avgVol20 * 0.05), 2) : null;
       const resSoon = (Array.isArray(events) ? events : []).some(e => e.symbol === sym && e.date >= today && e.date <= cutoff14 && /result|earning|board/i.test(`${e.title || ''} ${e.desc || ''}`));
 
-      return { symbol: sym, qty, ltp, val, stop, riskRs, sec, ind, daysToExit5PctAdv, resSoon, stockWeightPct: round((val / cap) * 100, 1) };
+      return { symbol: sym, qty, ltp, cost: round(cost, 2), val, stop, riskRs, sec, ind, daysToExit5PctAdv, resSoon, stockWeightPct: round((val / cap) * 100, 1) };
     });
 
     const availableCapital = Math.max(0, cap - openDeployed);
@@ -117,6 +117,9 @@
 
     return {
       capital: cap,
+      valuationBasis: 'entry_cost',
+      openExposureRs: round(openDeployed, 2),
+      openKnownRiskRs: round(openKnownRiskRs, 2),
       availableCapital: round(availableCapital, 0),
       deployedPct: round((openDeployed / cap) * 100, 1),
       openMtm: round(openMtm, 0),
@@ -136,7 +139,47 @@
   }
 
   /**
+   * Resolve the latest valid saved plan per symbol for the active account.
+   * Reuses the same record stream as window.swingUI.readPlans() without mutating stored plans.
+   * A later pass/expired/cancelled record supersedes earlier drafts for that symbol.
+   */
+  function resolveActivePlans(plans = [], { bookId = null } = {}) {
+    const list = Array.isArray(plans) ? plans : [];
+    const latestBySym = new Map();
+    const superseded = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p || !p.symbol) continue;
+      const pBook = p.bookId ?? null;
+      if (bookId && pBook && pBook !== bookId) continue;
+      const sym = String(p.symbol).toUpperCase();
+      const stamp = String(p.saved || p.updatedAt || p.date || '');
+      const prev = latestBySym.get(sym);
+      const rev = { ...p, symbol: sym, legacyPlan: !pBook, _idx: i, _stamp: stamp };
+      // Chronological append order wins ties; explicit ISO/IST timestamps compare lexicographically when shaped alike.
+      if (!prev || (stamp && prev._stamp && stamp > prev._stamp) || stamp === prev._stamp || !stamp || !prev._stamp) {
+        if (prev) superseded.push(prev.symbol);
+        latestBySym.set(sym, rev);
+      }
+    }
+    const activeBySym = new Map();
+    for (const [sym, rec] of latestBySym.entries()) {
+      const st = String(rec.status || '').toLowerCase();
+      const closed = rec.pass === true || st === 'passed' || st === 'expired' || st === 'cancelled' || st === 'closed';
+      if (!closed) activeBySym.set(sym, rec);
+    }
+    return {
+      activeBySym,
+      activeList: [...activeBySym.values()],
+      latestBySym,
+      supersededSymbols: [...new Set(superseded)],
+    };
+  }
+
+  /**
    * Separate Stock Quality from Portfolio Suitability (Phase 8).
+   * Valuation basis: entry_cost (matching analyzeBook.availableCapital).
+   * All exposure & heat math runs in rupees first and compares BEFORE rounding.
    */
   function evaluateOpportunitySuitability({
     symbol,
@@ -154,106 +197,209 @@
     pendingCapitalRs = 0,
     pendingHeatRs = 0,
     maxSlots = null,
-    exposureCapPct = null,
+    exposureCapPct,
     accountConfigured = true,
   }) {
+    const emptyBase = (extra = {}) => ({
+      symbol,
+      stockQualityScore,
+      valuationBasis: 'entry_cost',
+      currentExposurePct: null,
+      projectedExposurePct: null,
+      currentHeatPct: null,
+      projectedHeatPct: null,
+      projectedSectorPct: null,
+      projectedExposureRs: null,
+      projectedHeatRs: null,
+      maxPermittedQty: null,
+      bindingRule: 'NONE',
+      reasonCodes: [],
+      maxCorrWithHeld: null,
+      maxCorrSym: null,
+      ...extra,
+    });
+
     if (!bookAnalysis || !accountConfigured || !finite(bookAnalysis.capital) || bookAnalysis.capital <= 0) {
-      return {
-        symbol,
-        stockQualityScore,
+      return emptyBase({
         portfolioSuitability: 'UNABLE_TO_ASSESS',
         label: 'Unable to assess',
+        bindingRule: 'ACCOUNT_UNCONFIGURED',
+        reasonCodes: ['ACCOUNT_UNCONFIGURED'],
         reasons: ['Select a sized account in Portfolio before assessing personal suitability'],
-        projectedHeatPct: null,
-        projectedSectorPct: null,
-        maxCorrWithHeld: null,
-        maxCorrSym: null,
-      };
-    }
-    if (exposureCapPct !== null && exposureCapPct !== undefined && finite(Number(exposureCapPct)) && Number(exposureCapPct) === 0) {
-      return {
-        symbol,
-        stockQualityScore,
-        portfolioSuitability: 'UNSUITABLE',
-        label: 'Blocked (0% cap)',
-        reasons: ['Primary governing policy sets 0% exposure cap (cash preservation)'],
-        projectedHeatPct: bookAnalysis.currentHeatPct,
-        projectedSectorPct: null,
-        maxCorrWithHeld: null,
-        maxCorrSym: null,
-      };
-    }
-    if (!finite(entryPrice) || entryPrice <= 0 || !finite(stopPrice) || stopPrice <= 0 || entryPrice <= stopPrice) {
-      return {
-        symbol,
-        stockQualityScore,
-        portfolioSuitability: 'UNABLE_TO_ASSESS',
-        label: 'Unable to assess',
-        reasons: ['Valid entry price and structural stop below entry are required'],
-        projectedHeatPct: null,
-        projectedSectorPct: null,
-        maxCorrWithHeld: null,
-        maxCorrSym: null,
-      };
-    }
-    if (isPlaceholderQty || !finite(qty) || qty <= 0) {
-      return {
-        symbol,
-        stockQualityScore,
-        portfolioSuitability: 'UNABLE_TO_ASSESS',
-        label: 'Plan size required',
-        reasons: ['Specify planned share quantity in Trade Planner before assessing portfolio fit'],
-        projectedHeatPct: null,
-        projectedSectorPct: null,
-        maxCorrWithHeld: null,
-        maxCorrSym: null,
-      };
+      });
     }
 
-    const cap = bookAnalysis.capital;
-    const limits = bookAnalysis.limits;
+    const cap = Number(bookAnalysis.capital);
+    const openExposureRs = finite(Number(bookAnalysis.openExposureRs))
+      ? Number(bookAnalysis.openExposureRs)
+      : (Array.isArray(bookAnalysis.enrichedOpen)
+        ? bookAnalysis.enrichedOpen.reduce((s, x) => s + (finite(Number(x.cost)) ? Number(x.cost) : (finite(Number(x.val)) ? Number(x.val) : 0)), 0)
+        : 0);
+    const openHeatRs = finite(Number(bookAnalysis.openKnownRiskRs))
+      ? Number(bookAnalysis.openKnownRiskRs)
+      : (finite(Number(bookAnalysis.currentHeatPct)) ? (Number(bookAnalysis.currentHeatPct) / 100) * cap : 0);
+    const currentExposurePctRaw = (openExposureRs / cap) * 100;
+    const currentHeatPctRaw = (openHeatRs / cap) * 100;
+    const openUnknownCount = Number(bookAnalysis.openUnknownRiskCount || 0);
+
+    // Require an explicit, valid governing exposure cap in [0, 100]. Never fall through on null/undefined/NaN.
+    const capNum = (exposureCapPct === null || exposureCapPct === undefined || exposureCapPct === '')
+      ? NaN
+      : Number(exposureCapPct);
+    if (!finite(capNum) || capNum < 0 || capNum > 100) {
+      return emptyBase({
+        portfolioSuitability: 'UNABLE_TO_ASSESS',
+        label: 'Unable to assess',
+        bindingRule: 'MISSING_OR_INVALID_CAP',
+        reasonCodes: ['MISSING_OR_INVALID_CAP'],
+        currentExposurePct: round(currentExposurePctRaw, 2),
+        currentHeatPct: openUnknownCount > 0 ? null : round(currentHeatPctRaw, 2),
+        reasons: ['Valid governing exposure cap (0–100%) is missing or invalid'],
+      });
+    }
+    if (capNum === 0) {
+      return emptyBase({
+        portfolioSuitability: 'UNSUITABLE',
+        label: 'Blocked (0% cap)',
+        bindingRule: 'EXPOSURE_CAP',
+        reasonCodes: ['REGIME_ZERO_CAP'],
+        maxPermittedQty: 0,
+        currentExposurePct: round(currentExposurePctRaw, 2),
+        projectedExposurePct: round(currentExposurePctRaw, 2),
+        currentHeatPct: openUnknownCount > 0 ? null : round(currentHeatPctRaw, 2),
+        projectedHeatPct: openUnknownCount > 0 ? null : round(currentHeatPctRaw, 2),
+        reasons: ['Primary governing policy sets 0% exposure cap (cash preservation)'],
+      });
+    }
+    if (!finite(entryPrice) || entryPrice <= 0 || !finite(stopPrice) || stopPrice <= 0 || entryPrice <= stopPrice) {
+      return emptyBase({
+        portfolioSuitability: 'UNABLE_TO_ASSESS',
+        label: 'Unable to assess',
+        bindingRule: 'INVALID_LEVELS',
+        reasonCodes: ['INVALID_LEVELS'],
+        currentExposurePct: round(currentExposurePctRaw, 2),
+        currentHeatPct: openUnknownCount > 0 ? null : round(currentHeatPctRaw, 2),
+        reasons: ['Valid entry price and structural stop below entry are required'],
+      });
+    }
+    if (isPlaceholderQty || !finite(qty) || qty <= 0) {
+      return emptyBase({
+        portfolioSuitability: 'UNABLE_TO_ASSESS',
+        label: 'Plan size required',
+        bindingRule: 'MISSING_QUANTITY',
+        reasonCodes: ['MISSING_QUANTITY'],
+        currentExposurePct: round(currentExposurePctRaw, 2),
+        currentHeatPct: openUnknownCount > 0 ? null : round(currentHeatPctRaw, 2),
+        reasons: ['Specify planned share quantity in Trade Planner before assessing portfolio fit'],
+      });
+    }
+    if (!Number.isInteger(qty)) {
+      return emptyBase({
+        portfolioSuitability: 'UNABLE_TO_ASSESS',
+        label: 'Unable to assess',
+        bindingRule: 'INVALID_QUANTITY',
+        reasonCodes: ['INVALID_QUANTITY'],
+        currentExposurePct: round(currentExposurePctRaw, 2),
+        currentHeatPct: openUnknownCount > 0 ? null : round(currentHeatPctRaw, 2),
+        reasons: ['Planned share quantity must be a positive whole integer'],
+      });
+    }
+
+    const limits = bookAnalysis.limits || { maxHeatPct: 6, maxSectorPct: 30, maxStockPct: 20, maxSingleRiskPct: 1.5 };
     const conflicts = [];
+    const reasonCodes = [];
+    const hardCodes = new Set();
     const notes = [];
 
     const effFees = finite(Number(feesRs)) && Number(feesRs) > 0 ? Number(feesRs) : 0;
-    const effPendCap = finite(Number(pendingCapitalRs)) && Number(pendingCapitalRs) > 0 ? Number(pendingCapitalRs) : 0;
-    const effPendHeat = finite(Number(pendingHeatRs)) && Number(pendingHeatRs) > 0 ? Number(pendingHeatRs) : 0;
-    const availCash = Math.max(0, bookAnalysis.availableCapital - effPendCap);
-    const posVal = entryPrice * qty + effFees;
+    const effPendCapRs = finite(Number(pendingCapitalRs)) && Number(pendingCapitalRs) > 0 ? Number(pendingCapitalRs) : 0;
+    const effPendHeatRs = finite(Number(pendingHeatRs)) && Number(pendingHeatRs) > 0 ? Number(pendingHeatRs) : 0;
+    const availCashRs = Math.max(0, cap - openExposureRs - effPendCapRs);
+    const maxExposureRs = cap * (capNum / 100);
+    const posValRs = entryPrice * qty + effFees;
     const riskRs = (entryPrice - stopPrice) * qty + effFees;
-    const addHeatPct = (riskRs / cap) * 100;
-    const newHeatPct = bookAnalysis.currentHeatPct + effPendHeat + addHeatPct;
-    const addWeightPct = (posVal / cap) * 100;
+    const perShareRisk = entryPrice - stopPrice;
 
-    if (bookAnalysis.enrichedOpen.some(x => x.symbol === symbol)) {
-      conflicts.push(`Already held in portfolio (${symbol})`);
+    const projectedExposureRs = openExposureRs + effPendCapRs + posValRs;
+    const projectedExposurePctRaw = (projectedExposureRs / cap) * 100;
+    const projectedHeatRs = openHeatRs + effPendHeatRs + riskRs;
+    const projectedHeatPctRaw = (projectedHeatRs / cap) * 100;
+    const addWeightPctRaw = (posValRs / cap) * 100;
+    const addHeatPctRaw = (riskRs / cap) * 100;
+
+    // Max whole shares permitted under each rupee constraint
+    const eps = 1e-9;
+    const qtyCaps = [
+      ['EXPOSURE_CAP', Math.max(0, Math.floor((maxExposureRs - openExposureRs - effPendCapRs - effFees + eps) / entryPrice))],
+      ['CASH_CAP', Math.max(0, Math.floor((availCashRs - effFees + eps) / entryPrice))],
+      ['HEAT_CAP', Math.max(0, Math.floor((((limits.maxHeatPct / 100) * cap) - openHeatRs - effPendHeatRs - effFees + eps) / perShareRisk))],
+      ['SINGLE_RISK_CAP', Math.max(0, Math.floor((((limits.maxSingleRiskPct / 100) * cap) - effFees + eps) / perShareRisk))],
+      ['STOCK_CAP', Math.max(0, Math.floor((((limits.maxStockPct / 100) * cap) - effFees + eps) / entryPrice))],
+    ];
+
+    const existingSecPctRaw = bookAnalysis.sectorBreakdown?.find(s => s.sector === sector)?.pct || 0;
+    const existingSecRs = (existingSecPctRaw / 100) * cap;
+    qtyCaps.push(['SECTOR_CAP', Math.max(0, Math.floor((((limits.maxSectorPct / 100) * cap) - existingSecRs - effFees + eps) / entryPrice))]);
+
+    const symUp = String(symbol || '').toUpperCase();
+    const alreadyOpen = (bookAnalysis.enrichedOpen || []).some(x => String(x.symbol || '').toUpperCase() === symUp);
+    if (alreadyOpen) {
+      reasonCodes.push('ALREADY_OPEN');
+      hardCodes.add('ALREADY_OPEN');
+      conflicts.push(`Already held in portfolio (${symUp})`);
+      qtyCaps.push(['ALREADY_OPEN', 0]);
     }
-    if (maxSlots !== null && maxSlots !== undefined && finite(Number(maxSlots)) && bookAnalysis.enrichedOpen.length >= Number(maxSlots)) {
-      conflicts.push(`All portfolio slots occupied (${bookAnalysis.enrichedOpen.length}/${Number(maxSlots)})`);
+    const maxSlotsNum = (maxSlots !== null && maxSlots !== undefined && finite(Number(maxSlots))) ? Number(maxSlots) : null;
+    if (maxSlotsNum !== null && (bookAnalysis.enrichedOpen || []).length >= maxSlotsNum) {
+      reasonCodes.push('SLOT_CAP');
+      hardCodes.add('SLOT_CAP');
+      conflicts.push(`All portfolio slots occupied (${(bookAnalysis.enrichedOpen || []).length}/${maxSlotsNum})`);
+      qtyCaps.push(['SLOT_CAP', 0]);
     }
-    if (posVal > availCash) {
-      conflicts.push(`Requires ₹${Math.round(posVal).toLocaleString('en-IN')} (incl. fees) vs available ₹${Math.round(availCash).toLocaleString('en-IN')}`);
+    if (projectedExposureRs > maxExposureRs + eps) {
+      reasonCodes.push('EXPOSURE_CAP');
+      hardCodes.add('EXPOSURE_CAP');
+      conflicts.push(`Projected exposure ${round(projectedExposurePctRaw, 2)}% (₹${Math.round(projectedExposureRs).toLocaleString('en-IN')}) exceeds ${capNum}% cap (₹${Math.round(maxExposureRs).toLocaleString('en-IN')})`);
     }
-    if (newHeatPct > limits.maxHeatPct) {
-      conflicts.push(`Portfolio heat rises to ${round(newHeatPct, 2)}% (exceeds ${limits.maxHeatPct}% limit)`);
+    if (posValRs > availCashRs + eps) {
+      reasonCodes.push('CASH_CAP');
+      hardCodes.add('CASH_CAP');
+      conflicts.push(`Requires ₹${Math.round(posValRs).toLocaleString('en-IN')} (incl. fees) vs available ₹${Math.round(availCashRs).toLocaleString('en-IN')}`);
     }
-    const existingSecPct = bookAnalysis.sectorBreakdown.find(s => s.sector === sector)?.pct || 0;
-    if (existingSecPct + addWeightPct > limits.maxSectorPct) {
-      conflicts.push(`Sector ${sector || 'Unknown'} reaches ${round(existingSecPct + addWeightPct, 1)}% (> ${limits.maxSectorPct}% cap)`);
+    if (openUnknownCount > 0) {
+      reasonCodes.push('UNKNOWN_OPEN_STOP');
+      conflicts.push(`${openUnknownCount} open holding(s) lack a valid stop — total portfolio risk is unknown`);
+    } else if (projectedHeatPctRaw > limits.maxHeatPct + eps) {
+      reasonCodes.push('HEAT_CAP');
+      hardCodes.add('HEAT_CAP');
+      conflicts.push(`Portfolio heat rises to ${round(projectedHeatPctRaw, 2)}% (exceeds ${limits.maxHeatPct}% limit)`);
     }
-    if (addWeightPct > limits.maxStockPct) {
-      conflicts.push(`Single-stock weight ${round(addWeightPct, 1)}% > ${limits.maxStockPct}% limit`);
+    const projectedSectorPctRaw = ((existingSecRs + posValRs) / cap) * 100;
+    if (projectedSectorPctRaw > limits.maxSectorPct + eps) {
+      reasonCodes.push('SECTOR_CAP');
+      hardCodes.add('SECTOR_CAP');
+      conflicts.push(`Sector ${sector || 'Unknown'} reaches ${round(projectedSectorPctRaw, 1)}% (> ${limits.maxSectorPct}% cap)`);
     }
-    if (addHeatPct > limits.maxSingleRiskPct) {
-      conflicts.push(`Single-trade risk ${round(addHeatPct, 2)}% > ${limits.maxSingleRiskPct}% budget`);
+    if (addWeightPctRaw > limits.maxStockPct + eps) {
+      reasonCodes.push('STOCK_CAP');
+      hardCodes.add('STOCK_CAP');
+      conflicts.push(`Single-stock weight ${round(addWeightPctRaw, 1)}% > ${limits.maxStockPct}% limit`);
     }
-    if (upcomingEarnings) notes.push('Upcoming results in 14D adds event risk');
+    if (addHeatPctRaw > limits.maxSingleRiskPct + eps) {
+      reasonCodes.push('SINGLE_RISK_CAP');
+      hardCodes.add('SINGLE_RISK_CAP');
+      conflicts.push(`Single-trade risk ${round(addHeatPctRaw, 2)}% > ${limits.maxSingleRiskPct}% budget`);
+    }
+    if (upcomingEarnings) {
+      reasonCodes.push('UPCOMING_EARNINGS');
+      notes.push('Upcoming results in 14D adds event risk');
+    }
 
     // Correlation with existing holdings
     let maxCorrWithHeld = null, maxCorrSym = null;
     if (typeof seriesFn === 'function') {
       const candSer = seriesFn(symbol);
-      for (const h of bookAnalysis.enrichedOpen) {
+      for (const h of (bookAnalysis.enrichedOpen || [])) {
         if (h.symbol === symbol) continue;
         const c = computePairwiseCorr(candSer, seriesFn(h.symbol));
         if (c !== null && (maxCorrWithHeld === null || c > maxCorrWithHeld)) {
@@ -262,23 +408,53 @@
       }
     }
     if (maxCorrWithHeld !== null && maxCorrWithHeld >= 0.72) {
+      reasonCodes.push('CORRELATION_HIGH');
       conflicts.push(`High correlation (r=${maxCorrWithHeld}) with existing holding ${maxCorrSym}`);
     }
 
-    const status = conflicts.length >= 2 || conflicts.some(c => c.includes('heat rises') || c.includes('Already held') || c.includes('slots occupied') || c.includes('Requires ₹'))
-      ? 'UNSUITABLE'
-      : conflicts.length === 1 || notes.length >= 1
-        ? 'CAUTION'
-        : 'FIT';
+    qtyCaps.sort((a, b) => a[1] - b[1]);
+    const maxPermittedQty = qtyCaps[0][1];
+    const bindingRule = reasonCodes.includes('UNKNOWN_OPEN_STOP')
+      ? 'UNKNOWN_OPEN_STOP'
+      : (hardCodes.size > 0
+        ? (['ALREADY_OPEN', 'SLOT_CAP', 'EXPOSURE_CAP', 'CASH_CAP', 'HEAT_CAP', 'SECTOR_CAP', 'STOCK_CAP', 'SINGLE_RISK_CAP'].find(c => hardCodes.has(c)) || qtyCaps[0][0])
+        : (reasonCodes.includes('CORRELATION_HIGH') ? 'CORRELATION_HIGH' : 'NONE'));
+
+    // Structured status classification — never match English phrases.
+    let status;
+    let label;
+    if (hardCodes.size > 0 || (reasonCodes.includes('CORRELATION_HIGH') && conflicts.length >= 2)) {
+      status = 'UNSUITABLE';
+      label = 'UNSUITABLE';
+    } else if (reasonCodes.includes('UNKNOWN_OPEN_STOP')) {
+      status = 'UNABLE_TO_ASSESS';
+      label = 'Unknown open stop risk';
+    } else if (reasonCodes.includes('CORRELATION_HIGH') || notes.length >= 1) {
+      status = 'CAUTION';
+      label = 'CAUTION';
+    } else {
+      status = 'FIT';
+      label = 'FIT';
+    }
 
     return {
       symbol,
       stockQualityScore,
+      valuationBasis: 'entry_cost',
       portfolioSuitability: status,
-      label: status === 'FIT' ? 'FIT' : status === 'CAUTION' ? 'CAUTION' : 'UNSUITABLE',
-      reasons: conflicts.length ? conflicts : notes.length ? notes : ['Fits available cash, heat budget, sector limit, and correlation tolerance'],
-      projectedHeatPct: round(newHeatPct, 2),
-      projectedSectorPct: round(existingSecPct + addWeightPct, 1),
+      label,
+      reasonCodes,
+      bindingRule,
+      maxPermittedQty,
+      currentExposurePct: round(currentExposurePctRaw, 2),
+      projectedExposurePct: round(projectedExposurePctRaw, 2),
+      projectedExposureRs: round(projectedExposureRs, 2),
+      currentHeatPct: openUnknownCount > 0 ? null : round(currentHeatPctRaw, 2),
+      projectedHeatPct: openUnknownCount > 0 ? null : round(projectedHeatPctRaw, 2),
+      projectedHeatRs: openUnknownCount > 0 ? null : round(projectedHeatRs, 2),
+      openHeatUnknown: openUnknownCount > 0,
+      projectedSectorPct: round(projectedSectorPctRaw, 1),
+      reasons: conflicts.length ? conflicts : notes.length ? notes : ['Fits available cash, exposure cap, heat budget, sector limit, and correlation tolerance'],
       maxCorrWithHeld,
       maxCorrSym,
     };
@@ -556,9 +732,10 @@
   }
 
   return {
-    REVISION: 't1-portfolio-sim-r2',
+    REVISION: 't1-portfolio-sim-r3',
     computePairwiseCorr,
     analyzeBook,
+    resolveActivePlans,
     evaluateOpportunitySuitability,
     simulateConcurrentTrigger,
     stressTestNextPosition,
