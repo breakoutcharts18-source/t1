@@ -1,3 +1,5 @@
+import {dailyPanel,renderCharts,outcome} from './charts.mjs';
+
 // The paired Telegram user is the controller. There is one outbound channel.
 // Never turn an incoming chat ID, a group, or a forwarded post into a destination.
 const dayMs=86400000;
@@ -74,43 +76,81 @@ function paperText(e) {
   return lines.join('\n');
 }
 
-async function deliver(state,bot,save,now,screensOnly) {
+const heading='T1 · End-of-day paper trades · IST\nDelayed confirmations · No broker orders';
+const unavailable='\nDaily chart unavailable';
+
+// Keep each photo/album and its caption together. Leave room for a missing
+// chart label on every row. Each event owns a single delivery receipt.
+function paperBatches(events) {
+  const batches=[];
+  let batch=[],size=heading.length;
+  for (const e of events) {
+    const length=paperText(e).length+unavailable.length+2;
+    if (batch.length===10 || size+length>1024) {
+      batches.push(batch);
+      batch=[];
+      size=heading.length;
+    }
+    batch.push(e);
+    size+=length;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+async function deliver(state,bot,save,now,{screensOnly,history,render}) {
   const dest=activeChannel(state,bot);
   if (!dest || dest.retryAt>now || !['queued','sent'].includes(dest.welcome)) return;
   const welcome=dest.welcome==='queued';
-  const rows=[];
-  let text=welcome ? 'T1 connected · Channel alerts enabled\nIntraday charts and simulated Swing and ALPHA entries and exits. No broker orders.'
-    : 'T1 · End-of-day paper trades · IST\nDelayed confirmations · No broker orders';
-  if (!welcome && !screensOnly) {
-    for (const e of state.events.slice(dest.first)) {
-      if (e.channelDelivery!=='queued' || e.day<dest.day) continue;
-      const block='\n\n'+paperText(e);
-      if (text.length+block.length>3800) break;
-      rows.push(e);
-      text+=block;
+  if (screensOnly && !welcome) return;
+  const batches=welcome?[[]]:paperBatches(state.events.slice(dest.first)
+    .filter(e=>e.channelDelivery==='queued' && e.day>=dest.day));
+  const target={chat_id:dest.chat,protect_content:true};
+  for (const rows of batches) {
+    const panels=await Promise.all(rows.map(async e=>{
+      try { return dailyPanel(e,await history?.(e.symbol,e.chartVersion)); }
+      catch { return null; }
+    }));
+    const valid=panels.filter(Boolean);
+    let photos=[];
+    if (valid.length) {
+      try { photos=render(valid); }
+      catch { /* Keep the text alert if rendering fails. */ }
     }
+    const message=()=>welcome ?
+      'T1 connected · Channel alerts enabled\nIntraday charts and simulated Swing and ALPHA entries and exits. No broker orders.' :
+      heading+rows.map((e,i)=>'\n\n'+paperText(e)+(photos.length && panels[i]?'':unavailable)).join('');
+    const set=value=>{
+      if (welcome) dest.welcome=value;
+      for (const e of rows) e.channelDelivery=value;
+    };
+    // Commit before the first send. Unknown outcomes must never be retried as text.
+    set('unknown');
+    await save(state);
+    let res;
+    if (photos.length) {
+      res=await bot.post(photos.length===1?'sendPhoto':'sendMediaGroup',{...target,caption:message()},photos);
+    }
+    if (!photos.length || [400,403].includes(res?.code)) {
+      photos=[];
+      res=await bot.post('sendMessage',{...target,text:message(),link_preview_options:{is_disabled:true}});
+    }
+    const status=outcome(res,dest.chat,photos.length||1);
+    if (status==='sent') {
+      set('sent');
+      rows.forEach((e,i)=>{e.channelFormat=photos.length && panels[i]?'1D chart':'Text';});
+      dest.sentAt=new Date(now).toISOString();
+      delete dest.retryAt;
+    } else if (res?.retry) {
+      set('queued');
+      dest.retryAt=now+res.retry*1000;
+    }
+    await save(state);
+    if (status!=='sent') break;
   }
-  if (!rows.length && !welcome) return;
-  const set=value=>{
-    if (welcome) dest.welcome=value;
-    for (const e of rows) e.channelDelivery=value;
-  };
-  set('unknown');
-  await save(state);
-  const res=await bot.post('sendMessage',{chat_id:dest.chat,text,protect_content:true,
-    link_preview_options:{is_disabled:true}});
-  if (res?.result?.chat?.type==='channel' && res.result.chat.id===dest.chat && res.result.message_id>0) {
-    set('sent');
-    dest.sentAt=new Date(now).toISOString();
-    delete dest.retryAt;
-  } else if (res?.retry) {
-    set('queued');
-    dest.retryAt=now+res.retry*1000;
-  }
-  await save(state);
 }
 
-export async function checkChannel(state,bot,save,now,{screensOnly=false}={}) {
+export async function checkChannel(state,bot,save,now,{screensOnly=false,history,render=renderCharts}={}) {
   const t=state.telegram;
   verified.delete(t);
   migrate(state);
@@ -164,6 +204,6 @@ export async function checkChannel(state,bot,save,now,{screensOnly=false}={}) {
   delete t.channelCheck;
   verified.set(t,chat.id);
   await save(state);
-  await deliver(state,bot,save,now,screensOnly);
+  await deliver(state,bot,save,now,{screensOnly,history,render});
   return activeChannel(state,bot)?.welcome==='sent';
 }

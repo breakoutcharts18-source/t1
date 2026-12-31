@@ -180,7 +180,11 @@ export function advance(state,{radar,swing,picks,charts,ctx,quotes},now) {
     for (const [key,fn] of [['swing',() => swingBook(state,swing,radar,now)],
                           ['alpha',() => alphaBook(state,picks,radar,charts,ctx,now)]]) {
       const count = state.events.length;
-      try { state.status[key] = fn(); }
+      try {
+        state.status[key] = fn();
+        // Pin new alert charts to this exact EOD publication, even on a later retry.
+        for (const e of state.events.slice(count)) e.chartVersion=radar.version;
+      }
       catch { state.events.length = count; state.status[key] = 'Invalid input · retry pending'; }
     }
     state.marks = Object.fromEntries(Object.entries(state.marks).filter(([,m])=>clock.session(m.ms)>radar.latest));

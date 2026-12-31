@@ -1,6 +1,6 @@
 import {keys} from '../../ui/paper/lock.mjs';
 import {advance,empty} from './books.mjs';
-import {sources} from './source.mjs';
+import {sources,paperHistories} from './source.mjs';
 import {connect,LedgerOpenError} from './store.mjs';
 import {telegram,pair} from './telegram.mjs';
 import {checkChannel} from './channel.mjs';
@@ -65,11 +65,15 @@ async function run() {
   help = 'Telegram setup could not finish. Check your dedicated bot and retry.';
   await pair(state,bot,key.command,now);
   const previous = JSON.stringify(state);
-  try { advance(state,await sources(state,now),now); }
+  let input;
+  try {
+    input=await sources(state,now);
+    advance(state,input,now);
+  }
   catch { state.status = {swing:'Data unavailable',alpha:'Data unavailable'}; }
   if (!state.updated || JSON.stringify(state) !== previous) state.updated = new Date(now).toISOString();
   await persist(state);
-  await checkChannel(state,bot,persist,Date.now());
+  await checkChannel(state,bot,persist,Date.now(),{history:paperHistories(input)});
   console.log('Paper check complete. View private status in T1.');
 }
 run().catch(error => {

@@ -88,6 +88,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      - name: Prepare daily chart rendering
+        continue-on-error: true
+        run: |
+          /usr/bin/python3 -I -c 'from PIL import Image, ImageDraw, ImageFont; ImageFont.truetype("DejaVuSans.ttf", 20)' || {
+            sudo apt-get -qq update
+            sudo apt-get -y -qq install --no-install-recommends python3-pil fonts-dejavu-core
+          }
       - name: Check paper portfolios and deliver confirmed changes
         run: node scripts/paper/run.mjs
         env:
