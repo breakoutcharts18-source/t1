@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import E from '../intraday_engine.js';
+import {activeChannel} from './channel.mjs';
 const rules=createRequire(import.meta.url)('../../data/sebi-rules.json');
 const names={bull:'R1 breakout',bear:'S1 breakdown',wave:'R1 waves'};
 const positive=n=>Number.isFinite(n) && n>0 && n<1e9;
@@ -89,69 +90,61 @@ export function renderCharts(list) {
 function outcome(res,chat,count) {
   if (res?.code) return 'rejected';
   const results=Array.isArray(res?.result)?res.result:[res?.result];
-  return results.length===count && results.every(m=>m?.chat?.id===chat && m.message_id>0)?'sent':'unknown';
+  return results.length===count && results.every(m=>m?.chat?.id===chat && m.chat.type==='channel' && m.message_id>0)?'sent':'unknown';
 }
 
 export async function notifyScreens(state,bot,save,alerts,clock=Date.now,render=renderCharts) {
-  const t=state.telegram;
-  if (!alerts.length || !bot.id || bot.id!==t.bot || t.status!=='Paired' ||
-      !Number.isSafeInteger(t.chat) || t.chat<=0 || t.groupCheck) return;
-  const dests=[t], g=t.group, date=alerts[0].date;
-  if (g && Number.isSafeInteger(g.chat) && g.chat<0 && !g.blocked && g.day<=date &&
-      (g.topic==null || (Number.isSafeInteger(g.topic) && g.topic>0))) dests.push(g);
-  const cache=new Map();
-  for (const dest of dests) {
-    const now=clock();
-    if (dest.screensEnabled===false || dest.welcome!=='sent' || dest.retryAt>now ||
-        dest.screens?.retryAt>now || dest.screens?.date>date) continue;
-    const book=dest.screens?.date===date?dest.screens:{date,seen:{}};
-    const since=Math.max(t.pairedAt||0,dest.screensSince||0);
-    let list=alerts.filter(a=>a.date===date && a.closeAt>=since && fresh(a,now) && !book.seen[a.key]);
-    if (!list.length) continue;
-    dest.screens=book;
-    for (const a of list) book.seen[a.key]='unknown';
-    book.status='unknown';
-    book.checkedAt=new Date(now).toISOString();
-    // A crash or lost Telegram response must never trigger a second post.
-    await save(state);
-    let photos=[];
-    const key=list.map(a=>a.key).join(',');
-    try {
-      if (!cache.has(key)) cache.set(key,render(list));
-      photos=cache.get(key);
-    } catch { /* Keep the valid text signal if the renderer is unavailable. */ }
-    const start=clock();
-    const current=list.filter(a=>fresh(a,start));
-    if (current.length!==list.length) {
-      for (const a of list) if (!fresh(a,start)) book.seen[a.key]='expired';
-      // Never send a chart for an expired row alongside the remaining ones.
-      list=current;
-      photos=[];
-    }
-    const target={chat_id:dest.chat,protect_content:true,...(dest.topic?{message_thread_id:dest.topic}:{})};
-    let res, status='expired';
-    if (photos.length) {
-      res=await bot.post(photos.length===1?'sendPhoto':'sendMediaGroup',
-        {...target,caption:caption(list,start)},photos);
-      status=outcome(res,dest.chat,photos.length);
-    }
-    // A definite media rejection can mean the group only permits text.
-    // A timeout might already have reached the chat, so never fall back on it.
-    if (list.length && (!photos.length || [400,403].includes(res?.code))) {
-      const at=clock();
-      photos=[];
-      if (list.every(a=>fresh(a,at))) {
-        res=await bot.post('sendMessage',{...target,text:caption(list,at,3800),link_preview_options:{is_disabled:true}});
-        status=outcome(res,dest.chat,1);
-      } else status='expired';
-    }
-    for (const a of list) {
-      if (status==='rejected') delete book.seen[a.key];
-      else book.seen[a.key]=status;
-    }
-    book.status=status==='sent'?(photos.length?'Charts sent':'Text sent'):status;
-    if (res?.retry) book.retryAt=clock()+res.retry*1000;
-    else delete book.retryAt;
-    await save(state);
+  const dest=activeChannel(state,bot);
+  if (!dest || !alerts.length) return;
+  const date=alerts[0].date;
+  const now=clock();
+  if (dest.screensEnabled===false || dest.welcome!=='sent' || dest.retryAt>now ||
+      dest.screens?.retryAt>now || dest.screens?.date>date || dest.day>date) return;
+  const book=dest.screens?.date===date?dest.screens:{date,seen:{}};
+  const since=Math.max(dest.since,dest.screensSince||0);
+  let list=alerts.filter(a=>a.date===date && a.closeAt>=since && fresh(a,now) && !book.seen[a.key]);
+  if (!list.length) return;
+  dest.screens=book;
+  for (const a of list) book.seen[a.key]='unknown';
+  book.status='unknown';
+  book.checkedAt=new Date(now).toISOString();
+  // A crash or lost Telegram response must never trigger a second post.
+  await save(state);
+  let photos=[];
+  try {
+    photos=render(list);
+  } catch { /* Keep the valid text signal if the renderer is unavailable. */ }
+  const start=clock();
+  const current=list.filter(a=>fresh(a,start));
+  if (current.length!==list.length) {
+    for (const a of list) if (!fresh(a,start)) book.seen[a.key]='expired';
+    // Never send a chart for an expired row alongside the remaining ones.
+    list=current;
+    photos=[];
   }
+  const target={chat_id:dest.chat,protect_content:true};
+  let res, status='expired';
+  if (photos.length) {
+    res=await bot.post(photos.length===1?'sendPhoto':'sendMediaGroup',
+      {...target,caption:caption(list,start)},photos);
+    status=outcome(res,dest.chat,photos.length);
+  }
+  // A definite media rejection can mean the channel only permits text.
+  // A timeout might already have reached the chat, so never fall back on it.
+  if (list.length && (!photos.length || [400,403].includes(res?.code))) {
+    const at=clock();
+    photos=[];
+    if (list.every(a=>fresh(a,at))) {
+      res=await bot.post('sendMessage',{...target,text:caption(list,at,3800),link_preview_options:{is_disabled:true}});
+      status=outcome(res,dest.chat,1);
+    } else status='expired';
+  }
+  for (const a of list) {
+    if (status==='rejected') delete book.seen[a.key];
+    else book.seen[a.key]=status;
+  }
+  book.status=status==='sent'?(photos.length?'Charts sent':'Text sent'):status;
+  if (res?.retry) book.retryAt=clock()+res.retry*1000;
+  else delete book.retryAt;
+  await save(state);
 }

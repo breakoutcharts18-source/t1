@@ -8,22 +8,20 @@ Open [Private paper trades](https://breakoutcharts18-source.github.io/t1/paper/)
 2. Create a dedicated Telegram bot with [BotFather](https://t.me/BotFather) using `/newbot`. Do not use a bot connected to another webhook or polling service.
 3. In [Actions secrets](https://github.com/breakoutcharts18-source/t1/settings/secrets/actions) add two repository secrets. Put the 43-character key in `T1_PAPER_KEY` and the token in `T1_PAPER_BOT_TOKEN`. Never paste them into a GitHub issue, workflow input or Telegram message.
 4. Send the page’s pairing command privately to your own bot. Keep that command private. The bot accepts only a matching private message from the sender's own chat, sent within 24 hours. Use the command as your last message before the first check.
-5. Run [T1 private paper trades](https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml) on main. Wait for the pairing confirmation, then unlock the journal with the original key. If setup times out, run the workflow with the key configured, unlock the new journal and send the command shown there. Run once more.
+5. Run [T1 private paper trades](https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml) on main. Unlock the journal with the original key to check pairing status. The private chat only accepts commands. If setup times out, run the workflow with the key configured, unlock the new journal and send the command shown there. Run once more.
 
-## Connect one Telegram group
+## Connect one Telegram channel
 
-1. Add the same bot to the intended group and let it post messages. Keep bot privacy mode on.
-2. Use **Copy group command** in the unlocked journal, or type `/t1link@YourBotUsername` with your bot’s actual username. Send the command in the group or desired forum topic as the same person who paired in private. Anonymous administrators, forwarded messages, channels and other members cannot subscribe. Never share your private pairing command, key or token in a group.
-3. Wait for the next T1 check or run **T1 private paper trades** on main. The bot posts one confirmation in the chosen group. A new group starts with future confirmed events only. Its messages include lab, date, stock, simulated price, initial stop when available and a standard exit reason. Position sizes, realised P&L and detailed history stay private. See delivery status per destination in the journal.
-4. To stop, send `/t1unlink` in the private bot chat or `/t1unlink@YourBotUsername` in the linked group. T1 processes commands during workflow runs. For immediate removal, remove the bot from the group. To switch groups or topics, disconnect first and then link the new one.
+1. Make the dedicated bot an administrator in your public channel with **Post Messages** permission. The paired owner must also be the creator or an administrator with permission to post.
+2. Send `/t1channel @ChannelUsername` privately to the bot from your paired account. Replace the handle with the channel’s actual public username. Never send your pairing command, key or token to a channel.
+3. Wait for the next check or run **T1 private paper trades** on main. The channel receives a single connection notice. Only future simulated Swing and ALPHA entries and exits and fresh intraday matches are eligible. The journal records delivery status. Stock, lab, date, simulated price, initial stop if available and standard exit reasons can appear on the channel. Quantities, net results, strategy notes and portfolio history stay private.
+4. Send `/t1unlink` privately to disconnect before changing channels. T1 checks the command queue before any delivery. Removing the bot from the channel immediately removes its posting access.
 
-One group can be linked at a time. T1 ignores commands more than 24 hours old. If a check is missed or permissions change, check the journal and send the command again. T1 stores the group destination, topic, title, update cursor and delivery state in encrypted history. Only the current paired account can enable delivery. No chat transcript is saved.
+T1 uses Telegram’s numeric channel ID after verification. A username transfer cannot redirect alerts. A failed check, unprocessed commands, an unverified channel or revoked posting permission pauses alerts. Commands expire after 24 hours. The private chat is for control only. Group commands are ignored, including old link requests. Existing private and group queues are retired without replay. The journal and owner pairing remain intact.
 
 ## Intraday screen alerts
 
-The paired private chat and the group already connected when this feature was enabled receive [intraday charts](INTRADAY.md#telegram-charts). Newly linked groups start with only paper alerts. To enable charts in a new group or topic, the paired owner sends `/t1screenson@YourBotUsername` there. Use `/t1screensoff@YourBotUsername` there to pause group charts. Use `/t1screensoff` or `/t1screenson` in the private chat to change private charts only. Replace the username with the bot's actual username. T1 checks commands on paper runs and before sending fresh screen alerts. Confirm the status in the unlocked journal.
-
-Each destination has separate receipts in encrypted history. An interrupted send with an uncertain outcome stays marked unknown to avoid duplicates. A definite rejection can be retried only on a fresh scan of the same first match. A screen alert never changes either portfolio. No local installation is required.
+The linked channel receives [intraday charts](INTRADAY.md#telegram-charts) by default. Send `/t1screensoff` or `/t1screenson` to the bot privately to change chart alerts without changing paper alerts. No other chat receives a fallback. Lost acknowledgements stay unknown to avoid duplicate messages. A definite rejection can be retried only while the same first signal remains fresh. No local installation is required.
 
 ## What the history means
 
@@ -35,7 +33,7 @@ Each destination has separate receipts in encrypted history. An interrupted send
 
 ## Privacy and recovery
 
-The public paper-data branch contains only an encrypted ledger. Commit times and file sizes are visible. The key unlocks all retained versions, including paired chat ID and delivery status. GitHub Actions needs access to the key. Trust only reviewed changes to main and restrict write access. The browser does not save the key or plaintext journal. Clear the clipboard after setup. Telegram receives readable messages.
+The public paper-data branch contains only an encrypted ledger. Commit times and file sizes are visible. The key unlocks all retained versions, including owner and channel IDs and delivery status. GitHub Actions needs access to the key. Trust only reviewed changes to main and restrict write access. The browser does not save the key or plaintext journal. Clear the clipboard after setup. Telegram receives readable messages.
 
 A definite Telegram rejection stays queued for a later run. A timeout or interrupted send remains unknown to avoid an automatic duplicate. Review history if an alert is missing. A second chat or a different bot cannot silently replace the original pairing.
 

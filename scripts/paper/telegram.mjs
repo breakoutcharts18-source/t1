@@ -5,6 +5,8 @@ export function telegram(token, request=fetch) {
   const id = botId(token);
   async function post(method, payload, photos=[]) {
     if (!id) return null;
+    // The owner's positive private ID is only used for command authentication.
+    if (method.startsWith('send') && !(Number.isSafeInteger(payload.chat_id) && payload.chat_id<0)) return null;
     try {
       let body=JSON.stringify(payload), headers={'Content-Type':'application/json'};
       if (photos.length) {
@@ -52,63 +54,5 @@ export async function pair(state, bot, command, now) {
     t.status = 'Waiting for private pairing command';
     return;
   }
-  Object.assign(t,{chat:m.chat.id,bot:bot.id,status:'Paired',welcome:'queued',pairedAt:now});
-}
-
-function message(e) {
-  const lines = ['PAPER '+e.side+' · '+e.lab+' · '+e.symbol,
-    e.day+' · '+e.qty+' × ₹'+e.price.toFixed(2)+' · '+e.strategy];
-  if (e.side === 'BUY' && e.stop > 0) lines.push('Initial stop ₹'+e.stop.toFixed(2));
-  if (e.side === 'SELL') {
-    lines.push((e.reason || 'Exit')+(Number.isFinite(e.net) ? ' · Net ₹'+e.net.toFixed(2) : ''));
-    if (e.carry) lines.push('Position already open at baseline');
-  }
-  return lines.join('\n');
-}
-
-// An in-flight marker MUST reach GitHub before sending. A lost acknowledgement
-// is shown as unknown. Only a definite Bot API rejection is retried.
-export async function deliver(state,bot,save,now) {
-  const t = state.telegram;
-  if (!t.chat || bot.id !== t.bot || t.retryAt > now) return;
-  return sendBatch(state,bot,save,now,t,state.events,'delivery',message,
-    'T1 paired · Simulated BUY and SELL alerts enabled.');
-}
-
-// Each destination owns its own receipt and retry state in encrypted history.
-export async function sendBatch(state,bot,save,now,t,events,field,format,greeting) {
-  if (t.retryAt > now) return;
-  const welcome = t.welcome === 'queued';
-  let text = welcome ? greeting+'\n' : '';
-  text += 'T1 · End-of-day paper trades · IST\nDelayed confirmations · No broker orders';
-  const rows = [];
-  for (const e of events) {
-    if (e[field] !== 'queued') continue;
-    const block = '\n\n'+format(e);
-    if (text.length+block.length > 3800) break;
-    rows.push(e);
-    text += block;
-  }
-  if (!rows.length && !welcome) return;
-  const set = value => {
-    if (welcome) t.welcome = value;
-    for (const e of rows) e[field] = value;
-  };
-  set('unknown');
-  await save(state);
-  const res = await bot.post('sendMessage',{chat_id:t.chat,text,protect_content:true,
-    ...(t.topic ? {message_thread_id:t.topic} : {}),
-    link_preview_options:{is_disabled:true}});
-  if (res?.result?.chat?.id === t.chat && res.result.message_id > 0) {
-    set('sent');
-    delete t.retryAt;
-    t.sentAt = new Date(now).toISOString();
-  } else if (t !== state.telegram && [400,403].includes(res?.code)) {
-    set('blocked');
-    t.blocked = true;
-  } else if (res?.retry) {
-    set('queued');
-    t.retryAt = now + res.retry*1000;
-  }
-  await save(state);
+  Object.assign(t,{chat:m.chat.id,bot:bot.id,status:'Paired',pairedAt:now});
 }
