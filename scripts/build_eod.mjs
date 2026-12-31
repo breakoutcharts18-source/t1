@@ -15,6 +15,8 @@ const [htmlPath,inputPath,outPath]=process.argv.slice(2);
 function writeFileAtomic(target, content){const temporary=target+'.tmp';fs.writeFileSync(temporary,content);fs.renameSync(temporary,target);}
 if(!htmlPath||!inputPath||!outPath) throw Error('Usage: node scripts/build_eod.mjs index.html input.json output/eod');
 const {calc:coreCalc}=require('./core/indicators.js');
+const intraday=require('./intraday_engine.js');
+const calendar=require('../data/sebi-rules.json');
 const compute=(symbol,rows)=>coreCalc(symbol,rows,{mode:'actual',referenceMaster:{},instrumentMaster:{}});
 const input=JSON.parse(fs.readFileSync(inputPath,'utf8'));
 assert(input.format==='breakouts-eod-v1'&&typeof input.adjusted==='boolean','Canonical format/adjustment required');
@@ -105,6 +107,10 @@ const snapshot={schema:1,version,source:input.source,provenance:{
 const bytes=JSON.stringify(snapshot);
 assert(Buffer.byteLength(bytes)<=8_000_000,'Radar snapshot exceeds size budget');
 writeFileAtomic(path.join(outPath,'radar.json'),bytes);
+// A small, date-keyed level table lets the separate intraday job use exactly
+// the same corporate-action exclusions and price basis as the terminal.
+const levels=intraday.buildLevels(histories,eligibleMetrics.map(m=>m.symbol),latest,version,calendar);
+writeFileAtomic(path.join(outPath,'intraday-levels.json'),JSON.stringify(levels));
 const adjustmentStatus={schema:1,version,latest,adjusted:input.adjusted,status:adjustmentGuard?.status||'not_checked',
   complete:adjustmentGuard?.complete??false,eventsReceived:adjustmentGuard?.received??null,
   eventsUnique:adjustmentGuard?.unique??null,eventsApplied:adjustmentGuard?.applied??null,
