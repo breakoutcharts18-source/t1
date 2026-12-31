@@ -2,8 +2,8 @@ import {keys} from '../../ui/paper/lock.mjs';
 import {advance,empty} from './books.mjs';
 import {sources} from './source.mjs';
 import {connect,LedgerOpenError} from './store.mjs';
-import {telegram,pair,deliver} from './telegram.mjs';
-import {checkGroup} from './group.mjs';
+import {telegram,pair} from './telegram.mjs';
+import {checkChannel} from './channel.mjs';
 import {readFileSync} from 'node:fs';
 import {matches,notifyScreens} from './screens.mjs';
 
@@ -57,8 +57,8 @@ async function run() {
   if (screensOnly) {
     help='Intraday delivery was interrupted. Check the private journal.';
     // A scan may neither pair a new owner nor advance either paper portfolio.
-    await checkGroup(state,bot,persist,Date.now(),{screensOnly:true});
-    await notifyScreens(state,bot,persist,alerts);
+    if (await checkChannel(state,bot,persist,Date.now(),{screensOnly:true}))
+      await notifyScreens(state,bot,persist,alerts);
     console.log('Intraday check complete. View private status in T1.');
     return;
   }
@@ -69,9 +69,7 @@ async function run() {
   catch { state.status = {swing:'Data unavailable',alpha:'Data unavailable'}; }
   if (!state.updated || JSON.stringify(state) !== previous) state.updated = new Date(now).toISOString();
   await persist(state);
-  await deliver(state,bot,persist,now);
-  // Finish private processing first. A new group starts after this batch.
-  await checkGroup(state,bot,persist,Date.now());
+  await checkChannel(state,bot,persist,Date.now());
   console.log('Paper check complete. View private status in T1.');
 }
 run().catch(error => {

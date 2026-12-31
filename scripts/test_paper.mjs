@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {generateKey,keys,seal,unseal} from '../ui/paper/lock.mjs';
 import {advance,empty,mark} from './paper/books.mjs';
-import {telegram,pair,deliver} from './paper/telegram.mjs';
+import {telegram,pair} from './paper/telegram.mjs';
 import {connect,gitRunner,LedgerOpenError} from './paper/store.mjs';
 import brain from './lab_brain.js';
 
@@ -166,38 +166,8 @@ test('Pair only with fresh matching private command and never silently rebind',a
   await pair(state,stub(privateMsg),privateMsg.text,time(a));
   assert.equal(state.telegram.chat,123);
   await pair(state,{id:'111111'},privateMsg.text,time(a));
-  await deliver(state,{id:'111111'},assert.fail,time(a));
+  assert.equal(state.telegram.status,'Bot ID changed · delivery paused');
   assert.equal(state.telegram.bot,'654321');
-});
-test('Persist before Telegram, safe retry on rejection, suppress repeats and ambiguous sends',async()=>{
-  for(const outcome of [null,{retry:60},{result:{chat:{id:123},message_id:11}}]) {
-    let calls=0,snapshot;
-    const state=step(base(),a);
-    const bot=stub(privateMsg,body=>{
-      assert.equal(snapshot.events[0].delivery,'unknown');
-      assert.equal(snapshot.telegram.chat,body.chat_id);
-      assert.match(body.text,/PAPER BUY · Swing · SWINGEQ/);
-      calls++;
-      return outcome;
-    });
-    await pair(state,bot,privateMsg.text,time(a));
-    step(state,b,{open:[pos(b)]});
-    const save=async s=>{snapshot=structuredClone(s);};
-    await deliver(state,bot,save,time(b));
-    await deliver(state,bot,save,time(b));
-    assert.equal(calls,1);
-    await deliver(state,bot,save,time(b)+61000);
-    assert.equal(calls,outcome?.retry ? 2 : 1);
-    assert.equal(state.events[0].delivery,outcome?.retry?'queued':outcome?'sent':'unknown');
-  }
-});
-test('A failed pre-send commit prevents contact and network errors do not leak credentials',async()=>{
-  const state=base();
-  const bot=stub(privateMsg,assert.fail);
-  await pair(state,bot,privateMsg.text,time(a));
-  await assert.rejects(deliver(state,bot,async()=>{throw Error('save');},time(a)));
-  const tg=telegram('123456:'+'x'.repeat(32),async()=>{throw Error('private');});
-  assert.equal(await tg.post('sendMessage',{}),null);
 });
 test('A transient chart failure retries without dropping or duplicating the order',()=>{
   const state=step(base(),a,{signals:[signal]});
@@ -232,134 +202,155 @@ test('First-run diagnostics distinguish key format from storage errors without l
   assert.match(check(' '+secret+'\r\n'),/Cannot read paper-data/);
 });
 
-import {checkGroup} from './paper/group.mjs';
+import {checkChannel,activeChannel} from './paper/channel.mjs';
 
-function groupHarness() {
-  const state=base(), now=time(b);
-  state.telegram={chat:123,bot:'654321',status:'Paired',welcome:'sent'};
-  const tg={state,now,updates:[],sent:[],written:[],me:{id:654321,is_bot:true,username:'MyT1Bot'}};
-  tg.bot={id:'654321',post:async(method,body)=>{
+function channelHarness() {
+  const state=base(),now=time(b),id=-1001234;
+  state.telegram={chat:123,bot:'654321',status:'Paired',welcome:'sent',
+    group:{chat:-456,topic:11,day:a,first:0,welcome:'sent'}};
+  const tg={state,now,id,updates:[],sent:[],written:[],lookups:[],
+    channel:{type:'channel',id,title:'Example channel',username:'DemoNews'},
+    owner:{user:{id:123,is_bot:false},status:'creator'},
+    admin:{user:{id:654321,is_bot:true},status:'administrator',can_post_messages:true}};
+  tg.bot={id:'654321',post:async(method,body,photos=[])=>{
     if (method==='getUpdates') return {result:tg.updates};
-    if (method==='getMe') return {result:tg.me};
-    assert.equal(method,'sendMessage');
-    tg.sent.push(body);
-    return tg.outcome===undefined ? {result:{chat:{id:body.chat_id},message_id:tg.sent.length}} : tg.outcome;
+    if (method==='getChat') {tg.lookups.push(body.chat_id);return {result:tg.channel};}
+    if (method==='getChatMember') {
+      assert.equal(body.chat_id,tg.id);
+      assert.ok([123,654321].includes(body.user_id));
+      return {result:body.user_id===123?tg.owner:tg.admin};
+    }
+    assert.ok(['sendMessage','sendMediaGroup','sendPhoto'].includes(method));
+    assert.equal(body.chat_id,id);
+    assert.equal(body.message_thread_id,undefined);
+    assert.equal(body.protect_content,true);
+    tg.sent.push({method,body,photos});
+    if (tg.replies?.length) return tg.replies.shift();
+    const msg={chat:{id,type:'channel'},message_id:tg.sent.length};
+    return {result:photos.length>1?photos.map(()=>msg):msg};
   }};
-  tg.msg=(id=1,fields={})=>({update_id:id,message:{
-    date:now/1000-30,from:{id:123,is_bot:false},text:'/t1link@MyT1Bot',
-    chat:{type:'supergroup',id:-1001,title:'Example'},...fields}});
+  tg.msg=(i=1,fields={})=>({update_id:i,message:{
+    date:Math.floor(tg.now/1000)-5,from:{id:123,is_bot:false},text:'/t1channel @DemoNews',
+    chat:{type:'private',id:123},...fields}});
   tg.save=async s=>tg.written.push(structuredClone(s));
-  tg.run=async()=>checkGroup(tg.state,tg.bot,tg.save,tg.now);
+  tg.run=async(screensOnly=false)=>checkChannel(state,tg.bot,tg.save,tg.now,{screensOnly});
+  tg.link=async()=>{tg.updates=[tg.msg()];await tg.run();tg.updates=[];};
   return tg;
 }
-test('Group binding requires the paired account, matching bot, exact command and a fresh ordinary message',async()=>{
-  for(const patch of [{from:{id:456}},{from:{id:123,is_bot:true}},{date:0},{date:time(c)/1000},
-      {text:'/start sample'},{text:'/t1link@OtherT1Bot'},{text:'/t1link'},
-      {chat:{type:'channel',id:-2}},{chat:{type:'private',id:123}},{sender_chat:{id:-1001}},
-      {forward_origin:{}},{via_bot:{}},{is_topic_message:true}]) {
-    const tg=groupHarness();
+test('Migration retires all outbound private and group queues without losing trades or pairing',async()=>{
+  const tg=channelHarness(),t=tg.state.telegram;
+  tg.state.events.push({symbol:'PRIVATE',net:-300,delivery:'queued',groupDelivery:'queued'});
+  tg.updates=[tg.msg(1,{text:'/t1link@T1DemoBot',chat:{id:-456,type:'group'}})];
+  await tg.run();
+  assert.equal(t.chat,123);
+  assert.equal(t.group,undefined);
+  assert.equal(t.channel,undefined);
+  assert.equal(tg.sent.length,0);
+  assert.deepEqual(tg.state.events,[{symbol:'PRIVATE',net:-300,delivery:'stopped',groupDelivery:'stopped'}]);
+  assert.match(t.channelCheck,/Waiting/);
+  tg.updates=[tg.msg(2)];
+  await tg.run();
+  await tg.run();
+  assert.equal(tg.sent.length,1);
+  assert.match(tg.sent[0].body.text,/T1 connected/);
+  assert.doesNotMatch(tg.sent[0].body.text,/PRIVATE|300/);
+  assert.equal(tg.state.telegram.channel.first,1);
+  assert.ok(tg.written.some(s=>s.telegram.channel?.welcome==='unknown'));
+  assert.deepEqual(tg.lookups,['@demonews',tg.id]);
+});
+test('A channel requires a direct, current, exact command from the paired owner',async()=>{
+  for (const patch of [{from:{id:999}},{from:{id:123,is_bot:true}},{date:0},{date:time(c)/1000},
+    {text:'/t1link@T1DemoBot'},{text:'/t1channel -123'},{text:'/t1channel @DemoNews extra'},
+    {chat:{type:'supergroup',id:-456}},{chat:{type:'channel',id:-789}},
+    {chat:{type:'private',id:765}},{sender_chat:{}},{forward_origin:{}},{via_bot:{}},{edit_date:10}]) {
+    const tg=channelHarness();
     tg.updates=[tg.msg(1,patch)];
     await tg.run();
-    assert.equal(tg.sent.length,0);
-    assert.ok(!tg.state.telegram.group);
-    assert.equal(tg.state.telegram.chat,123);
+    assert.ok(!tg.state.telegram.channel);
+    assert.deepEqual(tg.sent,[]);
+    assert.deepEqual(tg.lookups,[]);
   }
-  const tg=groupHarness();
-  tg.me.id=3333;
-  tg.updates=[tg.msg()];
-  await tg.run();
-  assert.equal(tg.sent.length,0);
-  assert.equal(tg.state.telegram.nextUpdate,undefined);
 });
-test('One group receives future signals only. Private and topic delivery stay separate',async()=>{
-  const tg=groupHarness(), {state}=tg;
-  state.events.push({delivery:'sent',symbol:'OLD',day:b});
-  tg.updates=[tg.msg(1,{is_topic_message:true,message_thread_id:42})];
-  await tg.run();
+test('Check channel type, handle and both posting permissions before linking',async()=>{
+  for (const mutate of [
+    tg=>tg.channel.type='supergroup',tg=>tg.channel.type='group',tg=>tg.channel.type='private',
+    tg=>tg.channel.id=123,tg=>tg.channel.username='AnotherChannel',tg=>tg.admin.can_post_messages=false,
+    tg=>tg.admin.status='member',tg=>tg.admin.user.id=788,tg=>tg.owner.status='administrator',
+    tg=>tg.owner.user.id=456,tg=>tg.owner.status='member',tg=>tg.admin=null,tg=>tg.channel=null
+  ]) {
+    const tg=channelHarness();mutate(tg);await tg.link();
+    assert.ok(!tg.state.telegram.channel);
+    assert.ok(tg.state.telegram.channelCheck);
+    assert.deepEqual(tg.sent,[]);
+  }
+  const tg=channelHarness();
+  Object.assign(tg.owner,{status:'administrator',can_post_messages:true});
+  await tg.link();
   assert.equal(tg.sent.length,1);
-  assert.equal(tg.sent[0].chat_id,-1001);
-  assert.equal(tg.sent[0].message_thread_id,42);
-  assert.ok(tg.sent[0].protect_content);
-  assert.match(tg.sent[0].text,/T1 connected/);
-  assert.doesNotMatch(tg.sent[0].text,/OLD/);
-  assert.ok(tg.written.some(x=>x.telegram.group?.welcome==='unknown'));
-  await tg.run();
-  assert.equal(tg.sent.length,1);
+});
+test('Only future public trade fields reach one pinned channel. No duplicate cross-chat sends',async()=>{
+  const tg=channelHarness(), {state}=tg;
+  await tg.link();
   const buy={day:c,symbol:'FUTURE',lab:'Swing',qty:76431,price:100,side:'BUY',stop:90,
-    strategy:'private setup',delivery:'queued'};
+    strategy:'private setup',channelDelivery:'queued'};
   state.events.push(buy,{...buy,side:'SELL',price:80,net:-56232,reason:'Stop Hit'});
-  await deliver(state,tg.bot,tg.save,time(c));
-  assert.equal(tg.sent[1].chat_id,123);
-  assert.match(tg.sent[1].text,/76431/);
-  assert.match(tg.sent[1].text,/-56232/);
   tg.now=time(c);
-  tg.updates=[];
-  await tg.run();
-  assert.equal(tg.sent[2].chat_id,-1001);
-  assert.match(tg.sent[2].text,/BUY · Swing · FUTURE/);
-  assert.match(tg.sent[2].text,/Initial stop ₹90/);
-  assert.match(tg.sent[2].text,/Stop Hit/);
-  assert.doesNotMatch(tg.sent[2].text,/76431|56232|OLD|private setup|Net|P&L/);
-  assert.equal(buy.delivery,'sent');
-  assert.equal(buy.groupDelivery,'sent');
-  await tg.run();
-  assert.equal(tg.sent.length,3);
-});
-test('Reject silent group changes and stale replays. Unlink stops sharing even with pending messages',async()=>{
-  const tg=groupHarness(), t=tg.state.telegram;
-  tg.updates=[tg.msg(),tg.msg(2,{chat:{type:'group',id:-222}})];
-  await tg.run();
-  assert.equal(t.group.chat,-1001);
-  tg.updates=[tg.msg(3,{text:'/t1unlink@MyT1Bot',from:{id:777}})];
-  await tg.run();
-  assert.equal(t.group.chat,-1001);
-  tg.state.events.push({side:'BUY',day:b,symbol:'HELD',price:50,groupDelivery:'queued'});
-  tg.updates=[tg.msg(4,{text:'/t1unlink',chat:{type:'private',id:123}})];
-  await tg.run();
-  assert.ok(!t.group);
-  tg.updates=[tg.msg(1)];
-  await tg.run();
-  assert.ok(!t.group);
+  tg.updates=[tg.msg(2,{text:'/t1channel @OtherName'})];
+  await tg.run(true);
   assert.equal(tg.sent.length,1);
-  tg.updates=[tg.msg(5,{chat:{type:'group',id:-222}})];
   await tg.run();
-  assert.equal(t.group.chat,-222);
-  assert.doesNotMatch(tg.sent.at(-1).text,/HELD/);
-  tg.updates=[{update_id:6,my_chat_member:{chat:{id:-222},new_chat_member:{user:{id:654321},status:'kicked'}}}];
   await tg.run();
-  assert.ok(!t.group);
-  assert.equal(t.chat,123);
+  assert.equal(tg.sent.length,2);
+  const text=tg.sent[1].body.text;
+  assert.match(text,/PAPER BUY · Swing · FUTURE/);
+  assert.match(text,/Initial stop ₹90/);
+  assert.match(text,/Stop Hit/);
+  assert.doesNotMatch(text,/76431|56232|private setup|Net|P&L/);
+  assert.equal(buy.channelDelivery,'sent');
+  assert.equal(state.telegram.channel.chat,tg.id);
+  assert.ok(tg.written.some(s=>s.events[0]?.channelDelivery==='unknown'));
 });
-test('Group failures cannot trigger private replays or leak earlier messages',async()=>{
-  for (const response of [null,{retry:60,code:429},{retry:300,code:403}]) {
-    const tg=groupHarness();
-    tg.outcome=response;
-    tg.updates=[tg.msg()];
-    await tg.run();
-    tg.updates=[];
+test('Recheck permissions, handle ownership and pending unlink before any paper delivery',async()=>{
+  for (const mutate of [
+    tg=>tg.owner.status='left',tg=>tg.admin.can_post_messages=false,tg=>tg.channel.id=-888,
+    tg=>tg.channel.type='supergroup',tg=>tg.updates=null,tg=>tg.bot.id='111111',
+    tg=>tg.updates=Array.from({length:100},(_,i)=>tg.msg(i+2,{text:'x'})),
+    tg=>tg.updates=[tg.msg(2,{text:'/t1unlink'})]
+  ]) {
+    const tg=channelHarness();await tg.link();
+    tg.state.events.push({side:'BUY',day:c,symbol:'HELD',price:50,channelDelivery:'queued'});
+    mutate(tg);
     await tg.run();
     assert.equal(tg.sent.length,1);
-    assert.equal(tg.state.telegram.welcome,'sent');
-    assert.equal(tg.state.telegram.group.welcome,response?.code===429?'queued':response?'blocked':'unknown');
-    tg.now+=61000;
-    tg.outcome=undefined;
-    await tg.run();
-    assert.equal(tg.sent.length,response?.code===429?2:1);
+    assert.ok(!activeChannel(tg.state,tg.bot));
   }
 });
-test('Do not broadcast with unavailable updates, unverified permissions or a failed pre-send save',async()=>{
-  const tg=groupHarness();
-  tg.updates=[tg.msg()];
-  await tg.run();
-  tg.state.events.push({day:b,symbol:'ABC',side:'SELL',reason:'unsafe private text',price:100});
-  tg.updates=null;
-  await tg.run();
-  assert.equal(tg.sent.length,1);
-  tg.updates=[];
-  await assert.rejects(checkGroup(tg.state,tg.bot,async()=>{throw Error('cannot persist');},tg.now));
-  assert.equal(tg.sent.length,1);
-  await tg.run();
-  assert.doesNotMatch(tg.sent[1].text,/unsafe private text/);
+test('Durable receipt before Telegram. Retry only explicit failures. No private fallback on timeout',async()=>{
+  for (const outcome of [null,{code:429,retry:60},{result:{chat:{type:'private',id:123},message_id:99}}]) {
+    const tg=channelHarness();tg.replies=[outcome];await tg.link();
+    await tg.run();
+    assert.equal(tg.sent.length,1);
+    tg.now+=61000;await tg.run();
+    assert.equal(tg.sent.length,outcome?.retry?2:1);
+    assert.equal(tg.state.telegram.channel.welcome,outcome?.retry?'sent':'unknown');
+  }
+  const tg=channelHarness();
+  tg.save=async state=>{if (state.telegram.channel?.welcome==='unknown') throw Error('save');};
+  await assert.rejects(tg.link(),/save/);
+  assert.deepEqual(tg.sent,[]);
+  const real=telegram('123456:'+'x'.repeat(32),async()=>{throw Error('private');});
+  assert.equal(await real.post('sendMessage',{chat_id:-900}),null);
+  let sent=false;
+  const guard=telegram('123456:'+'x'.repeat(32),async()=>{sent=true;});
+  await guard.post('sendPhoto',{chat_id:123});
+  assert.equal(sent,false);
+});
+test('Unlink supersedes an earlier link request and never revives previous chats',async()=>{
+  const tg=channelHarness();
+  tg.updates=[tg.msg(1),tg.msg(2,{text:'/t1unlink'})];
+  await tg.run();await tg.run();
+  assert.deepEqual(tg.sent,[]);
+  assert.ok(!tg.state.telegram.channel && !tg.state.telegram.group);
 });
 
 import {matches,notifyScreens,caption,renderCharts} from './paper/screens.mjs';
@@ -379,18 +370,13 @@ function example(date=d,previous=c) {
     levels:{'M&M':ref,ZED:ref},rows:{'M&M':row(111),ZED:row(89)}},now);
 }
 
-function screenHarness(){
-  const tg=groupHarness(),t=tg.state.telegram;
-  t.group={welcome:'sent',day:b,chat:-1001,topic:77,first:0};
+async function screenHarness(){
+  const tg=channelHarness();
+  await tg.link();
+  tg.sent=[];
   tg.state.events=[{strategy:'PRIVATE',qty:7819,net:12401}];
   tg.now=morning;
   tg.alerts=matches(example(),morning);
-  tg.bot.post=async(method,body,photos=[])=>{
-    tg.sent.push({method,body,photos});
-    if (tg.replies?.length) return tg.replies.shift();
-    const msg={chat:{id:body.chat_id},message_id:77};
-    return {result:photos.length>1?photos.map(()=>msg):msg};
-  };
   tg.notify=async(render=list=>list.map(()=>Buffer.from('image')))=>
     notifyScreens(tg.state,tg.bot,tg.save,tg.alerts,()=>tg.now,render);
   return tg;
@@ -422,93 +408,84 @@ test('Confirm the three real T1 screens from the same candles and expire each at
   data.rows['M&M'].frames.wave.splice(-2,1);
   assert.ok(!matches(data,morning).some(x=>x.mode==='wave'));
 });
-test('A private chart album and a linked topic album use durable independent receipts and never change trades',async()=>{
-  const tg=screenHarness(), before=structuredClone(tg.state);
-  await tg.notify();
-  await tg.notify();
-  assert.equal(tg.sent.length,2);
-  assert.deepEqual(tg.sent.map(x=>x.body.chat_id),[123,-1001]);
-  assert.deepEqual(tg.sent.map(x=>x.body.message_thread_id),[undefined,77]);
-  for (const {body,method,photos} of tg.sent) {
-    assert.equal(method,'sendMediaGroup');
-    assert.equal(photos.length,3);
-    assert.ok(body.protect_content);
-    assert.doesNotMatch(JSON.stringify(body),/PRIVATE|7819|12401|net|qty|strategy/);
-  }
-  assert.equal(tg.written[0].telegram.screens.seen['M&M|bull'],'unknown');
-  assert.equal(tg.state.telegram.group.screens.seen['M&M|wave'],'sent');
-  assert.equal(tg.state.telegram.screens.status,'Charts sent');
+test('Only one verified channel gets a fresh album. A repeat is silent and books stay intact',async()=>{
+  const tg=await screenHarness(),before=structuredClone(tg.state);
+  await tg.notify();await tg.notify();
+  assert.equal(tg.sent.length,1);
+  const {method,body,photos}=tg.sent[0];
+  assert.equal(body.chat_id,tg.id);
+  assert.equal(method,'sendMediaGroup');
+  assert.equal(photos.length,3);
+  assert.doesNotMatch(JSON.stringify(body),/PRIVATE|7819|12401|net|qty|strategy/);
+  assert.ok(tg.written.some(s=>s.telegram.channel?.screens?.seen['M&M|bull']==='unknown'));
+  assert.equal(tg.state.telegram.channel.screens.seen['M&M|wave'],'sent');
+  assert.equal(tg.state.telegram.channel.screens.status,'Charts sent');
   assert.deepEqual({...tg.state,telegram:before.telegram},before);
   tg.now=time('2027-01-01','09:31');
   tg.alerts=matches(example('2027-01-01',d),tg.now);
   await tg.notify();
-  assert.equal(tg.sent.length,4);
-});
-test('No replay for unknown delivery or stale candles. Only retry a definite rejection while still fresh',async()=>{
-  const tg=screenHarness();
-  tg.replies=[null,{code:429,retry:60}];
-  await tg.notify();
-  await tg.notify();
   assert.equal(tg.sent.length,2);
-  assert.equal(tg.state.telegram.screens.status,'unknown');
-  tg.now+=61000;
-  await tg.notify();
-  assert.equal(tg.sent.length,3);
-  assert.equal(tg.sent[2].body.chat_id,-1001);
-  const slow=screenHarness();
+});
+test('No replay for ambiguous uploads or expired candles. Retry explicit rejection only while fresh',async()=>{
+  const tg=await screenHarness();
+  tg.replies=[null];
+  await tg.notify();await tg.notify();
+  assert.equal(tg.sent.length,1);
+  assert.equal(tg.state.telegram.channel.screens.status,'unknown');
+  const retry=await screenHarness();
+  retry.replies=[{code:429,retry:60}];
+  await retry.notify();await retry.notify();
+  assert.equal(retry.sent.length,1);
+  retry.now+=61000;await retry.notify();
+  assert.equal(retry.sent.length,2);
+  const slow=await screenHarness();
   slow.save=async()=>{slow.now+=300000;};
   await slow.notify();
   assert.deepEqual(slow.sent,[]);
-  const failed=screenHarness();
+  const failed=await screenHarness();
   failed.save=async()=>{throw Error('no write');};
   await assert.rejects(failed.notify(),/no write/);
   assert.deepEqual(failed.sent,[]);
 });
-test('Only deliver to an authorised, current destination. Photo rejection falls back to text once',async()=>{
-  for (const patch of [{bot:'999'},{groupCheck:'pending'},{chat:0},{status:'Not paired'}]) {
-    const tg=screenHarness();
-    Object.assign(tg.state.telegram,patch);
+test('An old private or group route, a missing current check or revoked channel cannot get charts',async()=>{
+  for (const mutate of [
+    t=>delete t.channel,t=>t.channel.type='group',t=>t.channel.chat=123,t=>t.channel.chat=-444,
+    t=>t.channel.welcome='unknown',t=>t.channel.screensEnabled=false,t=>t.channel.since=morning,
+    t=>t.channelCheck='paused',t=>t.bot='999999',t=>t.status='Not paired'
+  ]) {
+    const tg=await screenHarness();mutate(tg.state.telegram);
     await tg.notify();
-    assert.equal(tg.sent.length,0);
+    assert.deepEqual(tg.sent,[]);
   }
-  for (const patch of [{blocked:true},{welcome:'unknown'},{screensEnabled:false},{screensSince:morning},{chat:45}]) {
-    const tg=screenHarness();
-    Object.assign(tg.state.telegram.group,patch);
-    await tg.notify();
-    assert.deepEqual(tg.sent.map(x=>x.body.chat_id),[123]);
-  }
-  const tg=screenHarness();
+  const tg=await screenHarness();
+  await notifyScreens(structuredClone(tg.state),tg.bot,tg.save,tg.alerts,()=>morning);
+  tg.updates=[tg.msg(2,{text:'/t1unlink'})];
+  await tg.run(true);await tg.notify();
+  assert.deepEqual(tg.sent,[]);
+});
+test('A definite media rejection or renderer failure can only fall back to the same channel',async()=>{
+  const tg=await screenHarness();
   tg.alerts=tg.alerts.slice(0,1);
   tg.replies=[{code:403,retry:300}];
-  await tg.notify();
-  await tg.notify();
-  assert.deepEqual(tg.sent.map(x=>x.method),['sendPhoto','sendMessage','sendPhoto']);
+  await tg.notify();await tg.notify();
+  assert.deepEqual(tg.sent.map(x=>x.method),['sendPhoto','sendMessage']);
   assert.match(tg.sent[1].body.text,/SCREEN ALERT/);
-  assert.equal(tg.state.telegram.screens.status,'Text sent');
-  const fallback=screenHarness();
+  assert.equal(tg.state.telegram.channel.screens.status,'Text sent');
+  const fallback=await screenHarness();
   await fallback.notify(()=>{throw Error('renderer');});
-  assert.deepEqual(fallback.sent.map(x=>x.method),['sendMessage','sendMessage']);
+  assert.deepEqual(fallback.sent.map(x=>x.method),['sendMessage']);
 });
-test('Only the paired owner can change intraday preferences and only in the selected chat or topic',async()=>{
-  const tg=groupHarness(),t=tg.state.telegram;
-  tg.updates=[tg.msg(1,{is_topic_message:true,message_thread_id:3})];
-  await tg.run();
-  assert.equal(t.group.screensEnabled,false);
-  const optIn={text:'/t1screenson@MyT1Bot',is_topic_message:true,message_thread_id:3};
-  tg.updates=[tg.msg(2,{...optIn,from:{id:456}}),tg.msg(3,{...optIn,message_thread_id:9}),
-    tg.msg(4,{...optIn,forward_origin:{}})];
-  await tg.run();
-  assert.equal(t.group.screensEnabled,false);
-  tg.updates=[tg.msg(5,optIn),tg.msg(6,{chat:{type:'private',id:t.chat},text:'/t1screensoff'})];
-  await tg.run();
-  assert.equal(t.group.screensEnabled,true);
-  assert.equal(t.screensEnabled,false);
-  tg.updates=[tg.msg(7,{...optIn,text:'/t1screensoff@MyT1Bot'})];
-  await tg.run();
-  assert.equal(t.group.screensEnabled,false);
-  assert.equal(tg.sent.length,1);
+test('Only private owner commands control the channel and re-enabling never replays a past candle',async()=>{
+  const tg=await screenHarness(),t=tg.state.telegram;
+  tg.updates=[tg.msg(2,{text:'/t1screensoff',chat:{type:'group',id:-456}}),tg.msg(3,{text:'/t1screensoff',from:{id:789}})];
+  await tg.run(true);assert.notEqual(t.channel.screensEnabled,false);
+  tg.updates=[tg.msg(4,{text:'/t1screensoff'})];
+  await tg.run(true);await tg.notify();assert.equal(t.channel.screensEnabled,false);
+  tg.updates=[tg.msg(5,{text:'/t1screenson'})];
+  await tg.run(true);await tg.notify();assert.equal(t.channel.screensEnabled,true);
+  assert.deepEqual(tg.sent,[]);
 });
-test('Real PNGs form one multipart album per destination, with a single caption and no external chart URL',async()=>{
+test('Real PNGs form a multipart channel album, with a single caption and no external chart URL',async()=>{
   const hits=matches(example(),morning);
   const photos=renderCharts(hits);
   assert.equal(photos.length,3);
@@ -527,13 +504,13 @@ test('Real PNGs form one multipart album per destination, with a single caption 
     calls.push([url.split('/').at(-1),request.body]);
     return Response.json({ok:true,result:{}});
   });
-  const payload={chat_id:-1,message_thread_id:321,caption:caption(hits,morning),protect_content:true};
+  const payload={chat_id:-1,caption:caption(hits,morning),protect_content:true};
   await tg.post('sendPhoto',payload,photos.slice(0,1));
   await tg.post('sendMediaGroup',payload,photos);
   assert.equal(calls[0][1].get('photo').type,'image/png');
   assert.equal(calls[0][1].get('caption'),payload.caption);
   const form=calls[1][1], media=JSON.parse(form.get('media'));
-  assert.equal(form.get('message_thread_id'),'321');
+  assert.equal(form.get('message_thread_id'),null);
   assert.equal(form.get('protect_content'),'true');
   assert.equal(form.get('caption'),null);
   assert.equal(media[0].caption,payload.caption);

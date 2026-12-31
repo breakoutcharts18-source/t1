@@ -28,7 +28,7 @@ The 3m detail uses [Supertrend](https://www.tradingview.com/support/solutions/43
 
 ## Telegram charts
 
-The same scan can send a **SCREEN ALERT** to the paired private chat and the linked group or topic. T1 bundles new matches in one photo or album per destination. Each chart marks the trigger candle, monthly pivot, close and daily Camarilla level. The caption shows IST candle time and age when sent. Charts use up to 24 completed 3m or 5m candles from the same source. Missing intervals are left blank. When several stocks trigger, up to 40 charts fit in an album. Long lists link back to the Intraday tab.
+The same scan can send a **SCREEN ALERT** to one verified Telegram channel. T1 bundles new matches in one photo or album. Private and group alerts are disabled. Each chart marks the trigger candle, monthly pivot, close and daily Camarilla level. The caption shows IST candle time and age when sent. Charts use up to 24 completed 3m or 5m candles from the same source. Missing intervals are left blank. When several stocks trigger, up to 40 charts fit in an album. Long lists link back to the Intraday tab.
 
 Only the first qualifying close per stock and screen each trading day is eligible. The close must still be the latest confirmed bar and less than one interval old at delivery. The session must be open. A delayed provider, partial coverage or a missed GitHub run can mean no alert even when a match appears in **Session**. T1 never sends an old signal to catch up. Alerts do not create trades.
 

@@ -59,35 +59,24 @@ function render() {
     const stale=day && Date.now()-Date.parse(day+'T15:30:00+05:30')>96*3600000;
     el('div',$('health'),[k==='swing'?'Swing':'ALPHA',day||'Awaiting data',state.status[k],stale?'Check publication date':''].filter(Boolean).join(' · '),stale?'warn':'');
   }
-  const t=state.telegram;
-  const delivery = [t.status,t.welcome && 'Pairing message '+t.welcome,t.sentAt && 'Last sent '+stamp(t.sentAt),
-    t.retryAt && 'Retry after '+stamp(t.retryAt)].filter(Boolean).join(' · ');
-  el('div',$('health'),'Telegram · '+delivery);
+  const t=state.telegram, channel=t.channel;
+  const ready=t.status==='Paired' && !t.channelCheck && channel?.welcome==='sent';
+  const delivery='Telegram owner · '+(t.status||'Waiting for pairing')+' · Private and group alerts off';
+  el('div',$('health'),delivery);
   set('pairState',delivery);
-  if (t.chat && t.status === 'Paired') {
-    const g=t.group;
-    const groupInfo = [g?.title || 'Not linked',g?.topic && 'Topic '+g.topic,
-      g?.blocked ? 'Posting blocked' : g && 'Confirmation '+g.welcome,
-      g?.sentAt && 'Last sent '+stamp(g.sentAt),t.groupStatus,t.groupCheck].filter(Boolean).join(' · ');
-    el('div',$('health'),'Telegram group · '+groupInfo);
-    const screenStatus=dest=>{
-      if (dest.screensEnabled===false) return 'Off';
-      if (dest.blocked || t.groupCheck || dest.welcome!=='sent') return 'Paused';
-      const last=dest.screens;
-      return last?.checkedAt ? 'On · '+last.status+' · '+stamp(last.checkedAt) : 'On';
-    };
-    el('div',$('health'),'Intraday charts · Private '+screenStatus(t)+(g?' · Group '+screenStatus(g):''));
-    const toggle=dest=>dest.screensEnabled===false?'/t1screenson':'/t1screensoff';
-    el('div',$('health'),'To change chart alerts, send '+toggle(t)+' privately'+
-      (g && t.username?' or '+toggle(g)+'@'+t.username+' in the linked group':'')+'. Paper alerts stay separate.','muted');
-    if (g) el('div',$('health'),'To disconnect, send /t1unlink privately to your bot.','muted');
-    if ((!g || g.blocked || g.welcome === 'unknown') && t.username) {
-      const line=el('div',$('health'),undefined,'row');
-      const cmd='/t1link@'+t.username;
-      el('code',line,cmd);
-      const button=el('button',line,'Copy group command');
-      button.onclick=()=>copy(cmd,'Group command');
-      el('div',$('health'),'Send this as yourself in one group to share future simulated BUY and SELL alerts. Quantities, P&L and past trades stay private.','muted');
+  if (t.chat && t.status==='Paired') {
+    const info=[channel?.title||t.pendingChannel?.handle||'Not linked',ready?'Connected':'Alerts paused',
+      t.channelCheck,channel && !ready && 'Confirmation '+channel.welcome,
+      channel?.sentAt && 'Last post '+stamp(channel.sentAt),t.channelNotice].filter(Boolean).join(' · ');
+    el('div',$('health'),'Telegram channel · '+info,ready?'':'warn');
+    if (channel) {
+      const last=channel.screens;
+      const mode=!ready?'Paused':channel.screensEnabled===false?'Off':'On';
+      el('div',$('health'),'Intraday charts · '+mode+(last?.checkedAt?' · '+last.status+' · '+stamp(last.checkedAt):''));
+      el('div',$('health'),'Send '+(channel.screensEnabled===false?'/t1screenson':'/t1screensoff')+
+        ' privately to change charts or /t1unlink to disconnect the channel.','muted');
+    } else {
+      el('div',$('health'),'Give the bot Post Messages permission as a channel admin. Send /t1channel @ChannelUsername privately to your bot using the channel’s actual username.','muted');
     }
   }
   const today = new Date(Date.now()+330*60000).toISOString().slice(0,10);
@@ -101,9 +90,9 @@ function render() {
     }),'No open positions in this view.');
   if (queue.length) section('Waiting for the next open',['Stock','Lab','Signal','Qty','Pivot','Stop','Setup'],
     queue.map(p=>[p.symbol,'ALPHA',p.signalDate,p.qty,money(p.pivot),money(p.stop),p.setup]));
-  section('Trade history',['Date','Action','Stock','Lab','Qty','Price','Net','Reason / setup','Private chat','Group'],
+  section('Trade history',['Date','Action','Stock','Lab','Qty','Price','Net','Reason / setup','Channel'],
     [...events].reverse().map(e=>[e.day,e.side,e.symbol,e.lab,e.qty,money(e.price),money(e.net),
-      (e.reason||e.strategy)+(e.carry?' · carried':''),e.delivery,e.groupDelivery]),'New simulated buys and sells will appear here after confirmation.');
+      (e.reason||e.strategy)+(e.carry?' · carried':''),e.channelDelivery||'history only']),'New simulated buys and sells will appear here after confirmation.');
   const groups = new Map();
   for(const e of scored) {
     const key=JSON.stringify([e.lab,e.strategy,e.regime]);
@@ -228,7 +217,7 @@ $('reveal').onclick=()=>{
   set('reveal',hidden?'Hide key':'Show key');
 };
 async function copy(value,kind) {
-  try { await navigator.clipboard.writeText(value); notice(kind==='Group command'?'Copied. Send it only in your chosen group.':kind+' copied. Keep it private.'); }
+  try { await navigator.clipboard.writeText(value); notice(kind+' copied. Keep it private.'); }
   catch { notice('Clipboard unavailable. Select and copy the '+kind.toLowerCase()+' manually.'); }
 }
 $('copyKey').onclick=()=>copy($('key').value,'Key');

@@ -100,7 +100,7 @@ jobs:
           tree=$(printf '100644 blob %s\tintraday.json\n' "$blob" | git mktree)
           commit=$(git commit-tree "$tree" "${parent[@]}" -m "Intraday pivot scan $(date -u +%FT%TZ)")
           git push origin "$commit:$REF"
-      - name: Deliver fresh screen charts to paired Telegram chats
+      - name: Deliver fresh screen charts to the verified Telegram channel
         if: steps.scan.outputs.matches == 'true'
         run: node scripts/paper/run.mjs --screens "$RUNNER_TEMP/screens.json"
         env:

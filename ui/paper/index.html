@@ -56,18 +56,22 @@
           <p>Choose <b>New repository secret</b> for each name. Save your history key under <code>T1_PAPER_KEY</code>.</p>
           <p>In Telegram, send <code>/newbot</code> to <a href="https://t.me/BotFather" target="_blank" rel="noreferrer noopener">@BotFather ↗</a>. Create a dedicated bot and save its token directly in GitHub as <code>T1_PAPER_BOT_TOKEN</code>. Keep tokens and keys out of messages, code and issues.</p>
         </li>
-        <li><h3>Pair your private chat</h3>
+        <li><h3>Pair the owner account</h3>
           <p>Already saved your key? Enter it above and select <b>Unlock</b> to show the command again. Send only the command below to your new bot in a private chat. Keep it private until pairing completes. Never send the key to the bot.</p>
           <div id="pairRow" hidden><code id="command"></code> <button id="copyCommand">Copy command</button></div>
           <p id="pairState"></p>
         </li>
         <li><h3>Start the first check</h3>
-          <p>Open <a href="https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml" target="_blank" rel="noreferrer noopener">T1 private paper trades ↗</a>, select <b>Run workflow</b> on <b>main</b> and run it. Wait for confirmation in Telegram, then unlock here. GitHub may take a few minutes to publish.</p>
+          <p>Open <a href="https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml" target="_blank" rel="noreferrer noopener">T1 private paper trades ↗</a>, select <b>Run workflow</b> on <b>main</b> and run it. Unlock the journal to check the pairing status. GitHub may take a few minutes to publish.</p>
           <p>Subsequent checks run after T1 updates. GitHub can delay or skip runs. Remove the bot secret to pause alerts, or the history key secret to pause all tracking. Keep your original key.</p>
+        </li>
+        <li><h3>Connect one public Telegram channel</h3>
+          <p>Add the bot as a channel administrator with <b>Post Messages</b>. From the paired account, send <code>/t1channel @ChannelUsername</code> privately to the bot. Use the channel’s username. Run the check again or wait for the next one. The channel receives one connection notice and future alerts.</p>
+          <p>The private chat accepts commands only. Send <code>/t1unlink</code> there to disconnect the channel.</p>
         </li>
       </ol>
     </details>
-    <footer>Only encrypted history is published. Telegram receives readable alerts in your private chat and, if linked, a limited version in one group. <a href="https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml" target="_blank" rel="noreferrer noopener">Run status ↗</a></footer>
+    <footer>Only encrypted history is published. Telegram alerts go to one verified channel. Quantities, P&amp;L and trade history stay private. <a href="https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml" target="_blank" rel="noreferrer noopener">Run status ↗</a></footer>
   </main>
 </body>
 </html>

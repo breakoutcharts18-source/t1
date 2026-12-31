@@ -30,7 +30,8 @@ function record(state, row, side, day, price, info={}) {
   if (state.events.some(e => e.id === id)) return;
   state.events.push({id, lab:row.lab, symbol:row.symbol, entryDate:row.entryDate, side, day, price,
     qty:row.qty, stop:row.initStop ?? row.stop, strategy:label(row.setup), regime:label(row.regime),
-    carry:!!row.carry, ...info, delivery:state.telegram.chat ? 'queued' : 'history only'});
+    carry:!!row.carry, ...info,
+    channelDelivery:state.telegram.channel && day>=state.telegram.channel.day ? 'queued' : 'history only'});
 }
 
 function swingBook(state, snap, radar, now) {
