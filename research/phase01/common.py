@@ -63,7 +63,8 @@ def save(path, obj):
 def source_id():
     files = [*HERE.glob("*.py"), *HERE.glob("*.cjs"), *HERE.glob("*.mjs"),
              HERE/"registry.json", ROOT/"data/sebi-rules.json"]
-    return key({p.name: digest(p) for p in files if p.exists()})
+    return key({p.name: hashlib.sha256(p.read_text(encoding="utf-8").encode()).hexdigest()
+                for p in files if p.exists()})
 
 
 def git_head():

@@ -140,6 +140,20 @@ export function snapshot(s,q,now,cache,stats,ages,reference) {
   return true;
 }
 
+const candidates=new WeakMap();
+function cacheHits(seen) {
+  if (!candidates.has(seen)) candidates.set(seen,new Set());
+  return candidates.get(seen);
+}
+function firstDelay(observed,day,s,row,now,arr) {
+  const t=row?.bull?.first;
+  if (!Number.isInteger(t)||t<E.OPEN+5||t>E.CLOSE||(t-E.OPEN)%5||!row?.five||t>row.five.t) return;
+  const key=day+'|'+s;
+  const delta=now-E.midnight(day)-t*E.MIN;
+  if (delta<0 || observed.has(key)) return;
+  observed.add(key);
+  arr.push(seconds(delta)); // includes startup backlog, with no 90s truncation
+}
 export function processRows(symbols,book,qdoc,idoc,now,cache,seen,reference={}) {
   const date=E.session(now), x=book.sessions[date], stats={},ages=[],diff=[],events=[],pubLag=[],postLag=[];
   const goodQ=qdoc?.schema==='t1-live-quotes-v1' && Date.parse(qdoc.fetchedAt)<=now;
@@ -147,6 +161,7 @@ export function processRows(symbols,book,qdoc,idoc,now,cache,seen,reference={}) 
   const goodI=idoc?.schema===E.SCHEMA && idoc.date===date && idoc.previous===x.previous &&
     idoc.version===book.version && pub<=now && now-pub<5*E.MIN;
   let rows=0,completeBars=0,missingBuckets=0;
+  const firstSeen=[], observed=cacheHits(seen);
   const required=Math.floor(((now-E.midnight(date))/E.MIN-E.OPEN)/5);
   for(const s of symbols) {
     const q=goodQ?qdoc.quotes?.[s]:undefined;
@@ -154,6 +169,8 @@ export function processRows(symbols,book,qdoc,idoc,now,cache,seen,reference={}) 
     if (typeof delta==='number') diff.push(delta);
     const row=goodI?idoc.rows?.[s]:null;
     if (row) rows++;
+    if(idoc?.date===date && idoc?.version===book.version && pub<=now)
+      firstDelay(observed,date,s,idoc.rows?.[s],now,firstSeen);
     const have=row?.counts?.[0];
     missingBuckets+=Math.max(0,required-(Number.isInteger(have)&&have>=0&&have<=required?have:0));
     if (!complete(row,now)) continue;
@@ -167,7 +184,7 @@ export function processRows(symbols,book,qdoc,idoc,now,cache,seen,reference={}) 
     const evt=inspectHit(row,x.rows[s],s,now,seen,q[6]*1000);
     if (evt) events.push(evt);
   }
-  return {stats,quote_age_s:dist(ages),snapshot_rows:rows,complete_5m:completeBars,
+  return {stats,first_observed_breakout_s:dist(firstSeen),quote_age_s:dist(ages),snapshot_rows:rows,complete_5m:completeBars,
     expected_buckets:required*symbols.length,missing_buckets:missingBuckets,
     close_to_snapshot_s:dist(pubLag),snapshot_to_local_s:dist(postLag),
     independent_quote_abs_bps:dist(diff),events};
@@ -175,12 +192,12 @@ export function processRows(symbols,book,qdoc,idoc,now,cache,seen,reference={}) 
 
 async function directPoll(symbols,book,archive,seen,stats,idoc,ref,start) {
   const date=E.session(start),x=book.sessions[date];
-  const events=[],ages=[],diff=[],deltas=[],lags=[],attempts={},gaps=[];
+  const events=[],ages=[],diff=[],deltas=[],lags=[],attempts={},gaps=[],firstSeen=[];
   let requested=0,rows=0,completeBars=0,fail=0;
   // Sequential and bounded. Never evade a denied or throttled request.
   for (let i=0;i<symbols.length;i+=20) {
     if (Date.now()-start>50000 || !active(Date.now()) || fail>=2 || retry.get('spark')>Date.now()) break;
-    if (i) await sleep(450);
+    if (i) await sleep(500);
     const batch=symbols.slice(i,i+20);
     const url='https://query2.finance.yahoo.com/v7/finance/spark?range=1d&interval=1m&indicators=quote&symbols='+
       batch.map(s=>encodeURIComponent(s+'.NS')).join(',');
@@ -189,6 +206,7 @@ async function directPoll(symbols,book,archive,seen,stats,idoc,ref,start) {
     if (!Array.isArray(doc?.spark?.result)) { fail++; continue; }
     fail=0;
     const now=Date.now();
+    if (!active(now)) break;
     for(const s of batch) {
       const found=doc.spark.result.filter(e=>e?.symbol===s+'.NS');
       const result=found.length===1?found[0].response?.[0]:null;
@@ -205,6 +223,7 @@ async function directPoll(symbols,book,archive,seen,stats,idoc,ref,start) {
       catch {stats.malformed=(stats.malformed||0)+1;continue;}
       const expected=Math.floor(((now-E.midnight(date))/E.MIN-E.OPEN)/5);
       gaps.push(Math.max(0,expected-(row?.counts?.[0]||0)));
+      firstDelay(cacheHits(seen),date,s,row,now,firstSeen);
       if(!complete(row,now)) continue;
       completeBars++;
       const check=idoc?.date===date && idoc.version===book.version ? idoc.rows?.[s]:null;
@@ -222,7 +241,7 @@ async function directPoll(symbols,book,archive,seen,stats,idoc,ref,start) {
     }
   }
   await dryDispatch(events,Date.now());
-  return {requested,full_sweep:requested===symbols.length,received:rows,missing:symbols.length-rows,
+  return {requested,first_observed_breakout_s:dist(firstSeen),full_sweep:requested===symbols.length,received:rows,missing:symbols.length-rows,
     attempts,complete_5m:completeBars,missing_buckets_on_observed:gaps.reduce((a,b)=>a+b,0),
     quote_age_s:dist(ages),fresh_observation_age_s:dist(lags),same_candle_reference_abs_bps:dist(diff),
     independent_quote_abs_bps:dist(deltas),events};

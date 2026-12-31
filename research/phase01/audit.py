@@ -50,14 +50,14 @@ def inventory():
         raise ValueError("No recognized Market Lab bar files")
     trades = {f: {"size": (DATA/f).stat().st_size, "sha256": digest(DATA/f)}
               for f in TRADES if trusted_file(DATA/f, DATA)}
-    manifest = dict(at=now(), files=len(records), counts=dict(Counter(r["tf"] for r in records)),
+    manifest = dict(at=now(), source=source_id(), pandas=pd.__version__, numpy=np.__version__, files=len(records), counts=dict(Counter(r["tf"] for r in records)),
                     unique_symbols=len({r["symbol"] for r in records}),
                     equity_candidates=len({r["symbol"] for r in records if not r["index"]}),
                     indices=sorted({r["symbol"] for r in records if r["index"]}),
                     other_files=sum(extra.values()), trades=trades, bars=records,
                     provenance="Market Lab cache path. lab/bars.py uses Yahoo quote OHLCV. Per-file origin, adjustment factors, identity and point-in-time membership unverified.",
                     survivorship="Current Nifty 500 + F&O list plus retained symbols. No delisting ledger.")
-    manifest["id"] = key([records, trades, source_id()])
+    manifest["id"] = key([records, trades, source_id(), pd.__version__, np.__version__])
     save(OUT/"manifest.json", manifest)
     print(manifest["files"], "bar files", manifest["counts"], manifest["equity_candidates"], "non-index symbols")
     return manifest
@@ -127,7 +127,7 @@ def validate(m=None):
     stamp = datetime.now(IST)
     refs, action_sha = actions()
     days, reports = Counter(), {}
-    signature = source_id()
+    signature = key([source_id(), pd.__version__, np.__version__])
     for i, r in enumerate(m["bars"]):
         sym, tf = r["symbol"], r["tf"]
         name = f"{tf}/{sym}"
@@ -323,7 +323,9 @@ def trade_audit(m=None):
                                          when=str(row.d_in if tf=="1d" else row.ts),
                                          variant=row.exit if tf=="1d" else row.trend, **sample))
             result.update(samples=examples, replay_counts=dict(Counter(r["status"] for r in examples)),
-                          eligible_replay_rows=len(pool), outcome_cutoff_exclusive=CUTOFF)
+                          eligible_replay_rows=len(pool), outcome_cutoff_exclusive=CUTOFF,
+                          source_newer_than_trades=sum(barpath(r["symbol"],tf).stat().st_mtime>p.stat().st_mtime
+                            for r in m["bars"] if r["tf"]==tf))
             del pool, t
             if digest(p) != info["sha256"]:
                 raise RuntimeError("trade file changed during audit")

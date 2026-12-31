@@ -14,11 +14,12 @@ def charges(buy, sell, intraday=False):
     return 1.18*taxable + stt + stamp + (0 if intraday else 15.34)
 
 
-def price_path(entry, exit_px, qty, intraday=False):
-    # Five bps adverse execution on each side in addition to statutory charges.
-    buy = entry*qty*1.0005
-    sell = exit_px*qty*.9995
-    return sell-buy-charges(buy, sell, intraday)
+def price_path(entry, exit_px, qty, intraday=False, turnover=0):
+    # Frozen T1 liquidity tiers. Unknown turnover gets the least liquid assumption.
+    slip = .0005 if turnover >= 5e8 else .0012 if turnover >= 1e8 else .0025
+    buy = round(entry*qty*(1+slip),2)
+    sell = round(exit_px*qty*(1-slip),2)
+    return round(sell-buy-charges(buy, sell, intraday),2)
 
 
 def screen_window(bars, i, horizon=10):
@@ -30,8 +31,10 @@ def screen_window(bars, i, horizon=10):
     if path[0][2] == path[0][3] or path[-1][2] == path[-1][3] or entry>NOTIONAL:
         return {"status":"unresolved"}
     qty = int(NOTIONAL/entry)
+    recent=bars[max(0,i-19):i+1]
+    turnover=sum(b[4]*b[5] for b in recent)/20 if len(recent)==20 else 0
     return dict(status="complete", entry_day=path[0][0], exit_day=path[-1][0],
-                gross_pct=100*(last/entry-1), net_pct=100*price_path(entry,last,qty)/(entry*qty),
+                gross_pct=100*(last/entry-1), net_pct=100*price_path(entry,last,qty,turnover=turnover)/(entry*qty),
                 mfe_pct=100*(max(x[2] for x in path)/entry-1),
                 mae_pct=100*(min(x[3] for x in path)/entry-1))
 
@@ -69,19 +72,19 @@ def cash_book(candidates):
         if t["entry_locked"]:
             rejected["locked_open"] += 1
             continue
-        # Reserve 0.3% buy-side buffer. Fixed initial-capital risk and position limits.
-        qty = math.floor(min(NOTIONAL, cash, .01*t["turnover"])/(1.003*e))
+        # Reserve 0.5% buy-side buffer. Fixed initial-capital risk and position limits.
+        qty = math.floor(min(NOTIONAL, cash, .01*t["turnover"])/(1.005*e))
         qty = min(qty, math.floor(.0075*CAPITAL/(e-t["stop"])))
         if qty <= 0:
             rejected["cash_or_size"] += 1
             continue
-        reserve = qty*e*1.003
+        reserve = round(qty*e*1.005,2)
         cash -= reserve
         if cash < -1e-6:
             raise AssertionError("negative available cash")
         ok = t["status"] == "complete"
         pos = dict(sym=sym, day=day, exitDay=t["exitDay"] if ok else None, qty=qty, resolved=ok,
-                   reserved=reserve, net=price_path(e,t["px"],qty) if ok else None)
+                   reserved=reserve, net=price_path(e,t["px"],qty,turnover=t["turnover"]) if ok else None)
         held[sym] = pos
         ledger.append(pos)
     closed = [x for x in ledger if x["resolved"]]

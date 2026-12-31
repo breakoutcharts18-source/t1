@@ -57,3 +57,9 @@ test('Mock Telegram checks, format and local queue use no network or real destin
   assert.equal(events[0].telegram_delivery_s,null);
   assert.ok(!JSON.stringify(events).includes('ABC'));
 });
+
+test('A late breakout is counted in latency evidence and suppressed in the queue',()=>{
+  const a=processRows(['ABC'],book,qdoc,pub,now+110000,{},new Set());
+  assert.equal(a.first_observed_breakout_s.p50,135);
+  assert.equal(a.events.length,0);
+});

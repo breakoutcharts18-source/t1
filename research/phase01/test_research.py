@@ -1,6 +1,4 @@
 """Small deterministic, offline fixtures. Nothing touches the owner's cache."""
-import os
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +8,8 @@ from common import HERE, ROOT, IST, read
 import audit
 import baseline
 import catalog
+import reconcile
+import alpha_technical
 import control
 import execution
 import pandas as pd
@@ -123,6 +123,31 @@ class Research(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertLessEqual(len(result["tech_picks"]),5)
 
+    def test_read_only_alpha_prefix(self):
+        import daily_picker
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            p=folder/"sec_bhavdata_full_01032023.csv"
+            header="SYMBOL,SERIES,DATE1,PREV_CLOSE,OPEN_PRICE,HIGH_PRICE,LOW_PRICE,LAST_PRICE,CLOSE_PRICE,AVG_PRICE,TTL_TRD_QNTY,TURNOVER_LACS,NO_OF_TRADES,DELIV_QTY,DELIV_PER"
+            rows=[f"T{i},EQ,01-Mar-2023,100,100,103,98,101,101,101,100000,105,150,50000,50" for i in range(1000)]
+            p.write_text("\n".join([header,*rows]),encoding="utf-8")
+            (folder/"sec_bhavdata_full_02032023.csv").write_text("must never read")
+            with patch.object(alpha_technical,"MARKET",folder):
+                result=daily_picker.load_public_market(alpha_technical.AsOf([p]))
+            self.assertEqual(result["sessions"],["2023-03-01"])
+            self.assertEqual(len(reconcile.read_csv(p.read_bytes(),"2023-03-01")),1000)
+            with self.assertRaises(ValueError):
+                reconcile.read_csv(p.read_bytes(),"2023-03-02")
+
+    def test_intraday_gap_difference(self):
+        t=pd.Timestamp("2023-03-02 09:30",tz=IST)
+        d=pd.DataFrame([[100,101,99,100],[90,94,89,92]],columns=["open","high","low","close"],
+                       index=[t,t+pd.Timedelta(minutes=5)])
+        row=pd.Series(dict(ts=t.timestamp(),entry=100,side=1,risk_pct=5,rr2=-1))
+        result=audit.replay_intra(row,d,"5m")
+        self.assertEqual(result["status"],"match")
+        self.assertEqual(result["gap_aware_rr2"],-2)
+
     def test_private_fixture_cache_and_export(self):
         import common
         import zipfile
@@ -136,7 +161,8 @@ class Research(unittest.TestCase):
             (data/"secrets.json").write_text("never include")
             with (patch.object(audit,"DATA",data),patch.object(common,"DATA",data),
                   patch.object(audit,"OUT",out),patch.object(control,"OUT",out),
-                  patch.object(baseline,"OUT",out),patch.object(audit,"MARKET",data.parent/"no-market")):
+                  patch.object(baseline,"OUT",out),patch.object(audit,"MARKET",data.parent/"no-market"),
+                  patch.object(reconcile,"MARKET",data.parent/"no-market"),patch.object(reconcile,"OUT",out)):
                 baseline.run()
                 m=read(out/"manifest.json")
                 self.assertEqual(m["files"],1)

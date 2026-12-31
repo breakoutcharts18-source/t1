@@ -1,12 +1,11 @@
 """Offline, pinned event studies and separate execution scenarios. Never optimise."""
 from collections import Counter, defaultdict
 import json
-import math
 import subprocess
 from contextlib import contextmanager
-from pathlib import Path
 from common import (ROOT, HERE, OUT, CUTOFF, IST, barpath, digest, key, now, read, save, trusted_file)
 import audit
+import alpha_technical
 import pandas as pd
 from execution import NOTIONAL, Summary, cash_book, price_path, screen_window
 
@@ -204,7 +203,7 @@ def run():
                     t["status"]="unresolved"
                 else:
                     qty=int(NOTIONAL/e)
-                    t.update(status="complete",net_pct=100*price_path(e,t["px"],qty)/(e*qty))
+                    t.update(status="complete",net_pct=100*price_path(e,t["px"],qty,turnover=t["turnover"])/(e*qty))
                 book["rr3_40."+t["id"]].add(t)
                 if t["id"]=="vcp":
                     candidates.append(t)
@@ -214,6 +213,7 @@ def run():
             if (num+1)%50==0:
                 print("Completed",num+1,"continuous segments")
         alpha=alpha_study(call,cache)
+        technical=alpha_technical.run(cache)
     # Detect refresh races before publishing any new report.
     if any(digest(barpath(r["symbol"],r["tf"]))!=r["sha256"] for r in m["bars"]) or audit.actions()[1]!=action_id:
         raise RuntimeError("Inputs changed during run. Resume on a stable cache")
@@ -223,7 +223,7 @@ def run():
     report=dict(id=m["id"], at=now(), run=cache.name, cutoff_exclusive=CUTOFF, counts=dict(counts),
                 status="exploratory only" if series else "no usable pre-cutoff daily data",
                 assumptions="unverified support, identity, adjustments and membership. No strategy promotion",
-                segments=len(series),swing_signals=dict(signals),alpha=alpha, vcp_cash=portfolio,
+                segments=len(series),swing_signals=dict(signals),alpha=alpha, alpha_technical=technical, vcp_cash=portfolio,
                 five_minute="no eligible tape" if not intra else "see counts, long only",
                 metrics={k:s.report() for k,s in sorted(book.items())})
     save(OUT/"baseline.json",report)
