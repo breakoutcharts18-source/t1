@@ -80,7 +80,7 @@ def check_intraday(page, mobile=False):
     assert page.locator(".id-page").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.locator('[data-id-mode="bear"]').click()
     assert page.locator(".id-empty").is_visible()
-    page.locator('[data-id-scope="all"]').click()
+    page.get_by_role("button", name="All stocks", exact=True).click()
     assert page.locator("[data-id-details]").count() == 2
     page.locator("#idFind").fill("TEST-B")
     assert page.locator("[data-id-details]").count() == 1
