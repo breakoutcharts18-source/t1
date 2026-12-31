@@ -526,6 +526,7 @@
             <p class="bc-sub">Long-only CNC delivery backtest across ${res.symbolsScanned} stocks (${res.totalTrades.toLocaleString('en-IN')} simulated trades, ~${res.costPct.toFixed(2)}% round-trip Indian delivery costs including STT, stamp, GST, DP ₹15.93 &amp; slippage) with live bulk/block, delivery, results-blackout &amp; trap checks. <strong>Simulated paper decisions only — no real broker orders.</strong></p>
           </div>
           <div class="bc-head-actions">
+            <a href="./paper/" target="_blank" rel="noopener noreferrer" class="bc-btn">Private paper trades</a>
             <span class="bc-pill ${mktPillCls}">Market Filter: ${BC.esc(mktPillTxt)}</span>
           </div>
         </div>
