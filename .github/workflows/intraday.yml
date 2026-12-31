@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'scripts/intraday_feed.cjs'
+      - 'scripts/intraday_engine.js'
+      - 'scripts/test_intraday.cjs'
       - '.github/workflows/intraday.yml'
   workflow_dispatch:
   schedule:
@@ -37,14 +39,20 @@ jobs:
         continue-on-error: true
         run: node scripts/intraday_feed.cjs --probe
   collect:
+    # Share the paper writer lock so neither can overwrite the other's receipts.
+    concurrency:
+      group: t1-private-paper-writer
+      cancel-in-progress: false
     permissions:
       contents: write
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
+      github.repository == 'breakoutcharts18-source/t1' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,11 +63,24 @@ jobs:
             /scripts/intraday_*.cjs
             /scripts/test_intraday.cjs
             /data/sebi-rules.json
+            /scripts/paper/
+            /scripts/entry_monitor.js
+            /scripts/lab_brain.js
+            /scripts/lab_costs.js
+            /ui/paper/lock.mjs
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: node --test scripts/test_intraday.cjs
+      - name: Prepare the chart renderer
+        continue-on-error: true
+        run: |
+          /usr/bin/python3 -I -c 'from PIL import Image, ImageDraw, ImageFont; ImageFont.truetype("DejaVuSans.ttf", 20)' || {
+            sudo apt-get -qq update
+            sudo apt-get -y -qq install --no-install-recommends python3-pil fonts-dejavu-core
+          }
       - name: Publish only the dated intraday report
+        id: scan
         run: |
           set -euo pipefail
           REF=refs/heads/intraday-data
@@ -70,7 +91,8 @@ jobs:
           else
             parent=()
           fi
-          node scripts/intraday_feed.cjs "$RUNNER_TEMP/intraday.json" "$RUNNER_TEMP/prior.json"
+          node scripts/intraday_feed.cjs "$RUNNER_TEMP/intraday.json" "$RUNNER_TEMP/prior.json" "$RUNNER_TEMP/screens.json"
+          if [[ -s "$RUNNER_TEMP/screens.json" ]]; then echo 'matches=true' >> "$GITHUB_OUTPUT"; fi
           if [[ ! -s "$RUNNER_TEMP/intraday.json" ]]; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -78,3 +100,12 @@ jobs:
           tree=$(printf '100644 blob %s\tintraday.json\n' "$blob" | git mktree)
           commit=$(git commit-tree "$tree" "${parent[@]}" -m "Intraday pivot scan $(date -u +%FT%TZ)")
           git push origin "$commit:$REF"
+      - name: Deliver fresh screen charts to paired Telegram chats
+        if: steps.scan.outputs.matches == 'true'
+        run: node scripts/paper/run.mjs --screens "$RUNNER_TEMP/screens.json"
+        env:
+          T1_PAPER_KEY: ${{ secrets.T1_PAPER_KEY }}
+          T1_PAPER_BOT_TOKEN: ${{ secrets.T1_PAPER_BOT_TOKEN }}
+      - name: Remove temporary chart inputs
+        if: always()
+        run: rm -f "$RUNNER_TEMP/screens.json"

@@ -12,6 +12,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/paper.yml'
+      - '.github/workflows/intraday.yml'
+      - 'scripts/intraday_engine.js'
+      - 'scripts/intraday_feed.cjs'
       - 'scripts/paper/**'
       - 'scripts/test_paper.mjs'
       - 'scripts/test_paper_ui.py'
@@ -32,7 +35,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: node --test scripts/test_paper.mjs
+      - name: Prepare the chart renderer
+        run: |
+          /usr/bin/python3 -I -c 'from PIL import Image, ImageDraw, ImageFont; ImageFont.truetype("DejaVuSans.ttf", 20)' || {
+            sudo apt-get -qq update
+            sudo apt-get -y -qq install --no-install-recommends python3-pil fonts-dejavu-core
+          }
+      - run: node --test scripts/test_paper.mjs scripts/test_intraday.cjs
       - name: Verify inactive mode
         run: node scripts/paper/run.mjs
       - name: Inspect public snapshot formats without saving or sending

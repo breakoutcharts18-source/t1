@@ -361,3 +361,185 @@ test('Do not broadcast with unavailable updates, unverified permissions or a fai
   await tg.run();
   assert.doesNotMatch(tg.sent[1].text,/unsafe private text/);
 });
+
+import {matches,notifyScreens,caption,renderCharts} from './paper/screens.mjs';
+import feed from './intraday_feed.cjs';
+
+const morning=time(d,'09:31');
+function example(date=d,previous=c) {
+  const now=time(date,'09:31');
+  const ref={h:104,l:96,c:100,r1:110,s1:90,h4:104.4,l4:95.6,weekH4:106.6,daySum:210,weekSum:210};
+  function row(close) {
+    const candles=Array.from({length:16},(_,i)=>[
+      time(date,'09:15')/1000+i*60,100,i===14?Math.max(101,close):101,i===14?Math.min(99,close):99,i===14?close:100,1
+    ]);
+    return feed.parseGroww({candles},date,previous,ref,now);
+  }
+  return feed.alertInput({schema:'t1-intraday-v1',date,previous,version,universe:2,
+    levels:{'M&M':ref,ZED:ref},rows:{'M&M':row(111),ZED:row(89)}},now);
+}
+
+function screenHarness(){
+  const tg=groupHarness(),t=tg.state.telegram;
+  t.group={welcome:'sent',day:b,chat:-1001,topic:77,first:0};
+  tg.state.events=[{strategy:'PRIVATE',qty:7819,net:12401}];
+  tg.now=morning;
+  tg.alerts=matches(example(),morning);
+  tg.bot.post=async(method,body,photos=[])=>{
+    tg.sent.push({method,body,photos});
+    if (tg.replies?.length) return tg.replies.shift();
+    const msg={chat:{id:body.chat_id},message_id:77};
+    return {result:photos.length>1?photos.map(()=>msg):msg};
+  };
+  tg.notify=async(render=list=>list.map(()=>Buffer.from('image')))=>
+    notifyScreens(tg.state,tg.bot,tg.save,tg.alerts,()=>tg.now,render);
+  return tg;
+}
+test('Confirm the three real T1 screens from the same candles and expire each at its own boundary',()=>{
+  const data=example(), hits=matches(data,morning);
+  assert.deepEqual(hits.map(x=>x.mode),['bull','wave','bear']);
+  assert.deepEqual(hits.map(x=>x.width),[5,3,5]);
+  assert.equal(matches(data,time(d,'09:32')).length,3);
+  assert.deepEqual(matches(data,time(d,'09:33')).map(x=>x.mode),['bull','bear']);
+  const text=caption(hits,morning);
+  for (const s of ['SCREEN ALERT','Delayed','M&M','ZED','09:30','IST','₹111.00','1m 0s old','R1 breakout','R1 waves','S1 breakdown'])
+    assert.ok(text.includes(s));
+  for (const badTime of ['09:29','09:35','15:30','19:20']) assert.deepEqual(matches(data,time(d,badTime)),[]);
+  assert.deepEqual(matches(example('2026-12-25','2026-12-24'),time('2026-12-25','09:31')),[]);
+  assert.deepEqual(matches(data,time('2027-01-01','09:31')),[]);
+  for (const patch of [{schema:'old'},{version:null},{previous:a},{previous:'invalid'},{rows:null},
+    {fetchedAt:new Date(morning+1).toISOString()},{fetchedAt:'invalid'}])
+    assert.deepEqual(matches({...data,...patch},morning),[]);
+  for (const mutate of [
+    row=>row.bull.first=565,row=>row.bull.t=575,row=>row.five.c=112,
+    row=>row.frames.bull.at(-1).h=99,row=>row.frames.bull.at(-1).c=110,row=>row.frames.bull.pop(),
+    row=>row.frames.bull[0].t=569,(_,r)=>r.weekH4=113
+  ]) {
+    const report=example();
+    mutate(report.rows['M&M'],report.levels['M&M']);
+    assert.ok(!matches(report,morning).some(x=>x.mode==='bull'));
+  }
+  data.rows['M&M'].frames.wave.splice(-2,1);
+  assert.ok(!matches(data,morning).some(x=>x.mode==='wave'));
+});
+test('A private chart album and a linked topic album use durable independent receipts and never change trades',async()=>{
+  const tg=screenHarness(), before=structuredClone(tg.state);
+  await tg.notify();
+  await tg.notify();
+  assert.equal(tg.sent.length,2);
+  assert.deepEqual(tg.sent.map(x=>x.body.chat_id),[123,-1001]);
+  assert.deepEqual(tg.sent.map(x=>x.body.message_thread_id),[undefined,77]);
+  for (const {body,method,photos} of tg.sent) {
+    assert.equal(method,'sendMediaGroup');
+    assert.equal(photos.length,3);
+    assert.ok(body.protect_content);
+    assert.doesNotMatch(JSON.stringify(body),/PRIVATE|7819|12401|net|qty|strategy/);
+  }
+  assert.equal(tg.written[0].telegram.screens.seen['M&M|bull'],'unknown');
+  assert.equal(tg.state.telegram.group.screens.seen['M&M|wave'],'sent');
+  assert.equal(tg.state.telegram.screens.status,'Charts sent');
+  assert.deepEqual({...tg.state,telegram:before.telegram},before);
+  tg.now=time('2027-01-01','09:31');
+  tg.alerts=matches(example('2027-01-01',d),tg.now);
+  await tg.notify();
+  assert.equal(tg.sent.length,4);
+});
+test('No replay for unknown delivery or stale candles. Only retry a definite rejection while still fresh',async()=>{
+  const tg=screenHarness();
+  tg.replies=[null,{code:429,retry:60}];
+  await tg.notify();
+  await tg.notify();
+  assert.equal(tg.sent.length,2);
+  assert.equal(tg.state.telegram.screens.status,'unknown');
+  tg.now+=61000;
+  await tg.notify();
+  assert.equal(tg.sent.length,3);
+  assert.equal(tg.sent[2].body.chat_id,-1001);
+  const slow=screenHarness();
+  slow.save=async()=>{slow.now+=300000;};
+  await slow.notify();
+  assert.deepEqual(slow.sent,[]);
+  const failed=screenHarness();
+  failed.save=async()=>{throw Error('no write');};
+  await assert.rejects(failed.notify(),/no write/);
+  assert.deepEqual(failed.sent,[]);
+});
+test('Only deliver to an authorised, current destination. Photo rejection falls back to text once',async()=>{
+  for (const patch of [{bot:'999'},{groupCheck:'pending'},{chat:0},{status:'Not paired'}]) {
+    const tg=screenHarness();
+    Object.assign(tg.state.telegram,patch);
+    await tg.notify();
+    assert.equal(tg.sent.length,0);
+  }
+  for (const patch of [{blocked:true},{welcome:'unknown'},{screensEnabled:false},{screensSince:morning},{chat:45}]) {
+    const tg=screenHarness();
+    Object.assign(tg.state.telegram.group,patch);
+    await tg.notify();
+    assert.deepEqual(tg.sent.map(x=>x.body.chat_id),[123]);
+  }
+  const tg=screenHarness();
+  tg.alerts=tg.alerts.slice(0,1);
+  tg.replies=[{code:403,retry:300}];
+  await tg.notify();
+  await tg.notify();
+  assert.deepEqual(tg.sent.map(x=>x.method),['sendPhoto','sendMessage','sendPhoto']);
+  assert.match(tg.sent[1].body.text,/SCREEN ALERT/);
+  assert.equal(tg.state.telegram.screens.status,'Text sent');
+  const fallback=screenHarness();
+  await fallback.notify(()=>{throw Error('renderer');});
+  assert.deepEqual(fallback.sent.map(x=>x.method),['sendMessage','sendMessage']);
+});
+test('Only the paired owner can change intraday preferences and only in the selected chat or topic',async()=>{
+  const tg=groupHarness(),t=tg.state.telegram;
+  tg.updates=[tg.msg(1,{is_topic_message:true,message_thread_id:3})];
+  await tg.run();
+  assert.equal(t.group.screensEnabled,false);
+  const optIn={text:'/t1screenson@MyT1Bot',is_topic_message:true,message_thread_id:3};
+  tg.updates=[tg.msg(2,{...optIn,from:{id:456}}),tg.msg(3,{...optIn,message_thread_id:9}),
+    tg.msg(4,{...optIn,forward_origin:{}})];
+  await tg.run();
+  assert.equal(t.group.screensEnabled,false);
+  tg.updates=[tg.msg(5,optIn),tg.msg(6,{chat:{type:'private',id:t.chat},text:'/t1screensoff'})];
+  await tg.run();
+  assert.equal(t.group.screensEnabled,true);
+  assert.equal(t.screensEnabled,false);
+  tg.updates=[tg.msg(7,{...optIn,text:'/t1screensoff@MyT1Bot'})];
+  await tg.run();
+  assert.equal(t.group.screensEnabled,false);
+  assert.equal(tg.sent.length,1);
+});
+test('Real PNGs form one multipart album per destination, with a single caption and no external chart URL',async()=>{
+  const hits=matches(example(),morning);
+  const photos=renderCharts(hits);
+  assert.equal(photos.length,3);
+  for (const file of photos) {
+    assert.equal(file.readUInt32BE(16),1200);
+    assert.equal(file.readUInt32BE(20),800);
+  }
+  const big=Array.from({length:41},(_,i)=>({...hits[0],symbol:'BIG'+i}));
+  const pages=renderCharts(big);
+  assert.equal(pages.length,10);
+  assert.equal(pages[0].readUInt32BE(20),3200);
+  assert.ok(caption(big,morning).length<=1024);
+  assert.match(caption(big,morning),/more matches/);
+  const calls=[];
+  const tg=telegram('123456:'+'x'.repeat(30),async(url,request)=>{
+    calls.push([url.split('/').at(-1),request.body]);
+    return Response.json({ok:true,result:{}});
+  });
+  const payload={chat_id:-1,message_thread_id:321,caption:caption(hits,morning),protect_content:true};
+  await tg.post('sendPhoto',payload,photos.slice(0,1));
+  await tg.post('sendMediaGroup',payload,photos);
+  assert.equal(calls[0][1].get('photo').type,'image/png');
+  assert.equal(calls[0][1].get('caption'),payload.caption);
+  const form=calls[1][1], media=JSON.parse(form.get('media'));
+  assert.equal(form.get('message_thread_id'),'321');
+  assert.equal(form.get('protect_content'),'true');
+  assert.equal(form.get('caption'),null);
+  assert.equal(media[0].caption,payload.caption);
+  assert.equal(media[1].caption,undefined);
+  for (const [i,item] of media.entries()) {
+    assert.equal(item.media,'attach://chart'+i);
+    assert.equal(form.get('chart'+i).size,photos[i].length);
+  }
+});

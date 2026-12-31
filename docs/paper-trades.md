@@ -19,6 +19,12 @@ Open [Private paper trades](https://breakoutcharts18-source.github.io/t1/paper/)
 
 One group can be linked at a time. T1 ignores commands more than 24 hours old. If a check is missed or permissions change, check the journal and send the command again. T1 stores the group destination, topic, title, update cursor and delivery state in encrypted history. Only the current paired account can enable delivery. No chat transcript is saved.
 
+## Intraday screen alerts
+
+The paired private chat and the group already connected when this feature was enabled receive [intraday charts](INTRADAY.md#telegram-charts). Newly linked groups start with only paper alerts. To enable charts in a new group or topic, the paired owner sends `/t1screenson@YourBotUsername` there. Use `/t1screensoff@YourBotUsername` there to pause group charts. Use `/t1screensoff` or `/t1screenson` in the private chat to change private charts only. Replace the username with the bot's actual username. T1 checks commands on paper runs and before sending fresh screen alerts. Confirm the status in the unlocked journal.
+
+Each destination has separate receipts in encrypted history. An interrupted send with an uncertain outcome stays marked unknown to avoid duplicates. A definite rejection can be retried only on a fresh scan of the same first match. A screen alert never changes either portfolio. No local installation is required.
+
 ## What the history means
 
 - A separate forward journal starts on the first configured check. Earlier browser history stays on its original device. No retroactive notifications are sent for old trades. Events before pairing remain history only.

@@ -3,11 +3,25 @@ const botId = token => /^(\d{5,16}):[\w-]{20,100}$/.exec(token || '')?.[1];
 const windowMs = 24*3600*1000;
 export function telegram(token, request=fetch) {
   const id = botId(token);
-  async function post(method, payload) {
+  async function post(method, payload, photos=[]) {
     if (!id) return null;
     try {
+      let body=JSON.stringify(payload), headers={'Content-Type':'application/json'};
+      if (photos.length) {
+        if (photos.length>10 || method!==(photos.length===1?'sendPhoto':'sendMediaGroup')) return null;
+        body=new FormData();
+        headers={};
+        for (const [key,value] of Object.entries(payload)) body.set(key,String(value));
+        if (photos.length>1) {
+          body.delete('caption');
+          body.set('media',JSON.stringify(photos.map((_,i)=>({type:'photo',media:'attach://chart'+i,
+            ...(i===0?{caption:payload.caption}:{})}))));
+        }
+        photos.forEach((bytes,i)=>body.set(photos.length===1?'photo':'chart'+i,
+          new Blob([bytes],{type:'image/png'}),'t1-'+i+'.png'));
+      }
       const res = await request('https://api.telegram.org/bot'+token+'/'+method,{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
+        method:'POST',headers,body,
         redirect:'error',signal:AbortSignal.timeout(12000)
       });
       const json = await res.json();

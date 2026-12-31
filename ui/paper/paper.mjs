@@ -70,6 +70,16 @@ function render() {
       g?.blocked ? 'Posting blocked' : g && 'Confirmation '+g.welcome,
       g?.sentAt && 'Last sent '+stamp(g.sentAt),t.groupStatus,t.groupCheck].filter(Boolean).join(' · ');
     el('div',$('health'),'Telegram group · '+groupInfo);
+    const screenStatus=dest=>{
+      if (dest.screensEnabled===false) return 'Off';
+      if (dest.blocked || t.groupCheck || dest.welcome!=='sent') return 'Paused';
+      const last=dest.screens;
+      return last?.checkedAt ? 'On · '+last.status+' · '+stamp(last.checkedAt) : 'On';
+    };
+    el('div',$('health'),'Intraday charts · Private '+screenStatus(t)+(g?' · Group '+screenStatus(g):''));
+    const toggle=dest=>dest.screensEnabled===false?'/t1screenson':'/t1screensoff';
+    el('div',$('health'),'To change chart alerts, send '+toggle(t)+' privately'+
+      (g && t.username?' or '+toggle(g)+'@'+t.username+' in the linked group':'')+'. Paper alerts stay separate.','muted');
     if (g) el('div',$('health'),'To disconnect, send /t1unlink privately to your bot.','muted');
     if ((!g || g.blocked || g.welcome === 'unknown') && t.username) {
       const line=el('div',$('health'),undefined,'row');
