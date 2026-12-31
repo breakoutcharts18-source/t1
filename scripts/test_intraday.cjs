@@ -110,3 +110,13 @@ test('Partial updates retain original per-symbol times only in the same session 
   assert.deepEqual(F.combine({...base,version:'b',rows:{}},old).rows,{});
   assert.deepEqual(F.combine({...base,date:'2027-01-01',rows:{}},old).rows,{});
 });
+test('NSE minute timestamps are IST wall times and require a later minute before triggering',()=>{
+  const wall=t=>start+(330+t)*60000+59000;
+  const bars=Array.from({length:16},(_,i)=>({time:wall(555+i),open:100,high:112,low:99,close:i===14?111:100}));
+  const read=(a,until)=>F.parseNse(a,date,prev,r,start+until*60000);
+  assert.equal(read(bars,570).wave,null);
+  assert.equal(read(bars,571).wave.t,570);
+  assert.equal(read(bars,571).five.t,570);
+  assert.equal(read(bars.slice(1),571),null);
+  assert.equal(read([...bars,bars[0]],571),null);
+});

@@ -12,6 +12,9 @@
   const iso = ms => new Date(ms).toISOString().slice(0, 10);
   const session = ms => iso(ms + 330 * MIN);
   const midnight = date => Date.parse(date + 'T00:00:00+05:30');
+  // Compare rupee levels at sub-paisa precision. Suppress binary roundoff at
+  // strict equality without rounding the actual trigger to a display tick.
+  const price = x => Math.round(x*1e8)/1e8;
   const positive = n => Number.isFinite(n) && n > 0;
   const validBar = ([o,h,l,c]) => [o,h,l,c].every(positive) && h >= Math.max(o,c) && l <= Math.min(o,c);
   const hhmm = t => [Math.floor(t/60), t%60].map(v => String(v).padStart(2,'0')).join(':');
@@ -53,10 +56,10 @@
     const [, ,h,l,c] = previous;
     const pivot = (m[0]+m[1]+m[2])/3;
     return {
-      h, l, c, r1: 2*pivot-m[1], s1: 2*pivot-m[0],
-      h4: c + .55*(h-l), l4: c - .55*(h-l), weekH4: w[2] + .55*(w[0]-w[1]),
+      h, l, c, r1: price(2*pivot-m[1]), s1: price(2*pivot-m[0]),
+      h4: price(c + .55*(h-l)), l4: price(c - .55*(h-l)), weekH4: price(w[2] + .55*(w[0]-w[1])),
       // The short screenshot explicitly adds the high and low in BOTH brackets.
-      daySum: c + .55*(h+l), weekSum: w[2] + .55*(w[0]+w[1])
+      daySum: price(c + .55*(h+l)), weekSum: price(w[2] + .55*(w[0]+w[1]))
     };
   }
 
@@ -116,7 +119,7 @@
   }
 
   const wave = t => (t>=570 && t<=645) ? 1 : (t>=765 && t<=885) ? 2 : 0;
-  const openLevel = (r, open) => 2*((r.h+r.l+2*open)/4)-r.l;
+  const openLevel = (r, open) => price(2*((r.h+r.l+2*open)/4)-r.l);
   // The running daily close is sampled at the same completed bar as the scan.
   // One fixed monthly pivot is used on both sides of the cross, even at month turn.
   function checks(mode,r,open,bar) {

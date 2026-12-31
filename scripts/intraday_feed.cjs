@@ -44,6 +44,10 @@ function parseChart(json, sym, date, previous, r, now) {
     seen.add(ts);
     (day===date?today:prior).set(t,ohlc.map(n=>Math.round(n*100)/100));
   }
+  return evaluate(today,prior,cutoff,r);
+}
+
+function evaluate(today,prior,cutoff,r) {
   const open=today.get(E.OPEN)?.[0];
   // Catch wrong symbols, splits, and incompatible scales before comparing to EOD.
   if (!open || !r?.c || Math.abs(open/r.c-1)>.35) return null;
@@ -65,13 +69,36 @@ async function get(url, zipped=false) {
   return JSON.parse((bytes[0]===31 && bytes[1]===139 ? gunzipSync(bytes) : bytes).toString('utf8'));
 }
 
-// Resolve the NSE cash token from the same dated stock record as membership.
+// NSE chart data encodes IST wall time as UTC milliseconds, and identifies
+// the minute by its last trade inside that minute. A later bar confirms it.
+const OFFSET=330*E.MIN;
+function parseNse(bars,date,previous,r,now) {
+  const today=new Map(), prior=new Map();
+  let latest=-1;
+  for (const b of bars) {
+    if (!Number.isSafeInteger(b.time)) continue;
+    const stamp=b.time-OFFSET, day=E.session(stamp);
+    if (stamp>now || (day!==date && day!==previous)) continue;
+    const t=Math.floor((stamp-E.midnight(day))/E.MIN);
+    if (t<E.OPEN || t>=E.CLOSE) continue;
+    const row=[b.open,b.high,b.low,b.close];
+    if (!E.validBar(row)) continue;
+    const m=day===date?today:prior;
+    if (m.has(t)) return null;
+    m.set(t,row);
+    if (day===date) latest=Math.max(latest,t);
+  }
+  if (latest===E.CLOSE-1 && now>=E.midnight(date)+(E.CLOSE+1)*E.MIN) latest++;
+  return evaluate(today,prior,latest,r);
+}
 async function nseChart(stock, start, now) {
+  if (!/^\d+$/.test(stock.exchange_token)) throw Error('Missing cash exchange code');
   const params=new URLSearchParams({token:stock.exchange_token, symbol:stock.trading_symbol+'-EQ',
     symbolType:'Equity',chartType:'I',timeInterval:'1',
-    fromDate:String(Math.floor(start/1000)),toDate:String(Math.floor(now/1000))});
+    fromDate:String(Math.floor((start+OFFSET)/1000)),toDate:String(Math.floor((now+OFFSET)/1000))});
   const res=await get('https://charting.nseindia.com/v1/charts/symbolHistoricalData?'+params);
-  if (!Array.isArray(res?.data) || !res.data.length) throw Error('No NSE candles');
+  if (res?.status!==true || !Array.isArray(res?.data) || !res.data.length)
+    throw Error('Missing OHLC array (status '+String(res?.status)+', fields '+Object.keys(res||{}).join(',')+')');
   return res.data;
 }
 
@@ -114,6 +141,7 @@ async function main() {
   }
   const [master,book]=await Promise.all([get(MASTER,true),get(BASE+'intraday-levels.json')]);
   const symbols=universe(master,date);
+  const equities=new Map(master.filter(x=>x.segment==='NSE_EQ'&&x.instrument_type==='EQ').map(x=>[x.trading_symbol,x]));
   if (symbols.length<50 || symbols.length>500) throw Error('Unexpected stock futures universe size '+symbols.length);
   const basis=book.sessions?.[date];
   if (book.schema!=='t1-intraday-levels-v1' || !basis || E.nextSession(basis.previous,rules)!==date)
@@ -122,31 +150,69 @@ async function main() {
   const eligible=symbols.filter(s=>Object.hasOwn(all,s));
   const levels=Object.fromEntries(eligible.map(s=>[s,all[s]]));
   const data={schema:E.SCHEMA, date, version:book.version, ...periods, universe:symbols.length,
-    levels, rows:{}, source:'Yahoo Finance', membership:'Upstox NSE'};
+    levels, rows:{}, membership:'Upstox NSE'};
   console.log(date, symbols.length,'stocks with futures,',eligible.length,'with complete reference periods.');
   const [out,prev] = process.argv.slice(2);
   const old=prev && fs.existsSync(prev) ? JSON.parse(fs.readFileSync(prev,'utf8')) : null;
-  let cursor=0, failures=0, stopped=false;
-  // Keep the request rate bounded and stop the sweep on provider throttling.
-  async function worker() {
-    while (!stopped && cursor<eligible.length) {
-      const sym=eligible[cursor++];
+  // Complete OHLC batches take priority over individual requests. If a provider
+  // only returns closes, do not invent an opening print or a Supertrend range.
+  let yahooBlocked=false;
+  async function batches() {
+    for (let i=0;i<eligible.length;i+=20) {
+      const subset=eligible.slice(i,i+20);
       try {
-        const json=await chart(sym);
-        const row=parseChart(json,sym,date,basis.previous,levels[sym],Date.now());
-        if (row) data.rows[sym]=row;
-        failures=0;
-      } catch (e) {
-        if (++failures<=3) console.warn(sym,e.message);
-        if ([401,403,429].includes(e.status) || failures>=8) stopped=true;
+        const items=await spark(subset);
+        if (!items.some(x=>x?.indicators?.quote?.[0]?.open?.length)) return;
+        for (const a of items) {
+          const sym=a.meta?.symbol?.replace(/\.NS$/,'');
+          if (!subset.includes(sym)) continue;
+          const row=parseChart({chart:{result:[a]}},sym,date,basis.previous,levels[sym],Date.now());
+          if (row) data.rows[sym]={...row,source:'Yahoo Finance'};
+        }
+      } catch (err) {
+        console.warn('Batch feed unavailable:',err.message);
+        yahooBlocked=[401,403,429].includes(err.status);
+        break;
       }
       await wait(500);
     }
   }
-  if (minute>=E.OPEN+3) await Promise.all([worker(),worker(),worker()]);
+
+  // Stop using a provider on throttling or repeated failures. Never combine
+  // two providers inside one symbol or treat one source's stale row as fresh.
+  async function sweep(provider, read) {
+    const missing=eligible.filter(s=>!data.rows[s]);
+    let offset=0, failures=0, stopped=false;
+    async function worker() {
+      while (!stopped && offset<missing.length) {
+        const sym=missing[offset++];
+        try {
+          const row=await read(sym);
+          if (!row) throw Error('Incomplete minute series');
+          data.rows[sym]={...row,source:provider};
+          failures=0;
+        } catch (e) {
+          if (++failures<=2) console.warn(provider,sym,e.message);
+          if ([401,403,429].includes(e.status) || failures>=6) stopped=true;
+        }
+        await wait(550);
+      }
+    }
+    await Promise.all([worker(),worker()]);
+  }
+  if (minute>=E.OPEN+3) {
+    await batches();
+    const start=E.midnight(basis.previous)+E.OPEN*E.MIN;
+    await sweep('NSE Charting',async sym=>parseNse(
+      await nseChart(equities.get(sym),start,Date.now()),date,basis.previous,levels[sym],Date.now()));
+    if (!yahooBlocked) await sweep('Yahoo Finance',async sym=>parseChart(
+      await chart(sym),sym,date,basis.previous,levels[sym],Date.now()));
+  }
   const updated=Object.keys(data.rows).length;
   if (!updated && minute>=E.OPEN+3 && old?.date===date && Object.keys(old.rows||{}).length)
     throw Error('No usable candles. Preserving previous snapshot.');
+  if (!updated && minute>=E.OPEN+3)
+    console.warn('::warning::No usable candles yet. Only the dated futures watch universe is available.');
   const merged=combine(data,old);
   merged.rows=Object.fromEntries(eligible.filter(s=>merged.rows[s]).map(s=>[s,merged.rows[s]]));
   console.log(updated,'symbols received,',Object.keys(merged.rows).length,'covered after merging.');
@@ -165,7 +231,10 @@ async function probe() {
   console.log(names.length,'NSE stock futures underlyings in the provider master.');
   const stock=master.find(a=>a.segment==='NSE_EQ'&&a.trading_symbol==='RELIANCE');
   try {
-    const bars=await nseChart(stock,E.midnight(date)-4*86400000,now);
+    const lookup=await get('https://charting.nseindia.com/v1/exchanges/symbolsDynamic?symbol=RELIANCE&segment=EQ');
+    const cash=lookup?.data?.find(a=>a.symbol==='RELIANCE-EQ'||a.symbol==='RELIANCE');
+    console.log('NSE reference check',cash?.symbol,cash?.type,stock.exchange_token,cash?.scripcode);
+    const bars=await nseChart(stock,E.midnight(date)+E.OPEN*E.MIN,now);
     console.log('NSE chart',bars.length,'candles',Object.keys(bars[0]).join(','),
       'last time',new Date(bars.at(-1).time).toISOString());
   } catch (err) { console.warn('NSE data unavailable:',err.message); }
@@ -185,4 +254,4 @@ async function probe() {
 if (require.main===module) (process.argv[2]==='--probe'?probe():main()).catch(err=>{
   console.error(err); process.exitCode=1;
 });
-module.exports={universe,parseChart,combine};
+module.exports={universe,parseChart,parseNse,combine};

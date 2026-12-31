@@ -54,7 +54,7 @@
     } catch {
       error=data?'Refresh failed. Showing the last validated report.':'The intraday report is unavailable.';
     }
-    if(!data || data.date<E.session(Date.now())) {
+    if(!data) {
       try {
         const ref=await get('./eod/intraday-levels.json');
         if(ref?.schema==='t1-intraday-levels-v1' && ref.sessions) book=ref.sessions;
@@ -82,7 +82,7 @@
     ];
     const trend=x=>!x?'Warming up':x.up && x.value<b.c?'₹'+num(x.value):'No long level';
     return `<div class="id-trace">
-      <div class="id-facts">${levels.map(([k,val])=>`<div>${k}<strong>${num(val)}</strong></div>`).join('')}</div>
+      <div class="id-facts">${v?.source?'<div>Source<strong>'+esc(v.source)+'</strong></div>':''}${levels.map(([k,val])=>`<div>${k}<strong>${num(val)}</strong></div>`).join('')}</div>
       ${b?`<div class="id-tests">${E.checks(mode,r,v.open,b).map(([label,ok])=>`<span class="${ok?'id-up':'id-down'}">${ok?'✓':'×'} ${esc(label)}</span>`).join('')}</div>`:''}
       ${wave&&b?`<div class="id-st">Supertrend at ${time(b.t)} IST <b>13 × 2.7 &nbsp; ${trend(b.st13)}</b><b>15 × 3 &nbsp; ${trend(b.st15)}</b></div>`:''}
       </div>`;
@@ -99,6 +99,7 @@
     const newest=Math.max(0,...measured.map(v=>v[frame].t));
     const coverage=measured.filter(v=>v[frame].t===newest).length;
     const state=newest?status(data.date,{t:newest},width):busy?'Checking':backup?'Levels only':'Waiting';
+    const providers=[...new Set(measured.map(v=>v.source).filter(Boolean))].join(' / ');
     const stats=data?`${coverage} of ${data.universe} stocks at the latest ${width}m close`:
       backup?'EOD reference only · Futures eligibility unverified':'Waiting for completed candles';
     const label=data?day(data.date):backup?day(today):'NSE cash';
@@ -117,9 +118,12 @@
       </div>
       <div class="id-status" role="status"><strong data-state="${state}">${state}</strong>
         <span><b>${label}${newest?' · '+time(newest)+' IST':''}</b> &nbsp; ${stats}</span>
-        <span class="id-source">${data?'Yahoo Finance · Upstox universe':'T1 · Delayed scans'}</span></div>
+        <span class="id-source">${data?esc(providers?providers+' · Upstox universe':'Upstox universe'):'T1 · Delayed scans'}</span></div>
       ${error?`<div class="id-note">${error} ${backup?'Use the reference levels below while the feed reconnects.':''}</div>`:''}
-      <div class="id-modes" role="group" aria-label="Stocks matched during the session">${tags}</div>
+      ${data && data.date<today?'<div class="id-note">This is a previous session. No current session has been received.</div>':
+        data && !measured.length?'<div class="id-note">No usable '+width+'m candles yet. All stocks shows the reference levels only.</div>':
+        data && coverage<data.universe?'<div class="id-note">Partial coverage. '+(data.universe-coverage)+' stocks lack a valid reference or the latest candle.</div>':''}
+      <div class="id-modes"  role="group" aria-label="Stocks matched during the session">${tags}</div>
       <div class="id-context"><span>Counts show unique stocks matched during the session.</span>
         ${mode==='wave'?'<b>09:30–10:45 &nbsp; / &nbsp; 12:45–14:45 IST</b>':'<span>09:15–15:30 IST · Completed bars</span>'}</div>
       <section class="id-board" aria-label="Screen results">
@@ -135,7 +139,7 @@
       <details id="idRules" ${open?'open':''}><summary>Rules &amp; data for ${names[mode]}</summary>
         ${rules(mode)}
         <p>Monthly pivots use the last completed calendar month. Both sides of a cross use the same level. The previous week runs Monday to Sunday.${pick?` Previous session for these levels was ${day(pick)}.`:''}</p>
-        <p>Yahoo Finance 1m candles are grouped from 09:15 IST. A missing minute invalidates that bar. T1 checks for new reports each minute while this tab is visible during market hours. Scheduled reports can arrive late. Session keeps the first and most recent match per symbol. Latest bar only includes matches at the newest reported close for this interval.</p>
+        <p>NSE Charting or Yahoo Finance 1m candles are grouped from 09:15 IST. A missing minute invalidates that bar. T1 checks for new reports each minute while this tab is visible during market hours. Scheduled reports can arrive late. Session keeps the first and most recent match per symbol. Latest bar only includes matches at the newest reported close for this interval.</p>
         <p>${data?`${Object.keys(ref).length} of ${data.universe} stocks have complete EOD references. ${measured.length} have usable ${width}m data. `:''}This screen uses cash prices, with stock futures eligibility from the Upstox NSE instrument list. No orders are placed.</p>
       </details>
       <div class="id-foot">Delayed research data · Check candle times before using a result.</div>
@@ -171,7 +175,7 @@
       const header=['Stock',all?'Bar close':'First / last',`${width}m close`,mode==='bear'?'Monthly S1':'Monthly R1',mode==='bear'?'Daily L4':'Daily H4',mode==='wave'?'Window':'Open level','Status'];
       let body=list.slice(0,ui.limit).map(({s,r,v,b})=>{
         const hit=v?.[mode], matched=!!(hit && hit.t===b?.t);
-        const mark=!b?'No bar':matched?(b.t<newest?'Earlier':status(data.date,b,width)):'No match';
+        const mark=!b?'No bar':matched?(b.t<newest?'Earlier':status(data.date,b,width)):(b.t<newest?'Older bar':'No match');
         const values=[!b?'—':all?time(b.t):`${time(b.first)} / ${time(b.t)}`,num(b?.c),
           num(mode==='bear'?r.s1:r.r1),num(mode==='bear'?r.l4:r.h4),
           mode==='wave'?(b&&E.wave(b.t)?'Wave '+E.wave(b.t):'—'):num(v?E.openLevel(r,v.open):null),mark];
@@ -198,7 +202,7 @@
     if(document.hidden) return;
     const now=Date.now(), t=(now-E.midnight(E.session(now)))/E.MIN;
     if(now-lastCheck>=60000 && t>=E.OPEN && t<=E.CLOSE+30) refresh();
-    else if(!busy) paint();
+    else if(!busy && !host.querySelector(':focus')) paint();
   }
   function render(view) {
     host=view;
