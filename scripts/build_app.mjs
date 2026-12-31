@@ -7,7 +7,7 @@
  *   - index.html with content-hashed CSS & core JS + lazy chunk manifest
  *   - assets/app.<hash>.css (unified tokens + component + shell CSS)
  *   - assets/app-core.<hash>.js (pure core + EOD/personal sync + shell + default landing)
- *   - assets/chunk-{chart,discovery,markets,research,quant}.<hash>.js
+ *   - assets/chunk-{chart,discovery,intraday,markets,research,quant}.<hash>.js
  *   - sw.js with matching content-hashed precache list & build version
  *   - static data/, eod/, icons/, manifest.webmanifest, nse-health.json
  *
@@ -102,6 +102,7 @@ function buildCssBundle() {
     'scripts/styles/chart.css',
     'scripts/styles/shell_v3.css',
     'scripts/styles/carbon.css',
+    'scripts/styles/intraday.css',
   ];
   return cssFiles.map(f => `/* === ${f} === */\n${read(f)}`).join('\n\n');
 }
@@ -211,6 +212,10 @@ function buildSite({ outDir, mode }) {
 
   // 3. Lazy Route Chunks
   const chunkDefs = {
+    intraday: [
+      'scripts/intraday_engine.js',
+      'scripts/intraday_view.js',
+    ],
     chart: [
       ...(mode === 'personal' ? ['scripts/yahoo_quotes.js'] : []),
       'scripts/chart.js',

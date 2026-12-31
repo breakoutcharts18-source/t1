@@ -1,0 +1,80 @@
+name: Intraday pivot scans
+on:
+  pull_request:
+    paths:
+      - 'scripts/intraday_feed.cjs'
+      - '.github/workflows/intraday.yml'
+  workflow_dispatch:
+  schedule:
+    # Request five-minute snapshots from 09:15 IST. GitHub can delay or skip jobs.
+    - cron: '45,50,55 3 * * 1-5'
+    - cron: '*/5 4-9 * * 1-5'
+    - cron: '0,5,10,15,20,25,30 10 * * 1-5'
+  # Start the first scan once the reference table is available on Pages.
+  workflow_run:
+    workflows: ["NSE health and Pages"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: t1-intraday-${{ github.event.pull_request.number || 'publisher' }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node --test scripts/test_intraday.cjs
+      - name: Check the external data formats
+        continue-on-error: true
+        run: node scripts/intraday_feed.cjs --probe
+  collect:
+    permissions:
+      contents: write
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/intraday_*.js
+            /scripts/intraday_*.cjs
+            /scripts/test_intraday.cjs
+            /data/sebi-rules.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node --test scripts/test_intraday.cjs
+      - name: Publish only the dated intraday report
+        run: |
+          set -euo pipefail
+          REF=refs/heads/intraday-data
+          if git ls-remote --exit-code --heads origin "$REF" >/dev/null; then
+            git fetch --depth=1 origin "$REF"
+            git show FETCH_HEAD:intraday.json > "$RUNNER_TEMP/prior.json"
+            parent=(-p "$(git rev-parse FETCH_HEAD)")
+          else
+            parent=()
+          fi
+          node scripts/intraday_feed.cjs "$RUNNER_TEMP/intraday.json" "$RUNNER_TEMP/prior.json"
+          if [[ ! -s "$RUNNER_TEMP/intraday.json" ]]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          blob=$(git hash-object -w "$RUNNER_TEMP/intraday.json")
+          tree=$(printf '100644 blob %s\tintraday.json\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" "${parent[@]}" -m "Intraday pivot scan $(date -u +%FT%TZ)")
+          git push origin "$commit:$REF"

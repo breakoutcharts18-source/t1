@@ -56,6 +56,39 @@ def check_new_listings(page, site_dir: Path) -> None:
         assert visible == [r["Symbol"] for r in rows[:60]], "New Listings table and CSV disagree"
 
 
+def check_intraday(page, mobile=False):
+    """Exercise the actual lazy route without relying on the time of day or upstream health."""
+    url = "**/intraday-data/intraday.json"
+    ref = dict(h=104, l=96, c=100, r1=110, s1=90, h4=104.4, l4=95.6,
+               weekH4=106.6, daySum=210, weekSum=210)
+    point = dict(t=570, first=570, c=111, prev=107, st13=None, st15=None)
+    row = dict(open=100, five=point, three=point, bull=point, wave=point, bear=None)
+    report = dict(schema="t1-intraday-v1", date="2025-01-07", previous="2025-01-06",
+                  fetchedAt="2025-01-07T04:02:00Z", universe=2,
+                  levels={"TEST-A": ref, "TEST-B": ref}, rows={"TEST-A": row})
+    page.route(url, lambda route: route.fulfill(json=report, headers={"Access-Control-Allow-Origin": "*"}))
+    if mobile:
+        page.locator("#hubMoreBtn").click()
+        page.locator('[data-mhub="intraday"]').click()
+    else:
+        page.locator('[data-hub="intraday"]').click()
+    page.locator('[data-id-details="TEST-A"]').wait_for(timeout=10000)
+    assert page.locator('.id-status [data-state="Historical"]').is_visible()
+    page.locator('[data-id-mode="wave"]').click()
+    page.locator('[data-id-details="TEST-A"]').click()
+    assert "Supertrend" in page.locator(".id-st").inner_text()
+    assert page.locator(".id-page").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.locator('[data-id-mode="bear"]').click()
+    assert page.locator(".id-empty").is_visible()
+    page.get_by_role("button", name="All stocks", exact=True).click()
+    assert page.locator("[data-id-details]").count() == 2
+    page.locator("#idFind").fill("TEST-B")
+    assert page.locator("[data-id-details]").count() == 1
+    assert "No bar" in page.locator(".id-item").inner_text()
+    page.unroute(url)
+    print("Intraday historical data, rule traces, missing bars and screen filters passed", "mobile" if mobile else "desktop")
+
+
 def main(argv: list[str]) -> int:
     site_dir = Path(argv[1] if len(argv) > 1 else "_site").resolve()
     assert (site_dir / "index.html").is_file(), f"Missing built index.html in {site_dir}"
@@ -308,6 +341,8 @@ def main(argv: list[str]) -> int:
             overflow_sw_mobile = mp.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             assert overflow_sw_mobile <= 20, f"Mobile Swing Lab overflow: {overflow_sw_mobile}px"
 
+            check_intraday(page)
+            check_intraday(mp, mobile=True)
             browser.close()
     finally:
         server.shutdown()

@@ -50,9 +50,10 @@ execFileSync(process.execPath, ['--test', path.join(root, 'scripts/test_swing_bo
   path.join(root, 'scripts/test_swing_evidence.cjs')], { stdio: 'inherit' });
 execFileSync(process.execPath, [path.join(root, 'scripts/test_entry_monitor.cjs')], { stdio: 'inherit' });
 execFileSync(process.execPath, [path.join(root, 'scripts/test_lab_brain.cjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--test', path.join(root, 'scripts/test_intraday.cjs')], { stdio: 'inherit' });
 // Minimal navigation keeps core workspaces visible and moves secondary tools into More.
 const shellSrc = fs.readFileSync(path.join(root, 'scripts/upgrade_shell.js'), 'utf8');
-for (const route of ['today', 'sectors', 'groups', 'radar', 'alerts', 'hub', 'scan', 'smartmoney', 'flows', 'events', 'briefing', 'genesis', 'alpha', 'compare', 'assistant', 'swinglab', 'portfolio', 'brokers', 'datahealth']) {
+for (const route of ['intraday', 'today', 'sectors', 'groups', 'radar', 'alerts', 'hub', 'scan', 'smartmoney', 'flows', 'events', 'briefing', 'genesis', 'alpha', 'compare', 'assistant', 'swinglab', 'portfolio', 'brokers', 'datahealth']) {
   assert(shellSrc.includes('data-hub="' + route + '"') || shellSrc.includes('data-mhub="' + route + '"'), 'Navigation route missing: ' + route);
 }
 assert(shellSrc.includes('bcMoreEdgeLab') && shellSrc.includes('bcMoreJournal') && shellSrc.includes('bcMoreTheme'), 'More workspace actions missing');
