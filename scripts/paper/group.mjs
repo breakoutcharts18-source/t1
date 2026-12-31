@@ -46,6 +46,15 @@ function handleUpdate(state,u,me,now) {
   const cmd = String(m.text || '').trim().toLowerCase();
   const suffix = '@'+me.username.toLowerCase();
   const privateChat = m.chat?.type === 'private' && m.chat.id === t.chat;
+  const here = privateChat ? t : groupChat(m.chat) && t.group?.chat===m.chat.id &&
+    t.group.topic===(m.is_topic_message ? m.message_thread_id : null) ? t.group : null;
+  for (const [command,enabled] of [['/t1screenson',true],['/t1screensoff',false]]) {
+    if (here && ((privateChat && cmd===command) || cmd===command+suffix)) {
+      here.screensEnabled=enabled;
+      here.screensSince=m.date*1000;
+      return;
+    }
+  }
   if ((privateChat && (cmd === '/t1unlink' || cmd === '/t1unlink'+suffix)) ||
       (groupChat(m.chat) && t.group?.chat === m.chat.id && cmd === '/t1unlink'+suffix)) {
     removeGroup(t);
@@ -63,11 +72,11 @@ function handleUpdate(state,u,me,now) {
   }
   t.group = {chat:m.chat.id,topic,title:String(m.chat.title || 'Telegram group').slice(0,120),
     first:state.events.length,day:new Date(m.date*1000+330*60000).toISOString().slice(0,10),
-    welcome:'queued'};
+    welcome:'queued',screensEnabled:false};
   delete t.groupStatus;
 }
 
-export async function checkGroup(state,bot,save,now) {
+export async function checkGroup(state,bot,save,now,{screensOnly=false}={}) {
   const t = state.telegram;
   if (!bot.id || bot.id !== t.bot || !Number.isSafeInteger(t.chat) || t.chat <= 0 ||
       t.status !== 'Paired') return;
@@ -103,7 +112,7 @@ export async function checkGroup(state,bot,save,now) {
   delete t.groupCheck;
   if (updates.length === 100) t.groupCheck = 'Checking remaining commands · group delivery paused';
   const group = t.group;
-  if (!group || group.blocked || t.groupCheck || !Number.isSafeInteger(group.first) ||
+  if (screensOnly || !group || group.blocked || t.groupCheck || !Number.isSafeInteger(group.first) ||
       group.first < 0 || !Number.isSafeInteger(group.chat) || group.chat >= 0) {
     await save(state);
     return;

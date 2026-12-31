@@ -26,6 +26,14 @@ Both 5-minute screens sample the running daily close at the completed candle clo
 
 The 3m detail uses [Supertrend](https://www.tradingview.com/support/solutions/43000634738-supertrend/) with Wilder ATR lengths 13 and 15 and factors 2.7 and 3 respectively. Where available, the previous session warms up the indicator. Gaps restart its warm-up. Only upward bands below the close are shown as trailing references. Indicator values can differ from charts with a longer warm-up.
 
+## Telegram charts
+
+The same scan can send a **SCREEN ALERT** to the paired private chat and the linked group or topic. T1 bundles new matches in one photo or album per destination. Each chart marks the trigger candle, monthly pivot, close and daily Camarilla level. The caption shows IST candle time and age when sent. Charts use up to 24 completed 3m or 5m candles from the same source. Missing intervals are left blank. When several stocks trigger, up to 40 charts fit in an album. Long lists link back to the Intraday tab.
+
+Only the first qualifying close per stock and screen each trading day is eligible. The close must still be the latest confirmed bar and less than one interval old at delivery. The session must be open. A delayed provider, partial coverage or a missed GitHub run can mean no alert even when a match appears in **Session**. T1 never sends an old signal to catch up. Alerts do not create trades.
+
+The workflow uses a temporary file for charts and removes it after the run. The public report contains no additional candle history. If the renderer is unavailable or Telegram explicitly rejects an image, T1 tries a text alert while the signal is fresh. See [Telegram controls](paper-trades.md#intraday-screen-alerts).
+
 ## Data and checks
 
 The normal EOD build writes an independent date-keyed reference table under `eod/intraday-levels.json`. Only histories passing T1's corporate-action exclusions enter this table. The **Intraday pivot scans** workflow reads it and publishes one derived report on the dedicated `intraday-data` branch without rebuilding Pages or modifying the existing live quote feed. It requests snapshots from 09:15 IST through the close collection window on weekdays and checks the exchange calendar. The workflow can also be run manually from Actions.

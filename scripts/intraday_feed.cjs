@@ -47,13 +47,43 @@ function parseChart(json, sym, date, previous, r, now) {
   return evaluate(today,prior,cutoff,r);
 }
 
+// Keep chart bars with the exact provider observation, outside the public JSON.
+// A carried-forward row loaded from an earlier run cannot acquire a new chart.
+const charts = new WeakMap();
 function evaluate(today,prior,cutoff,r) {
   const open=today.get(E.OPEN)?.[0];
   // Catch wrong symbols, splits, and incompatible scales before comparing to EOD.
   if (!open || !r?.c || Math.abs(open/r.c-1)>.35) return null;
   const priorLast=prior.get(E.CLOSE-1)?.[3];
   if (priorLast && Math.abs(priorLast/r.c-1)>.05) return null;
-  return E.scan(today,cutoff,r,E.aggregate(prior,3,E.CLOSE));
+  const row=E.scan(today,cutoff,r,E.aggregate(prior,3,E.CLOSE));
+  if (row) {
+    const frames={};
+    for (const mode of ['bull','bear','wave']) {
+      const width=mode==='wave'?3:5, hit=row[mode];
+      if (hit && hit.first===hit.t && hit.t===row[width===3?'three':'five']?.t) {
+        frames[mode]=E.aggregate(today,width,hit.t).filter(b=>b.t>hit.t-24*width);
+      }
+    }
+    if (Object.keys(frames).length) charts.set(row,frames);
+  }
+  return row;
+}
+
+// Runner-local input for the alert step. Never publish the chart data, include
+// old rows, or join prices from different providers, symbols or scan versions.
+function alertInput(report,now) {
+  const {schema,date,previous,version,universe}=report;
+  const rows={}, levels={};
+  for (const [sym,row] of Object.entries(report.rows)) {
+    const frames=charts.get(row);
+    if (!frames || !Object.keys(frames).some(k=>
+      E.status(date,row[k].t,k==='wave'?3:5,now)==='Delayed')) continue;
+    rows[sym]={...row,frames};
+    levels[sym]=report.levels[sym];
+  }
+  if (Object.keys(rows).length)
+    return {schema,date,previous,version,universe,rows,levels,fetchedAt:new Date(now).toISOString()};
 }
 
 async function get(url, zipped=false) {
@@ -177,7 +207,7 @@ async function main() {
   const data={schema:E.SCHEMA, date, version:book.version, ...periods, universe:symbols.length,
     levels, rows:{}, membership:'Upstox NSE'};
   console.log(date, symbols.length,'stocks with futures,',eligible.length,'with complete reference periods.');
-  const [out,prev] = process.argv.slice(2);
+  const [out,prev,alerts] = process.argv.slice(2);
   const old=prev && fs.existsSync(prev) ? JSON.parse(fs.readFileSync(prev,'utf8')) : null;
   // Complete OHLC batches take priority over individual requests. If a provider
   // only returns closes, do not invent an opening print or a Supertrend range.
@@ -192,7 +222,7 @@ async function main() {
           const sym=a.meta?.symbol?.replace(/\.NS$/,'');
           if (!subset.includes(sym)) continue;
           const row=parseChart({chart:{result:[a]}},sym,date,basis.previous,levels[sym],Date.now());
-          if (row) data.rows[sym]={...row,source:'Yahoo Finance'};
+          if (row) data.rows[sym]=Object.assign(row,{source:'Yahoo Finance'});
         }
       } catch (err) {
         console.warn('Batch feed unavailable:',err.message);
@@ -214,7 +244,7 @@ async function main() {
         try {
           const row=await read(sym);
           if (!row) throw Error('Incomplete minute series');
-          data.rows[sym]={...row,source:provider};
+          data.rows[sym]=Object.assign(row,{source:provider});
           failures=0;
         } catch (e) {
           if (++failures<=2) console.warn(provider,sym,e.message);
@@ -243,6 +273,8 @@ async function main() {
   const merged=combine(data,old);
   merged.rows=Object.fromEntries(eligible.filter(s=>merged.rows[s]).map(s=>[s,merged.rows[s]]));
   console.log(updated,'symbols received,',Object.keys(merged.rows).length,'covered after merging.');
+  const input=alerts && alertInput(merged,Date.now());
+  if (input) fs.writeFileSync(alerts,JSON.stringify(input),{mode:0o600});
   if (old && JSON.stringify({...old,fetchedAt:null})===JSON.stringify({...merged,fetchedAt:null})) return;
   merged.fetchedAt=new Date().toISOString();
   fs.writeFileSync(out, JSON.stringify(merged));
@@ -290,4 +322,4 @@ async function probe() {
 if (require.main===module) (process.argv[2]==='--probe'?probe():main()).catch(err=>{
   console.error(err); process.exitCode=1;
 });
-module.exports={universe,parseChart,parseNse,parseGroww,combine};
+module.exports={universe,parseChart,parseNse,parseGroww,combine,alertInput};

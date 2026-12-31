@@ -74,6 +74,8 @@ def check(browser, url, width):
     expect(page.locator('#desk')).to_be_visible()
     assert 'TESTEQ' in page.inner_text('#tables')
     assert '445' in page.inner_text('#stats')
+    assert 'Intraday charts · Private On' in page.inner_text('#health')
+    assert '/t1screensoff' in page.inner_text('#health')
     assert '/t1link@T1DemoBot' in page.inner_text('#health')
     expect(page.get_by_role('button', name='Copy group command')).to_be_visible()
     expect(page.locator('#copyCommand')).to_be_hidden()

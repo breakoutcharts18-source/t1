@@ -129,3 +129,20 @@ test('Delayed cash chart requires real OHLC, contiguous minutes and same-day con
   assert.equal(read(candles.filter((_,i)=>i!==12)).wave,null);
   assert.equal(read(candles.map(([t,...rest])=>[t-86400,...rest])),null);
 });
+
+test('Runner-only charts use the actual qualifying buckets without leaking OHLC or reviving old rows',()=>{
+  const candles=Array.from({length:16},(_,i)=>[start/1000+(555+i)*60,100,112,99,i===14?111:100,1]);
+  const now=start+571*E.MIN;
+  const row=F.parseGroww({candles},date,prev,r,now);
+  const report={schema:E.SCHEMA,date,previous:prev,levels:{ABC:r},rows:{ABC:row},version:'a'.repeat(24),universe:1};
+  const publicBefore=JSON.stringify(report);
+  const temp=F.alertInput(report,now);
+  assert.equal(temp.rows.ABC.frames.bull.length,3);
+  assert.equal(temp.rows.ABC.frames.wave.length,5);
+  assert.deepEqual(temp.rows.ABC.frames.bull.at(-1),{t:570,o:100,h:112,l:99,c:111});
+  assert.equal(JSON.stringify(report),publicBefore);
+  assert.doesNotMatch(publicBefore,/frames|"o":/);
+  assert.equal(F.alertInput(JSON.parse(publicBefore),now),undefined);
+  assert.equal(F.alertInput(report,start+575*E.MIN),undefined);
+  assert.equal(F.alertInput(report,start+E.CLOSE*E.MIN),undefined);
+});
