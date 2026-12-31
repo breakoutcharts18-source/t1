@@ -13,15 +13,16 @@ async function json(url) {
   return null;
 }
 
-export async function sources(state,now) {
+export async function sources(state,now,{probe=false}={}) {
   const [radar,quotes] = await Promise.all([json(site+'eod/radar.json'),json(live)]);
   const out = {radar,quotes,charts:new Map()};
-  if (!freshClose(radar?.latest,now) || !/^[0-9a-f]{24}$/.test(radar.version)) return out;
+  const fresh = freshClose(radar?.latest,now);
+  if ((!fresh && !probe) || !/^[0-9a-f]{24}$/.test(radar?.version)) return out;
   const needAlpha = !state.alpha.date || state.alpha.date < radar.latest;
   const [swing,picks] = await Promise.all([json(site+'eod/swinglab.json'),
     needAlpha ? json(site+'data/daily_picks.json') : null]);
   Object.assign(out,{swing,picks});
-  if (picks?.schema !== 2 || picks.session_date !== radar.latest || picks.data_status !== 'FRESH') return out;
+  if (!fresh || picks?.schema !== 2 || picks.session_date !== radar.latest || picks.data_status !== 'FRESH') return out;
   const symbols = new Set([...state.alpha.open,...state.alpha.pending].map(p=>p.symbol));
   const loadBrain = brain.ensureLoaded(true, async path => {
     const url = new URL(path,site);

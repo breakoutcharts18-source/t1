@@ -3,6 +3,7 @@ import {seal,unseal} from '../../ui/paper/lock.mjs';
 import {empty} from './books.mjs';
 
 const ref = 'refs/heads/paper-data';
+export class LedgerOpenError extends Error {}
 export function gitRunner(cwd=process.cwd()) {
   // Actions checkout supplies repo-local credentials. No bot token or history key in git.
   const env = {...process.env,GIT_TERMINAL_PROMPT:'0',GIT_AUTHOR_NAME:'github-actions[bot]',
@@ -23,7 +24,9 @@ export async function connect(aes,now,git=gitRunner()) {
   if (parent) {
     run(['fetch','--no-tags','--depth=1','origin',ref]);
     if (run(['rev-parse','FETCH_HEAD']) !== parent) throw Error('concurrent write');
-    state = await unseal(git(['show',parent+':ledger.bin']),aes);
+    const packet = git(['show',parent+':ledger.bin']);
+    try { state = await unseal(packet,aes); }
+    catch { throw new LedgerOpenError(); }
   } else state = empty(now);
   let prior = parent && JSON.stringify(state);
   async function save(current) {

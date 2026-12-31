@@ -1,15 +1,18 @@
 import {keys} from '../../ui/paper/lock.mjs';
 import {advance,empty} from './books.mjs';
 import {sources} from './source.mjs';
-import {connect} from './store.mjs';
+import {connect,LedgerOpenError} from './store.mjs';
 import {telegram,pair,deliver} from './telegram.mjs';
 
 const now = Date.now();
+// Only fixed guidance can reach public Actions logs. Never interpolate inputs,
+// exception text, Git output, Telegram responses or decrypted journal data.
+let help = 'Unable to check the published T1 snapshots. Retry after the next Pages update.';
 async function run() {
   if (process.argv.includes('--probe')) {
-    // Public snapshots, no secrets, persistent writes, or messages.
+    // Check formats even between market close and the next publication.
     const state = empty(now);
-    const input = await sources(state,now);
+    const input = await sources(state,now,{probe:true});
     advance(state,input,now);
     console.log('Published dates',input.radar?.latest,input.swing?.lastDate,input.picks?.session_date);
     console.log('Validation',state.status);
@@ -21,22 +24,39 @@ async function run() {
     console.log('Paper tracking is off. Configure T1_PAPER_KEY in repository Actions secrets to start.');
     return;
   }
-  const key = await keys(process.env.T1_PAPER_KEY);
-  const bot = telegram(process.env.T1_PAPER_BOT_TOKEN);
+  help = 'Cannot initialise the history key. Check the Node.js runtime.';
+  let key;
+  try {
+    key = await keys(process.env.T1_PAPER_KEY.trim());
+  } catch (error) {
+    if (error.message === 'key') {
+      help = 'Invalid T1_PAPER_KEY format. Save only the original 43-character history key using Copy key. The pairing command is for Telegram only. No history was changed.';
+    }
+    throw error;
+  }
+  const bot = telegram(process.env.T1_PAPER_BOT_TOKEN?.trim());
   delete process.env.T1_PAPER_KEY;
   delete process.env.T1_PAPER_BOT_TOKEN;
+  help = 'Cannot read paper-data. Check GitHub access and branch integrity, then retry. Keep the original key.';
   const {state,save} = await connect(key.aes,now);
+  help = 'Telegram setup could not finish. Check your dedicated bot and retry.';
   await pair(state,bot,key.command,now);
   const previous = JSON.stringify(state);
   try { advance(state,await sources(state,now),now); }
   catch { state.status = {swing:'Data unavailable',alpha:'Data unavailable'}; }
   if (!state.updated || JSON.stringify(state) !== previous) state.updated = new Date(now).toISOString();
-  await save(state);
-  await deliver(state,bot,save,now);
+  const persist = async current => {
+    help = 'Cannot save the encrypted journal. Check Actions contents write access and paper-data branch rules. Keep the original key.';
+    await save(current);
+    help = 'Delivery was interrupted. Check private history before retrying.';
+  };
+  await persist(state);
+  await deliver(state,bot,persist,now);
   console.log('Paper check complete. View private status in T1.');
 }
-run().catch(() => {
-  // Never log exceptions from git, Telegram or the private ledger.
-  console.error('Paper check stopped. Verify the original key, ledger integrity, published feeds and Actions write access. Do not reset history.');
+run().catch(error => {
+  if (error instanceof LedgerOpenError)
+    help = 'Cannot unlock existing history. Restore the original T1_PAPER_KEY and verify ledger integrity. Do not delete paper-data.';
+  console.error('::error title=T1 paper check stopped::'+help);
   process.exitCode = 1;
 });

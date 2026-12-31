@@ -2,11 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {generateKey,keys,seal,unseal} from '../ui/paper/lock.mjs';
 import {advance,empty,mark} from './paper/books.mjs';
 import {telegram,pair,deliver} from './paper/telegram.mjs';
-import {connect,gitRunner} from './paper/store.mjs';
+import {connect,gitRunner,LedgerOpenError} from './paper/store.mjs';
 import brain from './lab_brain.js';
 
 const a='2026-12-28', b='2026-12-29', c='2026-12-30', d='2026-12-31';
@@ -144,7 +146,7 @@ test('Real orphan git writes, restores, no-op, no plaintext and failed concurren
   assert.deepEqual(restored.state,first.state);
   await restored.save(restored.state);
   assert.equal(sha(),before);
-  await assert.rejects(connect((await keys(generateKey())).aes,time(b),git));
+  await assert.rejects(connect((await keys(generateKey())).aes,time(b),git),LedgerOpenError);
   first.state.status.alpha='newer';
   await first.save(first.state);
   restored.state.status.alpha='other';
@@ -208,4 +210,24 @@ test('A transient chart failure retries without dropping or duplicating the orde
   step(state,b,{bar:[101,104,99,104,2000]});
   assert.equal(state.events.length,1);
   assert.equal(state.events[0].price,101);
+});
+
+test('First-run diagnostics distinguish key format from storage errors without logging inputs',async t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'t1-paper-check-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  const token='123456:'+'x'.repeat(32);
+  const secret=generateKey();
+  const {command}=await keys(secret);
+  function check(key) {
+    const result=spawnSync(process.execPath,[fileURLToPath(new URL('./paper/run.mjs',import.meta.url))],
+      {cwd,encoding:'utf8',env:{PATH:process.env.PATH,GIT_CEILING_DIRECTORIES:tmpdir(),
+        T1_PAPER_KEY:key,T1_PAPER_BOT_TOKEN:token}});
+    const logs=result.stdout+result.stderr;
+    for(const value of [secret,command,token,cwd]) assert.ok(!logs.includes(value));
+    assert.equal(result.status,1);
+    return logs;
+  }
+  assert.match(check(command),/Invalid T1_PAPER_KEY format/);
+  assert.match(check(token),/Invalid T1_PAPER_KEY format/);
+  assert.match(check(' '+secret+'\r\n'),/Cannot read paper-data/);
 });

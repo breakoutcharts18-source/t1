@@ -56,6 +56,18 @@ def check(browser, url, width):
     key = page.locator('#key').input_value()
     pairing = page.locator('#command').text_content()
     assert len(key) == 43 and key not in pairing
+    # Recover the command after leaving setup, before GitHub has saved any history.
+    page.reload()
+    expect(page.locator('#generate')).to_be_enabled()
+    page.locator('#key').fill(pairing)
+    page.locator('#unlock').click()
+    expect(page.locator('#notice')).to_contain_text('43-character')
+    expect(page.locator('#copyCommand')).to_be_hidden()
+    page.locator('#key').fill('  ' + key + ' ')
+    page.locator('#unlock').click()
+    expect(page.locator('#copyCommand')).to_be_visible()
+    assert page.locator('#command').text_content() == pairing
+    assert page.locator('#key').input_value() == key
     expected, data = encrypted_example(key)
     assert expected == pairing
     page.locator('#unlock').click()

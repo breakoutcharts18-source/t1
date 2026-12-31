@@ -24,10 +24,10 @@
     <noscript>Turn on JavaScript to unlock the journal on this device.</noscript>
     <section id="gate">
       <h2>Unlock history</h2>
-      <p>Use the key saved when you set up T1. This page decrypts locally and locks after 10 minutes of inactivity.</p>
+      <p>Enter your saved history key to unlock locally or retrieve your pairing command before the first run. This page locks after 10 minutes of inactivity.</p>
       <label for="key">History key</label>
       <div class="row field">
-        <input type="password" id="key" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="43" placeholder="43-character key">
+        <input type="password" id="key" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="128" placeholder="43-character key">
         <button class="primary" id="unlock">Unlock</button>
       </div>
     </section>
@@ -57,7 +57,7 @@
           <p>In Telegram, send <code>/newbot</code> to <a href="https://t.me/BotFather" target="_blank" rel="noreferrer noopener">@BotFather ↗</a>. Create a dedicated bot and save its token directly in GitHub as <code>T1_PAPER_BOT_TOKEN</code>. Keep tokens and keys out of messages, code and issues.</p>
         </li>
         <li><h3>Pair your private chat</h3>
-          <p>Generate a key or unlock the existing history first. Send only the command below to your new bot in a private chat. Keep it private until pairing completes. Never send the key to the bot.</p>
+          <p>Already saved your key? Enter it above and select <b>Unlock</b> to show the command again. Send only the command below to your new bot in a private chat. Keep it private until pairing completes. Never send the key to the bot.</p>
           <div id="pairRow" hidden><code id="command"></code> <button id="copyCommand">Copy command</button></div>
           <p id="pairState"></p>
         </li>

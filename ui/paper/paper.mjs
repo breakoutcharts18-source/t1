@@ -141,13 +141,16 @@ async function unlock() {
   try {
     const packet=await read();
     if (id!==epoch) return;
+    online=true;
+    const secret=$('key').value.trim();
+    const key=session||await keys(secret);
+    if (id!==epoch) return;
     if (!packet) {
-      notice('No published history yet. Complete setup or wait for GitHub to publish your first check.');
-      $('setup').open=true;
+      if (session) { notice('History temporarily unavailable. Showing previously loaded data.'); return; }
+      showSetupKey(secret,key);
+      notice('Key format accepted. No published history to verify it against yet. Copy your pairing command from step 3.');
       return;
     }
-    online=true;
-    const key=session||await keys($('key').value.trim());
     const data=await unseal(packet,key.aes);
     if (id!==epoch) return;
     idle();
@@ -162,8 +165,12 @@ async function unlock() {
     $('setup').open=!state.telegram.chat;
     $('desk').hidden=$('lock').hidden=false;
     notice('Unlocked on this device · Last checked '+stamp(Date.now()));
-  } catch {
+  } catch (error) {
     if (id!==epoch) return;
+    if (error.message==='key') {
+      notice('Enter the original 43-character T1 history key. The pairing command goes only to your Telegram bot.');
+      return;
+    }
     notice((online?'Cannot unlock. Verify the original key and encrypted file.':'Could not fetch history. Check your connection and try again.')+(state?' Showing previously loaded data.':''));
   }
 }
@@ -177,13 +184,18 @@ $('generate').onclick=async()=>{
   const secret=generateKey();
   const key=await keys(secret);
   if (epoch!==id) return;
+  showSetupKey(secret,key);
+  notice('Key generated here. Save it before leaving. It clears after 10 minutes of inactivity.');
+};
+function showSetupKey(secret,key) {
+  $('setup').open=true;
+  $('generate').disabled=true;
   $('key').value=secret;
   $('key').readOnly=true;
   $('copyKey').hidden=$('reveal').hidden=$('lock').hidden=false;
   command(key,false);
-  notice('Key generated here. Save it before leaving. It clears after 10 minutes of inactivity.');
   idle();
-};
+}
 $('reveal').onclick=()=>{
   const hidden=$('key').type==='password';
   $('key').type=hidden?'text':'password';
