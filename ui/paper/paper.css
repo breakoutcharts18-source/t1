@@ -51,7 +51,7 @@ footer a{white-space:nowrap}
 .stat{padding:17px}
 .stat strong{display:block;font:500 clamp(18px,2.3vw,24px) var(--mono);overflow-wrap:anywhere;margin-top:6px}
 #health{padding:12px 17px}
-#health div{margin:5px 0;font-size:14px}
+#health div{margin:5px 0;font-size:14px;overflow-wrap:anywhere}
 #tables h3{margin:25px 0 10px}
 .scroll{overflow:auto;padding:0;max-height:470px}
 table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left;font:13px/1.5 var(--mono)}
