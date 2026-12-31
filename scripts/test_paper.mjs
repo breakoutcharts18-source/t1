@@ -197,3 +197,15 @@ test('A failed pre-send commit prevents contact and network errors do not leak c
   const tg=telegram('123456:'+'x'.repeat(32),async()=>{throw Error('private');});
   assert.equal(await tg.post('sendMessage',{}),null);
 });
+test('A transient chart failure retries without dropping or duplicating the order',()=>{
+  const state=step(base(),a,{signals:[signal]});
+  const missing=input(b);
+  missing.charts.set('TESTEQ',null);
+  advance(state,missing,time(b));
+  assert.equal(state.alpha.pending.length,1);
+  assert.match(state.status.alpha,/retry/);
+  step(state,b,{bar:[101,104,99,104,2000]});
+  step(state,b,{bar:[101,104,99,104,2000]});
+  assert.equal(state.events.length,1);
+  assert.equal(state.events[0].price,101);
+});

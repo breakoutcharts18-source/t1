@@ -14,6 +14,7 @@ on:
       - '.github/workflows/paper.yml'
       - 'scripts/paper/**'
       - 'scripts/test_paper.mjs'
+      - 'scripts/test_paper_ui.py'
       - 'scripts/entry_monitor.js'
       - 'scripts/lab_*.js'
       - 'ui/paper/**'
@@ -36,6 +37,12 @@ jobs:
         run: node scripts/paper/run.mjs
       - name: Inspect public snapshot formats without saving or sending
         run: node scripts/paper/run.mjs --probe
+      - name: Check the isolated journal on phone and desktop
+        run: |
+          node scripts/build_app.mjs _site --mode eod
+          python3 -m pip install --quiet playwright
+          python3 -m playwright install chromium
+          python3 scripts/test_paper_ui.py
   track:
     if: >-
       github.repository == 'breakoutcharts18-source/t1' && github.ref == 'refs/heads/main' &&

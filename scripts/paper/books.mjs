@@ -1,6 +1,6 @@
 // Forward observation only. Never treat a screener match, delayed tick or missing symbol as a fill.
 import '../lab_costs.js';
-import brain from '../lab_brain.js';
+import '../lab_brain.js';
 import monitor from '../entry_monitor.js';
 import clock from '../intraday_engine.js';
 import {createRequire} from 'node:module';
@@ -112,6 +112,10 @@ export function alphaBook(state, picks, radar, charts, ctx, now) {
   const lookup = sym => bars.get(sym);
   const gap = prev.date && next(prev.date) !== d;
   const missing = [...prev.open,...prev.pending].filter(p => !bars.has(p.symbol));
+  // A temporary chart request failure should not consume the opening order.
+  // Retry in the same publication window, then allow other positions to progress.
+  if (!gap && missing.some(r => charts.has(r.symbol) && charts.get(r.symbol) === null) &&
+      now < at(next(d),clock.OPEN) - 3600000) return 'Chart unavailable · retry pending';
   const warnings = [];
   if (gap) warnings.push('Session gap · missed orders skipped');
   if (missing.length) warnings.push('Missing bars · entries paused');

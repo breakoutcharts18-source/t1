@@ -32,7 +32,7 @@ export async function sources(state,now) {
   await Promise.all([loadBrain, ...Array.from(symbols,async s => {
     if (!clock.validSymbol(s)) return;
     const rows = await json(site+'eod/'+radar.version+'/charts/'+encodeURIComponent(s)+'.json');
-    if (rows) out.charts.set(s,rows);
+    out.charts.set(s,rows);
   })]);
   out.ctx = brain.getContext(picks);
   return out;

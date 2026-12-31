@@ -96,13 +96,14 @@ function lock() {
   state=session=null;
   generated=false;
   $('key').type='password';
+  $('key').readOnly=false;
   $('key').value='';
   for (const id of ['asof','stats','tables','health','command','pairState']) set(id,'');
   for (const id of ['desk','lock','pairRow','copyKey','reveal']) $(id).hidden=true;
   $('gate').hidden=false;
   $('generate').disabled=true;
   $('lab').value='';
-  notice('Locked. Enter your saved key to continue.');
+  notice('Locked. Enter your saved key to continue. Reload for a new setup.');
 }
 function idle() {
   clearTimeout(timer);
@@ -118,7 +119,16 @@ function command(key,paired) {
 }
 
 async function read() {
-  const response=await fetch(endpoint+'?r='+Date.now(),{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(18000)});
+  const options = {credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(18000)};
+  let response;
+  try {
+    response=await fetch(endpoint+'?r='+Date.now(),options);
+    if (response.status>=500) throw Error('unavailable');
+  } catch {
+    // Some raw CDN error responses omit cross-origin headers.
+    response=await fetch('https://api.github.com/repos/breakoutcharts18-source/t1/contents/ledger.bin?ref=paper-data',
+      {...options,headers:{Accept:'application/vnd.github.raw+json'}});
+  }
   if (response.status===404) return null;
   if (!response.ok) throw Error('network');
   return new Uint8Array(await response.arrayBuffer());
@@ -168,6 +178,7 @@ $('generate').onclick=async()=>{
   const key=await keys(secret);
   if (epoch!==id) return;
   $('key').value=secret;
+  $('key').readOnly=true;
   $('copyKey').hidden=$('reveal').hidden=$('lock').hidden=false;
   command(key,false);
   notice('Key generated here. Save it before leaving. It clears after 10 minutes of inactivity.');
