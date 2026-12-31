@@ -7,6 +7,8 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {generateKey,keys,seal,unseal} from '../ui/paper/lock.mjs';
 import {advance,empty,mark} from './paper/books.mjs';
+import {dailyPanel} from './paper/charts.mjs';
+import {paperHistories} from './paper/source.mjs';
 import {telegram,pair} from './paper/telegram.mjs';
 import {connect,gitRunner,LedgerOpenError} from './paper/store.mjs';
 import brain from './lab_brain.js';
@@ -46,6 +48,7 @@ test('Swing baseline is silent, fills are unique, disappearance alone never sell
   assert.deepEqual(state.events.map(x=>x.side),['BUY','SELL']);
   assert.equal(state.events[1].regime,'Uptrend');
   assert.equal(state.events[1].day,c);
+  assert.deepEqual(state.events.map(e=>e.chartVersion),[version,version]);
   assert.equal(state.events[1].net,32);
 });
 test('Finished sessions only, consistent versions, no strategy switch or rollback',()=>{
@@ -77,6 +80,7 @@ test('ALPHA reserves, fills on a verified next open and exits with charges',()=>
   step(state,c,{bar:[99,100,89,91,5000]});
   assert.deepEqual(state.events.map(x=>x.side),['BUY','SELL']);
   assert.equal(state.events[1].reason,'Stop Hit');
+  assert.deepEqual(state.events.map(e=>e.chartVersion),[version,version]);
   assert.ok(state.events[1].net < 0);
   assert.equal(state.events[1].regime,'Strong');
 });
@@ -233,7 +237,7 @@ function channelHarness() {
     date:Math.floor(tg.now/1000)-5,from:{id:123,is_bot:false},text:'/t1channel @DemoNews',
     chat:{type:'private',id:123},...fields}});
   tg.save=async s=>tg.written.push(structuredClone(s));
-  tg.run=async(screensOnly=false)=>checkChannel(state,tg.bot,tg.save,tg.now,{screensOnly});
+  tg.run=async(screensOnly=false,options={})=>checkChannel(state,tg.bot,tg.save,tg.now,{...options,screensOnly});
   tg.link=async()=>{tg.updates=[tg.msg()];await tg.run();tg.updates=[];};
   return tg;
 }
@@ -519,4 +523,114 @@ test('Real PNGs form a multipart channel album, with a single caption and no ext
     assert.equal(item.media,'attach://chart'+i);
     assert.equal(form.get('chart'+i).size,photos[i].length);
   }
+});
+
+const paperEvent=(lab='Swing',side='BUY',symbol='SWINGEQ')=>({lab,side,symbol,day:c,price:101,stop:90,
+  chartVersion:version,channelDelivery:'queued',strategy:'Private setup',reason:'Private reason',net:-76431,qty:62857});
+const dailyRows=[a,b,c,d].map((day,i)=>[day,101,108,96,102+i,4000]);
+
+test('Daily candles and SMA stop at the confirmed trade date, including late exits',()=>{
+  const e=paperEvent('Swing','SELL');
+  const series=Array.from({length:80},(_,i)=>[
+    new Date(Date.parse(c)-(78-i)*86400000).toISOString().slice(0,10),100+i,102+i,99+i,101+i,2000
+  ]);
+  const panel=dailyPanel(e,series);
+  assert.equal(panel.bars.length,50);
+  assert.equal(panel.bars[0].sma,120.5);
+  assert.equal(panel.bars.at(-1).sma,169.5);
+  assert.equal(panel.bars.at(-1).date,c);
+  assert.equal(panel.fill,101);
+  assert.equal(panel.stop,null);
+  assert.doesNotMatch(JSON.stringify(panel),/Private|76431|62857|chartVersion|strategy|reason/);
+  assert.equal(dailyPanel(paperEvent(),dailyRows).bars.at(-1).sma,null);
+  for(const bad of [[],dailyRows.slice(0,2),[dailyRows[2],dailyRows[2]],dailyRows.slice().reverse(),
+    [[c,99,97,95,100,10]],[[c,99,101,95,100,0]],[[c,99,101,95,100,null]]])
+    assert.equal(dailyPanel(e,bad),null);
+});
+
+test('Reuses ALPHA bars and fetches a missing symbol once from the recorded release',async()=>{
+  const requests=[],older='2'.repeat(24);
+  const history=paperHistories({radar:{version,adjustment:{excluded_symbols:['HOLD']}},
+    charts:new Map([['ALPHAEQ',dailyRows]])},async url=>{requests.push(url);return [];});
+  assert.equal(await history('ALPHAEQ',version),dailyRows);
+  for (const pair of [['HOLD',version],['../wrong',version],['SWINGEQ','bad'],['SWINGEQ',undefined]])
+    assert.equal(await history(...pair),null);
+  assert.equal(requests.length,0);
+  await Promise.all([history('M&M',version),history('M&M',version),history('ALPHAEQ',older)]);
+  assert.deepEqual(requests.map(x=>new URL(x).pathname),
+    ['/t1/eod/'+version+'/charts/M%26M.json','/t1/eod/'+older+'/charts/ALPHAEQ.json']);
+});
+
+async function dailyHarness(...events) {
+  const tg=channelHarness();
+  await tg.link();
+  tg.sent=[];
+  tg.now=time(d);
+  tg.state.events.push(...events);
+  return tg;
+}
+test('Both labs send daily BUY and SELL PNGs only to the linked channel and only once',async()=>{
+  const tg=await dailyHarness(paperEvent(),paperEvent('ALPHA','BUY','ALPHAEQ'));
+  const options={history:async(sym,v)=>{assert.equal(v,version);return dailyRows;}};
+  await tg.run(true,options);
+  assert.equal(tg.sent.length,0);
+  await tg.run(false,options);
+  tg.state.events.push(paperEvent('Swing','SELL'),paperEvent('ALPHA','SELL','ALPHAEQ'));
+  await tg.run(false,options);
+  await tg.run(false,options);
+  assert.equal(tg.sent.length,2);
+  for (const [i,{body,method,photos}] of tg.sent.entries()) {
+    assert.equal(method,'sendMediaGroup');
+    assert.equal(photos.length,2);
+    assert.equal(body.caption.split(i?'PAPER SELL':'PAPER BUY').length,3);
+    assert.doesNotMatch(body.caption,/Private|76431|62857|unavailable/);
+    for (const png of photos) {
+      assert.equal(png.toString('hex',0,8),'89504e470d0a1a0a');
+      assert.equal(png.readUInt32BE(16),1200);
+      assert.equal(png.readUInt32BE(20),940);
+    }
+  }
+  assert.ok(tg.written.some(s=>s.events[2]?.channelDelivery==='unknown'));
+  assert.ok(tg.state.events.every(e=>e.channelFormat==='1D chart' && e.channelDelivery==='sent'));
+});
+
+const dailyOptions={history:async()=>dailyRows,render:list=>list.map(()=>Buffer.from('photo'))};
+test('Single photo with one missing chart, text on renderer failure or explicit media refusal',async()=>{
+  const tg=await dailyHarness(paperEvent(),paperEvent('ALPHA','SELL','MISSING'));
+  await tg.run(false,{...dailyOptions,history:async sym=>sym==='MISSING'?null:dailyRows});
+  assert.equal(tg.sent[0].method,'sendPhoto');
+  assert.equal(tg.sent[0].photos.length,1);
+  assert.equal(tg.sent[0].body.caption.split('Daily chart unavailable').length,2);
+  assert.deepEqual(tg.state.events.map(e=>e.channelFormat),['1D chart','Text']);
+  for (const mode of ['refused','render','history']) {
+    const t=await dailyHarness(paperEvent()),options={...dailyOptions};
+    if (mode==='refused') t.replies=[{code:400,retry:300}];
+    else options[mode]=()=>{throw Error('unavailable');};
+    await t.run(false,options);
+    await t.run(false,options);
+    assert.deepEqual(t.sent.map(s=>s.method),mode==='refused'?['sendPhoto','sendMessage']:['sendMessage']);
+    assert.match(t.sent.at(-1).body.text,/Daily chart unavailable/);
+    assert.equal(t.state.events[0].channelFormat,'Text');
+  }
+});
+test('Ambiguous daily uploads never trigger duplicate text or image sends',async()=>{
+  for (const response of [null,{result:[{chat:{type:'channel',id:-1001234},message_id:1}]}]) {
+    const tg=await dailyHarness(paperEvent(),paperEvent('ALPHA','SELL','ALPHAEQ'));
+    tg.replies=[response];
+    await tg.run(false,dailyOptions);
+    await tg.run(false,dailyOptions);
+    assert.equal(tg.sent.length,1);
+    assert.ok(tg.state.events.every(e=>e.channelDelivery==='unknown'));
+  }
+});
+test('Caption and album limits keep every daily trade together with its chart',async()=>{
+  const events=Array.from({length:23},(_,i)=>paperEvent('Swing','BUY','X'.repeat(38)+i));
+  const tg=await dailyHarness(...events);
+  await tg.run(false,dailyOptions);
+  assert.equal(tg.sent.reduce((n,s)=>n+s.photos.length,0),23);
+  for (const {photos,body} of tg.sent) {
+    assert.ok(photos.length<=10 && body.caption.length<=1024);
+    assert.equal(body.caption.split('PAPER BUY').length-1,photos.length);
+  }
+  assert.ok(events.every(e=>e.channelDelivery==='sent'));
 });

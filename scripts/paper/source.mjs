@@ -13,6 +13,24 @@ async function json(url) {
   return null;
 }
 
+// Reuse the ALPHA input when possible and fetch missing Swing or retry bars
+// only for a queued event's own version. Never fall through to latest prices.
+export function paperHistories(input,read=json) {
+  const cache=new Map();
+  return async (symbol,version)=>{
+    if (!clock.validSymbol(symbol) || symbol.includes('..') ||
+        typeof version!=='string' || !/^[0-9a-f]{24}$/.test(version)) return null;
+    if (input?.radar?.version===version) {
+      if (input.radar.adjustment?.excluded_symbols?.includes(symbol)) return null;
+      const rows=input.charts?.get(symbol);
+      if (Array.isArray(rows)) return rows;
+    }
+    const url=site+'eod/'+version+'/charts/'+encodeURIComponent(symbol)+'.json';
+    if (!cache.has(url)) cache.set(url,read(url));
+    return cache.get(url);
+  };
+}
+
 export async function sources(state,now,{probe=false}={}) {
   const [radar,quotes] = await Promise.all([json(site+'eod/radar.json'),json(live)]);
   const out = {radar,quotes,charts:new Map()};

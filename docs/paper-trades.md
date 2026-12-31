@@ -23,6 +23,14 @@ T1 uses Telegram’s numeric channel ID after verification. A username transfer 
 
 The linked channel receives [intraday charts](INTRADAY.md#telegram-charts) by default. Send `/t1screensoff` or `/t1screenson` to the bot privately to change chart alerts without changing paper alerts. No other chat receives a fallback. Lost acknowledgements stay unknown to avoid duplicate messages. A definite rejection can be retried only while the same first signal remains fresh. No local installation is required.
 
+## Daily trade charts
+
+Confirmed Swing Lab and ALPHA Lab paper BUY and SELL alerts include a 1D candlestick chart in the linked channel. T1 sends these after the end-of-day data confirms the trade. A chart shows up to 50 trading sessions ending on the trade date, even if a lab reports the trade later. It uses the same data release as the confirmation.
+
+The amber line marks the simulated entry or exit price. The chart also shows the daily close, volume, the 20-session moving average when available and the initial stop on buys when known. Holdings, quantities, P&L and strategy notes stay private.
+
+T1 groups simultaneous trades into albums. If matching candles are unavailable, chart rendering fails or Telegram explicitly rejects a photo, T1 can still send the text alert to the same channel. The private journal records the delivery format. Unconfirmed sends are never replayed automatically. Intraday alert settings have no effect on daily trade charts.
+
 ## What the history means
 
 - A separate forward journal starts on the first configured check. Earlier browser history stays on its original device. No retroactive notifications are sent for old trades. Events before pairing remain history only.

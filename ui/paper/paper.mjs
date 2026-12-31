@@ -92,7 +92,7 @@ function render() {
     queue.map(p=>[p.symbol,'ALPHA',p.signalDate,p.qty,money(p.pivot),money(p.stop),p.setup]));
   section('Trade history',['Date','Action','Stock','Lab','Qty','Price','Net','Reason / setup','Channel'],
     [...events].reverse().map(e=>[e.day,e.side,e.symbol,e.lab,e.qty,money(e.price),money(e.net),
-      (e.reason||e.strategy)+(e.carry?' · carried':''),e.channelDelivery||'history only']),'New simulated buys and sells will appear here after confirmation.');
+      (e.reason||e.strategy)+(e.carry?' · carried':''),[e.channelDelivery||'history only',e.channelFormat].filter(Boolean).join(' · ')]),'New simulated buys and sells will appear here after confirmation.');
   const groups = new Map();
   for(const e of scored) {
     const key=JSON.stringify([e.lab,e.strategy,e.regime]);

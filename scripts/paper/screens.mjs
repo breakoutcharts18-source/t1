@@ -1,8 +1,8 @@
 // Separate from the portfolio books. The workflow supplies a runner-local
 // subset of the scan with the same aggregated bars that confirmed the signal.
 import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
-import {execFileSync} from 'node:child_process';
+import {renderCharts,outcome} from './charts.mjs';
+export {renderCharts};
 import E from '../intraday_engine.js';
 import {activeChannel} from './channel.mjs';
 const rules=createRequire(import.meta.url)('../../data/sebi-rules.json');
@@ -70,27 +70,6 @@ export function caption(list,now,limit=1024) {
     text+=line;
   }
   return text;
-}
-
-// One photo or one Telegram album. On busy scans, stack up to four charts
-// per page. The caption links to the full T1 list if it cannot fit every row.
-export function renderCharts(list) {
-  const pages=[], shown=list.slice(0,40), perPage=Math.ceil(shown.length/10);
-  for (let i=0;i<shown.length;i+=perPage) {
-    const bytes=execFileSync('/usr/bin/python3',['-I',fileURLToPath(new URL('./screen_chart.py',import.meta.url))],{
-      input:JSON.stringify(shown.slice(i,i+perPage)),env:{LANG:'C.UTF-8',PATH:'/usr/bin:/bin'},
-      stdio:['pipe','pipe','pipe'],maxBuffer:4*1024*1024,timeout:4000
-    });
-    if (bytes.toString('hex',0,8)!=='89504e470d0a1a0a') throw Error('chart');
-    pages.push(bytes);
-  }
-  return pages;
-}
-
-function outcome(res,chat,count) {
-  if (res?.code) return 'rejected';
-  const results=Array.isArray(res?.result)?res.result:[res?.result];
-  return results.length===count && results.every(m=>m?.chat?.id===chat && m.chat.type==='channel' && m.message_id>0)?'sent':'unknown';
 }
 
 export async function notifyScreens(state,bot,save,alerts,clock=Date.now,render=renderCharts) {
