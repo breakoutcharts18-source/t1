@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Private paper trades · T1</title>
+  <link rel="stylesheet" href="./paper.css">
+  <script type="module" src="./paper.mjs"></script>
+</head>
+<body>
+  <header><nav>
+    <a class="brand" href="../#today" aria-label="T1 terminal"><strong>T1</strong> Trade desk</a>
+    <div class="row"><a class="muted" href="../#swinglab">Swing Lab</a><a class="muted" href="../#alpha">ALPHA Lab</a>
+    <button id="lock" hidden>Lock</button></div>
+  </nav></header>
+  <main>
+    <div class="eyebrow"><span class="dot"></span> Simulation only &nbsp; / &nbsp; NSE cash &nbsp; / &nbsp; IST</div>
+    <h1>Private paper trades</h1>
+    <p class="sub">Follow Swing and ALPHA while T1 is closed. Trades use confirmed end-of-day data. Delayed quotes only update displayed prices.</p>
+    <p id="notice" role="status" aria-live="polite">Checking for encrypted history…</p>
+    <noscript>Turn on JavaScript to unlock the journal on this device.</noscript>
+    <section id="gate">
+      <h2>Unlock history</h2>
+      <p>Use the key saved when you set up T1. This page decrypts locally and locks after 10 minutes of inactivity.</p>
+      <label for="key">History key</label>
+      <div class="row field">
+        <input type="password" id="key" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="43" placeholder="43-character key">
+        <button class="primary" id="unlock">Unlock</button>
+      </div>
+    </section>
+    <section id="desk" hidden>
+      <div class="row split">
+        <div><h2>Forward journal</h2><p id="asof"></p></div>
+        <div class="row">
+          <select id="lab" aria-label="Filter by lab"><option value="">Both labs</option><option>Swing</option><option>ALPHA</option></select>
+          <button id="refresh">Refresh</button>
+        </div>
+      </div>
+      <div id="stats"></div>
+      <div id="health"></div>
+      <div id="tables"></div>
+      <p>Positions carried over at setup are labelled separately and excluded from forward results. Returns use each lab’s reported costs. Samples can be small and open trades are excluded.</p>
+    </section>
+    <details id="setup">
+      <summary>Set up automation &amp; Telegram</summary>
+      <p>Only the T1 repository owner needs to do this. The background journal starts separately from browser history. No broker login or real orders.</p>
+      <ol>
+        <li><h3>Save your history key</h3>
+          <p id="keyHelp">Generate once. Keep a copy in a password manager. GitHub stores encrypted history on a public branch. Anyone with the key can read it. Losing the key prevents recovery.</p>
+          <div class="row"><button id="generate" disabled>Generate key</button><button id="copyKey" hidden>Copy key</button><button id="reveal" hidden>Show key</button></div>
+        </li>
+        <li><h3>Add two <a href="https://github.com/breakoutcharts18-source/t1/settings/secrets/actions" target="_blank" rel="noreferrer noopener">Actions secrets ↗</a></h3>
+          <p>Choose <b>New repository secret</b> for each name. Save your history key under <code>T1_PAPER_KEY</code>.</p>
+          <p>In Telegram, send <code>/newbot</code> to <a href="https://t.me/BotFather" target="_blank" rel="noreferrer noopener">@BotFather ↗</a>. Create a dedicated bot and save its token directly in GitHub as <code>T1_PAPER_BOT_TOKEN</code>. Keep tokens and keys out of messages, code and issues.</p>
+        </li>
+        <li><h3>Pair your private chat</h3>
+          <p>Generate a key or unlock the existing history first. Send only the command below to your new bot in a private chat. Keep it private until pairing completes. Never send the key to the bot.</p>
+          <div id="pairRow" hidden><code id="command"></code> <button id="copyCommand">Copy command</button></div>
+          <p id="pairState"></p>
+        </li>
+        <li><h3>Start the first check</h3>
+          <p>Open <a href="https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml" target="_blank" rel="noreferrer noopener">T1 private paper trades ↗</a>, select <b>Run workflow</b> on <b>main</b> and run it. Wait for confirmation in Telegram, then unlock here. GitHub may take a few minutes to publish.</p>
+          <p>Subsequent checks run after T1 updates. GitHub can delay or skip runs. Remove the bot secret to pause alerts, or the history key secret to pause all tracking. Keep your original key.</p>
+        </li>
+      </ol>
+    </details>
+    <footer>Only encrypted history is published. Telegram receives readable alerts in the paired bot chat. <a href="https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml" target="_blank" rel="noreferrer noopener">Run status ↗</a></footer>
+  </main>
+</body>
+</html>

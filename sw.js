@@ -54,6 +54,8 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
 
   // Never intercept or cache dynamic EOD shards, market feeds, or diagnostics.
+  // The private viewer must never replace the cached terminal's index.html.
+  if (/\/paper(?:\/|$)/.test(url.pathname)) return;
   if (DYNAMIC_PREFIXES.some(p => url.pathname.includes(p))) return;
 
   // Navigation requests: network-first with timeout so a fresh deploy updates index.html immediately, fallback to cached shell.

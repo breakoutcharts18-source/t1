@@ -1809,12 +1809,12 @@
   }
 
   /* ---------- Async Loader ---------- */
-  async function ensureLoaded(force = false) {
+  async function ensureLoaded(force = false, request = null) {
     if (state.loading || typeof root.fetch !== 'function') return state;
     if (!force && state.loaded && (Date.now() - state.lastFetchMs) < 10 * 60 * 1000) return state;
     state.loading = true;
     state.lastFetchMs = Date.now();
-    const getJson = url => root.fetch(url, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const getJson = url => (request ? request(url) : root.fetch(url, { cache: 'no-store' })).then(r => (r.ok ? r.json() : null)).catch(() => null);
     try {
       const [fpi, fii, grp, an, tax, deals, ev, picks, lf] = await Promise.all([
         getJson('./data/fpi-sectors.json'),

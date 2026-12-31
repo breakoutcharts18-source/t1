@@ -376,6 +376,7 @@
           <button type="button" data-mhub="alpha">${ICONS.alpha}<span><b>ALPHA Lab</b><small>Multibagger evidence &amp; checks</small></span></button>
           <button type="button" id="bcMoreEdgeLab">${ICONS.edgelab}<span><b>Edge Lab</b><small>Strategy backtester</small></span></button>
           <button type="button" data-mhub="portfolio">${ICONS.portfolio}<span><b>Portfolio</b><small>Holdings &amp; Risk X-Ray</small></span></button>
+          <button type="button" id="bcMorePaper">${ICONS.journal}<span><b>Private paper trades</b><small>Swing, ALPHA &amp; Telegram</small></span></button>
           <button type="button" id="bcMoreJournal">${ICONS.journal}<span><b>Trade Journal</b><small>Plans &amp; execution study</small></span></button>
         </div>
       </div>
@@ -782,6 +783,7 @@
         { group: 'System', label: 'Research Assistant (Local Grounded)', meta: '#assistant', run: () => open('assistant') },
         { group: 'System', label: 'Data Integrity & System Health Centre', meta: '#datahealth', run: () => open('datahealth') },
         { group: 'Action', label: 'Toggle Light / Dark Theme', meta: 'Theme', run: () => document.getElementById('themeToggle')?.click() },
+        { group: 'Quant', label: 'Private paper trades & Telegram', meta: 'Swing + ALPHA', run: () => { close(); window.open('./paper/', '_blank', 'noopener,noreferrer'); } },
         { group: 'Action', label: 'Open Trade Journal', meta: 'Journal', run: () => { close(); document.getElementById('journalBtn')?.click(); } },
         { group: 'Action', label: 'Open Legacy Data Health Dialog', meta: 'Tools', run: () => { close(); (BC.ensureChunk?.('chart') || Promise.resolve()).then(() => document.getElementById('healthOpen')?.click()); } },
         { group: 'Action', label: 'Open Markets Tape', meta: 'Markets', run: () => { close(); (BC.ensureChunk?.('chart') || Promise.resolve()).then(() => document.getElementById('insights')?.click()); } },
@@ -985,6 +987,7 @@
     more.querySelector('#bcMoreSwingShortlist')?.addEventListener('click', () => { more.close(); openSwingShortlist(); });
     more.querySelector('#bcMore3BO')?.addEventListener('click', () => { more.close(); open3BO(); });
     more.querySelector('#bcMoreEdgeLab')?.addEventListener('click', () => { more.close(); close(true); (BC.ensureChunk?.('quant') || Promise.resolve()).then(() => document.getElementById('labBtn')?.click()); });
+    more.querySelector('#bcMorePaper')?.addEventListener('click', () => { more.close(); window.open('./paper/', '_blank', 'noopener,noreferrer'); });
     more.querySelector('#bcMoreJournal')?.addEventListener('click', () => { more.close(); close(true); document.getElementById('journalBtn')?.click(); });
     more.querySelector('#bcMoreData')?.addEventListener('click', () => { more.close(); document.getElementById('dataBtn')?.click(); });
     more.querySelector('#bcMoreDiag')?.addEventListener('click', () => { more.close(); document.getElementById('nseDiag-open')?.click(); });

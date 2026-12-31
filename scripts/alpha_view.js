@@ -81,6 +81,7 @@
 
     const headerActions = `
       <div class="bc-head-actions">
+        <a href="./paper/" target="_blank" rel="noopener noreferrer" class="bc-btn">Private paper trades</a>
         <button class="bc-btn" id="bcOpenEdgeLab">Open Edge Lab (Loaded Prices)</button>
       </div>`;
 

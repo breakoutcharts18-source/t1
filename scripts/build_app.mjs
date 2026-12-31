@@ -305,6 +305,9 @@ function buildSite({ outDir, mode }) {
     if (outDir !== ROOT) copyIfExists(staticFile, path.join(outDir, staticFile));
   }
   if (outDir !== ROOT) {
+    for (const file of ['index.html', 'paper.css', 'paper.mjs', 'lock.mjs']) {
+      copyIfExists('ui/paper/' + file, path.join(outDir, 'paper', file));
+    }
     copyIfExists('icons', path.join(outDir, 'icons'));
     copyIfExists('fonts', path.join(outDir, 'fonts'));
     copyIfExists('data', path.join(outDir, 'data'), false);
