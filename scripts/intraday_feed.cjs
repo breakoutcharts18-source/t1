@@ -65,6 +65,16 @@ async function get(url, zipped=false) {
   return JSON.parse((bytes[0]===31 && bytes[1]===139 ? gunzipSync(bytes) : bytes).toString('utf8'));
 }
 
+// Resolve the NSE cash token from the same dated stock record as membership.
+async function nseChart(stock, start, now) {
+  const params=new URLSearchParams({token:stock.exchange_token, symbol:stock.trading_symbol+'-EQ',
+    symbolType:'Equity',chartType:'I',timeInterval:'1',
+    fromDate:String(Math.floor(start/1000)),toDate:String(Math.floor(now/1000))});
+  const res=await get('https://charting.nseindia.com/v1/charts/symbolHistoricalData?'+params);
+  if (!Array.isArray(res?.data) || !res.data.length) throw Error('No NSE candles');
+  return res.data;
+}
+
 // Same batch endpoint as T1's quote overlay. Read the minute arrays, never
 // promote regularMarketPrice or the last partial quote to a candle.
 async function spark(symbols) {
@@ -149,9 +159,16 @@ async function main() {
 // publishing a dataset, entering a broker session or exercising the full universe.
 async function probe() {
   const now=Date.now(), date=E.session(now);
-  const names=universe(await get(MASTER,true),date);
+  const master=await get(MASTER,true);
+  const names=universe(master,date);
   if (!names.includes('RELIANCE')) throw Error('Check the NSE stock futures master');
   console.log(names.length,'NSE stock futures underlyings in the provider master.');
+  const stock=master.find(a=>a.segment==='NSE_EQ'&&a.trading_symbol==='RELIANCE');
+  try {
+    const bars=await nseChart(stock,E.midnight(date)-4*86400000,now);
+    console.log('NSE chart',bars.length,'candles',Object.keys(bars[0]).join(','),
+      'last time',new Date(bars.at(-1).time).toISOString());
+  } catch (err) { console.warn('NSE data unavailable:',err.message); }
   const samples=await spark(['RELIANCE','TCS']);
   if (!samples.length) throw Error('Missing minutes in batch response');
   const item=samples[0];
