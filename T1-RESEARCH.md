@@ -19,15 +19,15 @@ This working constitution consolidates the recovered operating mandate, the exis
 | Upstream | `8bbe2884c432012655bce0c6d18ca6c1162f0f71`, Pages build `02f310bc91`. No production paths modified |
 | Code and deployment | [Forensic audit and architecture](research/phase01/AUDIT.md) |
 | Strategy versions | [Pinned registry](research/phase01/registry.json) tracks 61 source files. [Rule guide](research/phase01/RULES.md) maps executable predicates |
-| Private data manifest | Pending the PC run. `manifest.json` and `validation.json` are local. The reported 1,032 files and 621,886 rows remain unverified |
+| Private data manifest | First Windows evidence received for `05b533f`. Archive, source, manifest, file keys and aggregate totals agree. Keep the private counts, symbols, hashes and examples in the owner’s evidence. The original session gaps and replay sample require a corrected run |
 | Research | [Phase registry](research/phase01/experiments.json) supplements the eight original trials. No optimisation, holdout access for performance or strategy promotion |
-| Verification | [Test record](research/phase01/VERIFICATION.md) covers offline checks. Windows, actual cache and market-hour measurements remain pending |
+| Verification | [Test record](research/phase01/VERIFICATION.md) covers the first PC evidence and follow-up fixtures. Independent price comparisons, expanded replay and market-hour measurements remain pending |
 | Local operation | [Launch, resume, export](research/phase01/README.md) |
 
 ## Exact continuation checkpoint
 
-1. Obtain the PC-generated `T1-evidence.zip` privately. Check `run.json`, commit, source, timestamps, omissions and matching manifest IDs before reading results. Never run a pickle sent in chat.
-2. Compare file counts by interval and index flag, then rows, event keys, variant keys, unresolved samples, and independent reconstructions. Resolve unreadable inputs, data changes since the trade build, price basis, identity and calendar gaps first. A clean sample cannot validate the population.
+1. Continue from the existing isolated PC checkout. Run [review](research/phase01/README.md#review-an-existing-checkout) once. Check the new private `T1-evidence.zip`, revision, source, omissions and manifest consistency. Never run a pickle sent in chat.
+2. Compare input file hashes separately from the source-dependent manifest ID. Check distinct replay events, symbols and cells, failures, sparse exclusions, conflict dates, raw EQ coverage, price differences and ex-date matches. The original ZIP had no full Bhavcopy or action reference. Both intraday series start inside the holdout. Keep outcomes sealed.
 3. Run action 6 only for a diagnostic baseline. Inspect censoring, nonfills and unresolved cash reservations before any net results. Require dated membership, delistings, actions, coverage and contemporaneous ALPHA inputs before drawing conclusions.
 4. Use action L during a regular exchange session, then 8. Check coverage and first-observed delays including suppressed alerts. A short pilot cannot establish a latency guarantee. Keep Telegram disabled for research.
-5. Update this record and the experiment registry with reviewed counts and decisions. The next research comparison is the frozen T1 VCP versus the matched breakout and momentum controls on the same eligible dates. Keep full winner studies and parameter searches deferred.
+5. Record decisions here and keep the counts in the private evidence. The next research comparison is frozen T1 VCP versus the matched breakout and momentum controls on the same eligible dates. Keep full winner studies and parameter searches deferred.

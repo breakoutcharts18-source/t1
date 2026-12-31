@@ -57,7 +57,7 @@ def prepare(m, v, dates, actions):
         if r["index"] or tf not in ("1d","5m"):
             continue
         rec=v["reports"][tf+"/"+s]
-        if not rec["structure_ok"]:
+        if not rec["structure_ok"] or rec["coverage_flags"]:
             rejected["quarantined_files"]+=1
             continue
         if rec["first"]>=CUTOFF:

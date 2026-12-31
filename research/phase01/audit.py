@@ -4,6 +4,7 @@ import csv
 import pickle
 import re
 from datetime import date
+from pathlib import Path
 from common import (CUTOFF, DATA, IST, MARKET, OUT, ROOT, SYMBOL, TFS, TRADES,
                     barpath, digest, frame, key, now, read, save, source_id, trusted_file)
 import numpy as np
@@ -30,6 +31,18 @@ def regular(day):
         return SPECIAL[day]
     holidays = CAL.get("trading_holidays_" + day[:4])
     return None if holidays is None else date.fromisoformat(day).weekday() < 5 and day not in holidays
+
+
+def session_calendar(days, benchmark):
+    """Peer evidence can fill unknown years, but cannot open an explicit holiday."""
+    threshold = max(1, max(days.values(), default=0) * .5)
+    peer = set(benchmark) | {d for d, n in days.items() if n >= threshold}
+    if peer:
+        for t in pd.date_range(min(peer), max(peer)):
+            d = t.date().isoformat()
+            if regular(d) is True:
+                peer.add(d)
+    return sorted(d for d in peer if regular(d) is not False)
 
 
 def inventory():
@@ -79,7 +92,7 @@ def inspect_one(d, tf, index, as_of):
     clock = d.index.hour * 60 + d.index.minute
     width = TFS[tf]
     dup = d.index.duplicated() if width else dates.duplicated()
-    missing = off = 0
+    missing = off = full = 0
     sample = []
     if width:
         aligned = ((clock >= 555) & (clock < 930) & ((clock-555) % width == 0)
@@ -87,7 +100,7 @@ def inspect_one(d, tf, index, as_of):
         off = int((~aligned).sum())
         counts = Counter(dates[aligned & ~dup])
         for day in days:
-            if SPECIAL.get(day) is False:
+            if regular(day) is False:
                 continue
             end = 930 if day < as_of.date().isoformat() else min(930, as_of.hour*60+as_of.minute)
             expect = len(range(555, 930, width)) if end == 930 else max(0, (end-555)//width)
@@ -95,30 +108,47 @@ def inspect_one(d, tf, index, as_of):
             if n and len(sample) < 4:
                 sample.append([day, n])
             missing += n
+            full += int(end == 930 and n == 0)
     jump = np.abs(d.close.pct_change(fill_method=None).to_numpy()) > .35
     zero = int(sum(v == 0))
     bad = bool(invalid.any() or dup.any() or off or not d.index.is_monotonic_increasing)
-    return dict(rows=len(d), first=days[0], last=days[-1], sessions=len(days), days=days,
+    flags = []
+    if not width and len(days) < 2:
+        flags.append("single_daily_session")
+    if width and max(counts.values(), default=0) <= 1:
+        flags.append("at_most_one_bar_per_session")
+    conflicts = [day for day in days if regular(day) is False]
+    return dict(rows=len(d), pre_cutoff_rows=int((dates < CUTOFF).sum()),
+                first=days[0], last=days[-1], sessions=len(days), days=days,
                 duplicates=int(dup.sum()), unordered=not d.index.is_monotonic_increasing,
                 invalid=int(invalid.sum()), zero_volume=zero, locked=int(sum(h == l)),
                 future=int(sum(d.index > as_of)), off_grid=off, missing_buckets=missing,
                 gap_examples=sample, jumps=int(jump.sum()), jump_examples=list(dates[jump][:5]),
-                calendar_conflicts=sum(regular(day) is False for day in days),
+                calendar_conflicts=len(conflicts), conflict_examples=conflicts[:4],
+                full_grid_sessions=full if width else None, coverage_flags=flags,
                 structure_ok=not bad and not any(d.index > as_of),
                 adjustment="unknown", index=index)
 
 
+def action_file():
+    for base in (MARKET, OUT/"inputs"):
+        file = base/"meta/corpactions.csv"
+        if trusted_file(file, base):
+            return file
+    return None
+
+
 def actions():
-    file = MARKET/"meta/corpactions.csv"
+    file = action_file()
     refs = defaultdict(set)
-    if trusted_file(file, MARKET):
+    if file:
         with file.open(encoding="utf-8-sig", newline="") as fh:
             for r in csv.DictReader(fh):
                 x = {k.strip().lower(): (v or "").strip() for k,v in r.items() if k}
                 day = (x.get("ex_date") or x.get("exdate") or "")[:10]
                 if re.fullmatch(r"\d{4}-\d\d-\d\d", day):
                     refs[x.get("symbol", "").upper()].add(day)
-    return refs, digest(file) if trusted_file(file, MARKET) else None
+    return refs, digest(file) if file else None
 
 
 def validate(m=None):
@@ -127,7 +157,9 @@ def validate(m=None):
     stamp = datetime.now(IST)
     refs, action_sha = actions()
     days, reports = Counter(), {}
-    signature = key([source_id(), pd.__version__, np.__version__])
+    signature = key([Path(__file__).read_text(encoding="utf-8"),
+                     Path(__file__).with_name("common.py").read_text(encoding="utf-8"),
+                     CAL, pd.__version__, np.__version__])
     for i, r in enumerate(m["bars"]):
         sym, tf = r["symbol"], r["tf"]
         name = f"{tf}/{sym}"
@@ -146,32 +178,39 @@ def validate(m=None):
                 reports[name] = {"error": type(e).__name__, "structure_ok": False}
                 continue
         reports[name] = entry
-        if tf == "1d" and not r["index"] and entry["structure_ok"]:
+        if tf == "1d" and not r["index"] and entry["structure_ok"] and not entry["coverage_flags"]:
             days.update(entry["days"])
         if (i+1) % 100 == 0:
             print("Checked", i+1, "files")
-    # Majority observation is a diagnostic proxy. Supplement with exchange rules where available.
-    peer = {d for d, n in days.items() if n >= max(1, max(days.values())*.5)}
-    peer.update(reports.get("1d/NIFTY", {}).get("days", []))
-    if peer:
-        for t in pd.date_range(min(peer), max(peer)):
-            if regular(t.date().isoformat()) is True:
-                peer.add(t.date().isoformat())
-    calendar = sorted(d for d in peer if SPECIAL.get(d, True))
+    nifty = reports.get("1d/NIFTY", {})
+    calendar = session_calendar(days, nifty["days"] if nifty.get("structure_ok") and not nifty["coverage_flags"] else [])
     totals = Counter()
+    conflicts, missing_dates, coverage = Counter(), Counter(), Counter()
+    jump_checks = {}
     for name, r in reports.items():
         if "error" in r:
             totals["unreadable"] += 1
             continue
         known = set(r.pop("days"))
         gaps = [d for d in calendar if r["first"] <= d <= r["last"] and d not in known]
+        conflicts.update(d for d in known if regular(d) is False)
+        missing_dates.update(gaps)
+        coverage.update(r["coverage_flags"])
+        symbol = name.split("/")[1]
+        if not r["index"]:
+            for day in r["jump_examples"]:
+                jump_checks[f"{symbol}/{day}"] = day in refs.get(symbol, set()) if refs else None
         r.update(missing_sessions=len(gaps), session_examples=gaps[:4],
                  action_dates_in_span=sum(r["first"] <= d <= r["last"] for d in refs.get(name.split("/")[1], [])) if refs else None)
-        for k in ("rows","duplicates","invalid","zero_volume","locked","off_grid","future","jumps",
+        for k in ("rows","pre_cutoff_rows","duplicates","invalid","zero_volume","locked","off_grid","future","jumps",
                   "missing_buckets","missing_sessions","calendar_conflicts"):
             totals[k] += r[k]
     result = dict(at=now(), id=m["id"], totals=dict(totals), reports=reports, calendar=calendar,
-                  calendar_basis="NIFTY plus half-peak daily participation and known regular dates within span. Gaps are candidates, including suspensions.",
+                  calendar_basis="Known regular sessions and closures override NIFTY and half-peak participation. Other years use observed dates. Gaps include possible suspensions.",
+                  conflicts_by_date=dict(sorted(conflicts.items())),
+                  candidate_file_gaps_by_date=dict(sorted(missing_dates.items())),
+                  coverage_flags=dict(coverage),
+                  jump_example_ex_date_matches=jump_checks,
                   corporate_actions_sha256=action_sha, action_symbols=len(refs),
                   price_basis="Unverified. Large jumps are flags only. No adjustment or splicing.",
                   point_in_time_membership=False, approved_for_profitability=False)
@@ -185,7 +224,7 @@ def replay_swing(row, raw):
     d = raw[raw.volume > 0]
     d = d[~d.index.duplicated(keep="last")]
     pos = list(d.index.date).index(pd.Timestamp(row.d_in).date())
-    if pos < 260:
+    if pos < 261:
         raise ValueError("insufficient history")
     pre = d.iloc[:pos]
     c = pre.close.to_numpy()
@@ -289,6 +328,48 @@ def count_trades(t, tf):
                 variants={str(k):int(n) for k,n in t[variant[-1]].value_counts().head(20).items()})
 
 
+def replay_sample(pool, tf):
+    """Take distinct entry events. Select by keys only, without using returns or exit reason."""
+    daily = tf == "1d"
+    event = ["sym", "d_in"] if daily else ["sym", "ts", "side"]
+    group = ["strat", "exit"] if daily else ["strat"]
+    # Stable under row reordering, including a different multiprocessing completion order.
+    keys = group + event + ([] if daily else ["trend"])
+    pool = pool.sort_values(keys, kind="stable")
+    groups = pool.groupby(group, sort=True, observed=True)
+    used, names = set(), set()
+    for round_no in range(2 if daily else 1):
+        for _, part in groups:
+            # Visit the earlier and later halves first on successive passes.
+            part = part.sort_values([event[1], "sym"], kind="stable")
+            mid = (len(part)+1)//2
+            halves = [part.iloc[:mid], part.iloc[mid:]]
+            best = None
+            for half in (reversed(halves) if round_no else halves):
+                if half.empty:
+                    continue
+                # Choose a fixed, key-independent starting point inside each half.
+                start = len(half)//2
+                ordered = pd.concat([half.iloc[start:], half.iloc[:start]])
+                for row in ordered.itertuples():
+                    e = tuple(getattr(row, k) for k in event)
+                    if e in used:
+                        continue
+                    if best is None or row.sym not in names:
+                        best = row, e
+                    if row.sym not in names:
+                        break
+                if best and best[0].sym not in names:
+                    break
+            if best:
+                row, e = best
+                used.add(e)
+                names.add(row.sym)
+                yield row
+                if not daily and len(used) >= 12:
+                    return
+
+
 def trade_audit(m=None):
     m = m or inventory()
     results = {}
@@ -311,18 +392,26 @@ def trade_audit(m=None):
             pool = t.loc[eligible & ~t.sym.isin(INDICES)]
             examples = []
             if len(pool):
-                pool = pool.sort_values(["strat","sym","d_in" if tf=="1d" else "ts"], kind="stable")
-                for row in pool.groupby("strat", sort=True).head(3).head(12).itertuples():
+                hashes = {r["symbol"]:r["sha256"] for r in m["bars"] if r["tf"] == tf}
+                for row in replay_sample(pool, tf):
                     try:
-                        raw = candles(barpath(row.sym, tf))
+                        path = barpath(row.sym, tf)
+                        raw = candles(path)
+                        if digest(path) != hashes.get(row.sym):
+                            raise RuntimeError("Bar source changed during replay")
                         raw = raw[raw.index < pd.Timestamp(CUTOFF, tz=IST)]
                         sample = replay_swing(row, raw) if tf=="1d" else replay_intra(row, raw, tf)
                     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError) as e:
                         sample = dict(status="unresolved", error=type(e).__name__)
-                    examples.append(dict(symbol=row.sym, strategy=row.strat,
-                                         when=str(row.d_in if tf=="1d" else row.ts),
+                    examples.append(dict(symbol=row.sym, strategy=row.strat, side=None if tf=="1d" else int(row.side),
+                                         when=str(row.d_in if tf=="1d" else int(row.ts)),
                                          variant=row.exit if tf=="1d" else row.trend, **sample))
             result.update(samples=examples, replay_counts=dict(Counter(r["status"] for r in examples)),
+                          replay_symbols=len({r["symbol"] for r in examples}),
+                          replay_events=len({(r["symbol"],r["when"],r["side"]) for r in examples}),
+                          replay_dates=len({r["when"][:10] if tf=="1d" else str(pd.Timestamp(
+                              int(r["when"]), unit="s", tz=IST).date()) for r in examples}),
+                          replay_cells=len({(r["strategy"],str(r["variant"])) for r in examples}),
                           eligible_replay_rows=len(pool), outcome_cutoff_exclusive=CUTOFF,
                           source_newer_than_trades=sum(barpath(r["symbol"],tf).stat().st_mtime>p.stat().st_mtime
                             for r in m["bars"] if r["tf"]==tf))

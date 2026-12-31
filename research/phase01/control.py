@@ -84,7 +84,7 @@ def run(action, polls, direct):
             print("No interrupted local job.")
             return
         action = state["job"]
-        if action not in ("evidence","validate","audit","baseline","inspect","parity"):
+        if action not in ("evidence","review","validate","audit","baseline","inspect","parity"):
             raise ValueError("Restart a timed benchmark explicitly during market hours")
         print("Resuming", action, "with matching content checkpoints")
     if action == "export":
@@ -113,16 +113,21 @@ def run(action, polls, direct):
         elif action == "parity":
             if not parity():
                 raise RuntimeError("Parity failed")
-        elif action == "evidence":
+        elif action in ("evidence","review"):
             m = audit.inventory()
+            refs = None
+            if action == "review":
+                import references
+                refs = references.acquire_missing()
             v = audit.validate(m)
             t = audit.trade_audit(m)
             import reconcile
-            reconcile.run(m)
+            reconcile.run(m, refs)
             passed = parity()
             export()
             if (not passed or v["totals"].get("unreadable") or not t["books"]
-                    or any("error" in b for b in t["books"].values())):
+                    or any("error" in b or any(k != "match" for k in b["replay_counts"])
+                           for b in t["books"].values())):
                 raise RuntimeError("Evidence exported with missing or failed checks. Review the ZIP.")
         elif action == "baseline":
             import baseline
@@ -143,7 +148,7 @@ def run(action, polls, direct):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=[*CHOICES, *ACTIONS, "evidence", "live", "reconcile"])
+    parser.add_argument("action", choices=[*CHOICES, *ACTIONS, "evidence", "review", "live", "reconcile"])
     parser.add_argument("--polls", type=int, choices=range(1, 376), metavar="1..375", default=10)
     parser.add_argument("--authorized-yahoo", action="store_true", help="Only with provider permission")
     args = parser.parse_args()

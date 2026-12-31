@@ -20,14 +20,25 @@ For subsequent runs double-click `T1-CONTROL.bat` inside **t1-phase01**. If that
 | 4 | Count stored variants and reconstruct selected pre-cutoff entries from bars |
 | 5 | Run pinned strategy, accounting, data, dry-run and regression checks |
 | 6 | Run diagnostic baselines after passing parity. Writes local event and cash ledgers, then exports the compact reports |
-| 7 | Resume the last interrupted offline job. Unchanged completed files and strategy segments are reused. The active file or incomplete stage restarts |
+| 7 | Resume interrupted research. A resumed R can request missing public references again. Completed checks with matching inputs are reused |
 | 8 | Rebuild the ZIP from the allowed reports |
 | 9 | Signal only the service that this worktree started. An existing `run.bat` service remains under your control |
 | E | Run 2, 3, 4, EOD reconciliation, 5 and export. Inspect a partial ZIP if a check fails |
 | L | Poll T1's two published feeds ten times at 60-second intervals during verified regular market hours. Run 8 after the pilot |
+| R | Review an existing cache with up to four public reference CSVs, then run E and export |
 | Q | Exit the menu. Use 9 first to stop an owned service |
 
 No datasets are downloaded by E or 6. No service is needed for these jobs. One offline job runs at a time. Numerical thread pools are limited to one. The runner reads one pandas pickle at a time, bounded by 32 MiB per bar file or 384 MiB per trade file on disk. A trade table must fit in memory. The signal adapter has a 448 MiB Node heap and the baseline has an 800,000 daily-row ceiling. Use Ctrl+C to interrupt. Hash and JSON checkpoints stay under the research worktree. Avoid simultaneous writes by a vendor refresh.
+
+## Review an existing checkout
+
+In Windows Command Prompt for an existing isolated research worktree run
+
+```bat
+cd /d "%USERPROFILE%\t1-phase01" && git fetch origin research/phase01-local && git merge --ff-only FETCH_HEAD && call T1-CONTROL.bat review
+```
+
+R requests only missing files from the [published mirror used by T1](https://github.com/SandeepMandhan/ekdost-nse-data/tree/39c346946372d5d2b9f0d8b4170f22409138ac48). These are full Bhavcopies for 23, 28 and 30 December 2026 and a split/bonus catalogue, about 1.27 MB combined. The requests carry no symbols or private files. SHA-256 and the full EQ parser protect the new copies in `.t1-research/inputs/`. Existing local files take precedence. Download failures leave them intact and appear in `reconciliation.json`. E remains offline. No price is overwritten or automatically adjusted. A common ex-date is a lead only. This catalogue does not resolve mergers, delistings, identifiers or all price adjustments.
 
 ## Private outputs
 
@@ -37,10 +48,10 @@ The evidence file is **%USERPROFILE%\t1-phase01\.t1-research\T1-evidence.zip**. 
 |---|---|
 | `run.json` | Git revision, local implementation fingerprint, Python version, included reports and omissions |
 | `manifest.json` | Source ID, file SHA-256, size, symbol, timeframe, index flag, package versions, caveats and trade files |
-| `validation.json` | Per-file ranges, anomalies, candidate gaps and unknown adjustment status. A missing bar may also be a suspension |
-| `trades.json` | Keys, counts and bounded reconstruction checks. Null independence and fill counts mean unknown |
+| `validation.json` | Pre-cutoff rows, full bar grids, sparse flags, closure conflicts, candidate gaps by date and ex-date matches. A missing bar may also be a suspension |
+| `trades.json` | Keys, counts and bounded checks with event, symbol, date and rule/exit coverage. Null independence and fill counts mean unknown |
 | `parity.json` | Per-suite status. A pass includes required divergence tests |
-| `reconciliation.json` | Up to five local raw EQ Bhavcopy comparisons. A missing reference is explicit |
+| `reconciliation.json` | Up to five latest local raw EQ comparisons. Review unmatched names, missing bars, differences above 50 basis points and any retrieval failures separately |
 | `baseline.json` | Optional action 6. Ten-session event outcomes, independent strategy paths, VCP cash scenario, ALPHA availability, intraday coverage |
 | `live.json` | Optional action L. Per-poll coverage, timestamps, suppressed late observations, missing buckets, provider failures, reference and dry queue metrics |
 

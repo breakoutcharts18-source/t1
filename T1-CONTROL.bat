@@ -23,12 +23,14 @@ echo  8  Export compact evidence
 echo  9  Stop owned service
 echo  E  First run - inspect, validate, audit, test and export
 echo  L  Market hours - 10 polls, 60 seconds apart
+echo  R  Review - get four missing public reference CSVs at most, then run E
 echo  Q  Quit
-choice /c 123456789ELQ /n /m " Select: "
-if errorlevel 12 exit /b
+choice /c 123456789ELRQ /n /m " Select: "
+if errorlevel 13 exit /b
 set "action=%errorlevel%"
 if "%action%"=="10" set "action=evidence"
 if "%action%"=="11" set "action=live"
+if "%action%"=="12" set "action=review"
 "%PY%" -u research\phase01\control.py "%action%"
 if errorlevel 1 echo  Incomplete. Review the error above.
 goto menu

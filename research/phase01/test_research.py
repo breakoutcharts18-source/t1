@@ -9,6 +9,7 @@ import audit
 import baseline
 import catalog
 import reconcile
+import references
 import alpha_technical
 import control
 import execution
@@ -29,6 +30,91 @@ def prices():
 
 
 class Research(unittest.TestCase):
+    def test_reference_pins_absence_failure_and_reuse(self):
+        from io import BytesIO
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp).resolve()
+            out=base/"private"
+            name="meta/corpactions.csv"
+            body=b"symbol,exdate,series\nTEST,2023-02-10,EQ\n"
+            path=out/"inputs"/name
+            with (patch.object(references,"OUT",out), patch.object(audit,"OUT",out),
+                  patch.object(references,"MARKET",base),patch.object(audit,"MARKET",base),
+                  patch.object(references,"PINS",{name:sha256(body).hexdigest()}),
+                  patch.object(references,"urlopen") as fetch):
+                fetch.side_effect=[OSError(),BytesIO(b"invalid"),BytesIO(body)]
+                self.assertEqual(references.acquire_missing()["files"][name],"OSError")
+                self.assertEqual(references.acquire(name),"rejected_digest")
+                self.assertFalse(path.exists())
+                self.assertEqual(references.acquire(name),"added_pinned")
+                self.assertEqual(audit.actions()[0]["TEST"],{"2023-02-10"})
+                self.assertEqual(references.acquire(name),"existing_pinned")
+                path.write_bytes(b"keep")
+                self.assertEqual(references.acquire(name),"existing_other_local")
+                self.assertEqual(fetch.call_count,3)
+                self.assertEqual(path.read_bytes(),b"keep")
+
+    def test_closure_beats_majority_and_benchmark(self):
+        days={"2026-01-14":490, "2026-01-15":449, "2026-02-02":490}
+        calendar=audit.session_calendar(days,["2026-01-15"])
+        self.assertNotIn("2026-01-15",calendar)
+        self.assertNotIn("2026-01-26",calendar)
+        self.assertIn("2026-02-01",calendar)
+        self.assertIn("2026-01-16",calendar)
+        self.assertEqual(audit.session_calendar({"2023-01-02":2},[]),["2023-01-02"])
+        self.assertEqual(audit.session_calendar({},[]),[])
+
+    def test_raw_price_reconciliation_separates_gaps_from_disagreements(self):
+        day="2026-12-30"
+        raw=pd.DataFrame([[100.,110.,95.,105.,10000.]],
+                         index=pd.DatetimeIndex([day],tz=IST),columns=audit.OHLCV)
+        manifest={"id":"fixture","bars":[dict(symbol=s,tf="1d",index=False) for s in "ABCD"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)
+            p=out/"ref.csv"
+            p.write_text("fixture")
+            ref={s:[day,100,110,95,100 if s=="B" else 105,10000] for s in "ABC"}
+            with (patch.object(reconcile,"OUT",out),patch.object(reconcile,"copies",return_value={day:p}),
+                  patch.object(reconcile,"read_csv",return_value=ref),
+                  patch.object(audit,"candles",side_effect=[raw,raw,raw.iloc[:0],raw])):
+                reconcile.run(manifest)
+            result=read(out/"reconciliation.json")["sessions"][day]
+            self.assertEqual(result["compared"],2)
+            self.assertEqual(result["absent_examples"],["D"])
+            self.assertEqual(result["matched_eq_without_usable_bar"],1)
+            self.assertEqual(result["close_over_50bps"],1)
+            self.assertEqual(result["ohlc_over_50bps_examples"],["B"])
+
+    def test_incomplete_files_have_separate_coverage_gate(self):
+        d=prices().iloc[:3].copy()
+        d.index=pd.date_range("2026-01-14 09:15",periods=3,tz=IST)
+        at=datetime(2027,1,1,tzinfo=IST)
+        r=audit.inspect_one(d,"5m",False,at)
+        self.assertTrue(r["structure_ok"])
+        self.assertEqual(r["coverage_flags"],["at_most_one_bar_per_session"])
+        self.assertEqual(r["conflict_examples"],["2026-01-15"])
+        self.assertEqual((r["missing_buckets"],r["full_grid_sessions"]),(148,0))
+        one=audit.inspect_one(d.iloc[:1],"1d",True,at)
+        self.assertEqual(one["coverage_flags"],["single_daily_session"])
+        manifest={"bars":[dict(symbol="A",index=False,tf="5m")]}
+        a,b,c=baseline.prepare(manifest,{"reports":{"5m/A":r}},[],{})
+        self.assertEqual((a,b,c["quarantined_files"]),({},{},1))
+
+    def test_sample_spans_symbols_dates_and_exit_rules_without_reuse(self):
+        rows=[dict(sym=f"S{i:02d}",strat=s,exit=x,d_in=f"2023-01-{i%28+1:02d}",net=i)
+              for s in ("A","B","C") for x in ("rr2_20","rr3_40","time5","time10") for i in range(40)]
+        df=pd.DataFrame(rows)
+        def keys(data):
+            return [(r.sym,r.d_in,r.strat,r.exit) for r in audit.replay_sample(data,"1d")]
+        a=keys(df)
+        self.assertEqual(len(a),24)
+        self.assertEqual(len({r[:2] for r in a}),24)
+        self.assertEqual(len({r[0] for r in a}),24)
+        self.assertEqual(len({r[2:] for r in a}),12)
+        self.assertEqual(a,keys(df.iloc[::-1].assign(net=-1)))
+        self.assertEqual(len(keys(df[df.sym=="S01"])),1)
+
     def test_registry(self):
         self.assertEqual(catalog.registry(),read(HERE/"registry.json"))
         self.assertEqual(39,len(catalog.registry()["market_lab_strategies"]))

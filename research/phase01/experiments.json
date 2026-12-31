@@ -6,7 +6,14 @@
   "outcome_cutoff_exclusive": "2024-01-01",
   "source": "registry.json",
   "execution": "execution.py",
-  "status": "diagnostic only, private data pending",
+  "status": "First private PC evidence reviewed. Corrected calendar, sparse inputs, independent replay breadth and external price basis require review before baseline interpretation.",
+  "checkpoint": {
+    "first_export_revision": "05b533f96211d3b159d70a2cb2a32b0b75bfa2be",
+    "next_action": "review",
+    "compare": ["per-file hashes", "distinct replay events and symbols", "closure conflicts", "coverage flags", "raw EQ comparisons", "ex-date matches"],
+    "intraday": "The supplied intervals have no pre-cutoff history. Keep the holdout sealed.",
+    "profitability_approved": false
+  },
   "optimisation": false,
   "auto_promotion": false,
   "baselines": [

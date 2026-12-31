@@ -1,5 +1,6 @@
 """As-of T1 v2.4 Technical Alpha screen. No Yahoo stand-in for NSE EQ or delivery."""
-from common import CUTOFF, MARKET, digest, key, read, save, trusted_file
+from common import CUTOFF, MARKET, digest, key, read, save
+import audit
 from execution import Summary, screen_window
 import daily_picker
 import reconcile
@@ -14,7 +15,8 @@ class AsOf:
         if name=="bhav":
             return self
         if name=="meta":
-            return MARKET/"meta"
+            path = audit.action_file()
+            return path.parent if path else MARKET/"meta"
         raise ValueError("Unexpected picker dependency")
 
     def is_dir(self):
@@ -27,10 +29,10 @@ class AsOf:
 def run(cache):
     refs=reconcile.copies()
     dates=sorted(d for d in refs if d<CUTOFF)
-    ca=MARKET/"meta/corpactions.csv"
-    if len(dates)<295 or not trusted_file(ca,MARKET):
+    ca=audit.action_file()
+    if len(dates)<295 or ca is None:
         return dict(status="blocked",reason="Need at least 295 pre-cutoff full Bhavcopies and action catalogue",
-                    available=len(dates),actions=trusted_file(ca,MARKET))
+                    available=len(dates),actions=ca is not None)
     # Fixed 10-session intervals, the last six observable cohorts. No tuning or post-cutoff outcomes.
     dates=dates[-345:]
     fingerprint=key([digest(ca),[digest(refs[d]) for d in dates]])

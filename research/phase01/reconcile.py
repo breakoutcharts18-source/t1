@@ -25,12 +25,14 @@ def copies():
     return files
 
 
-def run(manifest=None):
+def run(manifest=None, reference_run=None):
     m=manifest or audit.inventory()
     files=copies()
     refs={}
     report={"id":m["id"],"at":now(),"sessions":{},"status":"no local full Bhavcopy available",
             "basis":"Same-date Yahoo daily vs raw EQ. Differences flag scale or data issues. Near-close LTP is indicative only."}
+    if reference_run is not None:
+        report["reference_run"]=reference_run
     for day in sorted(files)[-5:]:
         p=files[day]
         result={"sha256":digest(p)}
@@ -43,8 +45,10 @@ def run(manifest=None):
             report["status"]="unusable reference"
     if refs:
         report["status"]="comparison only"
+        symbols={r["symbol"] for r in m["bars"] if r["tf"]=="1d" and not r["index"]}
         daily={day:[] for day in refs}
         bars={day:[] for day in refs}
+        mismatches={day:[] for day in refs}
         quotes=read(OUT/"observations.json",{})
         for r in m["bars"]:
             sym=r["symbol"]
@@ -65,9 +69,15 @@ def run(manifest=None):
                 if np.isfinite(values).all() and min(values[:4])>0:
                     daily[day].append(abs(values[3]/b[4]-1)*10000)
                     bars[day].append(max(abs(values[:4]/np.array(b[1:5])-1))*10000)
+                    if bars[day][-1]>50:
+                        mismatches[day].append(sym)
         for day,ref in refs.items():
             a=daily[day]
+            missing=sorted(symbols-set(ref))
             report["sessions"][day].update(compared=len(a),close_over_50bps=int(sum(x>50 for x in a)),
+                absent_from_eq=len(missing),absent_examples=missing[:12],
+                matched_eq_without_usable_bar=len(symbols)-len(missing)-len(a),
+                ohlc_over_50bps_examples=mismatches[day][:12],
                 ohlc_over_50bps=int(sum(x>50 for x in bars[day])),
                 median_abs_close_bps=round(float(np.median(a)),3) if a else None)
             for provider in ["t1","spark"]:
