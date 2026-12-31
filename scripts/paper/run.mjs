@@ -3,6 +3,7 @@ import {advance,empty} from './books.mjs';
 import {sources} from './source.mjs';
 import {connect,LedgerOpenError} from './store.mjs';
 import {telegram,pair,deliver} from './telegram.mjs';
+import {checkGroup} from './group.mjs';
 
 const now = Date.now();
 // Only fixed guidance can reach public Actions logs. Never interpolate inputs,
@@ -52,6 +53,8 @@ async function run() {
   };
   await persist(state);
   await deliver(state,bot,persist,now);
+  // Finish private processing first. A new group starts after this batch.
+  await checkGroup(state,bot,persist,Date.now());
   console.log('Paper check complete. View private status in T1.');
 }
 run().catch(error => {

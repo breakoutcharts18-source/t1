@@ -13,7 +13,7 @@ export function telegram(token, request=fetch) {
       const json = await res.json();
       if (res.ok && json?.ok === true) return {result:json.result};
       if (json?.ok === false && [400,401,403,429].includes(json.error_code)) {
-        return {retry:Math.max(60,Number(json.parameters?.retry_after)||300)};
+        return {code:json.error_code,retry:Math.max(60,Number(json.parameters?.retry_after)||300)};
       }
     } catch { /* Unknown outcome. Never print token-bearing URLs or response bodies. */ }
     return null;
@@ -38,7 +38,7 @@ export async function pair(state, bot, command, now) {
     t.status = 'Waiting for private pairing command';
     return;
   }
-  Object.assign(t,{chat:m.chat.id,bot:bot.id,status:'Paired',welcome:'queued'});
+  Object.assign(t,{chat:m.chat.id,bot:bot.id,status:'Paired',welcome:'queued',pairedAt:now});
 }
 
 function message(e) {
@@ -57,13 +57,20 @@ function message(e) {
 export async function deliver(state,bot,save,now) {
   const t = state.telegram;
   if (!t.chat || bot.id !== t.bot || t.retryAt > now) return;
+  return sendBatch(state,bot,save,now,t,state.events,'delivery',message,
+    'T1 paired · Simulated BUY and SELL alerts enabled.');
+}
+
+// Each destination owns its own receipt and retry state in encrypted history.
+export async function sendBatch(state,bot,save,now,t,events,field,format,greeting) {
+  if (t.retryAt > now) return;
   const welcome = t.welcome === 'queued';
-  let text = welcome ? 'T1 paired · Simulated BUY and SELL alerts enabled.\n' : '';
+  let text = welcome ? greeting+'\n' : '';
   text += 'T1 · End-of-day paper trades · IST\nDelayed confirmations · No broker orders';
   const rows = [];
-  for (const e of state.events) {
-    if (e.delivery !== 'queued') continue;
-    const block = '\n\n'+message(e);
+  for (const e of events) {
+    if (e[field] !== 'queued') continue;
+    const block = '\n\n'+format(e);
     if (text.length+block.length > 3800) break;
     rows.push(e);
     text += block;
@@ -71,16 +78,20 @@ export async function deliver(state,bot,save,now) {
   if (!rows.length && !welcome) return;
   const set = value => {
     if (welcome) t.welcome = value;
-    for (const e of rows) e.delivery = value;
+    for (const e of rows) e[field] = value;
   };
   set('unknown');
   await save(state);
   const res = await bot.post('sendMessage',{chat_id:t.chat,text,protect_content:true,
+    ...(t.topic ? {message_thread_id:t.topic} : {}),
     link_preview_options:{is_disabled:true}});
   if (res?.result?.chat?.id === t.chat && res.result.message_id > 0) {
     set('sent');
     delete t.retryAt;
     t.sentAt = new Date(now).toISOString();
+  } else if (t !== state.telegram && [400,403].includes(res?.code)) {
+    set('blocked');
+    t.blocked = true;
   } else if (res?.retry) {
     set('queued');
     t.retryAt = now + res.retry*1000;

@@ -28,7 +28,7 @@ def encrypted_example(secret):
       s.events = [{...row, symbol:'SAMPLE', day:'2026-12-30', side:'SELL', price:115,
         reason:'Exit', strategy:'VCP', net:445, netPct:14.82, delivery:'sent'}];
       s.status = {swing:'Filtered simulation',alpha:'Next-open simulation'};
-      s.telegram = {chat:123,status:'Paired',welcome:'sent'};
+      s.telegram = {chat:123,status:'Paired',welcome:'sent',username:'T1DemoBot'};
       console.log(JSON.stringify([key.command,Buffer.from(await seal(s,key.aes)).toString('base64')]));
     """
     command, data = json.loads(subprocess.check_output(
@@ -74,12 +74,15 @@ def check(browser, url, width):
     expect(page.locator('#desk')).to_be_visible()
     assert 'TESTEQ' in page.inner_text('#tables')
     assert '445' in page.inner_text('#stats')
+    assert '/t1link@T1DemoBot' in page.inner_text('#health')
+    expect(page.get_by_role('button', name='Copy group command')).to_be_visible()
+    expect(page.locator('#copyCommand')).to_be_hidden()
     assert page.evaluate('document.documentElement.scrollWidth') <= width
     page.locator('#lab').select_option('Swing')
     assert 'TESTEQ' not in page.inner_text('#tables')
     page.locator('#lab').select_option('ALPHA')
     page.locator('#lock').click()
-    assert all(v not in page.content() for v in ['TESTEQ', key, pairing])
+    assert all(v not in page.content() for v in ['TESTEQ', 'T1DemoBot', key, pairing])
     page.locator('#key').fill('A' * 43)
     page.locator('#unlock').click()
     expect(page.locator('#notice')).to_contain_text('Cannot unlock')

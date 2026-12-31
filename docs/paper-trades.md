@@ -10,6 +10,15 @@ Open [Private paper trades](https://breakoutcharts18-source.github.io/t1/paper/)
 4. Send the page’s pairing command privately to your own bot. Keep that command private. The bot accepts only a matching private message from the sender's own chat, sent within 24 hours. Use the command as your last message before the first check.
 5. Run [T1 private paper trades](https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml) on main. Wait for the pairing confirmation, then unlock the journal with the original key. If setup times out, run the workflow with the key configured, unlock the new journal and send the command shown there. Run once more.
 
+## Connect one Telegram group
+
+1. Add the same bot to the intended group and let it post messages. Keep bot privacy mode on.
+2. Use **Copy group command** in the unlocked journal, or type `/t1link@YourBotUsername` with your bot’s actual username. Send the command in the group or desired forum topic as the same person who paired in private. Anonymous administrators, forwarded messages, channels and other members cannot subscribe. Never share your private pairing command, key or token in a group.
+3. Wait for the next T1 check or run **T1 private paper trades** on main. The bot posts one confirmation in the chosen group. A new group starts with future confirmed events only. Its messages include lab, date, stock, simulated price, initial stop when available and a standard exit reason. Position sizes, realised P&L and detailed history stay private. See delivery status per destination in the journal.
+4. To stop, send `/t1unlink` in the private bot chat or `/t1unlink@YourBotUsername` in the linked group. T1 processes commands during workflow runs. For immediate removal, remove the bot from the group. To switch groups or topics, disconnect first and then link the new one.
+
+One group can be linked at a time. T1 ignores commands more than 24 hours old. If a check is missed or permissions change, check the journal and send the command again. T1 stores the group destination, topic, title, update cursor and delivery state in encrypted history. Only the current paired account can enable delivery. No chat transcript is saved.
+
 ## What the history means
 
 - A separate forward journal starts on the first configured check. Earlier browser history stays on its original device. No retroactive notifications are sent for old trades. Events before pairing remain history only.
