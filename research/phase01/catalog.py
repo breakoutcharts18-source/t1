@@ -7,6 +7,18 @@ from common import HERE, ROOT
 
 # Exact versioned executable locations, including scanner families outside Swing Lab.
 FAMILIES = {
+    "scripts/paper/channel.mjs": "checkChannel, deliver",
+    "scripts/paper/charts.mjs": "dailyPanel, renderCharts, outcome",
+    "scripts/trade_planner_engine.js": "trade sizing and plan scoring",
+    "scripts/breadth_engine.js": "breadth and participation",
+    "scripts/catalyst_engine.py": "catalyst classification",
+    "scripts/market_health_engine.js": "market participation and controls",
+    "alpha/experiments/plan_2026-12-29.json": "registered gates, risk limits and original trial IDs",
+    "alpha/experiments/run_experiments.py": "pre-holdout experiments and acceptance tests",
+    "scripts/prepare_eod.py": "read_csv",
+    "scripts/swing_board.js": "portfolio preview, setup selection, ranking",
+    "scripts/regime_engine.js": "market regime decisions",
+    "scripts/earnings_engine.js": "earnings and acceleration filters",
     "scripts/core/indicators.js": "calc, rankRows, stage",
     "scripts/three_bo.cjs": "pauses, signals, ranks, isPro, build, outcome",
     "alpha/three_patti.py": "_pause, inspect, scan_market",

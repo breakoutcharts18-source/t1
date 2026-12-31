@@ -34,6 +34,7 @@ def parity():
     cases = []
     for args in [["node", "scripts/test_three_bo.cjs"], ["node","scripts/test_swing_lab.cjs"],
                  ["node","scripts/test_intraday.cjs"], ["node","research/phase01/parity.cjs"],
+                 ["node","research/phase01/test_live.mjs"],
                  [sys.executable, "research/phase01/test_research.py"]]:
         p = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=150)
@@ -116,6 +117,8 @@ def run(action, polls, direct):
             m = audit.inventory()
             v = audit.validate(m)
             t = audit.trade_audit(m)
+            import reconcile
+            reconcile.run(m)
             passed = parity()
             export()
             if (not passed or v["totals"].get("unreadable") or not t["books"]

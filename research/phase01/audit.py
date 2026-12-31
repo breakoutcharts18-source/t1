@@ -1,7 +1,7 @@
 """Read only the existing local cache. Treat counts, assumptions and fills separately."""
 from collections import Counter, defaultdict
 import csv
-import math
+import pickle
 import re
 from datetime import date
 from common import (CUTOFF, DATA, IST, MARKET, OUT, ROOT, SYMBOL, TFS, TRADES,
@@ -142,7 +142,7 @@ def validate(m=None):
                 if entry["last"] < stamp.date().isoformat():
                     save(cache, entry)
             except (ValueError, KeyError, TypeError, OSError, EOFError, ImportError, AttributeError,
-                    __import__("pickle").UnpicklingError) as e:
+                    pickle.UnpicklingError) as e:
                 reports[name] = {"error": type(e).__name__, "structure_ok": False}
                 continue
         reports[name] = entry
