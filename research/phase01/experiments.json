@@ -1,0 +1,39 @@
+{
+  "schema": "t1-phase01-v1",
+  "prior_register": "alpha/experiments/plan_2026-12-29.json",
+  "prior_results": "Seven insufficient, ALPHA-FB-DIAG rejected. Keep all eight unchanged.",
+  "as_of_ist": "2027-01-01",
+  "outcome_cutoff_exclusive": "2024-01-01",
+  "source": "registry.json",
+  "execution": "execution.py",
+  "status": "diagnostic only, private data pending",
+  "optimisation": false,
+  "auto_promotion": false,
+  "baselines": [
+    {"id":"P01-3BO","rule":"three_bo.cjs base and Pro","measure":"next open to tenth close, MFE and MAE","unit":"overlapping event"},
+    {"id":"P01-SW","rule":"23 native Swing Lab entries","measure":"screen H10 and rr3_40 paths","unit":"symbol, rule, entry"},
+    {"id":"P01-VCP","rule":"Swing Lab VCP, rr3_40","measure":"regime-gated cash reservations and unresolved counts","unit":"one exploratory ledger"},
+    {"id":"P01-ALPHA-T","rule":"ALPHA-PICKER-v2.4 native technical fallback without retrospective analogues","measure":"last six available ten-session cohorts at most","unit":"screen","requires":"full EQ, turnover, delivery, actions"},
+    {"id":"P01-ALPHA-P","rule":"alphaBook archived daily observations","measure":"queue, fills, exits, pending, open","unit":"native paper ledger","requires":"dated packs"},
+    {"id":"P01-5M","rule":"intraday_engine.checks bull and bear","measure":"bear incidence only, first bull with five-minute latency buffer and 15:10 exit","unit":"session overlay","excludes":"Wave, shorts and one-minute execution"},
+    {"id":"P01-CONTROL","rule":"eligible equal-name observations, positive 63-session return, prior 20-day high break","measure":"same H10 convention","unit":"overlapping events, no TRI claim"},
+    {"id":"P01-FEED","rule":"60-second bounded local polling","measure":"coverage, completeness, lag distribution, source failure, consistency, detection and dry queue","unit":"poll and first sighting"}
+  ],
+  "reuse": {
+    "local_artifacts":["manifest.json","validation.json","trades.json","runs/<fingerprint>/events.jsonl","runs/<fingerprint>/cash-ledger.json"],
+    "event_join":["run fingerprint","symbol","rule","date"],
+    "required_before_inference":["dated identity and membership","calendar","price basis and corporate actions","observable filings and sectors","censoring and delistings","benchmark and costs","time splits and family-wide acceptance gates"],
+    "deferred":[
+      ["exceptional winners","alpha/research_lab.py::run_winner_study","predeclared 20/50/100 percent thresholds and horizons"],
+      ["matched winners versus failures","scripts/trade_lab.js::breakouts","same decision date, sector, liquidity, volatility and regime"],
+      ["missed opportunities","scripts/daily_radar.js::dailyRadar","full as-of eligible pool and selection rejection reasons"],
+      ["failed breakouts","scripts/false_breakout_engine.js::extractEvents","freeze pivot and failure horizon"],
+      ["early leadership","alpha/daily_picker.py::_compute_technicals","dated RS trajectory"],
+      ["sector rotation","scripts/trade_lab.js::sectorSetup","as-of sector mappings"],
+      ["market regime","scripts/regime_engine.js","prior close features and dated participation"],
+      ["entries and exits","validation/entries.cjs::triggers","paired events and identical cost policy"],
+      ["fundamental repricing","alpha/daily_picker.py::_compute_fundamentals","point-in-time publication and revision ledger"],
+      ["daily Top-K","scripts/swing_trial.js::freeze","immutable rank, capacity, idle cash and next-open reconciliation"]
+    ]
+  }
+}
