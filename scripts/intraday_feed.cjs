@@ -102,6 +102,31 @@ async function nseChart(stock, start, now) {
   return res.data;
 }
 
+// The delayed NSE cash chart uses epoch-second minute opens. Require a
+// later observation before treating a bar as complete, even on a late feed.
+async function growwChart(sym) {
+  const base='https://groww.in/v1/api/charting_service/v2/chart/delayed/exchange/NSE/segment/CASH/';
+  return get(base+encodeURIComponent(sym)+'/daily?intervalInMinutes=1');
+}
+function parseGroww(json,date,previous,r,now) {
+  if (!Array.isArray(json?.candles)) return null;
+  const today=new Map(), prior=new Map();
+  let latest=-1;
+  for (const b of json.candles) {
+    if (!Array.isArray(b) || b.length<5 || !Number.isInteger(b[0]) || b[0]%60) continue;
+    const stamp=b[0]*1000, day=E.session(stamp);
+    if (stamp>now || (day!==date && day!==previous)) continue;
+    const t=(stamp-E.midnight(day))/E.MIN;
+    if (t<E.OPEN || t>=E.CLOSE || !E.validBar(b.slice(1))) continue;
+    const m=day===date?today:prior;
+    if (m.has(t)) return null;
+    m.set(t,b.slice(1,5));
+    if (day===date) latest=Math.max(latest,t);
+  }
+  if (latest===E.CLOSE-1 && now>=E.midnight(date)+(E.CLOSE+20)*E.MIN) latest++;
+  return evaluate(today,prior,latest,r);
+}
+
 // Same batch endpoint as T1's quote overlay. Read the minute arrays, never
 // promote regularMarketPrice or the last partial quote to a candle.
 async function spark(symbols) {
@@ -202,6 +227,8 @@ async function main() {
   }
   if (minute>=E.OPEN+3) {
     await batches();
+    await sweep('Groww delayed',async sym=>parseGroww(
+      await growwChart(sym),date,basis.previous,levels[sym],Date.now()));
     const start=E.midnight(basis.previous)+E.OPEN*E.MIN;
     await sweep('NSE Charting',async sym=>parseNse(
       await nseChart(equities.get(sym),start,Date.now()),date,basis.previous,levels[sym],Date.now()));
@@ -230,6 +257,13 @@ async function probe() {
   if (!names.includes('RELIANCE')) throw Error('Check the NSE stock futures master');
   console.log(names.length,'NSE stock futures underlyings in the provider master.');
   const stock=master.find(a=>a.segment==='NSE_EQ'&&a.trading_symbol==='RELIANCE');
+  let passed=false;
+  try {
+    const feed=await growwChart('RELIANCE'), bars=feed.candles||[];
+    console.log('Groww delayed',bars.length,'candles',bars[0]?.length,'columns',
+      'first',bars[0]?.[0],'last',bars.at(-1)?.[0], 'fields',Object.keys(feed).join(','));
+    passed=bars.some(b=>E.validBar(b.slice(1)));
+  } catch (err) { console.warn('Groww data unavailable:',err.message); }
   try {
     const lookup=await get('https://charting.nseindia.com/v1/exchanges/symbolsDynamic?symbol=RELIANCE&segment=EQ');
     const cash=lookup?.data?.find(a=>a.symbol==='RELIANCE-EQ'||a.symbol==='RELIANCE');
@@ -237,7 +271,9 @@ async function probe() {
     const bars=await nseChart(stock,E.midnight(date)+E.OPEN*E.MIN,now);
     console.log('NSE chart',bars.length,'candles',Object.keys(bars[0]).join(','),
       'last time',new Date(bars.at(-1).time).toISOString());
+    passed=passed || bars.some(b=>E.validBar([b.open,b.high,b.low,b.close]));
   } catch (err) { console.warn('NSE data unavailable:',err.message); }
+  if (passed) return;
   const samples=await spark(['RELIANCE','TCS']);
   if (!samples.length) throw Error('Missing minutes in batch response');
   const item=samples[0];
@@ -254,4 +290,4 @@ async function probe() {
 if (require.main===module) (process.argv[2]==='--probe'?probe():main()).catch(err=>{
   console.error(err); process.exitCode=1;
 });
-module.exports={universe,parseChart,parseNse,combine};
+module.exports={universe,parseChart,parseNse,parseGroww,combine};

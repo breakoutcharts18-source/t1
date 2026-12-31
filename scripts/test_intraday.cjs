@@ -120,3 +120,12 @@ test('NSE minute timestamps are IST wall times and require a later minute before
   assert.equal(read(bars.slice(1),571),null);
   assert.equal(read([...bars,bars[0]],571),null);
 });
+test('Delayed cash chart requires real OHLC, contiguous minutes and same-day confirmation',()=>{
+  const candles=Array.from({length:16},(_,i)=>[start/1000+(555+i)*60,100,112,99,i===14?111:100,200]);
+  const read=bars=>F.parseGroww({candles:bars},date,prev,r,start+600*60000);
+  assert.equal(read(candles).wave.t,570);
+  assert.equal(read(candles.slice(0,15)).wave,null);
+  assert.equal(read(candles.map(row=>row.slice(0,2))),null);
+  assert.equal(read(candles.filter((_,i)=>i!==12)).wave,null);
+  assert.equal(read(candles.map(([t,...rest])=>[t-86400,...rest])),null);
+});
