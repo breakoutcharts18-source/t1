@@ -65,6 +65,14 @@ async function get(url, zipped=false) {
   return JSON.parse((bytes[0]===31 && bytes[1]===139 ? gunzipSync(bytes) : bytes).toString('utf8'));
 }
 
+// Same batch endpoint as T1's quote overlay. Read the minute arrays, never
+// promote regularMarketPrice or the last partial quote to a candle.
+async function spark(symbols) {
+  const query=symbols.map(s=>encodeURIComponent(s+'.NS')).join(',');
+  const batch=await get('https://query2.finance.yahoo.com/v7/finance/spark?symbols='+query+'&range=1d&interval=1m&indicators=quote');
+  return (batch?.spark?.result||[]).map(a=>a.response?.[0]).filter(Boolean);
+}
+
 async function chart(symbol) {
   const path='/v8/finance/chart/'+encodeURIComponent(symbol+'.NS')+'?interval=1m&range=5d&includePrePost=false';
   try { return await get('https://query1.finance.yahoo.com'+path); }
@@ -144,6 +152,12 @@ async function probe() {
   const names=universe(await get(MASTER,true),date);
   if (!names.includes('RELIANCE')) throw Error('Check the NSE stock futures master');
   console.log(names.length,'NSE stock futures underlyings in the provider master.');
+  const samples=await spark(['RELIANCE','TCS']);
+  if (!samples.length) throw Error('Missing minutes in batch response');
+  const item=samples[0];
+  console.log('Batch fields',Object.keys(item.indicators.quote[0]).join(','),
+    'open',Number.isFinite(item.meta.regularMarketOpen),'symbol',item.meta.symbol,
+    item.meta.dataGranularity,item.meta.instrumentType,item.meta.currency,'minute bars',item.timestamp.length);
   const {chart:{result}}=await chart('RELIANCE');
   const meta=result[0].meta, q=result[0].indicators.quote[0];
   console.log(meta.symbol,meta.dataGranularity,meta.instrumentType,meta.currency,

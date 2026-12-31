@@ -38,7 +38,7 @@ def test_build_app_modes():
         m_chunks = re.search(r"window\.__BC_CHUNKS\s*=\s*(\{[^}]+\})", eod_html)
         assert m_chunks, "Missing window.__BC_CHUNKS manifest in built HTML"
         chunks = json.loads(m_chunks.group(1))
-        for key in ("chart", "discovery", "markets", "research", "quant"):
+        for key in ("chart", "discovery", "intraday", "markets", "research", "quant"):
             assert key in chunks, f"Missing chunk {key}"
             assert (eod_dir / chunks[key].lstrip("./")).is_file(), f"Missing built file for {key}"
 

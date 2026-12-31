@@ -2,9 +2,10 @@
 (() => {
   'use strict';
   const BC = window.BC;
-  const ROUTES = ['today', 'radar', 'genesis', 'briefing', 'sectors', 'groups', 'swinglab', 'smartmoney', 'brokers', 'watchlist', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'];
+  const ROUTES = ['today', 'radar', 'intraday', 'genesis', 'briefing', 'sectors', 'groups', 'swinglab', 'smartmoney', 'brokers', 'watchlist', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'];
 
   const ICONS = {
+    intraday: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>',
     today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
     radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6.2-6.2"/></svg>',
     genesis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.6 6.4L21 11l-6.4 2.6L12 20l-2.6-6.4L3 11l6.4-2.6z"/></svg>',
@@ -131,6 +132,7 @@
       <div class="hub-group">
         <div class="hub-group-label hub-desktop-only">Discovery</div>
         <button type="button" class="hub-btn" data-hub="radar" title="Radar scanner, SMC, 3BO, New Listings &amp; Swing Shortlist" aria-label="Stock discovery scanner">${ICONS.radar}<span>Radar</span></button>
+        <button type="button" class="hub-btn hub-desktop-only" data-hub="intraday" title="Intraday pivot scans" aria-label="Intraday">${ICONS.intraday}<span>Intraday</span></button>
         <button type="button" class="hub-btn hub-desktop-only" data-hub="genesis" title="5-Pillar Equity Research Scanner" aria-label="5-Pillar Equity Research Scanner">${ICONS.genesis}<span>5-Pillar Scan</span></button>
         <button type="button" class="hub-btn" data-hub="alerts" title="Alerts and custom screens" aria-label="Alerts and custom screens">${ICONS.alerts}<span>Alerts</span><span class="hub-badge" id="bcAlertBadge" hidden>0</span></button>
         <button type="button" class="hub-btn hub-desktop-only" data-hub="briefing" title="Daily Market Briefing &amp; Red-Flag Pulse" aria-label="Daily Market Briefing">${ICONS.briefing}<span>Briefing</span></button>
@@ -349,6 +351,7 @@
         <div class="bc-more-heading">Discovery &amp; scanners</div>
         <div class="bc-more-grid">
           <button type="button" data-mhub="radar">${ICONS.radar}<span><b>Smart Radar</b><small>SMC, 12-factor &amp; new listings</small></span></button>
+          <button type="button" data-mhub="intraday">${ICONS.intraday}<span><b>Intraday</b><small>5m pivot scans &amp; 3m R1 waves</small></span></button>
           <button type="button" id="bcMoreSwingShortlist">${ICONS.swinglab}<span><b>Swing Shortlist</b><small>Dated earnings &amp; breakouts</small></span></button>
           <button type="button" id="bcMore3BO">${ICONS.radar}<span><b>3BO Scan</b><small>3-breakout daily report</small></span></button>
           <button type="button" data-mhub="genesis">${ICONS.genesis}<span><b>5-Pillar Scan</b><small>Fundamental + technical screen</small></span></button>
@@ -461,6 +464,7 @@
       groups: ['Market', 'Groups, RRG & Matrix'],
       smartmoney: ['Market', 'Smart Money Tape'],
       flows: ['Market', 'FII / DII Flows'],
+      intraday: ['Discovery', 'Intraday'],
       radar: ['Discovery', 'Smart Money Radar'],
       genesis: ['Discovery', '5-Pillar Scanner'],
       alerts: ['Discovery', 'Alerts & Screens'],
@@ -495,7 +499,7 @@
       const cur = activeRoute || 'scan';
       bar.querySelectorAll('[data-hub]').forEach(b => b.classList.toggle('active', b.dataset.hub === cur));
       more.querySelectorAll('[data-mhub]').forEach(b => b.classList.toggle('active', b.dataset.mhub === cur));
-      const moreActive = ['groups', 'swinglab', 'smartmoney', 'brokers', 'genesis', 'briefing', 'watchlist', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
+      const moreActive = ['intraday', 'groups', 'swinglab', 'smartmoney', 'brokers', 'genesis', 'briefing', 'watchlist', 'compare', 'portfolio', 'flows', 'hub', 'alerts', 'alpha', 'events', 'datahealth', 'assistant'].includes(cur);
       bar.querySelector('#hubMoreBtn')?.classList.toggle('active', moreActive);
       document.body.dataset.hub = cur;
       const crumb = document.getElementById('bcBreadcrumb');
@@ -513,6 +517,7 @@
       watchlist: 'core',
       portfolio: 'core',
       scan: 'chart',
+      intraday: 'intraday',
       radar: 'discovery',
       alerts: 'discovery',
       briefing: 'discovery',
@@ -760,6 +765,7 @@
         { group: 'Market', label: 'FII / DII Flows & Accumulation/Dist.', meta: '#flows', run: () => open('flows') },
         { group: 'Discovery', label: '5-Pillar Equity Research Scanner (All NSE)', meta: '#genesis', run: () => open('genesis') },
         { group: 'Discovery', label: 'Radar — Discovery, SMC & 12-Factor Scores', meta: '#radar', run: () => open('radar') },
+        { group: 'Discovery', label: 'Intraday · 5m R1 / S1, Camarilla & 3m R1 waves', meta: '#intraday', run: () => open('intraday') },
         { group: 'Discovery', label: 'Swing shortlist · Earnings and breakouts', meta: '#radar', run: openSwingShortlist },
         { group: 'Discovery', label: 'Alerts Engine & Custom Screens', meta: '#alerts', run: () => open('alerts') },
         { group: 'Research', label: 'Watchlist — Saved Stocks, Notes & Walkthrough', meta: '#watchlist', run: () => open('watchlist') },
