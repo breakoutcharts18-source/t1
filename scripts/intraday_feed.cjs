@@ -136,5 +136,22 @@ async function main() {
   merged.fetchedAt=new Date().toISOString();
   fs.writeFileSync(out, JSON.stringify(merged));
 }
-if (require.main===module) main().catch(err=>{console.error(err);process.exitCode=1;});
+
+// Read-only upstream contract check. Runs on changes to the feed, without
+// publishing a dataset, entering a broker session or exercising the full universe.
+async function probe() {
+  const now=Date.now(), date=E.session(now);
+  const names=universe(await get(MASTER,true),date);
+  if (!names.includes('RELIANCE')) throw Error('Check the NSE stock futures master');
+  console.log(names.length,'NSE stock futures underlyings in the provider master.');
+  const {chart:{result}}=await chart('RELIANCE');
+  const meta=result[0].meta, q=result[0].indicators.quote[0];
+  console.log(meta.symbol,meta.dataGranularity,meta.instrumentType,meta.currency,
+    'bars',result[0].timestamp.length,'last session',E.session(meta.regularMarketTime*1000));
+  if (!['open','high','low','close'].every(k=>q[k]?.some(Number.isFinite))) throw Error('Missing OHLC');
+}
+
+if (require.main===module) (process.argv[2]==='--probe'?probe():main()).catch(err=>{
+  console.error(err); process.exitCode=1;
+});
 module.exports={universe,parseChart,combine};

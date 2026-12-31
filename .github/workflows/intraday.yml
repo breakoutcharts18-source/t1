@@ -1,5 +1,9 @@
 name: Intraday pivot scans
 on:
+  pull_request:
+    paths:
+      - 'scripts/intraday_feed.cjs'
+      - '.github/workflows/intraday.yml'
   workflow_dispatch:
   schedule:
     # Request five-minute snapshots from 09:15 IST. GitHub can delay or skip jobs.
@@ -12,12 +16,29 @@ on:
     types: [completed]
     branches: [main]
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: t1-intraday-publisher
+  group: t1-intraday-${{ github.event.pull_request.number || 'publisher' }}
   cancel-in-progress: false
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node --test scripts/test_intraday.cjs
+      - name: Check the external data formats
+        continue-on-error: true
+        run: node scripts/intraday_feed.cjs --probe
   collect:
+    permissions:
+      contents: write
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
