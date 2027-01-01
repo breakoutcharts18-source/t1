@@ -19,7 +19,7 @@
   <main>
     <div class="eyebrow"><span class="dot"></span> Simulation only &nbsp; / &nbsp; NSE cash &nbsp; / &nbsp; IST</div>
     <h1>Private paper trades</h1>
-    <p class="sub">Follow Swing and ALPHA while T1 is closed. Trades use confirmed end-of-day data. Delayed quotes only update displayed prices.</p>
+    <p class="sub">Follow Swing and ALPHA while T1 is closed. Entry triggers can alert from fresh delayed quotes during the session; paper fills still use confirmed end-of-day data.</p>
     <p id="notice" role="status" aria-live="polite">Checking for encrypted history…</p>
     <noscript>Turn on JavaScript to unlock the journal on this device.</noscript>
     <section id="gate">
@@ -63,7 +63,7 @@
         </li>
         <li><h3>Start the first check</h3>
           <p>Open <a href="https://github.com/breakoutcharts18-source/t1/actions/workflows/paper.yml" target="_blank" rel="noreferrer noopener">T1 private paper trades ↗</a>, select <b>Run workflow</b> on <b>main</b> and run it. Unlock the journal to check the pairing status. GitHub may take a few minutes to publish.</p>
-          <p>Subsequent checks run after T1 updates. GitHub can delay or skip runs. Remove the bot secret to pause alerts, or the history key secret to pause all tracking. Keep your original key.</p>
+          <p>Intraday scans check entry triggers about every five minutes using Yahoo's delayed quote feed. No separate feed secret is needed, but this is not guaranteed real-time. GitHub can delay or skip runs, and fresh-quote limits can suppress alerts. Remove the bot secret to pause alerts, or the history key secret to pause all tracking. Keep your original key.</p>
         </li>
         <li><h3>Connect one public Telegram channel</h3>
           <p>Add the bot as a channel administrator with <b>Post Messages</b>. From the paired account, send <code>/t1channel @ChannelUsername</code> privately to the bot. Use the channel’s username. Run the check again or wait for the next one. The channel receives one connection notice and future alerts.</p>

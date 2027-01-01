@@ -28,10 +28,14 @@ export function empty(now) {
 function record(state, row, side, day, price, info={}) {
   const id = [row.lab,row.symbol,row.entryDate,side].join('|');
   if (state.events.some(e => e.id === id)) return;
+  const triggerAlreadySent = side === 'BUY' && state.events.some(e =>
+    e.side === 'TRIGGER' && e.lab === row.lab && e.symbol === row.symbol && e.day === day &&
+    ['sent','unknown'].includes(e.channelDelivery));
   state.events.push({id, lab:row.lab, symbol:row.symbol, entryDate:row.entryDate, side, day, price,
     qty:row.qty, stop:row.initStop ?? row.stop, strategy:label(row.setup), regime:label(row.regime),
     carry:!!row.carry, ...info,
-    channelDelivery:state.telegram.channel && day>=state.telegram.channel.day ? 'queued' : 'history only'});
+    channelDelivery:triggerAlreadySent ? 'history only' :
+      (state.telegram.channel && day>=state.telegram.channel.day ? 'queued' : 'history only')});
 }
 
 function swingBook(state, snap, radar, now) {

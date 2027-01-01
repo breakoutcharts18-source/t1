@@ -1,9 +1,10 @@
 import {keys} from '../../ui/paper/lock.mjs';
 import {advance,empty} from './books.mjs';
-import {sources,paperHistories} from './source.mjs';
+import {sources,paperHistories,triggerSources} from './source.mjs';
 import {connect,LedgerOpenError} from './store.mjs';
 import {telegram,pair} from './telegram.mjs';
 import {checkChannel} from './channel.mjs';
+import {observeTriggers} from './triggers.mjs';
 import {readFileSync} from 'node:fs';
 import {matches,notifyScreens} from './screens.mjs';
 
@@ -28,6 +29,7 @@ async function run() {
     return;
   }
   const screensOnly=process.argv[2]==='--screens';
+  const triggersOnly=process.argv[2]==='--triggers';
   let alerts;
   if (screensOnly) {
     help='Cannot validate the intraday report. No alerts sent.';
@@ -60,6 +62,17 @@ async function run() {
     if (await checkChannel(state,bot,persist,Date.now(),{screensOnly:true}))
       await notifyScreens(state,bot,persist,alerts);
     console.log('Intraday check complete. View private status in T1.');
+    return;
+  }
+  if (triggersOnly) {
+    help='Live trigger check was interrupted. Check the private journal.';
+    const before=JSON.stringify(state);
+    await pair(state,bot,key.command,now);
+    const data=await triggerSources(Date.now());
+    observeTriggers(state,data,Date.now());
+    if (JSON.stringify(state)!==before) await persist(state);
+    await checkChannel(state,bot,persist,Date.now());
+    console.log('Live trigger check complete. Delayed observations only; no fills or orders.');
     return;
   }
   help = 'Telegram setup could not finish. Check your dedicated bot and retry.';

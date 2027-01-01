@@ -1,9 +1,11 @@
 import brain from '../lab_brain.js';
 import clock from '../intraday_engine.js';
 import {freshClose} from './books.mjs';
+import {createRequire} from 'node:module';
 
 const site = 'https://breakoutcharts18-source.github.io/t1/';
 const live = 'https://raw.githubusercontent.com/breakoutcharts18-source/t1/live-data/live-quotes.json';
+const rules = createRequire(import.meta.url)('../../data/sebi-rules.json');
 const get = url => fetch(url,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(18000)});
 async function json(url) {
   try {
@@ -55,4 +57,39 @@ export async function sources(state,now,{probe=false}={}) {
   })]);
   out.ctx = brain.getContext(picks);
   return out;
+}
+
+export async function triggerSources(now) {
+  const [radar,picks,swing]=await Promise.all([
+    json(site+'eod/radar.json'),json(site+'data/daily_picks.json'),json(site+'eod/swinglab.json')
+  ]);
+  const session=clock.session(now);
+  if (!radar?.latest || picks?.session_date!==radar.latest || swing?.lastDate!==radar.latest ||
+      clock.nextSession(radar.latest,rules)!==session) return {picks,swing,quotes:{}};
+  const {triggerSymbols}=await import('./triggers.mjs');
+  const symbols=triggerSymbols(picks,swing);
+  const quotes={};
+  const batches=Array.from({length:Math.ceil(symbols.length/20)},(_,i)=>symbols.slice(i*20,(i+1)*20));
+  let offset=0;
+  await Promise.all(Array.from({length:Math.min(3,batches.length)},async()=>{
+    while (offset<batches.length) {
+      const part=batches[offset++];
+      try {
+        const url='https://query2.finance.yahoo.com/v7/finance/spark?symbols='+
+          part.map(s=>encodeURIComponent(s+'.NS')).join(',')+'&range=1d&interval=1m&indicators=quote';
+        const response=await get(url);
+        if (!response.ok) continue;
+        const payload=await response.json();
+        for (const result of payload?.spark?.result||[]) {
+          const quote=result?.response?.[0], meta=quote?.meta;
+          const symbol=String(meta?.symbol||'').replace(/\.NS$/,'');
+          if (!part.includes(symbol) || !Number.isFinite(meta?.regularMarketPrice) ||
+              !Number.isFinite(meta?.regularMarketTime)) continue;
+          quotes[symbol]={price:meta.regularMarketPrice,timestamp:new Date(meta.regularMarketTime*1000),
+            source:'Yahoo',delayed:true};
+        }
+      } catch { /* Missing or throttled quote batches produce no trigger observations. */ }
+    }
+  }));
+  return {picks,swing,quotes};
 }

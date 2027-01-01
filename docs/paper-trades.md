@@ -14,7 +14,7 @@ Open [Private paper trades](https://breakoutcharts18-source.github.io/t1/paper/)
 
 1. Make the dedicated bot an administrator in your public channel with **Post Messages** permission. The paired owner must also be the creator or an administrator with permission to post.
 2. Send `/t1channel @ChannelUsername` privately to the bot from your paired account. Replace the handle with the channel’s actual public username. Never send your pairing command, key or token to a channel.
-3. Wait for the next check or run **T1 private paper trades** on main. The channel receives a single connection notice. Only future simulated Swing and ALPHA entries and exits and fresh intraday matches are eligible. The journal records delivery status. Stock, lab, date, simulated price, initial stop if available and standard exit reasons can appear on the channel. Quantities, net results, strategy notes and portfolio history stay private.
+3. Wait for the next check or run **T1 private paper trades** on main. The channel receives a single connection notice. Future Swing/ALPHA paper events and observed entry triggers, plus fresh intraday matches, are eligible. The journal records delivery status. Trigger messages include the lab, symbol, observed price, and reference stop when available. Quantities, net results, strategy notes and portfolio history stay private.
 4. Send `/t1unlink` privately to disconnect before changing channels. T1 checks the command queue before any delivery. Removing the bot from the channel immediately removes its posting access.
 
 T1 uses Telegram’s numeric channel ID after verification. A username transfer cannot redirect alerts. A failed check, unprocessed commands, an unverified channel or revoked posting permission pauses alerts. Commands expire after 24 hours. The private chat is for control only. Group commands are ignored, including old link requests. Existing private and group queues are retired without replay. The journal and owner pairing remain intact.
@@ -23,9 +23,15 @@ T1 uses Telegram’s numeric channel ID after verification. A username transfer 
 
 The linked channel receives [intraday charts](INTRADAY.md#telegram-charts) by default. Send `/t1screensoff` or `/t1screenson` to the bot privately to change chart alerts without changing paper alerts. No other chat receives a fallback. Lost acknowledgements stay unknown to avoid duplicate messages. A definite rejection can be retried only while the same first signal remains fresh. No local installation is required.
 
+## Live entry-trigger observations
+
+The Intraday pivot scans workflow checks Alpha and Swing entry levels during the NSE session, about every five minutes. It fetches the latest candidate prices from Yahoo Finance Spark and sends a Telegram observation when a fresh quote crosses the level without exceeding the lab's 3% chase limit. Quotes older than six minutes, outside market hours, on the wrong session, or beyond the chase limit are ignored. Messages say **Delayed quote observation · not a fill**: these alerts do not confirm a paper fill or place an order.
+
+No separate market-data secret is needed for this Yahoo-based observation mode. It is not guaranteed real-time: GitHub can delay or skip a scheduled run, and Yahoo data may itself be delayed. For true real-time or tick-level alerts, use a market-data or broker feed you are licensed and authorized to access; that provider needs a supported feed integration before its credentials can be configured. Do not put broker credentials in Actions until that integration exists.
+
 ## Daily trade charts
 
-Confirmed Swing Lab and ALPHA Lab paper BUY and SELL alerts include a 1D candlestick chart in the linked channel. T1 sends these after the end-of-day data confirms the trade. A chart shows up to 50 trading sessions ending on the trade date, even if a lab reports the trade later. It uses the same data release as the confirmation.
+Confirmed Swing Lab and ALPHA Lab paper BUY and SELL alerts include a 1D candlestick chart in the linked channel. T1 sends these after the end-of-day data confirms the simulated trade. A chart shows up to 50 trading sessions ending on the trade date, even if a lab reports the trade later. It uses the same data release as the confirmation.
 
 The amber line marks the simulated entry or exit price. The chart also shows the daily close, volume, the 20-session moving average when available and the initial stop on buys when known. Holdings, quantities, P&L and strategy notes stay private.
 
@@ -37,7 +43,7 @@ T1 groups simultaneous trades into albums. If matching candles are unavailable, 
 - Swing follows the published, market-filtered simulation. Existing holdings are marked carried. A later exit requires its explicit matching fill, which the simulation can publish in a subsequent session. Revisions, missing positions and strategy changes can leave a holding unverified. Inspect the lab before relying on it.
 - ALPHA uses the paper monitor, allocation and delivery costs from this repository. New orders need a confirmed signal observed before the next open. A later completed OHLCV bar verifies that open. A missing session, unusable candle, gap beyond the chase limit, stop breach at the open or failed risk check can prevent entry. The close, invalidation, trailing stop, trend and time rules govern exits. Unavailable optional research inputs and the independent start date can produce differences from an existing browser simulation.
 - Results group closed forward positions by strategy and entry context. Swing uses the prior market trend filter. ALPHA uses the signal-day regime. Compare sample counts before interpreting returns. Small or missing samples do not establish an edge.
-- Successful T1 data refreshes trigger checks. Weekday catch-ups and manual runs also check the same feeds. Delayed quotes can mark existing holdings while fresh. No delayed quote, screener match or watchlist item generates a fill. Alerts can arrive well after the simulated trade. A missed publication can mean a missed trade.
+- Successful T1 data refreshes trigger checks. Weekday catch-ups and manual runs also check the same feeds. Delayed quotes can mark existing holdings while fresh. No delayed quote, screener match or watchlist item generates a fill. A live trigger observation can precede the later EOD paper-trade confirmation; a missed publication can mean a missed trade.
 
 ## Privacy and recovery
 

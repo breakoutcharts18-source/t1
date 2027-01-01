@@ -67,8 +67,12 @@ function handleCommand(state,m,now) {
 
 function paperText(e) {
   // Only explicit public fields. No quantity, P&L, strategy, private notes or history.
-  const lines=['PAPER '+e.side+' · '+e.lab+' · '+e.symbol,e.day+' · ₹'+e.price.toFixed(2)];
+  const trigger=e.side==='TRIGGER';
+  const lines=[(trigger?'ENTRY TRIGGER · ':'PAPER '+e.side+' · ')+e.lab+' · '+e.symbol,
+    e.day+' · ₹'+e.price.toFixed(2)];
+  if (trigger) lines.push('Delayed quote observation · not a fill');
   if (e.side==='BUY' && Number.isFinite(e.stop) && e.stop>0) lines.push('Initial stop ₹'+e.stop.toFixed(2));
+  if (trigger && Number.isFinite(e.stop) && e.stop>0) lines.push('Reference stop ₹'+e.stop.toFixed(2));
   if (e.side==='SELL') {
     const known=exits.has(e.reason) || /^\d{1,3}(?:R Target|D Time)$/.test(e.reason);
     lines.push(known?e.reason:'Strategy exit');
@@ -76,7 +80,7 @@ function paperText(e) {
   return lines.join('\n');
 }
 
-const heading='T1 · End-of-day paper trades · IST\nDelayed confirmations · No broker orders';
+const heading='T1 · Paper-trade alerts · IST\nDelayed observations and simulations · No broker orders';
 const unavailable='\nDaily chart unavailable';
 
 // Keep each photo/album and its caption together. Leave room for a missing
@@ -103,11 +107,16 @@ async function deliver(state,bot,save,now,{screensOnly,history,render}) {
   if (!dest || dest.retryAt>now || !['queued','sent'].includes(dest.welcome)) return;
   const welcome=dest.welcome==='queued';
   if (screensOnly && !welcome) return;
-  const batches=welcome?[[]]:paperBatches(state.events.slice(dest.first)
-    .filter(e=>e.channelDelivery==='queued' && e.day>=dest.day));
+  const queued=state.events.slice(dest.first)
+    .filter(e=>e.channelDelivery==='queued' && e.day>=dest.day);
+  const batches=welcome?[[]]:[
+    ...paperBatches(queued.filter(e=>e.side!=='TRIGGER')),
+    ...queued.filter(e=>e.side==='TRIGGER').map(e=>[e])
+  ];
   const target={chat_id:dest.chat,protect_content:true};
   for (const rows of batches) {
     const panels=await Promise.all(rows.map(async e=>{
+      if (e.side==='TRIGGER') return null;
       try { return dailyPanel(e,await history?.(e.symbol,e.chartVersion)); }
       catch { return null; }
     }));
@@ -119,7 +128,7 @@ async function deliver(state,bot,save,now,{screensOnly,history,render}) {
     }
     const message=()=>welcome ?
       'T1 connected · Channel alerts enabled\nIntraday charts and simulated Swing and ALPHA entries and exits. No broker orders.' :
-      heading+rows.map((e,i)=>'\n\n'+paperText(e)+(photos.length && panels[i]?'':unavailable)).join('');
+      heading+rows.map((e,i)=>'\n\n'+paperText(e)+(e.side==='TRIGGER'||photos.length && panels[i]?'':unavailable)).join('');
     const set=value=>{
       if (welcome) dest.welcome=value;
       for (const e of rows) e.channelDelivery=value;

@@ -9,6 +9,7 @@ import {generateKey,keys,seal,unseal} from '../ui/paper/lock.mjs';
 import {advance,empty,mark} from './paper/books.mjs';
 import {dailyPanel} from './paper/charts.mjs';
 import {paperHistories} from './paper/source.mjs';
+import {observeTriggers} from './paper/triggers.mjs';
 import {telegram,pair} from './paper/telegram.mjs';
 import {connect,gitRunner,LedgerOpenError} from './paper/store.mjs';
 import brain from './lab_brain.js';
@@ -118,6 +119,39 @@ test('Delayed observations must be fresh, and never change a position',()=>{
   assert.equal(state.marks.SWINGEQ.price,80);
   assert.equal(state.swing.open.length,1);
   assert.equal(state.events.length,0);
+});
+test('Fresh next-session pivot crossings queue one observation-only alert per lab',()=>{
+  const state=base(), now=time(b,'10:00');
+  const picks={session_date:a,technical_alpha:{picks:[{symbol:'TESTEQ',primary_setup:'VCP',
+    lifecycle:'Pre-Breakout',close:98,pivot:100,stop_ref:92}]}};
+  const swing={lastDate:a,signals:[{sym:'SWINGEQ',trigger:100,close:99,stop:92}],
+    forming:[{sym:'FORMEQ',trigger:100,close:98,stop:92}]};
+  const quotes=Object.fromEntries(['TESTEQ','SWINGEQ','FORMEQ'].map(symbol=>[symbol,{
+    price:101,timestamp:new Date(now-30000),source:'Yahoo',delayed:true
+  }]));
+  const emitted=observeTriggers(state,{picks,swing,quotes},now);
+  assert.deepEqual(emitted.map(e=>`${e.lab}|${e.symbol}`),[
+    'ALPHA|TESTEQ','Swing|SWINGEQ','Swing|FORMEQ'
+  ]);
+  assert.ok(emitted.every(e=>e.side==='TRIGGER' && e.channelDelivery==='history only'));
+  assert.equal(observeTriggers(state,{picks,swing,quotes},now).length,0,'Repeat scan must not duplicate alerts');
+  assert.equal(state.events.length,3,'Observation alerts do not create or alter simulated fills');
+});
+test('Live trigger observations reject stale quotes, chase extensions and wrong sessions',()=>{
+  const now=time(b,'10:00');
+  const picks={session_date:a,technical_alpha:{picks:[{symbol:'TESTEQ',lifecycle:'Pre-Breakout',
+    close:98,pivot:100,stop_ref:92}]}};
+  const swing={lastDate:a,signals:[],forming:[]};
+  const state=base();
+  assert.equal(observeTriggers(state,{picks,swing,quotes:{TESTEQ:{
+    price:101,timestamp:new Date(now-7*60000),source:'Yahoo',delayed:true
+  }}},now).length,0);
+  assert.equal(observeTriggers(state,{picks,swing,quotes:{TESTEQ:{
+    price:104,timestamp:new Date(now-30000),source:'Yahoo',delayed:true
+  }}},now).length,0);
+  assert.equal(observeTriggers(state,{picks,swing,quotes:{TESTEQ:{
+    price:101,timestamp:new Date(now-30000),source:'Yahoo',delayed:true
+  }}},time(c,'10:00')).length,0);
 });
 test('Private history needs the original key, fresh nonce and authentic data',async()=>{
   const secret=generateKey(), k=await keys(secret);
