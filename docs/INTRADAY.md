@@ -2,7 +2,7 @@
 
 Open **Discovery → Intraday** on desktop or **All Tools → Intraday** on a phone. The direct route is [#intraday](https://breakoutcharts18-source.github.io/t1/#intraday). Select a symbol to inspect the values and each comparison. The daily chart opens with the filtered list retained.
 
-The instrument list comes from the [Upstox NSE instrument master](https://upstox.com/developer/api-documentation/instruments/). A live stock futures listing qualifies its underlying NSE cash equity for screening. An equity must have a matching EQ instrument key, a usable previous session and valid T1 price history. The scanner does not use futures contract prices or place orders.
+The eligible-stock list comes from the [Upstox NSE instrument master](https://upstox.com/developer/api-documentation/instruments/): a live stock-futures listing qualifies its underlying NSE cash equity for screening. Upstox is used for eligibility, not candle prices. The scanner does not use futures contract prices or place orders.
 
 ## Reading a scan
 
@@ -36,7 +36,7 @@ The workflow uses a temporary file for charts and removes it after the run. The 
 
 ## Data and checks
 
-The normal EOD build writes an independent date-keyed reference table under `eod/intraday-levels.json`. Only histories passing T1's corporate-action exclusions enter this table. The **Intraday pivot scans** workflow reads it and publishes one derived report on the dedicated `intraday-data` branch without rebuilding Pages or modifying the existing live quote feed. It requests snapshots from 09:15 IST through the close collection window on weekdays and checks the exchange calendar. The workflow can also be run manually from Actions.
+The normal EOD build writes an independent date-keyed reference table under `eod/intraday-levels.json`. Only histories passing T1's corporate-action exclusions enter this table. The **Intraday pivot scans** workflow reads it and publishes one derived report on the dedicated `intraday-data` branch without rebuilding Pages or modifying the existing live quote feed. For minute candles, Yahoo Finance batch and per-symbol charts are tried first; Groww and NSE Charting only fill symbols Yahoo did not provide. Per-symbol provider preference is retained across same-session refreshes, and each symbol shows its actual candle source in the scan details. The workflow requests snapshots from 09:15 IST through the close collection window on weekdays and checks the exchange calendar. It can also be run manually from Actions.
 
 No browser credentials or broker tokens are required. Missing prior periods, a missing session open, contradictory price scales and future observations do not produce a signal. Last valid observations may be carried within the same session and EOD version, with their original close times. The app never treats a daily quote as a minute candle. Screen results do not enter swing selections, risk sizing or order execution.
 

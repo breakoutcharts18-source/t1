@@ -110,6 +110,13 @@ test('Partial updates retain original per-symbol times only in the same session 
   assert.deepEqual(F.combine({...base,version:'b',rows:{}},old).rows,{});
   assert.deepEqual(F.combine({...base,date:'2027-01-01',rows:{}},old).rows,{});
 });
+test('A source change prefers Yahoo without carrying Groww over it across refreshes',()=>{
+  const base={schema:E.SCHEMA,version:'a',date,levels:{X:r}};
+  const groww={five:{t:600},source:'Groww delayed'};
+  const yahoo={five:{t:570},source:'Yahoo Finance'};
+  assert.equal(F.combine({...base,rows:{X:yahoo}},{...base,rows:{X:groww}}).rows.X,yahoo);
+  assert.equal(F.combine({...base,rows:{X:groww}},{...base,rows:{X:yahoo}}).rows.X,yahoo);
+});
 test('NSE minute timestamps are IST wall times and require a later minute before triggering',()=>{
   const wall=t=>start+(330+t)*60000+59000;
   const bars=Array.from({length:16},(_,i)=>({time:wall(555+i),open:100,high:112,low:99,close:i===14?111:100}));
@@ -128,6 +135,29 @@ test('Delayed cash chart requires real OHLC, contiguous minutes and same-day con
   assert.equal(read(candles.map(row=>row.slice(0,2))),null);
   assert.equal(read(candles.filter((_,i)=>i!==12)).wave,null);
   assert.equal(read(candles.map(([t,...rest])=>[t-86400,...rest])),null);
+});
+
+test('Yahoo Finance is tried before Groww and NSE, which only fill missing symbols',async()=>{
+  const calls=[],data={rows:{}};
+  await F.fillMissing(['YAHOO','FALLBACK'],data,[
+    {name:'Yahoo Finance',read:async sym=>{
+      calls.push('Yahoo Finance '+sym);
+      return sym==='YAHOO'?{five:{t:570}}:null;
+    }},
+    {name:'Groww delayed',read:async sym=>{
+      calls.push('Groww delayed '+sym);
+      return {five:{t:570}};
+    }},
+    {name:'NSE Charting',read:async sym=>{
+      calls.push('NSE Charting '+sym);
+      return {five:{t:570}};
+    }},
+  ],{pause:async()=>{},concurrency:1,warn:()=>{}});
+  assert.deepEqual(calls,[
+    'Yahoo Finance YAHOO','Yahoo Finance FALLBACK','Groww delayed FALLBACK'
+  ]);
+  assert.equal(data.rows.YAHOO.source,'Yahoo Finance');
+  assert.equal(data.rows.FALLBACK.source,'Groww delayed');
 });
 
 test('Runner-only charts use the actual qualifying buckets without leaking OHLC or reviving old rows',()=>{

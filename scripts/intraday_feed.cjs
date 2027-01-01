@@ -168,10 +168,7 @@ async function spark(symbols) {
 async function chart(symbol) {
   const path='/v8/finance/chart/'+encodeURIComponent(symbol+'.NS')+'?interval=1m&range=5d&includePrePost=false';
   try { return await get('https://query1.finance.yahoo.com'+path); }
-  catch (err) {
-    if (err.status && err.status<500) throw err;
-    return get('https://query2.finance.yahoo.com'+path);
-  }
+  catch { return get('https://query2.finance.yahoo.com'+path); }
 }
 
 // Never mix two sessions or revisions, or stamp an older ticker with a newer time.
@@ -179,9 +176,12 @@ function combine(next, old) {
   if (old?.schema!==E.SCHEMA) return next;
   if (old.date>next.date) throw Error('Refusing to roll the session back');
   if (old.date!==next.date || old.version!==next.version) return next;
+  const priority={'Yahoo Finance':3,'Groww delayed':2,'NSE Charting':1};
   for (const sym of Object.keys(next.levels)) {
     const a=next.rows[sym], b=old.rows?.[sym];
-    if (b && (!a || (a.three?.t||0)<(b.three?.t||0) || (a.five?.t||0)<(b.five?.t||0))) next.rows[sym]=b;
+    if (b && (!a || (priority[b.source]||0)>(priority[a.source]||0) ||
+        (b.source===a.source && ((a.three?.t||0)<(b.three?.t||0) ||
+          (a.five?.t||0)<(b.five?.t||0))))) next.rows[sym]=b;
   }
   return next;
 }
@@ -194,6 +194,31 @@ function collectionWindow(now,rules) {
 
 function noDataError(updated,minute,old,date) {
   return !updated && (minute>=E.CLOSE || (minute>=E.OPEN+3 && old?.date===date && Object.keys(old.rows||{}).length>0));
+}
+
+async function fillMissing(eligible,data,providers,{pause=wait,concurrency=2,warn=console.warn}={}) {
+  for (const {name,read} of providers) {
+    const missing=eligible.filter(s=>!data.rows[s]);
+    let offset=0, failures=0, stopped=false;
+    async function worker() {
+      while (!stopped && offset<missing.length) {
+        const sym=missing[offset++];
+        try {
+          const row=await read(sym);
+          if (!row) throw Error('Incomplete minute series');
+          data.rows[sym]=Object.assign(row,{source:name});
+          failures=0;
+        } catch (e) {
+          if (++failures<=2) warn(name,sym,e.message);
+          if ([401,403,429].includes(e.status) || failures>=6) stopped=true;
+        }
+        await pause(550);
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(concurrency,missing.length)},worker));
+    console.log(name,'provided',Object.values(data.rows).filter(row=>row.source===name).length,
+      'usable symbols; remaining',eligible.filter(s=>!data.rows[s]).length);
+  }
 }
 
 async function main() {
@@ -220,59 +245,43 @@ async function main() {
   const old=prev && fs.existsSync(prev) ? JSON.parse(fs.readFileSync(prev,'utf8')) : null;
   // Complete OHLC batches take priority over individual requests. If a provider
   // only returns closes, do not invent an opening print or a Supertrend range.
-  let yahooBlocked=false;
   async function batches() {
     for (let i=0;i<eligible.length;i+=20) {
       const subset=eligible.slice(i,i+20);
       try {
         const items=await spark(subset);
-        if (!items.some(x=>x?.indicators?.quote?.[0]?.open?.length)) return;
+        if (!items.some(x=>x?.indicators?.quote?.[0]?.open?.length)) {
+          console.warn('Yahoo Finance batch returned no usable 1m OHLC; trying per-symbol Yahoo charts.');
+          break;
+        }
+        let received=0;
         for (const a of items) {
           const sym=a.meta?.symbol?.replace(/\.NS$/,'');
           if (!subset.includes(sym)) continue;
           const row=parseChart({chart:{result:[a]}},sym,date,basis.previous,levels[sym],Date.now());
-          if (row) data.rows[sym]=Object.assign(row,{source:'Yahoo Finance'});
+          if (row) {data.rows[sym]=Object.assign(row,{source:'Yahoo Finance'});received++;}
         }
+        console.log('Yahoo Finance batch',i/20+1,'provided',received,'usable symbols.');
       } catch (err) {
         console.warn('Batch feed unavailable:',err.message);
-        yahooBlocked=[401,403,429].includes(err.status);
         break;
       }
       await wait(500);
     }
   }
 
-  // Stop using a provider on throttling or repeated failures. Never combine
-  // two providers inside one symbol or treat one source's stale row as fresh.
-  async function sweep(provider, read) {
-    const missing=eligible.filter(s=>!data.rows[s]);
-    let offset=0, failures=0, stopped=false;
-    async function worker() {
-      while (!stopped && offset<missing.length) {
-        const sym=missing[offset++];
-        try {
-          const row=await read(sym);
-          if (!row) throw Error('Incomplete minute series');
-          data.rows[sym]=Object.assign(row,{source:provider});
-          failures=0;
-        } catch (e) {
-          if (++failures<=2) console.warn(provider,sym,e.message);
-          if ([401,403,429].includes(e.status) || failures>=6) stopped=true;
-        }
-        await wait(550);
-      }
-    }
-    await Promise.all([worker(),worker()]);
-  }
   if (minute>=E.OPEN+3) {
     await batches();
-    await sweep('Groww delayed',async sym=>parseGroww(
-      await growwChart(sym),date,basis.previous,levels[sym],Date.now()));
     const start=E.midnight(basis.previous)+E.OPEN*E.MIN;
-    await sweep('NSE Charting',async sym=>parseNse(
-      await nseChart(equities.get(sym),start,Date.now()),date,basis.previous,levels[sym],Date.now()));
-    if (!yahooBlocked) await sweep('Yahoo Finance',async sym=>parseChart(
-      await chart(sym),sym,date,basis.previous,levels[sym],Date.now()));
+    const providers=[
+      {name:'Yahoo Finance',read:async sym=>parseChart(
+        await chart(sym),sym,date,basis.previous,levels[sym],Date.now())},
+      {name:'Groww delayed',read:async sym=>parseGroww(
+        await growwChart(sym),date,basis.previous,levels[sym],Date.now())},
+      {name:'NSE Charting',read:async sym=>parseNse(
+        await nseChart(equities.get(sym),start,Date.now()),date,basis.previous,levels[sym],Date.now())},
+    ];
+    await fillMissing(eligible,data,providers);
   }
   const updated=Object.keys(data.rows).length;
   if (noDataError(updated,minute,old,date))
@@ -298,12 +307,17 @@ async function probe() {
   if (!names.includes('RELIANCE')) throw Error('Check the NSE stock futures master');
   console.log(names.length,'NSE stock futures underlyings in the provider master.');
   const stock=master.find(a=>a.segment==='NSE_EQ'&&a.trading_symbol==='RELIANCE');
-  let passed=false;
+  const {chart:{result}}=await chart('RELIANCE');
+  const yahoo=result?.[0], meta=yahoo?.meta, q=yahoo?.indicators?.quote?.[0];
+  if (meta?.symbol!=='RELIANCE.NS' || meta.dataGranularity!=='1m' || meta.currency!=='INR' ||
+      !q || !['open','high','low','close'].every(k=>q[k]?.some(Number.isFinite)))
+    throw Error('Yahoo Finance per-symbol chart is missing valid 1m OHLC');
+  console.log('Yahoo Finance chart',meta.symbol,meta.dataGranularity,meta.currency,
+    'bars',yahoo.timestamp?.length||0,'last session',E.session(meta.regularMarketTime*1000));
   try {
     const feed=await growwChart('RELIANCE'), bars=feed.candles||[];
     console.log('Groww delayed',bars.length,'candles',bars[0]?.length,'columns',
       'first',bars[0]?.[0],'last',bars.at(-1)?.[0], 'fields',Object.keys(feed).join(','));
-    passed=bars.some(b=>E.validBar(b.slice(1)));
   } catch (err) { console.warn('Groww data unavailable:',err.message); }
   try {
     const lookup=await get('https://charting.nseindia.com/v1/exchanges/symbolsDynamic?symbol=RELIANCE&segment=EQ');
@@ -312,23 +326,19 @@ async function probe() {
     const bars=await nseChart(stock,E.midnight(date)+E.OPEN*E.MIN,now);
     console.log('NSE chart',bars.length,'candles',Object.keys(bars[0]).join(','),
       'last time',new Date(bars.at(-1).time).toISOString());
-    passed=passed || bars.some(b=>E.validBar([b.open,b.high,b.low,b.close]));
   } catch (err) { console.warn('NSE data unavailable:',err.message); }
-  if (passed) return;
   const samples=await spark(['RELIANCE','TCS']);
-  if (!samples.length) throw Error('Missing minutes in batch response');
-  const item=samples[0];
-  console.log('Batch fields',Object.keys(item.indicators.quote[0]).join(','),
-    'open',Number.isFinite(item.meta.regularMarketOpen),'symbol',item.meta.symbol,
-    item.meta.dataGranularity,item.meta.instrumentType,item.meta.currency,'minute bars',item.timestamp.length);
-  const {chart:{result}}=await chart('RELIANCE');
-  const meta=result[0].meta, q=result[0].indicators.quote[0];
-  console.log(meta.symbol,meta.dataGranularity,meta.instrumentType,meta.currency,
-    'bars',result[0].timestamp.length,'last session',E.session(meta.regularMarketTime*1000));
-  if (!['open','high','low','close'].every(k=>q[k]?.some(Number.isFinite))) throw Error('Missing OHLC');
+  const batchBars=samples.filter(item=>item?.indicators?.quote?.[0]?.open?.some(Number.isFinite));
+  console.log('Yahoo Finance batch returned',samples.length,'symbols and',batchBars.length,'with 1m opens.');
+  if (samples.length) {
+    const item=samples[0];
+    console.log('Batch fields',Object.keys(item.indicators.quote[0]).join(','),
+      'open',Number.isFinite(item.meta.regularMarketOpen),'symbol',item.meta.symbol,
+      item.meta.dataGranularity,item.meta.instrumentType,item.meta.currency,'minute bars',item.timestamp.length);
+  }
 }
 
 if (require.main===module) (process.argv[2]==='--probe'?probe():main()).catch(err=>{
   console.error(err); process.exitCode=1;
 });
-module.exports={noDataError,collectionWindow,universe,parseChart,parseNse,parseGroww,combine,alertInput};
+module.exports={noDataError,collectionWindow,universe,parseChart,parseNse,parseGroww,combine,alertInput,fillMissing};

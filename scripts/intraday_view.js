@@ -118,7 +118,7 @@
       </div>
       <div class="id-status" role="status"><strong data-state="${state}">${state}</strong>
         <span><b>${label}${newest?' · '+time(newest)+' IST':''}</b> &nbsp; ${stats}</span>
-        <span class="id-source">${data?esc(providers?providers+' · Upstox universe':'Upstox universe'):'T1 · Delayed scans'}</span></div>
+        <span class="id-source">${data?esc((providers?providers+' · ':'')+'price feed · NSE futures-eligible universe'):'T1 · Delayed scans'}</span></div>
       ${error?`<div class="id-note">${error} ${backup?'Use the reference levels below while the feed reconnects.':''}</div>`:''}
       ${data && data.date<today?'<div class="id-note">This is a previous session. No current session has been received.</div>':
         data && !measured.length?'<div class="id-note">No usable '+width+'m candles yet. Open All stocks to review reference levels.</div>':
