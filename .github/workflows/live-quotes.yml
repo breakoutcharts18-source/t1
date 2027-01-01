@@ -9,7 +9,7 @@ on:
         type: boolean
         default: true
   schedule:
-    # Off-minute 15-min schedule covering 08:37–16:22 IST Mon–Fri; script guards 09:00–15:45 IST using data/sebi-rules.json.
+    # Scheduled post-close catch-up is calendar-bounded to 90 minutes.
     # Note: GitHub cron granularity is 15 min whereas client monitoring considers delayed quotes stale after 6 min;
     # gaps between scheduled observations are expected unless an optional edge proxy is configured.
     - cron: '7,22,37,52 3-10 * * 1-5'
@@ -47,12 +47,12 @@ jobs:
           from datetime import datetime, timezone
           import fetch_live_yahoo as mod
           now_utc = datetime.now(timezone.utc)
-          in_window, reason = mod.market_window_status(now_utc)
+          in_window, catchup, reason = mod.scheduled_market_window_status(now_utc)
           ist = now_utc.astimezone(mod.IST).isoformat()
           print(f"IST={ist} in_window={in_window} outcome={'in_window' if in_window else 'outside_session'} reason={reason}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"run={'true' if in_window else 'false'}\n")
-              fh.write(f"reason={reason}\n")
+              fh.write(f"reason={reason}\n"); fh.write("catchup=" + str(catchup).lower() + "\n")
           summary = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary and not in_window:
               with open(summary, "a", encoding="utf-8") as sh:
@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           FORCE_ARG=""
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.force }}" != "false" ]]; then
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.force }}" != "false" ]] || [[ "${{ github.event_name }}" == "schedule" && "${{ steps.gate.outputs.catchup }}" == "true" ]]; then
             FORCE_ARG="--force"
           fi
           python3 scripts/fetch_live_yahoo.py \
