@@ -71,27 +71,36 @@
   function ensureServerLab(snap) {
     if (snap.isDemo) return;
     const ver = remoteVer();
-    if (_srv.data && (!ver || _srv.data.version === ver || _srv.requestedVer === ver)) return;
-    if (_srv.loading || (_srv.failed && _srv.requestedVer === ver)) return;
+    if (_srv.data && (!ver || _srv.version === ver)) return;
+    if (_srv.loading || (_srv.failed && _srv.requestedVer === ver && Date.now() < (_srv.retryAt || 0))) return;
     if (typeof fetch !== 'function') return;
     _srv.loading = true;
     _srv.requestedVer = ver;
     fetch('./eod/swinglab.json', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
-        if (j && j.schema === 1 && Array.isArray(j.leaderboard)) {
+        if (j && j.schema === 1 && Array.isArray(j.leaderboard) && (!remoteVer() || j.version === remoteVer())) {
           _srv.data = j;
           _srv.version = j.version || ver;
           _srv.failed = false;
+        _srv.retryAt = 0;
           if (!state.userSelectedCombo) state.selectedCombo = j.simCombo;
           const hv = document.getElementById('hubView');
           if (hv && window.BCHub?.current?.() === 'swinglab') render(hv);
         } else {
-          _srv.failed = true;
+          _srv.failed = true; _srv.retryAt = Date.now() + 30000;
         }
       })
-      .catch(() => { _srv.failed = true; })
-      .finally(() => { _srv.loading = false; });
+      .catch(() => { _srv.failed = true; _srv.retryAt = Date.now() + 30000; })
+      .finally(() => {
+        _srv.loading = false;
+        if (_srv.failed && activeHost && window.BCHub?.current?.() === "swinglab" && typeof setTimeout === "function") {
+          const host = activeHost;
+          setTimeout(() => {
+            if (host === activeHost && window.BCHub?.current?.() === "swinglab") render(host);
+          }, 30000);
+        }
+      });
   }
 
   function ensureModalChart(sym, host) {
@@ -113,7 +122,7 @@
   function runLab(snap) {
     ensureServerLab(snap);
     const ver = remoteVer();
-    if (!snap.isDemo && _srv.data && (!ver || _srv.data.version === ver || _srv.requestedVer === ver)) {
+    if (!snap.isDemo && _srv.data && (!ver || _srv.version === ver)) {
       if (!state.userSelectedCombo) state.selectedCombo = _srv.data.simCombo;
       return { ..._srv.data, _isServer: true };
     }

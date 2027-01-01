@@ -186,12 +186,21 @@ function combine(next, old) {
   return next;
 }
 
+// Permit a same-day delayed run to recover a historical snapshot; alerts remain freshness-gated.
+function collectionWindow(now,rules) {
+  const date=E.session(now);
+  return E.tradingDay(date,rules) && (now-E.midnight(date))/E.MIN>=E.OPEN;
+}
+
+function noDataError(updated,minute,old,date) {
+  return !updated && (minute>=E.CLOSE || (minute>=E.OPEN+3 && old?.date===date && Object.keys(old.rows||{}).length>0));
+}
+
 async function main() {
   const now=Date.now(), date=E.session(now);
   const minute=(now-E.midnight(date))/E.MIN;
-  if (!E.tradingDay(date,rules) || minute<E.OPEN ||
-      (process.env.GITHUB_EVENT_NAME==='schedule' && minute>E.CLOSE+30)) {
-    console.log('Outside the regular session and close collection window.');
+  if (!collectionWindow(now,rules)) {
+    console.log('Outside the trading day or before market open.');
     return;
   }
   const [master,book]=await Promise.all([get(MASTER,true),get(BASE+'intraday-levels.json')]);
@@ -266,7 +275,7 @@ async function main() {
       await chart(sym),sym,date,basis.previous,levels[sym],Date.now()));
   }
   const updated=Object.keys(data.rows).length;
-  if (!updated && minute>=E.OPEN+3 && old?.date===date && Object.keys(old.rows||{}).length)
+  if (noDataError(updated,minute,old,date))
     throw Error('No usable candles. Preserving previous snapshot.');
   if (!updated && minute>=E.OPEN+3)
     console.warn('::warning::No usable candles yet. Only the dated futures watch universe is available.');
@@ -322,4 +331,4 @@ async function probe() {
 if (require.main===module) (process.argv[2]==='--probe'?probe():main()).catch(err=>{
   console.error(err); process.exitCode=1;
 });
-module.exports={universe,parseChart,parseNse,parseGroww,combine,alertInput};
+module.exports={noDataError,collectionWindow,universe,parseChart,parseNse,parseGroww,combine,alertInput};

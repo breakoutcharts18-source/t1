@@ -608,6 +608,7 @@ assert.equal(EM.getSnapshot().alphaDate, '2026-12-29', 'Late response must not r
 const cRollback = EM.stageAndCommitPayloads(alpha28, swing28, { requestSeq: 21, silent: true });
 assert.equal(cRollback.committed, false);
 assert.equal(cRollback.rejectedReason, 'SESSION_ROLLBACK');
+assert.equal(EM.getPicksPayload(), alpha29, 'getter must expose committed picks, not a rejected response');
 
 // 10e. Holiday vs valid zero-candidate vs delayed feed vs manifest schema
 const holState = globalThis.BCDataHealth.classifyFeedState({
@@ -653,3 +654,10 @@ assert.match(syncBannerHtml, /Refresh failed/);
 assert.match(syncBannerHtml, /data-em-retry-target="swing"/);
 
 console.log('Entry monitor unit tests passed.');
+globalThis.BCLive = { getSnapshot: () => ({ lastObservationAt: '2026-12-29T10:00:00Z', fetchedAt: '2027-01-01T10:00:00Z' }) };
+const quoteLabel = EM.renderMonitorPanel({ id: 'dateTest' });
+assert.match(quoteLabel, /Latest delayed quote/);
+globalThis.BCLive.getSnapshot = () => ({ lastObservationAt: '2026-12-29T10:00:00Z', fetchedAt: '2027-01-02T10:00:00Z' });
+assert.equal(EM.renderMonitorPanel({ id: 'dateTest' }), quoteLabel);
+globalThis.BCLive.getSnapshot = () => ({ fetchedAt: '2027-01-01T10:00:00Z' });
+assert.match(EM.renderMonitorPanel({ id: 'dateTest' }), /Feed fetched/);
