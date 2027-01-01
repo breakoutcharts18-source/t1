@@ -96,6 +96,12 @@ def market_window_status(now_utc: datetime | None = None, *, pad_before_min: int
     return True, "special_session" if is_special else "regular_session"
 
 
+def scheduled_market_window_status(now_utc: datetime | None = None) -> tuple[bool, bool, str]:
+    normal, _ = market_window_status(now_utc)
+    extended, reason = market_window_status(now_utc, pad_after_min=90)
+    return extended, extended and not normal, reason
+
+
 def is_nse_market_window(now_utc: datetime | None = None, *, pad_before_min: int = 15, pad_after_min: int = 15) -> bool:
     """Return True during Mon–Fri (or regular special session) NSE hours (09:15–15:30 IST) excluding holidays."""
     return market_window_status(now_utc, pad_before_min=pad_before_min, pad_after_min=pad_after_min)[0]

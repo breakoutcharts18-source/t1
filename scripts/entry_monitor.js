@@ -3182,7 +3182,9 @@
   function renderMonitorPanel(opts = {}) {
     const snap = opts.snapshot || lastSnap || (cachedPicks || cachedSwing ? recompute({ silent: true }) : null);
     const liveSnap = root.BCLive?.getSnapshot?.();
-    const liveTs = liveSnap?.fetchedAt ? fmtIstTime(liveSnap.fetchedAt) : '';
+    const liveObs = liveSnap?.lastObservationAt || liveSnap?.fetchedAt;
+    const liveTs = liveObs ? fmtIstTime(liveObs) : '';
+    const liveLabel = liveSnap?.lastObservationAt ? 'Latest delayed quote' : 'Feed fetched';
     const notifSupported = typeof root.Notification !== 'undefined';
     const notifPerm = notifSupported ? root.Notification.permission : 'unsupported';
     const notifyLabel = !notifSupported
@@ -3253,7 +3255,7 @@
           <span class="bc-pill">Swing Held: ${snap && swingHeld !== null ? swingHeld : '—'} · Raw Signals: ${snap ? swingRaw : '—'}</span>
           <span class="bc-pill ${watchBothCount ? 'warn' : ''}">Watching Both: ${snap ? watchBothCount : '—'}</span>
           ${snap?.sessionMismatch ? `<span class="bc-pill neg">Session mismatch (${esc(snap.alphaDate)} vs ${esc(snap.swingDate)})</span>` : ''}
-          <small class="muted">${liveTs ? `Delayed feed ${esc(liveTs)}` : 'EOD active'}</small>
+          <small class="muted">${liveTs ? `${esc(liveLabel)} ${esc(liveTs)}` : 'EOD active'}</small>
         </div>
         <div class="em-controls">
           <select class="bc-select" data-em-scope aria-label="Alert trigger scope" style="height:28px;font-size:11px">
@@ -3400,6 +3402,7 @@
     setPicksPayload,
     setSwingPayload,
     getSnapshot: () => lastSnap,
+    getPicksPayload: () => cachedPicks,
     getPrefs: () => ({ ...prefs }),
     getAlertLog: () => [...alertLog],
     getEventLog: () => [...labEventLog],

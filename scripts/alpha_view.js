@@ -12,10 +12,21 @@
   let listenerBound = false;
   let activeHost = null;
 
+  function adoptMonitorPicks() {
+    const p = window.BCEntryMonitor?.getPicksPayload?.();
+    if (!p || p.schema !== 2) return false;
+    const changed = p !== cachedPicks;
+    cachedPicks = p;
+    picksError = '';
+    if (changed) window.BCRegime?.setPrimaryFromPicks?.(p);
+    return changed;
+  }
+
   function ensureMonitorListener() {
     if (listenerBound || typeof window === 'undefined') return;
     listenerBound = true;
     const rerender = () => {
+      adoptMonitorPicks();
       if (activeHost && window.BCHub?.current?.() === 'alpha') render(activeHost);
     };
     window.addEventListener('bc-entry-monitor-updated', rerender);
@@ -50,8 +61,8 @@
         let p = null; try { p = await pRes.value.json(); } catch { picksError = 'Invalid daily_picks JSON'; }
         if (p && p.schema === 2) {
           cachedPicks = p;
-          window.BCRegime?.setPrimaryFromPicks?.(p);
-          window.BCEntryMonitor?.setPicksPayload?.(p);
+          if (!window.BCEntryMonitor?.getPicksPayload?.()) window.BCEntryMonitor?.setPicksPayload?.(p);
+          if (!adoptMonitorPicks()) window.BCRegime?.setPrimaryFromPicks?.(cachedPicks);
           window.BCEntryMonitor?.refresh?.(false);
           picksError = '';
         } else picksError = 'Unsupported daily discovery data format';
@@ -62,6 +73,7 @@
         try { cachedAnalogues = await aRes.value.json(); } catch {}
       }
     } finally {
+      adoptMonitorPicks();
       loading = false;
       if (window.BCHub?.current() === 'alpha') render(host);
     }

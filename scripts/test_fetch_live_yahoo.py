@@ -266,5 +266,23 @@ class TestFetchLiveYahoo(unittest.TestCase):
         self.assertEqual(rec["fetchedAt"], "2026-12-29T06:00:00Z")
 
 
+class ScheduledCatchupTests(unittest.TestCase):
+    def test_window(self):
+        cases = [(datetime(2026,12,29,3,29,tzinfo=timezone.utc),(False,False)), (datetime(2026,12,29,10,15,tzinfo=timezone.utc),(True,False)), (datetime(2026,12,29,10,16,tzinfo=timezone.utc),(True,True)), (datetime(2026,12,29,11,30,tzinfo=timezone.utc),(True,True)), (datetime(2026,12,29,11,31,tzinfo=timezone.utc),(False,False)), (datetime(2026,12,25,10,16,tzinfo=timezone.utc),(False,False)), (datetime(2026,12,20,10,16,tzinfo=timezone.utc),(False,False))]
+        for dt, expected in cases:
+            self.assertEqual(mod.scheduled_market_window_status(dt)[:2], expected)
+        self.assertFalse(mod.is_nse_cash_open(datetime(2026,12,29,10,16,tzinfo=timezone.utc)))
+
+
+class WorkflowWiringTests(unittest.TestCase):
+    def test_catchup_wiring(self):
+        from pathlib import Path
+        y = (Path(__file__).resolve().parent.parent / '.github/workflows/live-quotes.yml').read_text(encoding='utf-8')
+        self.assertIn('mod.scheduled_market_window_status(now_utc)', y)
+        self.assertIn('str(catchup).lower()', y)
+        self.assertIn('steps.gate.outputs.catchup', y)
+        self.assertIn('--only-if-market-hours', y)
+
+
 if __name__ == "__main__":
     unittest.main()

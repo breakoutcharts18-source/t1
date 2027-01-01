@@ -146,3 +146,12 @@ test('Runner-only charts use the actual qualifying buckets without leaking OHLC 
   assert.equal(F.alertInput(report,start+575*E.MIN),undefined);
   assert.equal(F.alertInput(report,start+E.CLOSE*E.MIN),undefined);
 });
+
+test("Scheduled catch-up remains inside the same trading day",()=>{ assert.equal(F.collectionWindow(start+(E.OPEN-1)*E.MIN,rules),false); assert.equal(F.collectionWindow(start+E.OPEN*E.MIN,rules),true); assert.equal(F.collectionWindow(start+(E.CLOSE+128)*E.MIN,rules),true); assert.equal(F.collectionWindow(E.midnight("2027-01-02")+(E.OPEN+10)*E.MIN,rules),false); });
+test("Empty catch-up fails closed without erasing prior data",()=>{
+  assert.equal(F.noDataError(0,E.CLOSE,null,date),true);
+  assert.equal(F.noDataError(0,E.OPEN+4,null,date),false);
+  assert.equal(F.noDataError(0,E.OPEN+4,{date,rows:{ABC:{}}},date),true);
+  assert.equal(F.noDataError(0,E.OPEN+4,{date:prev,rows:{ABC:{}}},date),false);
+  assert.equal(F.noDataError(1,E.CLOSE,null,date),false);
+});
