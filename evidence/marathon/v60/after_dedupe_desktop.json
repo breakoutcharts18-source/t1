@@ -1,0 +1,64 @@
+{
+  "loadMs": 5765.9,
+  "reqCount": 42,
+  "transferHeaderBytes": 10531722,
+  "dedupeStats": {
+    "hits": 12,
+    "misses": 9,
+    "savedEstimatedBytes": 44848363
+  },
+  "domNodes": 3734,
+  "mem": {
+    "usedMB": 242.23,
+    "totalMB": 289.92
+  },
+  "overflowX": 0,
+  "topReqs": [
+    [
+      2795942,
+      "data/live-fundamentals.json"
+    ],
+    [
+      1461233,
+      "assets/app-core.f81bedf9a9.js"
+    ],
+    [
+      1034487,
+      "data/company-events-baseline.json"
+    ],
+    [
+      713617,
+      "data/company-metrics-baseline.json"
+    ],
+    [
+      495405,
+      "eod/radar.json"
+    ],
+    [
+      471983,
+      "eod/scan.json"
+    ],
+    [
+      443233,
+      "assets/chunk-chart.b39b05a864.js"
+    ],
+    [
+      392111,
+      "assets/chunk-markets.1008d01512.js"
+    ],
+    [
+      374888,
+      "eod/groups.json"
+    ],
+    [
+      298130,
+      "assets/app.9c369e57d5.css"
+    ]
+  ],
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (File not found)",
+    "Failed to load resource: the server responded with a status of 404 (File not found)",
+    "Failed to load resource: the server responded with a status of 404 (File not found)"
+  ]
+}

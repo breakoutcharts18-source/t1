@@ -1,0 +1,176 @@
+{
+  "base": "https://breakoutcharts18-source.github.io/t1/",
+  "checkedAt": "2027-01-02T11:21:22Z",
+  "desktop": {
+    "initial": {
+      "initLoadMs": 4929.7,
+      "reqCount": 62,
+      "transferHeaderBytes": 14977681,
+      "jsHeaderBytes": 892874,
+      "buildVer": "c2c895e9b1",
+      "domNodes": 3866,
+      "dclMs": 422,
+      "loadMs": 652,
+      "mem": {
+        "usedMB": 214.58,
+        "totalMB": 256.54
+      },
+      "localStorageBytes": 2908735,
+      "overflowX": 0
+    },
+    "routes": {
+      "today": {
+        "hash": "#today",
+        "domNodes": 3866,
+        "overflowX": 0,
+        "bodyTextLen": 10400,
+        "switchMs": 1520.0
+      },
+      "scan": {
+        "hash": "#scan",
+        "domNodes": 4104,
+        "overflowX": 0,
+        "bodyTextLen": 7943,
+        "switchMs": 1217.2
+      },
+      "radar": {
+        "hash": "#radar",
+        "domNodes": 4440,
+        "overflowX": 0,
+        "bodyTextLen": 9555,
+        "switchMs": 1642.6
+      },
+      "swinglab": {
+        "hash": "#swinglab",
+        "domNodes": 5431,
+        "overflowX": 0,
+        "bodyTextLen": 33971,
+        "switchMs": 1369.6
+      },
+      "alpha": {
+        "hash": "#alpha",
+        "domNodes": 4695,
+        "overflowX": 0,
+        "bodyTextLen": 15897,
+        "switchMs": 1218.6
+      },
+      "threebo": {
+        "hash": "#3bo",
+        "domNodes": 4695,
+        "overflowX": 0,
+        "bodyTextLen": 15897,
+        "switchMs": 1212.6
+      },
+      "intraday": {
+        "hash": "#intraday",
+        "domNodes": 2670,
+        "overflowX": 0,
+        "bodyTextLen": 1300,
+        "switchMs": 1266.6
+      },
+      "markets": {
+        "hash": "#markets",
+        "domNodes": 2962,
+        "overflowX": 0,
+        "bodyTextLen": 3828,
+        "switchMs": 1210.4
+      },
+      "watchlist": {
+        "hash": "#watchlist",
+        "domNodes": 2912,
+        "overflowX": 0,
+        "bodyTextLen": 1342,
+        "switchMs": 1254.3
+      }
+    },
+    "pageErrors": [],
+    "consoleErrors": [],
+    "failedRequests": []
+  },
+  "mobile": {
+    "initial": {
+      "initLoadMs": 4713.4,
+      "reqCount": 63,
+      "transferHeaderBytes": 14991293,
+      "jsHeaderBytes": 906486,
+      "buildVer": "c2c895e9b1",
+      "domNodes": 3868,
+      "dclMs": 205,
+      "loadMs": 281,
+      "mem": {
+        "usedMB": 179.29,
+        "totalMB": 242.23
+      },
+      "localStorageBytes": 2908735,
+      "overflowX": 0
+    },
+    "routes": {
+      "today": {
+        "hash": "#today",
+        "domNodes": 3868,
+        "overflowX": 0,
+        "bodyTextLen": 9853,
+        "switchMs": 1604.1
+      },
+      "scan": {
+        "hash": "#scan",
+        "domNodes": 3932,
+        "overflowX": 0,
+        "bodyTextLen": 4823,
+        "switchMs": 1260.2
+      },
+      "radar": {
+        "hash": "#radar",
+        "domNodes": 4268,
+        "overflowX": 0,
+        "bodyTextLen": 8998,
+        "switchMs": 1609.0
+      },
+      "swinglab": {
+        "hash": "#swinglab",
+        "domNodes": 5259,
+        "overflowX": 0,
+        "bodyTextLen": 33445,
+        "switchMs": 1369.9
+      },
+      "alpha": {
+        "hash": "#alpha",
+        "domNodes": 4523,
+        "overflowX": 0,
+        "bodyTextLen": 15387,
+        "switchMs": 1219.1
+      },
+      "threebo": {
+        "hash": "#3bo",
+        "domNodes": 4523,
+        "overflowX": 0,
+        "bodyTextLen": 15387,
+        "switchMs": 1210.6
+      },
+      "intraday": {
+        "hash": "#intraday",
+        "domNodes": 2498,
+        "overflowX": 0,
+        "bodyTextLen": 774,
+        "switchMs": 1269.2
+      },
+      "markets": {
+        "hash": "#markets",
+        "domNodes": 2790,
+        "overflowX": 0,
+        "bodyTextLen": 3302,
+        "switchMs": 1211.0
+      },
+      "watchlist": {
+        "hash": "#watchlist",
+        "domNodes": 2740,
+        "overflowX": 0,
+        "bodyTextLen": 829,
+        "switchMs": 1271.0
+      }
+    },
+    "pageErrors": [],
+    "consoleErrors": [],
+    "failedRequests": []
+  }
+}

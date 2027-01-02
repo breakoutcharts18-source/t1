@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>T1 Master Operations Dashboard — Marathon II (V5.6 → V6.0)</title>
+<style>
+  :root{--bg:#0a0f1d;--panel:#12192e;--border:#23304f;--text:#e6ecf8;--muted:#93a4c7;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--info:#38bdf8}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  .wrap{max-width:1280px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:14px;border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:20px}
+  h1{margin:0;font-size:22px} h2{margin:18px 0 10px;font-size:13px;color:#cbd5f5;text-transform:uppercase;letter-spacing:.05em}
+  .sub{color:var(--muted);font-size:12px;margin-top:4px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px}
+  .card,.panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px}
+  .panel{margin-bottom:14px;overflow-x:auto}
+  .kpi{font-size:20px;font-weight:700;margin:4px 0}
+  .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;text-transform:uppercase}
+  .ok{background:rgba(34,197,94,.16);color:#4ade80;border:1px solid rgba(34,197,94,.35)}
+  .warn{background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(245,158,11,.35)}
+  .bad{background:rgba(239,68,68,.16);color:#f87171;border:1px solid rgba(239,68,68,.35)}
+  .info{background:rgba(56,189,248,.16);color:#7dd3fc;border:1px solid rgba(56,189,248,.35)}
+  .bar-bg{height:8px;background:#1d2842;border-radius:99px;overflow:hidden;margin-top:6px}
+  .bar{height:100%;background:linear-gradient(90deg,#38bdf8,#22c55e)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>T1 Master Operations Dashboard — Marathon II (V5.6 → V6.0)</h1>
+      <div class="sub">Snapshot: <span class="mono">2027-01-02 (Saturday)</span> · Next NSE session: <span class="mono">Monday 2027-01-04 09:15 IST</span> · Production <span class="mono">e155040</span> (PR #103 live)</div>
+    </div>
+    <span class="pill ok">87/87 Tests Passing</span>
+  </header>
+
+  <h2>5-Way Operational Taxonomy (Live Snapshot)</h2>
+  <section class="grid">
+    <div class="card"><div class="lbl">Market Status</div><div class="kpi"><span class="pill warn">MARKET_CLOSED</span></div><div class="sub">Saturday; opens Mon 2027-01-04 09:15 IST</div></div>
+    <div class="card"><div class="lbl">Data Freshness</div><div class="kpi"><span class="pill warn">DEGRADED</span></div><div class="sub">EOD 2027-01-01 OK · live_quotes 2026-12-28 (prior cron drops)</div></div>
+    <div class="card"><div class="lbl">Scheduler Health</div><div class="kpi"><span class="pill ok">OK</span></div><div class="sub">t1-cron-dispatch v5.5 ready; awaiting owner CF deploy</div></div>
+    <div class="card"><div class="lbl">Screening Coverage</div><div class="kpi"><span class="pill warn">PARTIAL_CORP_ACTION</span></div><div class="sub">175/224 F&amp;O (47 corp-action, 2 missing tickers)</div></div>
+    <div class="card"><div class="lbl">Telegram Delivery</div><div class="kpi"><span class="pill ok">OK (#5858)</span></div><div class="sub">sent=3 unk=0 rej=0 · op_test not re-triggered</div></div>
+  </section>
+
+  <h2>Key Quantitative Achievements (Measured Before vs After)</h2>
+  <section class="grid">
+    <div class="card"><div class="lbl">V6.0 Startup Requests</div><div class="kpi">62 → 42 <span class="pill ok">-32%</span></div><div class="sub">12 duplicate multi-MB JSON fetches eliminated</div></div>
+    <div class="card"><div class="lbl">V6.0 Duplicate JSON Saved</div><div class="kpi">44.85 MB raw</div><div class="sub">~6.4 MB gzip saved per cold page load (20s GC TTL)</div></div>
+    <div class="card"><div class="lbl">V5.9 Public-Thin Assets</div><div class="kpi">3.37 → 0.30 MB <span class="pill ok">-91%</span></div><div class="sub">0 proprietary JS modules · 0 CSP errors · 0 404s</div></div>
+    <div class="card"><div class="lbl">V5.9 Projection Gzip</div><div class="kpi">639 → 36.5 KB <span class="pill ok">-94.3%</span></div><div class="sub">1,863 radar + 167 swing + 3 health rows / 0 mismatches</div></div>
+    <div class="card"><div class="lbl">V5.7 Yahoo NSE Lag</div><div class="kpi">p50 = 40 s</div><div class="sub">Historical 2026-12-28 (n=1,856) · Est. 5m pipeline ~3m31s</div></div>
+    <div class="card"><div class="lbl">Worker 6432b567</div><div class="kpi"><span class="pill ok">HTTP 200</span></div><div class="sub">Daily OHLCV untouched (0.20–0.24 s)</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>V5.7.1 Complete NSE Equity Universe Funnel (Target: 2027-01-04)</h2>
+    <table>
+      <thead><tr><th>Stage / Universe</th><th>Count</th><th>% of Active EQ</th><th>Visual</th><th>Status / Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Active NSE EQ instruments (Upstox master)</td><td class="mono">2,856</td><td class="mono">100.0%</td><td><div class="bar-bg"><div class="bar" style="width:100%"></div></div></td><td>Total EQ series cash equities</td></tr>
+        <tr><td>EOD Radar ingested (`eod/radar.json`)</td><td class="mono">1,863</td><td class="mono">65.2%</td><td><div class="bar-bg"><div class="bar" style="width:65.2%"></div></div></td><td>Gap: 993 EQ symbols outside EOD radar</td></tr>
+        <tr><td>EOD Eligible (`eligibleCount`)</td><td class="mono">1,706</td><td class="mono">59.7%</td><td><div class="bar-bg"><div class="bar" style="width:59.7%"></div></div></td><td>157 excluded (593 unresolved corp-action events)</td></tr>
+        <tr><td>Valid `intraday-levels.json` (2027-01-04)</td><td class="mono">1,700</td><td class="mono">59.5%</td><td><div class="bar-bg"><div class="bar" style="width:59.5%"></div></div></td><td><strong>1,525 non-F&amp;O mid/small-caps already ready!</strong></td></tr>
+        <tr><td>Current F&amp;O Intraday Universe</td><td class="mono">224</td><td class="mono">7.8%</td><td><div class="bar-bg"><div class="bar" style="width:7.8%"></div></div></td><td>47 unresolved corp-action + 2 missing (`ICICILIFE`, `LTM`)</td></tr>
+        <tr><td>Actually Evaluated F&amp;O (2026-12-31)</td><td class="mono">175</td><td class="mono">6.1%</td><td><div class="bar-bg"><div class="bar" style="width:6.1%"></div></div></td><td>100% of eligible F&amp;O (175/175 via Groww delayed)</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>V5.8 Screener-to-Telegram Delivery Matrix (Verified from Source)</h2>
+    <table>
+      <thead><tr><th>Screener</th><th>TF</th><th>Chart</th><th>Stop Ref</th><th>Telegram</th><th>Dedupe Key</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">INTRADAY_R1_BULL</td><td>5m</td><td>PNG/album (&le;10)</td><td>null (none)</td><td><span class="pill ok">LIVE</span></td><td class="mono">dest.screens.seen[SYM|bull]</td></tr>
+        <tr><td class="mono">INTRADAY_S1_BEAR</td><td>5m</td><td>PNG/album (&le;10)</td><td>null (none)</td><td><span class="pill ok">LIVE</span></td><td class="mono">dest.screens.seen[SYM|bear]</td></tr>
+        <tr><td class="mono">INTRADAY_R1_WAVE</td><td>3m</td><td>PNG/album (&le;10)</td><td>null (none)</td><td><span class="pill ok">LIVE</span></td><td class="mono">dest.screens.seen[SYM|wave]</td></tr>
+        <tr><td class="mono">SWING_LAB (incl. VCP)</td><td>1D</td><td>1D PNG 50-bar + SMA20</td><td>Yes (BUY)</td><td><span class="pill ok">LIVE</span></td><td class="mono">Swing|SYM|entryDate|SIDE</td></tr>
+        <tr><td class="mono">ALPHA_LAB</td><td>1D</td><td>1D PNG 50-bar + SMA20</td><td>Yes (BUY)</td><td><span class="pill ok">LIVE</span></td><td class="mono">ALPHA|SYM|entryDate|SIDE</td></tr>
+        <tr><td class="mono">3BO / 3BO_PRO / THREE_PATTI_PRO</td><td>1D</td><td>Web UI only</td><td>No</td><td><span class="pill info">NOT WIRED</span></td><td class="mono">Requires owner approval</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Release Lifecycle &amp; Safeguard Status</h2>
+    <table>
+      <thead><tr><th>Item</th><th>Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td>PR #101 → `main` (`76cb3fc`)</td><td><span class="pill ok">DEPLOYED</span></td><td>Pages run `53286070892` SUCCESS</td></tr>
+        <tr><td>PR #102 → `main` (`d839f07`)</td><td><span class="pill ok">DEPLOYED</span></td><td>Pages run `53288424997` SUCCESS</td></tr>
+        <tr><td>PR #103 → `main` (`e155040`)</td><td><span class="pill ok">DEPLOYED</span></td><td>Pages run `53290053909` SUCCESS · HTTP 200</td></tr>
+        <tr><td>`t1-cron-dispatch` v5.5 Worker</td><td><span class="pill warn">OWNER ACTION</span></td><td>Tested 7/7 + mutation caught; awaits CF Dashboard deploy + PAT</td></tr>
+        <tr><td>Expanded cash-equity config (`1,700` EQ)</td><td><span class="pill info">DISABLED</span></td><td>`configs/intraday_cash_universe.json` (`enabled: false`)</td></tr>
+        <tr><td>`--mode public-thin` + CSP</td><td><span class="pill info">INACTIVE</span></td><td>0 CSP errors, 0 404s, 94.3% gzip savings; repo history still public</td></tr>
+        <tr><td>`AME_ENABLED` &amp; PR #97 (`0779afc`)</td><td><span class="pill ok">UNTOUCHED</span></td><td>AME_ENABLED=false; holdout untouched; no broker orders</td></tr>
+        <tr><td>Monday `2027-01-04` live market verification</td><td><span class="pill warn">PENDING LIVE</span></td><td>Kit ready; never fabricated before market open</td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+</body>
+</html>
