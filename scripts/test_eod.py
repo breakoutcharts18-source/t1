@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 
 
@@ -46,11 +47,11 @@ with tempfile.TemporaryDirectory() as tmp:
     run("node", "validation/test_entries.cjs")
     run("node", "validation/test_edge.cjs")
     run("node", "validation/test_performance.cjs")
-    run("python3", "validation/test_sources.py")
-    run("python3", "scripts/test_radar_sources.py")
-    run("python3", "scripts/test_concalls.py")
+    run(sys.executable, "validation/test_sources.py")
+    run(sys.executable, "scripts/test_radar_sources.py")
+    run(sys.executable, "scripts/test_concalls.py")
     run("node", "scripts/test_studio.cjs", str(next((personal_site / "assets").glob("app-core.*.js"))))
-    run("python3", "scripts/test_terminal_ui.py", str(personal_site))
+    run(sys.executable, "scripts/test_terminal_ui.py", str(personal_site))
 
     # 3. Synthetic EOD snapshot build + sanity checks
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()

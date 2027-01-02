@@ -387,6 +387,8 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
     def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         if not self.path.startswith("/api/"):          # pages always fresh: a change shows on the next reload
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
@@ -428,7 +430,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
 
     def broker_callback(self, bid, q):
-        if (self.headers.get("Host") or "").split(":")[0] not in ("localhost", "127.0.0.1"):
+        if (self.headers.get("Host") or "").lower().split(":")[0] not in ("localhost", "127.0.0.1"):
             return self.send_json({"error": "forbidden"}, 403)
         try:
             ok, text = True, f"{AN.finish_login(bid, q)} is connected. Live prices start in a few seconds."
@@ -499,9 +501,15 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/sm/live":
                 return self.send_json(F.snapshot(paths=q.get("paths", "1") == "1"))
             if u.path == "/api/sm/chart":
-                return self.send_json(F.chart(q.get("sym", "NIFTY").upper(), q.get("tf", "5m")))
+                sym = q.get("sym", "NIFTY").strip().upper()
+                if not re.fullmatch(r"\^?[A-Z0-9][A-Z0-9&._ -]{0,39}", sym) or ".." in sym:
+                    return self.send_json({"error": "invalid symbol"}, 400)
+                return self.send_json(F.chart(sym, q.get("tf", "5m")))
             if u.path == "/api/sm/quote":
-                return self.send_json(F.quote(q.get("sym", "NIFTY").upper()))
+                sym = q.get("sym", "NIFTY").strip().upper()
+                if not re.fullmatch(r"\^?[A-Z0-9][A-Z0-9&._ -]{0,39}", sym) or ".." in sym:
+                    return self.send_json({"error": "invalid symbol"}, 400)
+                return self.send_json(F.quote(sym))
             # Smart Money replay: any saved past session, minute by minute
             if u.path == "/api/sm/replay/dates":
                 return self.send_json({"dates": RP.dates()})
@@ -553,7 +561,10 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/sector":
                 return self.send_json(sector_view(q.get("name", "Energy"), q.get("range", "today")))
             if u.path == "/api/stock":
-                return self.send_json(stock_view(q.get("sym", "RELIANCE")))
+                sym = q.get("sym", "RELIANCE").strip().upper()
+                if not re.fullmatch(r"\^?[A-Z0-9][A-Z0-9&._-]{0,39}", sym) or ".." in sym:
+                    return self.send_json({"error": "invalid symbol"}, 400)
+                return self.send_json(stock_view(sym))
             if u.path == "/api/search":
                 return self.send_json(search(q.get("q", "")))
             if u.path == "/api/chart":

@@ -1125,7 +1125,7 @@
             console.warn('[T1 baseline]', err);
           }
         }
-        const res = await fetch('./data/company-metrics-baseline.json', { cache: 'no-store', credentials: 'omit' });
+        const res = await fetch('./data/company-metrics-baseline.json', { cache: 'no-cache', credentials: 'omit' });
         if (!res.ok) throw new Error('Baseline HTTP ' + res.status);
         const payload = await res.json();
         if (!payload || typeof payload.m !== 'object' || !Object.keys(payload.m).length) {
@@ -1164,7 +1164,7 @@
     window.__t1GetSearchIndex = () => {
       if (window.__t1SearchIndexCache?.schema === 't1-search-index-v1') return Promise.resolve(window.__t1SearchIndexCache);
       if (searchIdxPromise) return searchIdxPromise;
-      searchIdxPromise = fetch('./data/search-index.json', { cache: 'no-store' })
+      searchIdxPromise = fetch('./data/search-index.json', { cache: 'no-cache' })
         .then(r => {
           if (!r.ok) return r.status === 404 ? { _missing: true } : null;
           return r.json();

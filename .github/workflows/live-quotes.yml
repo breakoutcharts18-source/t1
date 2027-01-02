@@ -74,12 +74,17 @@ jobs:
       - name: Fetch delayed Yahoo Finance Spark quotes (full NSE universe)
         id: fetch
         if: github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_FORCE: ${{ inputs.force }}
+          GATE_CATCHUP: ${{ steps.gate.outputs.catchup }}
         run: |
           set -euo pipefail
           FORCE_ARG=""
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.force }}" != "false" ]] || [[ "${{ github.event_name }}" == "schedule" && "${{ steps.gate.outputs.catchup }}" == "true" ]]; then
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_FORCE" != "false" ]] || [[ "$EVENT_NAME" == "schedule" && "$GATE_CATCHUP" == "true" ]]; then
             FORCE_ARG="--force"
           fi
+          FETCH_RC=0
           python3 scripts/fetch_live_yahoo.py \
             --previous /tmp/prev-live-quotes.json \
             --output /tmp/live-quotes.json \
@@ -87,14 +92,20 @@ jobs:
             --concurrency 2 \
             --delay 0.4 \
             --only-if-market-hours \
-            ${FORCE_ARG}
+            --fail-on-provider-error \
+            ${FORCE_ARG} || FETCH_RC=$?
           python3 - <<'PY'
           import json, os
           from pathlib import Path
           sp = Path("/tmp/live-summary.json")
           info = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else {}
           outcome = info.get("outcome", "unknown")
-          publish = outcome in ("published", "partial") and Path("/tmp/live-quotes.json").is_file()
+          newer = int(info.get("newerAcceptedCount") or 0)
+          failed = int(info.get("failedBatches") or 0)
+          total_b = int(info.get("totalBatches") or 0)
+          publish = outcome in ("published", "partial") and newer > 0 and Path("/tmp/live-quotes.json").is_file()
+          if outcome == "partial":
+              print(f"::warning::Live quote sweep was partial (failedBatches={failed}/{total_b}, newer={newer}). Prior rows preserved.")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"outcome={outcome}\n")
               fh.write(f"publish={'true' if publish else 'false'}\n")
@@ -105,13 +116,20 @@ jobs:
                       f"### Live quote outcome: `{outcome}`\n"
                       f"- Attempted: `{info.get('lastAttemptAt', '—')}`\n"
                       f"- Last observation: `{info.get('lastObservationAt', '—')}`\n"
-                      f"- Newer rows: `{info.get('newerAcceptedCount', 0)}` · Older skipped: `{info.get('olderSkippedCount', 0)}` · Future rejected: `{info.get('rejectedFutureCount', 0)}`\n"
+                      f"- Newer rows: `{newer}` · Older skipped: `{info.get('olderSkippedCount', 0)}` · Future rejected: `{info.get('rejectedFutureCount', 0)}` · Failed batches: `{failed}/{total_b}`\n"
                       f"- Published to `live-data`: `{publish}`\n"
                   )
           PY
+          if [[ "$FETCH_RC" -ne 0 ]]; then
+            echo "::error::Live quote sweep failed (exit=$FETCH_RC); prior live-data branch preserved."
+            exit "$FETCH_RC"
+          fi
 
       - name: Publish single-commit orphan live-data branch (never rebuilds Pages)
         if: (github.event_name == 'workflow_dispatch' || steps.gate.outputs.run == 'true') && steps.fetch.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           STAGE=$(mktemp -d)
@@ -130,5 +148,6 @@ jobs:
           TS=$(python3 -c "import json; print(json.load(open('live-quotes.json')).get('lastObservationAt') or json.load(open('live-quotes.json')).get('fetchedAt',''))")
           META=$(python3 -c "import json; d=json.load(open('live-quotes.json')); print(f\"outcome={d.get('outcome','?')} newer={d.get('newerAcceptedCount',0)} total={d.get('totalCount',0)}\")")
           git commit -m "live-quotes: ${TS} (${META})"
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          git push --force origin live-data
+          git remote add origin "https://github.com/${REPO}.git"
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" push --force origin live-data

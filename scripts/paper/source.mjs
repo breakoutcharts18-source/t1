@@ -86,10 +86,14 @@ export async function triggerSources(now) {
     json(site+'eod/radar.json'),json(site+'data/daily_picks.json'),json(site+'eod/swinglab.json')
   ]);
   const session=clock.session(now);
-  if (!radar?.latest || picks?.session_date!==radar.latest || swing?.lastDate!==radar.latest ||
-      clock.nextSession(radar.latest,rules)!==session) return {picks,swing,quotes:{}};
+  const alphaReady=!!(radar?.latest && picks?.data_status!=='STALE' && picks?.session_date===radar.latest &&
+    clock.nextSession(radar.latest,rules)===session);
+  const swingReady=!!(radar?.latest && swing?.lastDate===radar.latest &&
+    clock.nextSession(radar.latest,rules)===session);
+  if (!alphaReady && !swingReady) return {picks:null,swing:null,quotes:{}};
   const {triggerSymbols}=await import('./triggers.mjs');
-  const symbols=triggerSymbols(picks,swing);
+  const activePicks=alphaReady?picks:null, activeSwing=swingReady?swing:null;
+  const symbols=triggerSymbols(activePicks,activeSwing);
   const quotes={};
   const batches=Array.from({length:Math.ceil(symbols.length/20)},(_,i)=>symbols.slice(i*20,(i+1)*20));
   let offset=0, okBatches=0, failedBatches=0;

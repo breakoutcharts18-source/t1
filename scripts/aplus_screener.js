@@ -949,12 +949,15 @@
       const upBar = pre && typeof pre.upBar === 'boolean'
         ? pre.upBar
         : (Array.isArray(bars) && bars.length >= 2 ? bars.at(-1)[4] > bars.at(-2)[4] : (tech.change ?? 0) > 0);
-      if (abovePct <= 3.0 && volOk && upBar) {
+      const ext50Pct = finite(s50) && s50 > 0 ? ((close / s50 - 1) * 100) : null;
+      if (abovePct > 3.0 || (ext50Pct !== null && ext50Pct > 18)) {
+        stage = 'EXTENDED';
+        stageNote = abovePct > 3.0
+          ? `+${round(abovePct, 1)}% past pivot (beyond +3% entry ceiling)`
+          : `+${round(ext50Pct, 1)}% above 50-DMA (beyond +18% extension ceiling)`;
+      } else if (abovePct <= 3.0 && volOk && upBar) {
         stage = 'CONFIRMED BREAKOUT';
         stageNote = `Closed +${round(abovePct, 2)}% above completed pivot ₹${pivot} on ${rvol}× prior 20D avg vol`;
-      } else if (abovePct > 3.0 || (finite(s50) && ((close / s50 - 1) * 100) > 18)) {
-        stage = 'EXTENDED';
-        stageNote = `+${round(abovePct, 1)}% past pivot (beyond +3% entry ceiling)`;
       } else {
         // Above pivot <= 3% without 1.5x vol confirmation -> Review / Watch
         stage = base.pattern === 'Breakout Retest' ? 'RETEST' : 'REVIEW';

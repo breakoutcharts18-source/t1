@@ -84,7 +84,7 @@
       if (finite(stop) && stop > 0 && ltp > stop) {
         riskRs = (ltp - stop) * qty;
         openKnownRiskRs += riskRs;
-      } else if (!(stop >= Number(p.entry))) {
+      } else if (!(finite(stop) && stop > 0)) {
         openUnknownCount++;
       }
 

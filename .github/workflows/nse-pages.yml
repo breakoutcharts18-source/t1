@@ -51,6 +51,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -562,7 +564,15 @@ jobs:
             --as-of-date "$RADAR_LATEST" \
             --output _site/data/annual-eps-history.json
           mkdir -p _site/eod/universe-history
-          curl --fail --location --silent --show-error --retry 2 "https://breakoutcharts18-source.github.io/t1/eod/universe-history/index.json" --output /tmp/t1-universe-history-index.json || rm -f /tmp/t1-universe-history-index.json
+          rm -f /tmp/t1-universe-history-index.json
+          UH_CODE=$(curl --location --silent --show-error --retry 2 --write-out '%{http_code}' -o /tmp/t1-universe-history-index.json "https://breakoutcharts18-source.github.io/t1/eod/universe-history/index.json" || echo "000")
+          if [[ "$UH_CODE" == "404" ]]; then
+            rm -f /tmp/t1-universe-history-index.json
+            echo "::warning::Prior universe-history/index.json not found (404); initializing archive."
+          elif [[ "$UH_CODE" != "200" || ! -s /tmp/t1-universe-history-index.json ]]; then
+            echo "::error::Prior universe-history/index.json fetch failed (HTTP $UH_CODE); refusing to reset archive."
+            exit 1
+          fi
           node scripts/build_universe_history.cjs _site/eod/radar.json /tmp/t1-universe-history-index.json _site/eod/universe-history
           python3 scripts/export_benchmark.py --input _sources/nifty500-benchmark/data/INDICES/NIFTY_500.parquet --output _site/eod/nifty500.json
           node scripts/build_suite_snapshots.mjs index.html _site/eod-input.json _site/eod
@@ -676,7 +686,23 @@ jobs:
       - name: Build compact search index over filings, concalls, deals & companies
         run: python3 scripts/build_search_index.py _site
       - name: Publish production data-quality manifest
-        run: python3 scripts/production_data_audit.py _site
+        run: |
+          rm -f /tmp/t1-live-quotes.json /tmp/t1-intraday.json
+          EXTRA_ARGS=()
+          if curl --fail --location --silent --retry 1 --max-time 15 "https://raw.githubusercontent.com/breakoutcharts18-source/t1/live-data/live-quotes.json" -o /tmp/t1-live-quotes.json; then
+            EXTRA_ARGS+=(--live-quotes /tmp/t1-live-quotes.json)
+          else
+            echo "::warning::live-data/live-quotes.json unavailable for data-quality audit."
+            rm -f /tmp/t1-live-quotes.json
+          fi
+          if curl --fail --location --silent --retry 1 --max-time 15 "https://raw.githubusercontent.com/breakoutcharts18-source/t1/intraday-data/intraday.json" -o /tmp/t1-intraday.json; then
+            EXTRA_ARGS+=(--intraday /tmp/t1-intraday.json)
+          else
+            echo "::warning::intraday-data/intraday.json unavailable for data-quality audit."
+            rm -f /tmp/t1-intraday.json
+          fi
+          python3 scripts/production_data_audit.py _site "${EXTRA_ARGS[@]}"
+          rm -f /tmp/t1-live-quotes.json /tmp/t1-intraday.json
       - name: Verify single modular terminal at root
         run: |
           set -euo pipefail

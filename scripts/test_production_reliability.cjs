@@ -251,8 +251,55 @@ assert.ok(sourceMjs.includes('query1.finance.yahoo.com/v7/finance/spark'));
 const insSrc = fs.readFileSync(path.join(ROOT, 'scripts/insights.js'), 'utf8');
 assert.ok(insSrc.includes("d.startsWith('2027-')"));
 
+// 17. worker.js calendar, canonical single-symbol cache key, index allowlist, nosniff, and delayCaveat
+const wkSrc = fs.readFileSync(path.join(ROOT, 'workers/yahoo-proxy/worker.js'), 'utf8');
+assert.ok(wkSrc.includes("'2027-10-29'") && wkSrc.includes("NSE_SPECIAL_REGULAR = new Set(['2026-02-01'])"));
+assert.ok(wkSrc.includes("canonSingle.searchParams.set('symbol', sym)"));
+assert.ok(wkSrc.includes("'X-Content-Type-Options': 'nosniff'"));
+assert.ok(wkSrc.includes("if (INDEX_LABELS[clean]) return clean;"));
+assert.ok(wkSrc.includes("delayCaveat"));
+
+// 18. eod_client honest mirror label + chart_host cache eviction
+const eodSrc = fs.readFileSync(path.join(ROOT, 'scripts/eod_client.js'), 'utf8');
+assert.ok(eodSrc.includes("'Public EOD mirror'") && !eodSrc.includes("'NSE EOD archive'"));
+const chSrc = fs.readFileSync(path.join(ROOT, 'scripts/core/chart_host.js'), 'utf8');
+assert.ok(chSrc.includes('function pruneOldChartCaches('));
+
+// 19. entry_monitor V2 fixes: special session, pinned expiry, FAILED_BD_REVERSAL, eod.high, inv.date, 3.5xATR docstring
+const emSrc = fs.readFileSync(path.join(ROOT, 'scripts/entry_monitor.js'), 'utf8');
+assert.ok(emSrc.includes("NSE_SPECIAL_REGULAR = new Set(['2026-02-01'])"));
+assert.ok(emSrc.includes('3.5×ATR'));
+assert.ok(emSrc.includes("new Set(['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR', 'FAILED_BD_REVERSAL'])"));
+assert.ok(emSrc.includes('const latestSeen = sessionDate && sessionDate > fillDate ? sessionDate : fillDate;'));
+assert.ok(emSrc.includes('(!inv.date || inv.date >= pos.entryDate)'));
+const lbSrc = fs.readFileSync(path.join(ROOT, 'scripts/lab_brain.js'), 'utf8');
+assert.ok(lbSrc.includes("'FAILED_BD_REVERSAL'"));
+
+// 20. trade_planner_engine reads portfolioSuitability?.portfolioSuitability
+const tpSrc = fs.readFileSync(path.join(ROOT, 'scripts/trade_planner_engine.js'), 'utf8');
+assert.ok(tpSrc.includes('portfolioSuitability?.portfolioSuitability'));
+
+// 21. portfolio_sim_engine distinguishes breached stop from missing stop
+const psSrc = fs.readFileSync(path.join(ROOT, 'scripts/portfolio_sim_engine.js'), 'utf8');
+assert.ok(psSrc.includes('else if (!(finite(stop) && stop > 0))'));
+
+// 22. aplus_screener checks >18% SMA50 EXTENDED before CONFIRMED BREAKOUT
+const apSrc = fs.readFileSync(path.join(ROOT, 'scripts/aplus_screener.js'), 'utf8');
+assert.ok(apSrc.indexOf('ext50Pct > 18') < apSrc.indexOf("stage = 'CONFIRMED BREAKOUT'"));
+
+// 23. swing_lab_engine guards flat-bar hammer and tautological reconciliation
+const slSrc = fs.readFileSync(path.join(ROOT, 'scripts/swing_lab_engine.js'), 'utf8');
+assert.ok(slSrc.includes('hammer[i] = rng[i] > 0 &&'));
+assert.ok(slSrc.includes('!Number.isFinite(cash) || !Number.isFinite(mtm) || !Number.isFinite(eq)'));
+
+// 24. three_bo_view prefers explicit snap.version & live_overlay avoids hardcoded 3-5m claim
+const boSrc = fs.readFileSync(path.join(ROOT, 'scripts/three_bo_view.js'), 'utf8');
+assert.ok(boSrc.includes('snap?.version'));
+const loSrcV2 = fs.readFileSync(path.join(ROOT, 'scripts/live_overlay.js'), 'utf8');
+assert.ok(!loSrcV2.includes("|| '3-5'") && loSrcV2.includes("|| 'delayed'"));
+
 testNseDiag().then(() => {
-  console.log('All T1 production reliability JS regression checks passed (16/16 groups).');
+  console.log('All T1 production reliability JS regression checks passed (24/24 groups).');
 }).catch(err => {
   console.error(err);
   process.exitCode = 1;

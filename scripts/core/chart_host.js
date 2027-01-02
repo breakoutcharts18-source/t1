@@ -91,13 +91,25 @@ function remoteMetrics() {
   });
 }
 
+const _prunedCachePrefixes = new Set();
+function pruneOldChartCaches(prefix, keepName) {
+  if (!('caches' in window) || _prunedCachePrefixes.has(prefix + ':' + keepName)) return;
+  _prunedCachePrefixes.add(prefix + ':' + keepName);
+  caches.keys().then(keys => {
+    for (const name of keys) {
+      if (name.startsWith(prefix) && name !== keepName) caches.delete(name).catch(() => {});
+    }
+  }).catch(() => {});
+}
+
 async function loadExtraChart(sym, extra) {
   const k = 'extra:' + (extraIndex?.latest || '0') + ':' + sym;
   if (remotePending.has(k)) return;
   const task = (async () => {
     const url = new URL('./eod/extra-charts/' + encodeURIComponent(sym) + '.json', location.href);
+    const cacheName = 'breakouts-extra-charts-' + (extraIndex?.latest || 'v1');
     let cached = null;
-    try { if ('caches' in window) cached = await caches.open('breakouts-extra-charts-' + (extraIndex?.latest || 'v1')); } catch {}
+    try { if ('caches' in window) { cached = await caches.open(cacheName); pruneOldChartCaches('breakouts-extra-charts-', cacheName); } } catch {}
     let response = cached ? await cached.match(url) : null;
     if (!response) response = await fetch(url, { signal: AbortSignal.timeout(12000), credentials: 'same-origin' });
     if (!response.ok) throw Error('New-listing chart HTTP ' + response.status);
@@ -146,8 +158,9 @@ async function remoteChart(sym) {
   if (remotePending.has(k)) return;
   const task = (async () => {
     const url = new URL('./eod/' + snap.version + '/charts/' + encodeURIComponent(sym) + '.json', location.href);
+    const cacheName = 'breakouts-charts-' + snap.version;
     let cached = null;
-    try { if ('caches' in window) cached = await caches.open('breakouts-charts-' + snap.version); } catch {}
+    try { if ('caches' in window) { cached = await caches.open(cacheName); pruneOldChartCaches('breakouts-charts-', cacheName); } } catch {}
     let response = cached ? await cached.match(url) : null;
     if (!response) response = await fetch(url, { signal: AbortSignal.timeout(12000), credentials: 'same-origin' });
     if (!response.ok) throw Error('Chart HTTP ' + response.status);

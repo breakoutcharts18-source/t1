@@ -336,7 +336,7 @@
         bullEngulf[i] = c[i] > o[i] && c[i - 1] < o[i - 1] && c[i] >= o[i - 1] && o[i] <= c[i - 1] ? 1 : 0;
       }
       const body = Math.abs(c[i] - o[i]);
-      hammer[i] = (Math.min(o[i], c[i]) - l[i]) >= 2 * body && (h[i] - Math.max(o[i], c[i])) <= 0.3 * Math.max(rng[i], 1e-9) ? 1 : 0;
+      hammer[i] = rng[i] > 0 && (Math.min(o[i], c[i]) - l[i]) >= 2 * body && (h[i] - Math.max(o[i], c[i])) <= 0.3 * rng[i] ? 1 : 0;
     }
 
     return {
@@ -736,7 +736,7 @@
         mtm += p.sh * p.lastClose;
       }
       const eq = cash + mtm;
-      if (Math.abs((cash + mtm) - eq) > 1e-6) {
+      if (!Number.isFinite(cash) || !Number.isFinite(mtm) || !Number.isFinite(eq)) {
         throw new Error(`Portfolio reconciliation failed on ${d}: cash=${cash} mtm=${mtm}`);
       }
       const ew = mktProxy.ewIndex?.get(d);

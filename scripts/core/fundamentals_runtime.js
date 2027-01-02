@@ -519,7 +519,7 @@ async function getLiveFundamentals() {
   if (!liveFundamentalsPromise) {
     liveFundamentalsPromise = (async () => {
       try {
-        const r = await fetch('./data/live-fundamentals.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(12000) });
+        const r = await fetch('./data/live-fundamentals.json', { cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(12000) });
         if (!r.ok) { liveFundamentalsPromise = null; return null; }
         return await r.json();
       } catch { liveFundamentalsPromise = null; return null; }
@@ -533,8 +533,8 @@ async function getLiveEvents() {
   if (!liveEventsPromise) {
     liveEventsPromise = (async () => {
       const [br, lr] = await Promise.all([
-        eventsBaselineLoaded ? Promise.resolve(null) : fetch('./data/company-events-baseline.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(12000) }).catch(() => null),
-        fetch('./data/live-events.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(12000) }).catch(() => null),
+        eventsBaselineLoaded ? Promise.resolve(null) : fetch('./data/company-events-baseline.json', { cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(12000) }).catch(() => null),
+        fetch('./data/live-events.json', { cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(12000) }).catch(() => null),
       ]);
       const base = { ...mcapitalData };
       if (br?.ok) {
@@ -571,7 +571,7 @@ async function loadLegacyMetrics() {
   if (!baselinePromise) {
     baselinePromise = (async () => {
       const [br, d] = await Promise.all([
-        fetch('./data/company-metrics-baseline.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(12000) }).catch(() => null),
+        fetch('./data/company-metrics-baseline.json', { cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(12000) }).catch(() => null),
         getLiveFundamentals(),
       ]);
       const parsedBaseline = br?.ok ? await br.json().catch(() => ({})) : {};

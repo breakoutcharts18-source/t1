@@ -310,7 +310,7 @@ html[data-theme] body.desk :is(.bc-btn.primary,button.primary):hover { backgroun
   #appHeader #bcHdrSearch svg { width: 16px; height: 16px; }
   #appHeader #bcHdrSearch :is(span,kbd) { display: none; }
   #appHeader #themeToggle { display: grid; place-items: center; width: 30px; }
-  #appHeader #bcLivePill { max-width: 110px; white-space: normal; line-height: 1.1; min-height: 29px; }
+  #appHeader #bcLivePill { max-width: 142px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1; min-height: 28px; }
   #bcAppShell #hubBar .hub-btn {
     height: 47px !important;
     gap: 3px !important;

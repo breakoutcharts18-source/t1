@@ -79,6 +79,36 @@ class ProductionReliabilityPythonTests(unittest.TestCase):
         text = (ROOT / "local-companion" / "market-lab" / "app.py").read_text(encoding="utf-8")
         self.assertIn('m.get("previousClose") or m.get("chartPreviousClose")', text)
 
+    def test_market_lab_app_security_headers_and_symbol_guards(self):
+        text = (ROOT / "local-companion" / "market-lab" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('X-Content-Type-Options', text)
+        self.assertIn('X-Frame-Options', text)
+        self.assertIn('.lower().split(":")[0]', text)
+        self.assertGreaterEqual(text.count('"invalid symbol"'), 6)
+
+    def test_fetch_live_yahoo_honest_delay_and_fail_flag(self):
+        import io
+        from contextlib import redirect_stderr
+        import fetch_live_yahoo as fly
+        snap = fly.merge_snapshots(
+            None, {}, {}, requested_count=2, failed_batches=2, total_batches=2
+        )
+        self.assertEqual(snap["delayedMinutes"], "delayed")
+        self.assertIn("delayCaveat", snap)
+        src = (ROOT / "scripts" / "fetch_live_yahoo.py").read_text(encoding="utf-8")
+        self.assertIn("--fail-on-provider-error", src)
+        self.assertIn("WARN: failed to load NSE calendar", src)
+
+    def test_workflows_hardened_for_v2(self):
+        lq = (ROOT / ".github" / "workflows" / "live-quotes.yml").read_text(encoding="utf-8")
+        self.assertIn("--fail-on-provider-error", lq)
+        self.assertNotIn("x-access-token:${{ github.token }}", lq)
+        self.assertNotIn('if [[ "${{ github.event_name }}"', lq)
+        np = (ROOT / ".github" / "workflows" / "nse-pages.yml").read_text(encoding="utf-8")
+        self.assertIn("--live-quotes /tmp/t1-live-quotes.json", np)
+        self.assertIn("--intraday /tmp/t1-intraday.json", np)
+        self.assertIn("refusing to reset archive", np)
+
 
 if __name__ == "__main__":
     unittest.main()

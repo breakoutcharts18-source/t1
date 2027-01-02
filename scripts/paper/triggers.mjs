@@ -31,16 +31,18 @@ function candidates(picks,swing) {
 
 export function observeTriggers(state,{picks,swing,quotes},now) {
   const session=clock.session(now);
-  if (!clock.tradingDay(session,rules) || !picks || !swing ||
-      picks.session_date!==swing.lastDate ||
-      !validDate(picks.session_date) || next(picks.session_date)!==session) return [];
+  if (!clock.tradingDay(session,rules)) return [];
+  const alphaReady=!!(picks && picks.data_status!=='STALE' && validDate(picks.session_date) && next(picks.session_date)===session);
+  const swingReady=!!(swing && validDate(swing.lastDate) && next(swing.lastDate)===session);
+  if (!alphaReady && !swingReady) return [];
 
   const emitted=[];
-  for (const item of candidates(picks,swing)) {
+  for (const item of candidates(alphaReady?picks:null,swingReady?swing:null)) {
     const signalDate=item.signalDate, row=item.row;
     const pivot=Number(row?.pivot ?? row?.trigger ?? row?.entry);
     const stop=Number(row?.stop_ref ?? row?.stop);
     if (!validDate(signalDate) || !Number.isFinite(pivot) || pivot<=0) continue;
+    const cleanStop=Number.isFinite(stop) && stop>0 && stop<pivot ? stop : null;
     const quote=monitor.normalizeQuote(quotes?.[item.symbol]);
     if (!monitor.validateQuoteForTrigger(quote,signalDate,{nowMs:now,holidays}).eligible ||
         quote.price<pivot) continue;
@@ -52,7 +54,7 @@ export function observeTriggers(state,{picks,swing,quotes},now) {
     const id=[item.lab,item.symbol,signalDate,'TRIGGER'].join('|');
     if (state.events.some(event=>event.id===id)) continue;
     const event={id,lab:item.lab,symbol:item.symbol,entryDate:signalDate,side:'TRIGGER',
-      day:session,price:quote.price,stop:Number.isFinite(stop)&&stop>0?stop:null,
+      day:session,price:quote.price,stop:cleanStop,
       strategy:labels(row?.primary_setup||row?.stratName||row?.setup||'Entry setup'),
       channelDelivery:state.telegram.channel && session>=state.telegram.channel.day?'queued':'history only'};
     state.events.push(event);
@@ -62,5 +64,10 @@ export function observeTriggers(state,{picks,swing,quotes},now) {
 }
 
 export function triggerSymbols(picks,swing) {
-  return [...new Set(candidates(picks,swing).map(x=>x.symbol))].slice(0,300);
+  const signalSyms=[];
+  for (const row of swing?.signals||[]) {
+    const s=String(row?.sym||row?.symbol||'').trim().toUpperCase();
+    if (clock.validSymbol(s)) signalSyms.push(s);
+  }
+  return [...new Set([...signalSyms,...candidates(picks,swing).map(x=>x.symbol)])].slice(0,300);
 }

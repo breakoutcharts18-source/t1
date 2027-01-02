@@ -3,10 +3,18 @@ import {advance,empty} from './books.mjs';
 import {sources,paperHistories,triggerSources} from './source.mjs';
 import {connect,LedgerOpenError} from './store.mjs';
 import {telegram,pair} from './telegram.mjs';
-import {checkChannel} from './channel.mjs';
+import {checkChannel,deliverySummary} from './channel.mjs';
 import {observeTriggers} from './triggers.mjs';
 import {readFileSync} from 'node:fs';
 import {matches,notifyScreens} from './screens.mjs';
+
+function logDeliveryCounts(state) {
+  const c=deliverySummary(state);
+  console.log(`Delivery counts: sent=${c.sent} queued=${c.queued} unknown=${c.unknown} rejected=${c.rejected}`);
+  if (c.unknown>0) {
+    console.error('::warning title=T1 Telegram ambiguous receipt::One or more outbound alerts are in unknown delivery state; inspect private paper status before resending.');
+  }
+}
 
 const now = Date.now();
 // Only fixed guidance can reach public Actions logs. Never interpolate inputs,
@@ -72,6 +80,7 @@ async function run() {
     observeTriggers(state,data,Date.now());
     if (JSON.stringify(state)!==before) await persist(state);
     await checkChannel(state,bot,persist,Date.now(),{history:paperHistories(null)});
+    logDeliveryCounts(state);
     console.log('Live trigger check complete. Delayed observations only; no fills or orders.');
     return;
   }
@@ -87,6 +96,7 @@ async function run() {
   if (!state.updated || JSON.stringify(state) !== previous) state.updated = new Date(now).toISOString();
   await persist(state);
   await checkChannel(state,bot,persist,Date.now(),{history:paperHistories(input)});
+  logDeliveryCounts(state);
   console.log('Paper check complete. View private status in T1.');
 }
 run().catch(error => {

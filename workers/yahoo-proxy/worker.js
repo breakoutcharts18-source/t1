@@ -22,11 +22,23 @@ const INDEX_LABELS = {
   '^INDIAVIX': 'INDIA VIX',
   '^BSESN': 'SENSEX',
 };
+// Official NSE cash-equity holidays synced with data/sebi-rules.json (2026 & 2027).
+const NSE_HOLIDAYS = new Set([
+  '2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03', '2026-04-14', '2026-05-01',
+  '2026-05-28', '2026-06-26', '2026-08-15', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
+  '2027-01-26', '2027-03-10', '2027-03-22', '2027-03-26', '2027-04-14', '2027-04-15', '2027-04-19', '2027-05-17', '2027-06-16', '2027-10-29',
+]);
+const NSE_SPECIAL_REGULAR = new Set(['2026-02-01']);
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 function isNseCashOpen(nowMs = Date.now()) {
   const ist = new Date(nowMs + 5.5 * 3600 * 1000);
-  const day = ist.getUTCDay();
-  if (day === 0 || day === 6) return false;
+  const dateStr = ist.toISOString().slice(0, 10);
+  const isSpecial = NSE_SPECIAL_REGULAR.has(dateStr);
+  if (!isSpecial) {
+    const day = ist.getUTCDay();
+    if (day === 0 || day === 6 || NSE_HOLIDAYS.has(dateStr)) return false;
+  }
   const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
   return mins >= 9 * 60 + 15 && mins <= 15 * 60 + 30;
 }
@@ -35,6 +47,7 @@ function corsHeaders(request) {
   const origin = request.headers.get('Origin') || '';
   const headers = {
     Vary: 'Origin',
+    'X-Content-Type-Options': 'nosniff',
     'Access-Control-Allow-Methods': 'GET, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
   };
@@ -58,14 +71,17 @@ function jsonResp(body, status, request, maxAge = 0) {
 function normalizeSymbol(raw) {
   const clean = String(raw || '').trim().toUpperCase();
   if (!clean || clean.startsWith('DEMO-') || !SYMBOL_RE.test(clean)) return '';
-  if (clean.startsWith('^') || /\.(NS|BO)$/.test(clean)) return clean;
+  if (INDEX_LABELS[clean]) return clean;
+  if (clean.startsWith('^')) return ''; // Restrict indices to approved Indian benchmarks only.
+  if (/\.(NS|BO)$/.test(clean)) return clean;
   return `${clean}.NS`;
 }
 
 async function fetchYahooJson(paths) {
   let lastStatus = 502;
   let lastErr = 'Upstream request failed';
-  for (const url of paths) {
+  for (let i = 0; i < paths.length; i++) {
+    const url = paths[i];
     try {
       const resp = await fetch(url, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
@@ -75,9 +91,11 @@ async function fetchYahooJson(paths) {
       if (resp.ok) return { ok: true, data: await resp.json() };
       lastStatus = resp.status;
       lastErr = `Yahoo HTTP ${resp.status}`;
-    } catch (err) {
-      lastErr = err && err.message ? err.message : String(err);
+      if (!RETRY_STATUSES.has(resp.status)) break;
+    } catch {
+      lastErr = 'Upstream timeout or network error';
     }
+    if (i + 1 < paths.length) await new Promise(r => setTimeout(r, 150));
   }
   return { ok: false, status: lastStatus, error: lastErr };
 }
@@ -132,7 +150,7 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
     if (origin && !ALLOWED_ORIGIN_RE.test(origin)) {
-      return new Response('Forbidden origin', { status: 403, headers: { Vary: 'Origin' } });
+      return new Response('Forbidden origin', { status: 403, headers: { Vary: 'Origin', 'X-Content-Type-Options': 'nosniff' } });
     }
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
@@ -144,7 +162,7 @@ export default {
     const url = new URL(request.url);
     const marketOpen = isNseCashOpen();
     const cache = caches.default;
-    let cacheKey = new Request(url.toString(), { method: 'GET' });
+    let cacheKey;
 
     if (url.pathname === '/health') {
       return jsonResp(
@@ -163,7 +181,7 @@ export default {
         .filter(Boolean);
       const unique = [...new Set(rawList)].sort().slice(0, 40);
       if (!unique.length) {
-        return jsonResp({ error: 'Provide ?symbols=RELIANCE.NS,TCS.NS (max 40)' }, 400, request);
+        return jsonResp({ error: 'Provide ?symbols=RELIANCE.NS,TCS.NS (max 40 NSE/BSE equities or approved indices)' }, 400, request);
       }
 
       const canonUrl = new URL(url.origin + url.pathname);
@@ -193,12 +211,15 @@ export default {
         else failedChunks += 1;
       }
       if (!Object.keys(indices).length && !Object.keys(quotes).length) {
-        return jsonResp({ error: 'Yahoo Spark unavailable', failedChunks }, 502, request);
+        const errRes = jsonResp({ error: 'Yahoo Spark unavailable', failedChunks }, 502, request, 30);
+        ctx.waitUntil(cache.put(cacheKey, errRes.clone()));
+        return errRes;
       }
       const payload = {
         schema: 't1-live-quotes-v1',
         source: 'cloudflare-yahoo-spark',
-        delayedMinutes: '3-5',
+        delayedMinutes: 'delayed',
+        delayCaveat: 'Delayed Yahoo Finance Spark feed; not real-time.',
         fetchedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
         marketOpen,
         requestedCount: unique.length,
@@ -208,13 +229,13 @@ export default {
         indices,
         quotes,
       };
-      const responseTtl = failedChunks > 0 ? 0 : ttl;
+      const responseTtl = failedChunks > 0 ? 30 : ttl;
       const response = jsonResp(payload, 200, request, responseTtl);
-      if (responseTtl > 0) ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      ctx.waitUntil(cache.put(cacheKey, response.clone()));
       return response;
     }
 
-    // Legacy single-symbol endpoint: /?symbol=RELIANCE.NS
+    // Legacy single-symbol endpoint: /?symbol=RELIANCE.NS (canonicalized cache key)
     const sym = normalizeSymbol(url.searchParams.get('symbol') || '');
     if (!sym) {
       return jsonResp(
@@ -223,6 +244,9 @@ export default {
         request,
       );
     }
+    const canonSingle = new URL(url.origin + '/');
+    canonSingle.searchParams.set('symbol', sym);
+    cacheKey = new Request(canonSingle.toString(), { method: 'GET' });
     const ttl = marketOpen ? 120 : 1800;
     const hit = await cache.match(cacheKey);
     if (hit) {
@@ -238,7 +262,11 @@ export default {
       `https://query1.finance.yahoo.com/v8/finance/chart/${encodedSym}?interval=5m&range=1d`,
     ]);
     if (!res.ok) {
-      return jsonResp({ error: res.error }, res.status >= 400 ? res.status : 502, request);
+      const errStatus = res.status >= 400 ? res.status : 502;
+      const negTtl = errStatus === 404 ? 60 : 20;
+      const errRes = jsonResp({ error: res.error }, errStatus, request, negTtl);
+      ctx.waitUntil(cache.put(cacheKey, errRes.clone()));
+      return errRes;
     }
     const response = jsonResp(res.data, 200, request, ttl);
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
