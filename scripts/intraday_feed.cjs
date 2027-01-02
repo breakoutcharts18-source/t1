@@ -171,7 +171,11 @@ async function chart(symbol) {
   catch { return get('https://query2.finance.yahoo.com'+path); }
 }
 
-// Never mix two sessions or revisions, or stamp an older ticker with a newer time.
+// Never mix two sessions or revisions, overwrite fresher fallback data with stale
+// higher-priority data, or regress one timeframe to recover the other.
+function latestBar(row) {
+  return Math.max(Number(row?.five?.t) || 0, Number(row?.three?.t) || 0);
+}
 function combine(next, old) {
   if (old?.schema!==E.SCHEMA) return next;
   if (old.date>next.date) throw Error('Refusing to roll the session back');
@@ -179,9 +183,30 @@ function combine(next, old) {
   const priority={'Yahoo Finance':3,'Groww delayed':2,'NSE Charting':1};
   for (const sym of Object.keys(next.levels)) {
     const a=next.rows[sym], b=old.rows?.[sym];
-    if (b && (!a || (priority[b.source]||0)>(priority[a.source]||0) ||
-        (b.source===a.source && ((a.three?.t||0)<(b.three?.t||0) ||
-          (a.five?.t||0)<(b.five?.t||0))))) next.rows[sym]=b;
+    if (!b) continue;
+    if (!a) { next.rows[sym]=b; continue; }
+    const ta=latestBar(a), tb=latestBar(b);
+    if (tb>ta) {
+      next.rows[sym]=b;
+    } else if (tb===ta) {
+      if ((priority[b.source]||0)>(priority[a.source]||0)) {
+        next.rows[sym]=b;
+      } else if (b.source===a.source) {
+        const merged={...a};
+        if ((Number(b.three?.t)||0)>(Number(a.three?.t)||0)) {
+          merged.three=b.three;
+          merged.wave=b.wave;
+          if (Array.isArray(a.counts)&&Array.isArray(b.counts)) merged.counts=[a.counts[0],b.counts[1]];
+        }
+        if ((Number(b.five?.t)||0)>(Number(a.five?.t)||0)) {
+          merged.five=b.five;
+          merged.bull=b.bull;
+          merged.bear=b.bear;
+          if (Array.isArray(a.counts)&&Array.isArray(b.counts)) merged.counts=[b.counts[0],merged.counts[1]];
+        }
+        next.rows[sym]=merged;
+      }
+    }
   }
   return next;
 }
@@ -246,6 +271,7 @@ async function main() {
   // Complete OHLC batches take priority over individual requests. If a provider
   // only returns closes, do not invent an opening print or a Supertrend range.
   async function batches() {
+    let consecutiveErrors=0;
     for (let i=0;i<eligible.length;i+=20) {
       const subset=eligible.slice(i,i+20);
       try {
@@ -254,6 +280,7 @@ async function main() {
           console.warn('Yahoo Finance batch returned no usable 1m OHLC; trying per-symbol Yahoo charts.');
           break;
         }
+        consecutiveErrors=0;
         let received=0;
         for (const a of items) {
           const sym=a.meta?.symbol?.replace(/\.NS$/,'');
@@ -263,8 +290,9 @@ async function main() {
         }
         console.log('Yahoo Finance batch',i/20+1,'provided',received,'usable symbols.');
       } catch (err) {
+        consecutiveErrors++;
         console.warn('Batch feed unavailable:',err.message);
-        break;
+        if (consecutiveErrors>=2) break;
       }
       await wait(500);
     }

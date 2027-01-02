@@ -2,7 +2,13 @@
 Use only within provider terms. Explicit equity universe required.
 """
 import argparse, datetime as dt, json, math, os, pathlib, re, tempfile, time
-from nse_health import MCP, objects, parse_date
+try:
+    from nse_health import MCP, objects, parse_date
+except ImportError as exc:
+    raise RuntimeError(
+        'Legacy NSE MCP ingestion is retired: nse_health.py v5.0 only validates published GitHub EOD archives '
+        'and no longer exports MCP, objects, or parse_date.'
+    ) from exc
 
 GROUPS = [('open','o','openprice'),('high','h','highprice'),('low','l','lowprice'),('close','c','closeprice','closingprice'),('volume','v','totaltradedquantity','tottrdqty','tradedquantity')]
 DATES = ('date','tradedate','tradingdate','timestamp','tradingsession','datetime','chttimestamp','fhbdate')

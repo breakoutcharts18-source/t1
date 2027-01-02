@@ -157,7 +157,12 @@
       const prev = latestBySym.get(sym);
       const rev = { ...p, symbol: sym, legacyPlan: !pBook, _idx: i, _stamp: stamp };
       // Chronological append order wins ties; explicit ISO/IST timestamps compare lexicographically when shaped alike.
-      if (!prev || (stamp && prev._stamp && stamp > prev._stamp) || stamp === prev._stamp || !stamp || !prev._stamp) {
+      // Never allow an untimestamped record to overwrite a newer timestamped plan.
+      const shouldReplace = !prev
+        || (stamp && !prev._stamp)
+        || (stamp && prev._stamp && stamp >= prev._stamp)
+        || (!stamp && !prev._stamp);
+      if (shouldReplace) {
         if (prev) superseded.push(prev.symbol);
         latestBySym.set(sym, rev);
       }

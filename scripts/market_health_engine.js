@@ -46,9 +46,11 @@
     }));
     const bs=benchmark?.summary||null;
     const hasBenchTrend=!!(bs&&finite(bs.vsSma50Pct)&&finite(bs.vsSma200Pct));
+    const benchmarkStale=!!(hasBenchTrend&&benchmark?.latest&&latest&&benchmark.latest!==latest);
     const hasDist=!!(bs&&finite(bs.distDays25));
     const unavailableInputs=[];
     if(!hasBenchTrend)unavailableInputs.push({key:'benchmarkTrend',label:'NIFTY 50 / NIFTY 500 50-DMA and 200-DMA trend',reason:'Index OHLCV is not present in the canonical EOD input.'});
+    else if(benchmarkStale)unavailableInputs.push({key:'benchmarkFreshness',label:'Current-session benchmark close',reason:`Benchmark archive ends ${benchmark.latest}, lagging EOD session ${latest}.`});
     if(!hasDist)unavailableInputs.push({key:'distributionDays',label:'Distribution-day count',reason:'Dated index price and volume sequence is not joined.'});
     unavailableInputs.push({key:'indiaVix',label:'India VIX',reason:'No validated VIX series is joined to this snapshot.'});
     return {
@@ -62,11 +64,13 @@
       healthScore:rounded,
       exposurePosture:p.label,
       exposureBias:p.bias,
-      confidence:hasBenchTrend?'moderate':'limited',
-      confidenceReason:hasBenchTrend
+      confidence:hasBenchTrend&&!benchmarkStale?'moderate':'limited',
+      confidenceReason:hasBenchTrend&&!benchmarkStale
         ?'Nifty 500 trend context is joined from the verified benchmark archive; India VIX remains a separate delayed overlay. This is a regime indicator, not a target portfolio allocation.'
-        :'Benchmark-index trend, distribution-day history and India VIX are not joined to this EOD snapshot. This is a breadth-and-rotation regime indicator, not a target portfolio allocation.',
-      benchmarkContext:hasBenchTrend?{symbol:benchmark.symbol||'NIFTY 500',latest:benchmark.latest||null,last:bs.last,sma50:bs.sma50,sma200:bs.sma200,vsSma50Pct:bs.vsSma50Pct,vsSma200Pct:bs.vsSma200Pct,off52whPct:bs.off52whPct,distDays25:hasDist?bs.distDays25:null}:null,
+        :benchmarkStale
+          ?`Nifty 500 benchmark archive (${benchmark.latest}) lags EOD session (${latest}); benchmark context is shown as stale reference only. This is a breadth-and-rotation regime indicator, not a target portfolio allocation.`
+          :'Benchmark-index trend, distribution-day history and India VIX are not joined to this EOD snapshot. This is a breadth-and-rotation regime indicator, not a target portfolio allocation.',
+      benchmarkContext:hasBenchTrend?{symbol:benchmark.symbol||'NIFTY 500',latest:benchmark.latest||null,stale:benchmarkStale,last:bs.last,sma50:bs.sma50,sma200:bs.sma200,vsSma50Pct:bs.vsSma50Pct,vsSma200Pct:bs.vsSma200Pct,off52whPct:bs.off52whPct,distDays25:hasDist?bs.distDays25:null}:null,
       components:components.map(x=>({...x,contribution:finite(x.value)&&availableWeight>=0.60?Math.round(x.value*x.weight/availableWeight*10)/10:null})),
       coverage:{
         availableWeight:Math.round(availableWeight*100)/100,

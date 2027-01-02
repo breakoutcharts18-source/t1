@@ -825,7 +825,7 @@
       ${multi.list.map(p => `<option value="${BC.esc(p.id)}" ${!isLabView && p.id === store.id ? 'selected' : ''}>${BC.esc(p.name)} (${p.positions.length} open)</option>`).join('')}
       <optgroup label="Lab Auto Books (Read-Only)">
         <option value="${VIRTUAL_ALPHA}" ${viewPortId === VIRTUAL_ALPHA ? 'selected' : ''}>ALPHA Lab — Auto (${alphaBook.open.length} open · ${alphaBook.closed.length} closed)</option>
-        <option value="${VIRTUAL_SWING}" ${viewPortId === VIRTUAL_SWING ? 'selected' : ''}>Swing Lab — Auto (${swingBook.open.length} open · ${swingBook.closed.length} closed)</option>
+        <option value="${VIRTUAL_SWING}" ${viewPortId === VIRTUAL_SWING ? 'selected' : ''}>Swing Lab — Auto (${Number.isFinite(swingBook.filteredOpenCount) ? `${swingBook.filteredOpenCount} sim · ${swingBook.open.length} raw` : `${swingBook.open.length} open`} · ${swingBook.closed.length} closed)</option>
       </optgroup>
     </select>`;
 

@@ -71,7 +71,7 @@ async function run() {
     const data=await triggerSources(Date.now());
     observeTriggers(state,data,Date.now());
     if (JSON.stringify(state)!==before) await persist(state);
-    await checkChannel(state,bot,persist,Date.now());
+    await checkChannel(state,bot,persist,Date.now(),{history:paperHistories(null)});
     console.log('Live trigger check complete. Delayed observations only; no fills or orders.');
     return;
   }

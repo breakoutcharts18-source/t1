@@ -15,7 +15,7 @@ from .features import ema, rma, shift, supertrend
 def cost_frac(notional=100000.0):
     brok = 2 * min(20, 0.0003 * notional) / notional * 0   # most brokers: free delivery; kept at 0, DP below
     stt, stamp, txn, sebi, dp, slip = 0.002, 0.00015, 2 * 0.0000297, 2 * 0.000001, 15.93 / notional, 0.001
-    gst = 0.18 * (brok + txn + sebi + dp)
+    gst = 0.18 * (brok + txn + sebi)
     return brok + stt + stamp + txn + sebi + dp + gst + slip
 
 

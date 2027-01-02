@@ -7,11 +7,15 @@ const site = 'https://breakoutcharts18-source.github.io/t1/';
 const live = 'https://raw.githubusercontent.com/breakoutcharts18-source/t1/live-data/live-quotes.json';
 const rules = createRequire(import.meta.url)('../../data/sebi-rules.json');
 const get = url => fetch(url,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(18000)});
-async function json(url) {
-  try {
-    const r = await get(url);
-    if (r.ok) return await r.json();
-  } catch { /* A missing source never becomes an empty position list. */ }
+async function json(url, retries=1) {
+  for (let attempt=0; attempt<=retries; attempt++) {
+    try {
+      const r = await get(url);
+      if (r.ok) return await r.json();
+      if (![429,500,502,503,504].includes(r.status)) return null;
+    } catch { /* Retry transient network hiccups once; never turn failures into empty books. */ }
+    if (attempt<retries) await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
+  }
   return null;
 }
 
@@ -59,6 +63,24 @@ export async function sources(state,now,{probe=false}={}) {
   return out;
 }
 
+const SPARK_HOSTS = [
+  'https://query2.finance.yahoo.com/v7/finance/spark',
+  'https://query1.finance.yahoo.com/v7/finance/spark',
+];
+
+async function fetchSparkBatch(part) {
+  const query = part.map(s=>encodeURIComponent(s+'.NS')).join(',');
+  for (let i=0; i<SPARK_HOSTS.length; i++) {
+    try {
+      const response=await get(`${SPARK_HOSTS[i]}?symbols=${query}&range=1d&interval=1m&indicators=quote`);
+      if (response.ok) return await response.json();
+      if (![429,500,502,503,504].includes(response.status)) return null;
+    } catch { /* Fail over to secondary Yahoo host. */ }
+    if (i+1<SPARK_HOSTS.length) await new Promise(resolve=>setTimeout(resolve,300));
+  }
+  return null;
+}
+
 export async function triggerSources(now) {
   const [radar,picks,swing]=await Promise.all([
     json(site+'eod/radar.json'),json(site+'data/daily_picks.json'),json(site+'eod/swinglab.json')
@@ -70,26 +92,25 @@ export async function triggerSources(now) {
   const symbols=triggerSymbols(picks,swing);
   const quotes={};
   const batches=Array.from({length:Math.ceil(symbols.length/20)},(_,i)=>symbols.slice(i*20,(i+1)*20));
-  let offset=0;
+  let offset=0, okBatches=0, failedBatches=0;
   await Promise.all(Array.from({length:Math.min(3,batches.length)},async()=>{
     while (offset<batches.length) {
       const part=batches[offset++];
-      try {
-        const url='https://query2.finance.yahoo.com/v7/finance/spark?symbols='+
-          part.map(s=>encodeURIComponent(s+'.NS')).join(',')+'&range=1d&interval=1m&indicators=quote';
-        const response=await get(url);
-        if (!response.ok) continue;
-        const payload=await response.json();
-        for (const result of payload?.spark?.result||[]) {
-          const quote=result?.response?.[0], meta=quote?.meta;
-          const symbol=String(meta?.symbol||'').replace(/\.NS$/,'');
-          if (!part.includes(symbol) || !Number.isFinite(meta?.regularMarketPrice) ||
-              !Number.isFinite(meta?.regularMarketTime)) continue;
-          quotes[symbol]={price:meta.regularMarketPrice,timestamp:new Date(meta.regularMarketTime*1000),
-            source:'Yahoo',delayed:true};
-        }
-      } catch { /* Missing or throttled quote batches produce no trigger observations. */ }
+      const payload=await fetchSparkBatch(part);
+      if (!payload) { failedBatches++; continue; }
+      okBatches++;
+      for (const result of payload?.spark?.result||[]) {
+        const quote=result?.response?.[0], meta=quote?.meta;
+        const symbol=String(meta?.symbol||'').replace(/\.NS$/,'');
+        if (!part.includes(symbol) || !Number.isFinite(meta?.regularMarketPrice) ||
+            !Number.isFinite(meta?.regularMarketTime)) continue;
+        quotes[symbol]={price:meta.regularMarketPrice,timestamp:new Date(meta.regularMarketTime*1000),
+          source:'Yahoo',delayed:true};
+      }
     }
   }));
+  if (batches.length) {
+    console.log(`Trigger quote batches: ok=${okBatches}/${batches.length} failed=${failedBatches} quotes=${Object.keys(quotes).length}/${symbols.length}`);
+  }
   return {picks,swing,quotes};
 }

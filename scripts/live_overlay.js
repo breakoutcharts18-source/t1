@@ -457,7 +457,7 @@
       }
     }
 
-    lastStatus = snapshot ? 'ok' : lastError ? 'error' : 'waiting';
+    lastStatus = snapshot ? (lastError ? 'stale' : 'ok') : lastError ? 'error' : 'waiting';
     if (!gotAny && !snapshot && lastError) lastOutcome = 'provider_failed';
     emitAndUpdate();
     })().finally(() => { refreshPromise = null; });

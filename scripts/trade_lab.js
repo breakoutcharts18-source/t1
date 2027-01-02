@@ -190,7 +190,7 @@
     let live=S,peak=E,X=NaN,k=j;
     for(;k<n&&k<j+MAXHOLD;k++){
       const b=a[k];
-      if(k>j&&b[1]<=live){X=b[1];break}
+      if(b[1]<=live){X=b[1];break}
       if(b[3]<=live){X=live;break}
       if(b[2]>=tgt){X=k>j&&b[1]>=tgt?b[1]:tgt;break}
       if(k-j+1>=hold){X=b[4];break}

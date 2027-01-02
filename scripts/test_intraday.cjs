@@ -110,12 +110,15 @@ test('Partial updates retain original per-symbol times only in the same session 
   assert.deepEqual(F.combine({...base,version:'b',rows:{}},old).rows,{});
   assert.deepEqual(F.combine({...base,date:'2027-01-01',rows:{}},old).rows,{});
 });
-test('A source change prefers Yahoo without carrying Groww over it across refreshes',()=>{
+test('A source change prefers Yahoo on equal timestamps without overwriting fresher fallback bars',()=>{
   const base={schema:E.SCHEMA,version:'a',date,levels:{X:r}};
-  const groww={five:{t:600},source:'Groww delayed'};
+  const growwFresh={five:{t:600},source:'Groww delayed'};
+  const growwSame={five:{t:570},source:'Groww delayed'};
   const yahoo={five:{t:570},source:'Yahoo Finance'};
-  assert.equal(F.combine({...base,rows:{X:yahoo}},{...base,rows:{X:groww}}).rows.X,yahoo);
-  assert.equal(F.combine({...base,rows:{X:groww}},{...base,rows:{X:yahoo}}).rows.X,yahoo);
+  assert.equal(F.combine({...base,rows:{X:yahoo}},{...base,rows:{X:growwSame}}).rows.X,yahoo);
+  assert.equal(F.combine({...base,rows:{X:growwSame}},{...base,rows:{X:yahoo}}).rows.X,yahoo);
+  assert.equal(F.combine({...base,rows:{X:yahoo}},{...base,rows:{X:growwFresh}}).rows.X,growwFresh);
+  assert.equal(F.combine({...base,rows:{X:growwFresh}},{...base,rows:{X:yahoo}}).rows.X,growwFresh);
 });
 test('NSE minute timestamps are IST wall times and require a later minute before triggering',()=>{
   const wall=t=>start+(330+t)*60000+59000;

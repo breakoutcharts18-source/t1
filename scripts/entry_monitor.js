@@ -28,13 +28,13 @@
   const MAX_LOG = 100;
   const MAX_EVENTS = 1000;
 
-  // Documented major NSE cash-equity holidays (2025-2027) for weekday session counting; weekends always excluded.
+  // Official NSE cash-equity holidays (2025-2027) synced with data/sebi-rules.json (NSE/CMTR/78111 & BSE 20261222-8); weekends always excluded.
   const NSE_HOLIDAYS_DEFAULT = new Set([
     '2025-01-26', '2025-02-26', '2025-03-14', '2025-03-31', '2025-04-10', '2025-04-14', '2025-04-18',
     '2025-05-01', '2025-08-15', '2025-08-27', '2025-10-02', '2025-10-21', '2025-10-22', '2025-11-05', '2025-12-25',
-    '2026-01-26', '2026-03-03', '2026-03-26', '2026-04-03', '2026-04-14', '2026-05-01', '2026-05-28',
-    '2026-06-26', '2026-08-15', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
-    '2027-01-26', '2027-03-22', '2027-03-26', '2027-04-14', '2027-05-01', '2027-08-15', '2027-10-02', '2027-12-25',
+    '2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03', '2026-04-14', '2026-05-01',
+    '2026-05-28', '2026-06-26', '2026-08-15', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
+    '2027-01-26', '2027-03-10', '2027-03-22', '2027-03-26', '2027-04-14', '2027-04-15', '2027-04-19', '2027-05-17', '2027-06-16', '2027-10-29',
   ]);
 
   function nseTradingDaysBetween(startDate, endDate, holidaySet = NSE_HOLIDAYS_DEFAULT) {
@@ -2021,6 +2021,9 @@
         pendingOrders: swingPending,
         capacityRejections: swingCapRej,
         open: swingOpen,
+        filteredOpenCount: Array.isArray(swingPayload?.portFiltered?.openPositions)
+          ? swingPayload.portFiltered.openPositions.length
+          : (finite(swingPayload?.simOpenCount) ? Number(swingPayload.simOpenCount) : null),
         closed: swingClosed,
         capacitySnapshot: swingCapSnap,
         stats: summarize(swingOpen, swingClosed),

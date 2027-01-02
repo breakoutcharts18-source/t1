@@ -366,7 +366,7 @@ def chart(sym, tf):
     df["volume"] = df["volume"].fillna(0)
     rd = smc.read(df, 2 if tf in ("1m", "5m") else 3) if len(df) >= 30 else None
     m = d["meta"]
-    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose") or m.get("previousClose"), "time": m.get("regularMarketTime"),
+    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("previousClose") or m.get("chartPreviousClose"), "time": m.get("regularMarketTime"),
             "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume} for t, r in df.iterrows()],
             "read": rd}
 

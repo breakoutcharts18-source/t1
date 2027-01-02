@@ -1,5 +1,5 @@
 'use strict';
-function validDate(s){return /^\d{4}-\d{2}-\d{2}$/.test(String(s||''));}
+function validDate(s){const str=String(s||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(str))return false;const ms=Date.parse(str+'T00:00:00Z');return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===str;}
 function normalizeDetailed(master){
   if(master?.schema!=='t1-nse-security-master-v1'||!Array.isArray(master.securities)) throw new TypeError('Validated NSE MII security master required');
   if(!validDate(master.asOf)) throw new TypeError('Valid security-master asOf date required');

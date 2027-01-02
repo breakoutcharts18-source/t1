@@ -98,7 +98,8 @@ function parseSparkChunk(payload, indices, quotes) {
     const price = finiteNum(meta.regularMarketPrice);
     if (price === null || price <= 0) continue;
     const prevRaw = finiteNum(meta.previousClose);
-    const prev = prevRaw !== null && prevRaw > 0 ? prevRaw : finiteNum(meta.chartPreviousClose);
+    const chartPrevRaw = finiteNum(meta.chartPreviousClose);
+    const prev = prevRaw !== null && prevRaw > 0 ? prevRaw : (chartPrevRaw !== null && chartPrevRaw > 0 ? chartPrevRaw : null);
     let chg = finiteNum(meta.regularMarketChangePercent);
     if (chg === null && prev !== null && prev > 0) chg = ((price / prev) - 1) * 100;
     const digits = rawSym === '^INDIAVIX' ? 3 : 2;

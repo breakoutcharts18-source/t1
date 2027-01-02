@@ -25,10 +25,24 @@ COLUMNS = ("SYMBOL SERIES DATE1 PREV_CLOSE OPEN_PRICE HIGH_PRICE LOW_PRICE LAST_
            "CLOSE_PRICE AVG_PRICE TTL_TRD_QNTY TURNOVER_LACS NO_OF_TRADES DELIV_QTY DELIV_PER").split()
 
 
+def _load_calendar_js():
+    return """
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const swing = require('./swing_engine.js');
+      const rules = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'sebi-rules.json'), 'utf8'));
+      const years = {};
+      for (const [k, v] of Object.entries(rules)) {
+        if (k.startsWith('trading_holidays_') && Array.isArray(v)) years[k.slice(-4)] = v;
+      }
+      const special = (rules.special_trading_sessions || []).filter(x => x && x.date && x.is_regular_session === true).map(x => x.date);
+      swing.setCalendar({ years, special });
+    """
+
+
 def sessions(now):
     """Use the terminal's own IST cutoff, holiday list and special sessions."""
-    script = """
-      const swing = require('./swing_engine.js');
+    script = _load_calendar_js() + """
       const expected = swing.expected(new Date(process.argv[1]));
       const previous = swing.expected(new Date(expected + 'T00:00:00Z'));
       console.log(JSON.stringify([expected, previous]));
@@ -83,9 +97,11 @@ def verify(raw, day, previous, previous_day):
     shared = prices.keys() & prior.keys()
     if len(prices) != eq or len(shared) < 0.9 * len(prior):
         raise ValueError("Invalid EQ rows or insufficient overlap with last close")
-    if any(prices[s][6] != prior[s][4] for s in shared):
-        raise ValueError("Previous close differs from raw history")
-    return len(prices), len(shared)
+    mismatched = sorted(s for s in shared if abs(prices[s][6] - prior[s][4]) > 1e-6)
+    max_ex_date_diffs = max(5, int(0.02 * len(shared)))
+    if len(mismatched) > max_ex_date_diffs:
+        raise ValueError(f"Previous close differs from raw history ({len(mismatched)}/{len(shared)} mismatched)")
+    return len(prices), len(shared) - len(mismatched), mismatched
 
 
 OFFICIAL_NSE_TEMPLATE = "https://nsearchives.nseindia.com/products/content/{filename}"
@@ -116,8 +132,7 @@ def fetch_official_nse(name):
 
 def missing_sessions(latest_day, target_day, holidays):
     """Return ordered trading sessions strictly after latest_day through target_day."""
-    script = """
-      const swing = require('./swing_engine.js');
+    script = _load_calendar_js() + """
       const latest = process.argv[1], target = process.argv[2];
       const extra = new Set(JSON.parse(process.argv[3] || '[]'));
       const out = [];
@@ -185,10 +200,13 @@ def _fetch_verified_session(day, previous, prior_bytes, fetch, official_fetch):
         if fetched_count >= 2:
             raise ValueError(f"Published bhavcopies disagree ({detail})")
         raise ValueError(f"Only {fetched_count}/{len(MIRRORS)} mirrors ready for {day} ({detail})")
-    count, matching = verify(matched_raw, day, prior_bytes, previous)
+    count, matching, mismatched = verify(matched_raw, day, prior_bytes, previous)
     proof = {
         "session": day, "previous": previous, "sha256": hashlib.sha256(matched_raw).hexdigest(),
-        "eq_symbols": count, "matched_previous_closes": matching, "sources": matched_sources,
+        "eq_symbols": count, "matched_previous_closes": matching,
+        "mismatched_previous_closes": len(mismatched),
+        "mismatched_symbols_sample": mismatched[:20],
+        "sources": matched_sources,
         "official_refresh": bool(official_url), "official_url": official_url,
     }
     return matched_raw, proof, bool(official_url)

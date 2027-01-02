@@ -529,9 +529,76 @@ def audit(site: Path, now: dt.datetime | None = None) -> dict[str, Any]:
             "datasets": items}
 
 
+def _audit_live_and_intraday(site: Path, now: dt.datetime, items: dict, *, live_quotes_path: Path | None = None, intraday_path: Path | None = None) -> None:
+    lq_file = live_quotes_path if live_quotes_path is not None else (site / "data" / "live-quotes.json")
+    if lq_file and lq_file.is_file():
+        lq = read_json(lq_file)
+        if isinstance(lq, dict):
+            obs = str(lq.get("lastObservationAt") or lq.get("fetchedAt") or "")
+            age_hours = None
+            try:
+                obs_dt = dt.datetime.fromisoformat(obs.replace("Z", "+00:00"))
+                age_hours = round((now - obs_dt.astimezone(now.tzinfo or dt.timezone.utc)).total_seconds() / 3600.0, 2)
+            except ValueError:
+                pass
+            session = str(lq.get("sessionDate") or "")
+            status = "healthy" if age_hours is not None and 0 <= age_hours <= 18 else "stale"
+            if lq.get("outcome") in ("provider_failed", "error") or not session:
+                status = "unavailable"
+            items["live_quotes"] = {
+                "status": status,
+                "provider": lq.get("provider") or "yahoo-spark",
+                "outcome": lq.get("outcome") or "unknown",
+                "session": session or None,
+                "last_observation_at": obs or None,
+                "age_hours": age_hours,
+                "quote_count": len(lq.get("quotes") or {}),
+                "notes": ["Delayed overlay only (never real-time or an EOD fill substitute)."],
+            }
+    id_file = intraday_path if intraday_path is not None else (site / "data" / "intraday.json")
+    if id_file and id_file.is_file():
+        intra = read_json(id_file)
+        if isinstance(intra, dict):
+            iday = str(intra.get("date") or "")
+            rows_n = len(intra.get("rows") or {})
+            levels_n = len(intra.get("levels") or {})
+            status = "healthy" if iday and rows_n > 0 else "unavailable"
+            radar_sess = (items.get("eod_radar") or {}).get("latest")
+            if status == "healthy" and radar_sess and iday < radar_sess:
+                status = "stale"
+            items["intraday_scans"] = {
+                "status": status,
+                "session": iday or None,
+                "previous": intra.get("previous") or None,
+                "rows": rows_n,
+                "levels": levels_n,
+                "universe": intra.get("universe"),
+                "fetched_at": intra.get("fetchedAt") or None,
+                "notes": ["Delayed F&O cash-equity pivot scan; lags latest EOD session when stale." if status == "stale" else "Delayed F&O cash-equity pivot scan."],
+            }
+
+
 def main(argv: list[str]) -> int:
-    site = Path(argv[1] if len(argv) > 1 else "_site")
+    args = list(argv[1:])
+    live_path: Path | None = None
+    intraday_path: Path | None = None
+    site_arg = "_site"
+    i = 0
+    while i < len(args):
+        if args[i] == "--live-quotes" and i + 1 < len(args):
+            live_path = Path(args[i + 1]); i += 2; continue
+        if args[i] == "--intraday" and i + 1 < len(args):
+            intraday_path = Path(args[i + 1]); i += 2; continue
+        site_arg = args[i]; i += 1
+    site = Path(site_arg)
     payload = audit(site)
+    _audit_live_and_intraday(site, dt.datetime.now(IST), payload["datasets"], live_quotes_path=live_path, intraday_path=intraday_path)
+    statuses = [x.get("status") for x in payload["datasets"].values()]
+    payload["overall_status"] = "healthy" if statuses and all(x == "healthy" for x in statuses) else "attention"
+    payload["healthy"] = statuses.count("healthy")
+    payload["partial"] = statuses.count("partial")
+    payload["stale"] = statuses.count("stale")
+    payload["unavailable"] = statuses.count("unavailable")
     target = site / "data" / "data-quality.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".json.tmp")
