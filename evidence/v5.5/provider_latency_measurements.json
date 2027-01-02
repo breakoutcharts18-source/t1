@@ -1,0 +1,146 @@
+{
+  "measuredAt": "2027-01-02T11:05Z",
+  "sessionContext": "Saturday off-session probes + historical 2026-12-28 live-data receipt",
+  "liveMarketHoursVerified": false,
+  "historicalLiveQuotesLag": {
+    "sessionDate": "2026-12-28",
+    "fetchedAt": "2026-12-28T05:22:15Z",
+    "sampleSize": 1856,
+    "nseEquitiesLagSec": {
+      "min": 3,
+      "p10": 22,
+      "p50": 40,
+      "p90": 435
+    },
+    "indicesLagSec": {
+      "^NSEI": 34,
+      "^CRSLDX": 34,
+      "^INDIAVIX": 35,
+      "^BSESN": 936
+    }
+  },
+  "offSessionHttpProbes": {
+    "yahoo_spark_20sym_5m_ms": {
+      "median": 111.8,
+      "min": 109.3,
+      "max": 165.1,
+      "bytes": 52551,
+      "http": 200
+    },
+    "yahoo_spark_20sym_1m_ms": {
+      "rtt": 172.2,
+      "bytes": 154735,
+      "http": 200
+    },
+    "yahoo_v8_chart_1m_ms": {
+      "median": 91.9,
+      "bytes": 29334,
+      "http": 200
+    },
+    "yahoo_v8_chart_5m_ms": {
+      "median": 82.1,
+      "bytes": 7208,
+      "http": 200
+    },
+    "yahoo_v7_quote": {
+      "http": 401,
+      "note": "requires crumb; unused"
+    },
+    "groww_ltp_single_ms": {
+      "median": 55.8,
+      "sample5Range": [
+        327.7,
+        362.3
+      ],
+      "http": 200,
+      "note": "lastTradeTime in epoch seconds; tsInMillis is actually midnight seconds"
+    },
+    "groww_chart_1m_ms": {
+      "median": 67.3,
+      "bytes": 18475,
+      "bars": 377,
+      "http": 200
+    },
+    "nse_api_quote_equity": {
+      "http": 403,
+      "note": "anti-bot without cookies"
+    },
+    "upstox_nse_master_gz_ms": {
+      "download": 177.2,
+      "parse": 414.1,
+      "gzBytes": 2078548,
+      "records": 82384,
+      "http": 200
+    },
+    "worker_6432b567_daily_2sym_ms": {
+      "median": 165.2,
+      "bytes": 796,
+      "http": 200,
+      "status": "untouched"
+    },
+    "worker_6432b567_daily_10sym_ms": {
+      "median": 260.3,
+      "bytes": 4031,
+      "http": 200,
+      "status": "untouched"
+    }
+  },
+  "githubActionsLast40Runs": {
+    "live-quotes.yml": {
+      "n": 12,
+      "fails": 0,
+      "queueP50s": 0,
+      "queueP90s": 0,
+      "durP50s": 13.0,
+      "durP90s": 51.0
+    },
+    "intraday.yml": {
+      "n": 40,
+      "fails": 0,
+      "queueP50s": 0,
+      "queueP90s": 0,
+      "durP50s": 18.0,
+      "durP90s": 93.0
+    },
+    "eod-auto-sync.yml": {
+      "n": 19,
+      "fails": 0,
+      "queueP50s": 0,
+      "queueP90s": 0,
+      "durP50s": 13.0,
+      "durP90s": 26.0
+    },
+    "paper.yml": {
+      "n": 40,
+      "fails": 0,
+      "queueP50s": 0,
+      "queueP90s": 0,
+      "queueMaxS": 834.0,
+      "outlierRunId": 52986573403,
+      "durP50s": 27.0,
+      "durP90s": 77.0
+    },
+    "nse-pages.yml": {
+      "n": 40,
+      "fails": 0,
+      "queueP50s": 0,
+      "queueP90s": 0,
+      "durP50s": 388.0,
+      "durP90s": 478.0
+    },
+    "ops-monitor.yml": {
+      "n": 1,
+      "fails": 0,
+      "queueP50s": 0,
+      "durP50s": 10.0
+    }
+  },
+  "estimatedAlertPipelineLag5mCadence": {
+    "yahooUpstreamP50s": 40,
+    "cronWaitAvgS": 150,
+    "intradayRunnerP50s": 18,
+    "chartAndTelegramS": 3,
+    "estimatedMedianTotalSec": 211,
+    "estimatedMedianTotalLabel": "~3 min 31 s (unverified live until Mon 2027-01-04)"
+  }
+}

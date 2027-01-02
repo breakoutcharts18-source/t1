@@ -43,7 +43,7 @@ jobs:
           restore-keys: |
             t1-ops-incident-state-
 
-      - name: Run live health check and build standalone ops dashboard
+      - name: Run live health check, coverage audit, and build V5.5 ops dashboard
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -52,14 +52,15 @@ jobs:
           HEALTH_RC=0
           node scripts/health_check.mjs --live --json /tmp/t1-ops/live_health_check.json || HEALTH_RC=$?
           node -e "
-            const { execSync } = require('node:child_process');
+            const { execFileSync } = require('node:child_process');
             const fs = require('node:fs');
             const repo = process.env.REPO;
             const cutoff = Date.now() - 24 * 3600 * 1000;
-            const specs = [['live-quotes.yml',27],['intraday.yml',38],['eod-auto-sync.yml',15],['paper.yml',3],['ops-monitor.yml',3],['nse-pages.yml',2]];
+            const specs = [['live-quotes.yml',27],['intraday.yml',76],['eod-auto-sync.yml',15],['paper.yml',3],['ops-monitor.yml',3],['nse-pages.yml',2]];
             const workflows = specs.map(([wf, exp]) => {
               try {
-                const runs = JSON.parse(execSync('gh run list -R ' + repo + ' --workflow ' + wf + ' --limit 30 --json databaseId,status,conclusion,createdAt', { encoding: 'utf8' }));
+                const raw = execFileSync('gh', ['run','list','-R',repo,'--workflow',wf,'--limit','30','--json','databaseId,status,conclusion,createdAt'], { encoding: 'utf8' });
+                const runs = JSON.parse(raw);
                 const last24 = runs.filter(r => Date.parse(r.createdAt) >= cutoff).length;
                 const last = runs[0] || {};
                 return { workflow: wf, expectedPerDay: exp + '/trading day', actualLast24h: last24, status: last.conclusion === 'failure' ? 'bad' : 'ok', lastConclusion: last.conclusion || last.status || 'none', lastAt: (last.createdAt || '').slice(0,16).replace('T',' ') + 'Z' };
@@ -69,9 +70,28 @@ jobs:
             });
             fs.writeFileSync('/tmp/t1-ops/workflow_runs.json', JSON.stringify({ checkedAt: new Date().toISOString(), workflows }, null, 2));
           "
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            async function j(u){ const r = await fetch(u, { signal: AbortSignal.timeout(10000) }); if(!r.ok) return null; return r.json(); }
+            const [radar, intra] = await Promise.all([
+              j('https://breakoutcharts18-source.github.io/t1/eod/radar.json').catch(() => null),
+              j('https://raw.githubusercontent.com/breakoutcharts18-source/t1/intraday-data/intraday.json').catch(() => null),
+            ]);
+            const cov = {
+              checkedAt: new Date().toISOString(),
+              radarCount: radar?.count ?? null,
+              radarEligibleCount: radar?.eligibleCount ?? null,
+              unresolvedCorpActionEvents: radar?.adjustment?.unresolved_events ?? null,
+              intradayUniverse: intra?.universe ?? null,
+              intradayLevels: intra?.levels ? Object.keys(intra.levels).length : null,
+              intradayRows: intra?.rows ? Object.keys(intra.rows).length : null,
+            };
+            fs.writeFileSync('/tmp/t1-ops/coverage.json', JSON.stringify(cov, null, 2));
+          "
           node scripts/generate_ops_dashboard.mjs \
             --health /tmp/t1-ops/live_health_check.json \
             --runs /tmp/t1-ops/workflow_runs.json \
+            --coverage /tmp/t1-ops/coverage.json \
             --state /tmp/t1-ops/ops_incident_state.json \
             --summary-out /tmp/t1-ops/ops_health_summary.json \
             --html-out /tmp/t1-ops/ops-dashboard.html \
@@ -79,9 +99,11 @@ jobs:
           node -e "
             const fs = require('node:fs');
             const s = JSON.parse(fs.readFileSync('/tmp/t1-ops/ops_health_summary.json','utf8'));
+            const t = s.taxonomy || {};
             const lines = [
               '## T1 Operational Health — ' + s.overallStatus,
               '- Checked: \`' + s.generatedAt + '\` · Next NSE execution: **' + s.nextScheduledExecutionIst + '**',
+              '- Taxonomy: market=' + (t.MARKET_CLOSED?.state || '?') + ' · stale=' + (t.STALE_DATA?.state || '?') + ' · scheduler=' + (t.SCHEDULER_FAILURE?.state || '?') + ' · screening=' + (t.INCOMPLETE_SCREENING?.state || '?') + ' · telegram=' + (t.ALERT_DELIVERY_FAILURE?.state || '?'),
               '- Telegram: **' + s.telegramStatus.label + '** (' + s.telegramStatus.detail + ')',
               '- Active incidents: **' + s.metrics.activeIncidentCount + '** (new/emitted: ' + s.metrics.notificationsEmitted + ', deduped: ' + s.metrics.notificationsSuppressedByDedupe + ', resolved: ' + s.metrics.resolvedSinceLastRun + ')',
               '',
@@ -105,4 +127,5 @@ jobs:
           path: |
             /tmp/t1-ops/ops-dashboard.html
             /tmp/t1-ops/ops_health_summary.json
+            /tmp/t1-ops/coverage.json
             /tmp/t1-ops/live_health_check.json

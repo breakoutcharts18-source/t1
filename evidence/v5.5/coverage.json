@@ -1,0 +1,12 @@
+{
+  "checkedAt": "2027-01-02T11:08:41.793Z",
+  "radarCount": 1863,
+  "radarEligibleCount": 1706,
+  "unresolvedCorpActionEvents": 593,
+  "intradayUniverse": 224,
+  "intradayLevels": 175,
+  "intradayRows": 175,
+  "intradaySources": {
+    "Groww delayed": 175
+  }
+}

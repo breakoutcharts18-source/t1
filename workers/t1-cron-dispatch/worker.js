@@ -2,33 +2,33 @@
  * Breakout Charts T1 — Dedicated Autonomous Cron Dispatcher (Cloudflare Worker)
  * Worker name: `t1-cron-dispatch` (COMPLETELY SEPARATE from daily OHLCV Worker `6432b567`!)
  *
- * Purpose:
- *   Eliminate GitHub Actions UTC morning `schedule` omissions (03:45–10:30Z) without
- *   modifying existing `yahoo-proxy` Worker `6432b567`.
- *
- * Guarantees:
- *   - NSE 2026–2027 trading-calendar + special-session awareness (IST)
- *   - Emergency disable switch: `env.DISPATCH_ENABLED === 'false'` OR missing `GH_DISPATCH_TOKEN`
- *   - Least-privilege auth: fine-grained PAT with `Actions: Read and write` on `t1` only
- *   - Duplicate-run prevention: 5-min Cache API slot key + GitHub active-run overlap check
- *   - Missed-execution recovery: detects stale gaps during market hours and dispatches catch-up
- *   - Bounded retries: max 1 retry on 429/5xx respecting `Retry-After` (capped 2000ms)
- *   - Incident reporting: optional `env.INCIDENT_WEBHOOK_URL` on repeated dispatch failure (6h dedupe)
- *   - Secret-safe `/status` JSON: zero tokens, headers, or private account data exposed
+ * V5.5 Hardening:
+ *   - NSE 2026–2027 holiday calendar synced 1:1 with `data/sebi-rules.json` (NSE/CMTR/78111)
+ *   - `intraday.yml` tightened to 5-min cadence (`intervalMin: 5`, `staleAfterMin: 8`) to align
+ *     with `intraday.yml`'s own 5m design and prevent 3m/5m `screens.mjs` expiry
+ *   - Safe `GH_REPO` / `GH_REF` validation + SSRF blocklist on `INCIDENT_WEBHOOK_URL`
+ *   - `DISPATCH_DRY_RUN="true"` mode to validate PAT/rules/calendar without firing runs
+ *   - `RECENT_RUN_COOLDOWN` guard prevents back-to-back dispatches after a manual run
+ *   - Distinguishes `CHECK_RUNS_FAILED` (e.g. expired PAT 401/403) from `DISPATCH_FAILED`
+ *   - Accurate free-tier budget math (`114 ticks/day` = `0.114%`, 112 unique timestamps/day)
+ *   - Secret-safe `/status` JSON exposing zero tokens, headers, or private account data
  */
 
 const NSE_HOLIDAYS = new Set([
+  // Synced 1:1 with data/sebi-rules.json (trading_holidays_2026 + trading_holidays_2027)
   '2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03', '2026-04-14', '2026-05-01',
-  '2026-05-28', '2026-06-26', '2026-08-15', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
+  '2026-05-28', '2026-06-26', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
   '2027-01-26', '2027-03-10', '2027-03-22', '2027-03-26', '2027-04-14', '2027-04-15', '2027-04-19', '2027-05-17', '2027-06-16', '2027-10-29',
 ]);
 const NSE_SPECIAL_REGULAR = new Set(['2026-02-01']);
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 const INCIDENT_COOLDOWN_SEC = 6 * 3600;
+const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const REF_RE = /^[A-Za-z0-9._/-]{1,80}$/;
 
 const SCHEDULE_RULES = [
   { workflow: 'live-quotes.yml', startMin: 9 * 60 + 15, endMin: 15 * 60 + 45, intervalMin: 15, staleAfterMin: 22, tradingOnly: true },
-  { workflow: 'intraday.yml', startMin: 9 * 60 + 16, endMin: 15 * 60 + 35, intervalMin: 10, staleAfterMin: 16, tradingOnly: true },
+  { workflow: 'intraday.yml', startMin: 9 * 60 + 16, endMin: 15 * 60 + 35, intervalMin: 5, staleAfterMin: 8, tradingOnly: true },
   { workflow: 'eod-auto-sync.yml', startMin: 16 * 60 + 15, endMin: 23 * 60 + 30, intervalMin: 30, staleAfterMin: 45, tradingOnly: true },
   { workflow: 'ops-monitor.yml', startMin: 9 * 60 + 45, endMin: 19 * 60 + 15, intervalMin: 360, staleAfterMin: 0, tradingOnly: true },
 ];
@@ -58,17 +58,33 @@ function nextTradingSession(nowMs = Date.now()) {
   return 'unknown';
 }
 
+function isSafeWebhookUrl(raw) {
+  if (typeof raw !== 'string') return false;
+  let u;
+  try { u = new URL(raw.trim()); } catch { return false; }
+  if (u.protocol !== 'https:' || !u.hostname) return false;
+  const h = u.hostname.toLowerCase();
+  if (h === 'localhost' || h === '::1' || h === '[::1]' || h.endsWith('.local') || h.endsWith('.internal')) return false;
+  if (/^127\./.test(h) || /^10\./.test(h) || /^169\.254\./.test(h) || /^192\.168\./.test(h) || /^0\./.test(h)) return false;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(h)) return false;
+  if (/^\[?(fc|fd|fe80)/i.test(h)) return false;
+  return true;
+}
+
 function freeTierBudget() {
-  // Expected monthly ticks for */5 3-10 * * 1-5 (~96/day) + */30 10-18 * * 1-5 (~17/day) ≈ 113/day.
-  const workerTicksPerDay = 113;
+  // */5 3-10 * * 1-5 = 8h * 12 = 96 ticks/day; */30 10-18 * * 1-5 = 9h * 2 = 18 ticks/day.
+  // 10:00Z and 10:30Z fire in both crons and are deduped by the 5-min Cache API slot key.
+  const workerTicksPerDay = 114;
+  const uniqueTimestampsPerDay = 112;
   const tradingDaysPerMonth = 22;
   const liveQuotesDispatchesPerDay = 27; // 09:15–15:45 IST / 15m
-  const intradayDispatchesPerDay = 38;   // 09:16–15:35 IST / 10m
+  const intradayDispatchesPerDay = 76;   // 09:16–15:35 IST / 5m
   const eodDispatchesPerDay = 15;        // 16:15–23:30 IST / 30m
   const opsDispatchesPerDay = 3;
   return {
     cloudflareFreeLimitPerDay: 100_000,
     expectedWorkerTicksPerDay: workerTicksPerDay,
+    uniqueTimestampsPerDay,
     expectedWorkerTicksPerMonth: workerTicksPerDay * tradingDaysPerMonth,
     cloudflareQuotaPct: Number(((workerTicksPerDay / 100_000) * 100).toFixed(3)),
     githubActionsPublicRepoCost: '₹0 (standard runners free for public repos)',
@@ -79,7 +95,8 @@ function freeTierBudget() {
       'ops-monitor.yml': opsDispatchesPerDay,
       total: liveQuotesDispatchesPerDay + intradayDispatchesPerDay + eodDispatchesPerDay + opsDispatchesPerDay,
     },
-    caveat: 'GitHub workflow_dispatch does NOT guarantee immediate execution; observed off-session queue lag was 3s–61s.',
+    estimatedGithubApiCallsPerHourPeak: 32, // vs 5,000 req/hr authenticated PAT limit (0.64%)
+    caveat: 'GitHub workflow_dispatch does NOT guarantee immediate execution; observed off-session queue lag was 0s–61s (1 outlier push spike 834s on 2026-12-31).',
   };
 }
 
@@ -88,7 +105,7 @@ function ghHeaders(token) {
     Authorization: `Bearer ${token}`,
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
-    'User-Agent': 't1-cron-dispatch/1.0',
+    'User-Agent': 't1-cron-dispatch/1.1',
     'Content-Type': 'application/json',
   };
 }
@@ -108,15 +125,15 @@ async function checkRecentRuns(repo, workflow, headers) {
       `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/runs?per_page=3`,
       { method: 'GET', headers, signal: AbortSignal.timeout(6000) },
     );
-    if (!resp.ok) return { ok: false, active: false, lastCompletedMs: null, http: resp.status };
+    if (!resp.ok) return { ok: false, active: false, lastCreatedMs: null, http: resp.status };
     const data = await resp.json();
     const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
-    const active = runs.some(r => ['queued', 'in_progress', 'waiting'].includes(r?.status));
+    const activeRun = runs.find(r => ['queued', 'in_progress', 'waiting'].includes(r?.status));
     const latestTs = runs.length ? Date.parse(runs[0].created_at || '') : NaN;
     return {
       ok: true,
-      active,
-      activeRunId: runs.find(r => ['queued', 'in_progress', 'waiting'].includes(r?.status))?.id ?? null,
+      active: Boolean(activeRun),
+      activeRunId: activeRun?.id ?? null,
       lastCreatedMs: Number.isFinite(latestTs) ? latestTs : null,
       lastConclusion: runs[0]?.conclusion || null,
       http: resp.status,
@@ -154,9 +171,10 @@ async function dispatchWithRetry(repo, workflow, ref, headers) {
 
 async function reportIncident(env, summary) {
   const url = typeof env?.INCIDENT_WEBHOOK_URL === 'string' ? env.INCIDENT_WEBHOOK_URL.trim() : '';
-  if (!url || !url.startsWith('https://')) return false;
+  if (!isSafeWebhookUrl(url)) return false;
   const cache = getCache();
-  const key = cache ? new Request(`https://cron-dispatch.internal/incident/${encodeURIComponent(summary.workflow)}`, { method: 'GET' }) : null;
+  const dedupePath = `${summary.workflow}/${summary.reason || 'ERROR'}`;
+  const key = cache ? new Request(`https://cron-dispatch.internal/incident/${encodeURIComponent(dedupePath)}`, { method: 'GET' }) : null;
   if (key && await cache.match(key)) return false;
   try {
     const resp = await fetch(url, {
@@ -176,12 +194,17 @@ async function reportIncident(env, summary) {
 
 export async function runTick(nowMs, env) {
   const enabledFlag = String(env?.DISPATCH_ENABLED ?? 'true').toLowerCase() !== 'false';
+  const dryRun = String(env?.DISPATCH_DRY_RUN ?? 'false').toLowerCase() === 'true';
   const token = typeof env?.GH_DISPATCH_TOKEN === 'string' ? env.GH_DISPATCH_TOKEN.trim() : '';
   if (!enabledFlag) return { skipped: true, reason: 'EMERGENCY_DISABLED', results: [] };
   if (!token) return { skipped: true, reason: 'MISSING_TOKEN', results: [] };
 
-  const repo = env.GH_REPO || 'breakoutcharts18-source/t1';
-  const ref = env.GH_REF || 'main';
+  const repo = String(env.GH_REPO || 'breakoutcharts18-source/t1').trim();
+  const ref = String(env.GH_REF || 'main').trim();
+  if (!REPO_RE.test(repo) || !REF_RE.test(ref) || ref.includes('..')) {
+    return { skipped: true, reason: 'INVALID_REPO_OR_REF', results: [] };
+  }
+
   const ist = toIst(nowMs);
   const dateStr = ist.toISOString().slice(0, 10);
   const dow = ist.getUTCDay();
@@ -205,20 +228,36 @@ export async function runTick(nowMs, env) {
     }
 
     const recent = await checkRecentRuns(repo, rule.workflow, headers);
+    if (!recent.ok && (recent.http === 401 || recent.http === 403)) {
+      await reportIncident(env, { workflow: rule.workflow, reason: 'CHECK_RUNS_AUTH_FAILED', http: recent.http, at: new Date(nowMs).toISOString() });
+      results.push({ workflow: rule.workflow, action: 'failed', reason: 'CHECK_RUNS_FAILED', http: recent.http });
+      continue;
+    }
     if (recent.active) {
       results.push({ workflow: rule.workflow, action: 'skipped', reason: 'ACTIVE_RUN_OVERLAP', activeRunId: recent.activeRunId });
       continue;
     }
 
     const missedMin = recent.lastCreatedMs ? (nowMs - recent.lastCreatedMs) / 60000 : Infinity;
+    const minGapMin = Math.max(2, rule.intervalMin - 2);
+    if (recent.ok && Number.isFinite(missedMin) && missedMin >= 0 && missedMin < minGapMin) {
+      results.push({ workflow: rule.workflow, action: 'skipped', reason: 'RECENT_RUN_COOLDOWN', missedMin: Number(missedMin.toFixed(1)) });
+      continue;
+    }
+
     const needsRecovery = rule.staleAfterMin > 0 && recent.ok && missedMin >= rule.staleAfterMin;
     if (!onSchedule && !needsRecovery) {
       results.push({ workflow: rule.workflow, action: 'skipped', reason: 'NOT_DUE', missedMin: Number.isFinite(missedMin) ? Number(missedMin.toFixed(1)) : null });
       continue;
     }
 
-    const disp = await dispatchWithRetry(repo, rule.workflow, ref, headers);
     const reason = needsRecovery && !onSchedule ? 'MISSED_RUN_RECOVERY' : 'SCHEDULED_TICK';
+    if (dryRun) {
+      results.push({ workflow: rule.workflow, action: 'dry_run', reason, checkRunsHttp: recent.http });
+      continue;
+    }
+
+    const disp = await dispatchWithRetry(repo, rule.workflow, ref, headers);
     if (disp.ok && dedupeReq) {
       await cache.put(dedupeReq, new Response('1', { status: 200, headers: { 'Cache-Control': 'public, max-age=300' } }));
     } else if (!disp.ok) {
@@ -227,7 +266,7 @@ export async function runTick(nowMs, env) {
     results.push({ workflow: rule.workflow, action: disp.ok ? 'dispatched' : 'failed', reason, http: disp.http, attempts: disp.attempts });
   }
 
-  return { skipped: false, istDate: dateStr, istHHMM: ist.toISOString().slice(11, 16), results };
+  return { skipped: false, istDate: dateStr, istHHMM: ist.toISOString().slice(11, 16), dryRun, results };
 }
 
 export default {
@@ -246,9 +285,12 @@ export default {
       return new Response(JSON.stringify({
         ok: true,
         service: 't1-cron-dispatch',
+        version: 'v5.5',
         separateFromDailyWorker: '6432b567 untouched',
         enabled: String(env?.DISPATCH_ENABLED ?? 'true').toLowerCase() !== 'false',
+        dryRun: String(env?.DISPATCH_DRY_RUN ?? 'false').toLowerCase() === 'true',
         tokenConfigured: Boolean(typeof env?.GH_DISPATCH_TOKEN === 'string' && env.GH_DISPATCH_TOKEN.trim()),
+        webhookConfigured: isSafeWebhookUrl(env?.INCIDENT_WEBHOOK_URL),
         tradingDayToday: isTradingDay(dateStr, ist.getUTCDay()),
         istNow: `${dateStr} ${ist.toISOString().slice(11, 16)} IST`,
         nextScheduledSession: nextTradingSession(nowMs),
@@ -273,4 +315,4 @@ export default {
   },
 };
 
-export { isTradingDay, nextTradingSession, freeTierBudget };
+export { isTradingDay, nextTradingSession, freeTierBudget, isSafeWebhookUrl, NSE_HOLIDAYS, SCHEDULE_RULES };
