@@ -1,0 +1,32 @@
+{
+  "cold": {
+    "loadMs": 5735.2,
+    "reqs": 55,
+    "transfer": 11133186,
+    "errs": [],
+    "dedupeStats": {
+      "hits": 11,
+      "warmCacheHits": 0,
+      "misses": 9,
+      "savedEstimatedBytes": 45993952
+    },
+    "domNodes": 4042,
+    "memMB": 202.18,
+    "overflowX": 0
+  },
+  "warm_cache_api": {
+    "loadMs": 3592.6,
+    "reqs": 19,
+    "transfer": 2919694,
+    "errs": [],
+    "dedupeStats": {
+      "hits": 12,
+      "warmCacheHits": 7,
+      "misses": 1,
+      "savedEstimatedBytes": 74608487
+    },
+    "domNodes": 3672,
+    "memMB": 202.18,
+    "overflowX": 0
+  }
+}

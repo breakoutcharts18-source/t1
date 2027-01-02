@@ -24,11 +24,12 @@ function posOrNull(v) {
 }
 
 export function normalizeThreeBoSignals(rows = [], { sessionDate, isPro = false, mode = 'replay', isinMap = {} } = {}) {
-  const screenerId = isPro ? '3BO_PRO' : '3BO';
   const out = [];
   for (const r of rows) {
     const sym = String(r?.sym || r?.symbol || '').trim().toUpperCase();
     if (!E.validSymbol(sym)) continue;
+    const rowPro = Boolean(isPro || r?.pro === true);
+    const screenerId = rowPro ? '3BO_PRO' : '3BO';
     // Strict: never invent a stop if the 3BO row does not supply a verified positive stop < entry!
     const entry = posOrNull(r?.entry ?? r?.close ?? r?.pivot);
     const rawStop = posOrNull(r?.stop ?? r?.stopRef);
@@ -46,7 +47,7 @@ export function normalizeThreeBoSignals(rows = [], { sessionDate, isPro = false,
       dataFreshness: 'eod',
       chartTimeframe: '1D',
       chartRef: sessionDate ? `eod/charts/${sym}.json#${sessionDate}` : null,
-      configVersion: isPro ? '3bo-pro-v1' : '3bo-v1',
+      configVersion: rowPro ? '3bo-pro-v1' : '3bo-v1',
       mode,
       deliveryStatus: mode === 'live' ? 'queued' : 'suppressed_replay',
     });

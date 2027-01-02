@@ -1,0 +1,170 @@
+{
+  "checkedAt": "2027-01-02T15:28:49Z",
+  "base": "https://breakoutcharts18-source.github.io/t1/",
+  "desktop": {
+    "cold": {
+      "buildVer": "d415d0472e",
+      "dedupeStats": {
+        "hits": 11,
+        "misses": 9,
+        "savedEstimatedBytes": 45993952
+      },
+      "domNodes": 3868,
+      "memMB": 227.93,
+      "localStorageBytes": 2908735,
+      "overflowX": 0,
+      "loadMs": 5865.7,
+      "reqs": 53,
+      "transferBytes": 8219916,
+      "topReqs": [
+        [
+          2795741,
+          "gzip",
+          "data/live-fundamentals.json"
+        ],
+        [
+          846917,
+          "gzip",
+          "https://raw.githubusercontent.com/SandeepMandhan/ekdost-nse-data/main/"
+        ],
+        [
+          713617,
+          "gzip",
+          "data/company-metrics-baseline.json"
+        ],
+        [
+          495404,
+          "gzip",
+          "eod/radar.json"
+        ],
+        [
+          471983,
+          "gzip",
+          "eod/scan.json"
+        ],
+        [
+          397535,
+          "gzip",
+          "assets/app-core.f81bedf9a9.js"
+        ],
+        [
+          374886,
+          "gzip",
+          "eod/groups.json"
+        ],
+        [
+          233155,
+          "gzip",
+          "eod/swinglab.json"
+        ],
+        [
+          231910,
+          "gzip",
+          "data/live-events.json"
+        ],
+        [
+          229004,
+          "gzip",
+          "data/live-deals.json"
+        ]
+      ],
+      "pageErrs": [],
+      "consoleErrs": [],
+      "failed": []
+    },
+    "warm": {
+      "dedupeStats": {
+        "hits": 12,
+        "misses": 8,
+        "savedEstimatedBytes": 47727192
+      },
+      "memMB": 227.93,
+      "loadMs": 3636.1,
+      "reqs": 34,
+      "transferBytes": 7583393
+    }
+  },
+  "mobile": {
+    "cold": {
+      "buildVer": "d415d0472e",
+      "dedupeStats": {
+        "hits": 11,
+        "misses": 9,
+        "savedEstimatedBytes": 45993952
+      },
+      "domNodes": 3868,
+      "memMB": 202.18,
+      "localStorageBytes": 2908735,
+      "overflowX": 0,
+      "loadMs": 5711.9,
+      "reqs": 52,
+      "transferBytes": 8206304,
+      "topReqs": [
+        [
+          2795741,
+          "gzip",
+          "data/live-fundamentals.json"
+        ],
+        [
+          846917,
+          "gzip",
+          "https://raw.githubusercontent.com/SandeepMandhan/ekdost-nse-data/main/"
+        ],
+        [
+          713617,
+          "gzip",
+          "data/company-metrics-baseline.json"
+        ],
+        [
+          495404,
+          "gzip",
+          "eod/radar.json"
+        ],
+        [
+          471983,
+          "gzip",
+          "eod/scan.json"
+        ],
+        [
+          397535,
+          "gzip",
+          "assets/app-core.f81bedf9a9.js"
+        ],
+        [
+          374886,
+          "gzip",
+          "eod/groups.json"
+        ],
+        [
+          233155,
+          "gzip",
+          "eod/swinglab.json"
+        ],
+        [
+          231910,
+          "gzip",
+          "data/live-events.json"
+        ],
+        [
+          229004,
+          "gzip",
+          "data/live-deals.json"
+        ]
+      ],
+      "pageErrs": [],
+      "consoleErrs": [],
+      "failed": []
+    },
+    "warm": {
+      "dedupeStats": {
+        "hits": 12,
+        "misses": 8,
+        "savedEstimatedBytes": 47727192
+      },
+      "memMB": 202.18,
+      "loadMs": 3586.9,
+      "reqs": 34,
+      "transferBytes": 7583393
+    }
+  }
+}

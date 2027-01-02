@@ -68,8 +68,10 @@ def panel(a):
     def x(t):
         return round(x_end - (end - t) / width * step)
 
-    draw.rounded_rectangle((x(end) - min(45, step * .48), top,
-                            x(end) + min(45, step * .48), bottom), 8, fill="#192d3d")
+    hl_half = max(2, min(45, step * .48))
+    hl_rad = max(0, min(8, int(hl_half) - 2))
+    draw.rounded_rectangle((x(end) - hl_half, top,
+                            x(end) + hl_half, bottom), hl_rad, fill="#192d3d")
     py, cy = y(level), y(close)
     mid = (py + cy) // 2
     py_tag, cy_tag = py, cy

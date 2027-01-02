@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>T1 V7.0 Unified Operational Health Dashboard</title>
+<style>
+  :root{--bg:#09101f;--panel:#121b31;--border:#233152;--text:#e8eef9;--muted:#93a4c7;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--info:#38bdf8}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  .wrap{max-width:1280px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:20px}
+  h1{margin:0;font-size:22px} h2{margin:18px 0 10px;font-size:13px;color:#cbd5f5;text-transform:uppercase;letter-spacing:.05em}
+  .sub{color:var(--muted);font-size:12px;margin-top:4px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+  .card,.panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px}
+  .panel{margin-bottom:14px;overflow-x:auto}
+  .kpi{font-size:19px;font-weight:700;margin:4px 0}
+  .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;text-transform:uppercase}
+  .ok{background:rgba(34,197,94,.16);color:#4ade80;border:1px solid rgba(34,197,94,.35)}
+  .warn{background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(245,158,11,.35)}
+  .bad{background:rgba(239,68,68,.16);color:#f87171;border:1px solid rgba(239,68,68,.35)}
+  .info{background:rgba(56,189,248,.16);color:#7dd3fc;border:1px solid rgba(56,189,248,.35)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>T1 V7.0 — Autonomous Operations &amp; Last-Success Health Dashboard</h1>
+      <div class="sub">Base: <span class="mono">main@26dcdc2</span> (PR #105 live) · Branch: <span class="mono">engineering/v7.0-autonomous-ops</span> · Sat <span class="mono">2027-01-02</span> (market closed)</div>
+    </div>
+    <span class="pill ok">94/94 Tests PASS</span>
+  </header>
+
+  <section class="grid">
+    <div class="card"><div class="lbl">Live Chart Fix</div><div class="kpi"><span class="pill ok">FIXED</span></div><div class="sub">50-bar daily PNG crash resolved in screen_chart.py</div></div>
+    <div class="card"><div class="lbl">Warm Reload (Cache API)</div><div class="kpi">34 → 19 reqs <span class="pill ok">-44%</span></div><div class="sub">74.61 MB raw saved · 2.92 MB proxy (-61.5%)</div></div>
+    <div class="card"><div class="lbl">1,700-Stock Stress Test</div><div class="kpi">412.1 ms</div><div class="sub">637,500 1m bars · +6.28 MB heap · 98.82% on 503</div></div>
+    <div class="card"><div class="lbl">Worker 6432b567</div><div class="kpi"><span class="pill ok">HTTP 200</span></div><div class="sub">0.234 s · daily OHLCV untouched</div></div>
+    <div class="card"><div class="lbl">IP Exposure Audit</div><div class="kpi">22 files public</div><div class="sub">0 secrets/maps · swinglab &amp; health keys exposed</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Actual Last Successful Execution — Every Subsystem</h2>
+    <table>
+      <thead><tr><th>Subsystem</th><th>Last Verified Success (UTC)</th><th>Status</th><th>Detail / Evidence</th></tr></thead>
+      <tbody>
+        <tr><td>GitHub Pages (`nse-pages.yml`)</td><td class="mono">2027-01-02T15:24:57Z</td><td><span class="pill ok">PROD VERIFIED</span></td><td>Run `53316333813` (`26dcdc2`), 0 errs / 0px ovx</td></tr>
+        <tr><td>EOD Auto-Sync (`eod-auto-sync.yml`)</td><td class="mono">2027-01-02T10:19Z</td><td><span class="pill ok">PROD VERIFIED</span></td><td>Run `53283801248`, `radar.json` `2027-01-01`</td></tr>
+        <tr><td>Paper Ledger (`paper.yml`)</td><td class="mono">2027-01-02T15:25:37Z</td><td><span class="pill ok">PROD VERIFIED</span></td><td>Run `53317206028`; Telegram `#5858` delivered</td></tr>
+        <tr><td>Ops Monitor (`ops-monitor.yml`)</td><td class="mono">2027-01-02T10:28:34Z</td><td><span class="pill ok">PROD VERIFIED</span></td><td>Run `53284694448` (`t1-ops-dashboard` artifact)</td></tr>
+        <tr><td>Yahoo Daily Worker `6432b567`</td><td class="mono">2027-01-02T15:28Z</td><td><span class="pill ok">PROD VERIFIED</span></td><td>HTTP 200 (0.234 s, `latest=2027-01-01`)</td></tr>
+        <tr><td>Live Quotes (`live-data`)</td><td class="mono">2026-12-28T05:22:15Z</td><td><span class="pill warn">NEEDS SCHEDULER</span></td><td>Missed UTC morning crons; needs `t1-cron-dispatch`</td></tr>
+        <tr><td>Intraday Scans (`intraday-data`)</td><td class="mono">2026-12-31T15:43:08Z</td><td><span class="pill warn">NEEDS LIVE MON</span></td><td>175/175 eligible via Groww; `2027-01-04` levels ready</td></tr>
+        <tr><td>`screen_chart.py` 50-bar Daily PNG</td><td class="mono">2027-01-02T15:30Z</td><td><span class="pill info">STAGING VERIFIED</span></td><td>Fixed Pillow `ValueError`; PNG header &amp; &gt;10KB verified</td></tr>
+        <tr><td>`t1-cron-dispatch` v5.5 Worker</td><td class="mono">Validator 10/10</td><td><span class="pill warn">OWNER ACTION</span></td><td>Awaiting separate CF Dashboard deploy + 90d PAT</td></tr>
+        <tr><td>Full Cash Scanner (`1,700` EQ)</td><td class="mono">Stress 412.1 ms</td><td><span class="pill info">DISABLED FLAG</span></td><td>Kept `enabled: false` pending owner approval</td></tr>
+        <tr><td>`3BO` / `3BO_PRO` / `THREE_PATTI_PRO` Alerts</td><td class="mono">Mock verified</td><td><span class="pill info">DISABLED FLAG</span></td><td>Kept `enabled: false` pending owner approval</td></tr>
+        <tr><td>Public-Thin Mode / Repo Privacy</td><td class="mono">Parity 94.3% gz</td><td><span class="pill bad">PUBLIC LOGIC</span></td><td>22 source files public; inactive pending migration</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Active NSE Universe Breakdown (2,856 EQ Instruments)</h2>
+    <table>
+      <thead><tr><th>Bucket</th><th>Count</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Active NSE EQ series (Upstox master)</td><td class="mono">2,856</td><td>100% of active cash equity series</td></tr>
+        <tr><td>Outside EOD radar / live quotes</td><td class="mono">1,003</td><td>42 ETFs/index funds + 961 regular/small/new EQ</td></tr>
+        <tr><td>EOD radar eligible</td><td class="mono">1,706</td><td>157 held out by corp-action guard (`39/47` F&amp;O pre-2024-12-13)</td></tr>
+        <tr><td>Valid `intraday-levels.json` (2027-01-04)</td><td class="mono">1,700</td><td>Only 6 eligible missing prior-month/week bars; 1,525 non-F&amp;O ready!</td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+</body>
+</html>
