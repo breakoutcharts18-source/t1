@@ -150,13 +150,28 @@ async function deliver(state,bot,save,now,{screensOnly,history,render}) {
       rows.forEach((e,i)=>{e.channelFormat=photos.length && panels[i]?'1D chart':'Text';});
       dest.sentAt=new Date(now).toISOString();
       delete dest.retryAt;
+    } else if (res?.code===400 && !welcome) {
+      set('rejected');
     } else if (res?.retry) {
       set('queued');
       dest.retryAt=now+res.retry*1000;
     }
     await save(state);
-    if (status!=='sent') break;
+    if (status!=='sent' && !(res?.code===400 && !welcome)) break;
   }
+}
+
+export function deliverySummary(state) {
+  const counts={sent:0,queued:0,unknown:0,rejected:0,historyOnly:0};
+  for (const e of state?.events||[]) {
+    const st=e?.channelDelivery;
+    if (st==='sent') counts.sent++;
+    else if (st==='queued') counts.queued++;
+    else if (st==='unknown') counts.unknown++;
+    else if (st==='rejected') counts.rejected++;
+    else if (st==='history only') counts.historyOnly++;
+  }
+  return counts;
 }
 
 export async function checkChannel(state,bot,save,now,{screensOnly=false,history,render=renderCharts}={}) {

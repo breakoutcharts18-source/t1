@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T1 Engineering V3 Report — Operational Certification &amp; Staging</title><style>
+:root { --bg:#0d1117; --card:#141a23; --ink:#e6edf3; --muted:#8b949e; --line:#263041;
+  --ok:#2ecc71; --warn:#f5a623; --bad:#ef5350; --accent:#58a6ff; --mono:ui-monospace,SFMono-Regular,Consolas,monospace; }
+* { box-sizing:border-box; }
+body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+.wrap { max-width:1180px; margin:0 auto; padding:28px 20px 60px; }
+header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px; border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:22px; }
+h1 { margin:6px 0 0; font-size:24px; letter-spacing:-.02em; }
+h2 { margin:28px 0 10px; font-size:16px; color:#c9d1d9; border-left:3px solid var(--accent); padding-left:10px; }
+.sub { color:var(--muted); font-size:12.5px; margin-top:4px; }
+.badge { display:inline-block; padding:3px 9px; border-radius:999px; font:600 11px var(--mono); letter-spacing:.03em; }
+.b-ok { background:rgba(46,204,113,.15); color:var(--ok); border:1px solid rgba(46,204,113,.35); }
+.b-warn { background:rgba(245,166,35,.15); color:var(--warn); border:1px solid rgba(245,166,35,.35); }
+.b-bad { background:rgba(239,83,80,.15); color:var(--bad); border:1px solid rgba(239,83,80,.35); }
+.b-info { background:rgba(88,166,255,.15); color:var(--accent); border:1px solid rgba(88,166,255,.35); }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; margin-bottom:18px; }
+.kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+.kpi small { display:block; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+.kpi strong { display:block; font:700 22px var(--mono); margin:4px 0 2px; }
+.kpi span { font-size:11.5px; color:var(--muted); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; white-space:nowrap; }
+td.mono, code { font-family:var(--mono); font-size:12px; }
+tr:last-child td { border-bottom:0; }
+.ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+.grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+figure { margin:0; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px; }
+figure img { width:100%; height:auto; display:block; border-radius:4px; }
+figcaption { color:var(--muted); font-size:11.5px; margin-top:6px; font-family:var(--mono); }
+.shot-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; }
+footer { margin-top:32px; padding-top:14px; border-top:1px solid var(--line); color:var(--muted); font-size:11.5px; }
+ul { margin:6px 0 0; padding-left:18px; } li { margin:4px 0; }
+</style></head>
+<body><div class="wrap">
+<header>
+  <div>
+    <div class="badge b-info">ENGINEERING V3 · STAGING READY</div>
+    <h1>Breakout Charts T1 — Engineering V3 Report</h1>
+    <div class="sub">Branch <code>engineering/production-reliability</code> · Base <code>main @ a95845b</code> · Checked 2027-01-02T05:01:44.226Z · Zero production deploys or live Telegram sends</div>
+  </div>
+  <div><span class="badge b-ok">PASS</span></div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><small>Release Gate</small><strong class="ok">14/14</strong><span>build, bundle, proxy, TG, unit</span></div>
+  <div class="kpi"><small>Browser Matrix</small><strong class="ok">42/42</strong><span>21 routes × desktop &amp; mobile</span></div>
+  <div class="kpi"><small>E2E Smoke Gate</small><strong class="ok">0 ERR</strong><span>0 page, 0 console, 0 HTTP 4xx/5xx</span></div>
+  <div class="kpi"><small>Bundle Security Gate</small><strong class="ok">CLEAN</strong><span>65 files · 3.37 MB assets · 0 secrets</span></div>
+  <div class="kpi"><small>Live Health Monitor</small><strong class="warn">1 FAIL / 3 DEG</strong><span>legacy proxy 400 + stale GH cron</span></div>
+  <div class="kpi"><small>Phase 2 IP Modules</small><strong class="bad">12 + 1</strong><span>12 direct + forward_matches in JS</span></div>
+</div>
+
+<h2>1. Root-Cause Upstream Diagnostics &amp; Intraday HTTP 429 Fix</h2>
+<div class="card">
+  <p style="margin-top:0"><strong>Major V3 Discovery:</strong> <code>scripts/intraday_feed.cjs --probe</code> failed with Yahoo <code>HTTP 429</code> solely because it sent an <code>X11; Linux x86_64</code> User-Agent while <code>fetch_live_yahoo.py</code> and <code>worker.js</code> sent <code>Windows NT 10.0; Win64; x64</code> (which returns <code>HTTP 200</code> on both <code>query1</code> and <code>query2</code>). Aligning the header immediately restored <code>RELIANCE.NS</code> 1m bars (1,876 bars, <code>2027-01-01</code>). Separately, dry-running <code>fetch_live_yahoo.py --limit 10</code> succeeded <code>15/15</code> — proving stale <code>live-data</code> (119.66h) is caused by <strong>GitHub Actions morning cron starvation</strong>, not Yahoo blocking Spark.</p>
+  <table><thead><tr><th>Endpoint / Check</th><th>HTTP / Outcome</th><th>Finding / Action</th></tr></thead><tbody><tr><td class="mono">yahoo_proxy.breakoutcharts18.workers.dev/health</td><td class="mono">400</td><td>Legacy Worker still deployed; workers/yahoo-proxy/worker.js not yet pushed to Cloudflare.</td></tr><tr><td class="mono">yahoo_proxy.breakoutcharts18.workers.dev/spark?symbols=^NSEI,RELIANCE.NS</td><td class="mono">400</td><td>Same legacy deployed Worker.</td></tr><tr><td class="mono">query2.finance.yahoo.com/v8/finance/chart/RELIANCE.NS (X11 Linux UA)</td><td class="mono">429</td><td>scripts/intraday_feed.cjs used X11 UA; Yahoo throttled it.</td></tr><tr><td class="mono">query2.finance.yahoo.com/v8/finance/chart/RELIANCE.NS (Windows Chrome UA)</td><td class="mono">200</td><td>Aligned scripts/intraday_feed.cjs UA with fetch_live_yahoo.py and worker.js; re-probe succeeded (1876 1m bars, session 2027-01-01).</td></tr><tr><td class="mono">query1.finance.yahoo.com/v8/finance/chart/RELIANCE.NS (Windows Chrome UA)</td><td class="mono">200</td><td>Healthy</td></tr><tr><td class="mono">scripts/fetch_live_yahoo.py --limit 10 (dry run)</td><td class="mono">published</td><td>15/15 (5 indices + 10 equities)</td></tr><tr><td class="mono">Groww delayed cash chart (via intraday_feed.cjs --probe)</td><td class="mono">OK</td><td>Healthy</td></tr><tr><td class="mono">charting.nseindia.com symbolsDynamic RELIANCE EQ</td><td class="mono">200</td><td>Healthy (intraday OHLC empty on Saturday as expected)</td></tr><tr><td class="mono">SandeepMandhan/ekdost-nse-data bhav/index.json</td><td class="mono">200</td><td>Healthy</td></tr><tr><td class="mono">nsearchives.nseindia.com sec_bhavdata_full_01012027.csv</td><td class="mono">200</td><td>Healthy</td></tr></tbody></table>
+</div>
+
+<h2>2. Cloudflare Yahoo Proxy Harness &amp; Optional Cron Dispatcher</h2>
+<div class="card">
+  <p style="margin:0">Live probe confirmed <code>https://yahoo-proxy.breakoutcharts18.workers.dev/health</code> still returns plain-text <code>HTTP 400 Bad request</code> because the legacy deployed Worker has never been replaced with <code>workers/yahoo-proxy/worker.js</code>. In V3, we added an optional zero-cost <code>scheduled()</code> Cron Trigger handler (safe no-op unless <code>env.GH_DISPATCH_TOKEN</code> is set) and built an isolated Node test harness (<code>scripts/test_yahoo_proxy.mjs</code>) verifying <strong>4/4 suites PASS</strong>: CORS, <code>nosniff</code>, <code>2026-02-01</code> special session, <code>2027-01-26</code>/<code>2027-10-29</code> holidays, canonical <code>/</code> cache key, Indian-index-only allowlist, <code>query2→query1</code> 429 failover, <code>previousClose</code> preference, negative caching, sanitized error payloads, and IST cron dispatch.</p>
+</div>
+
+<h2>3. Automated Release Gate Results (<code>node scripts/release_gate.mjs</code>)</h2>
+<div class="card"><table><thead><tr><th>Step</th><th>Status</th><th>Time</th><th>Output Summary</th></tr></thead><tbody><tr><td class="mono">build_eod</td><td><span class="badge b-ok">PASS</span></td><td class="mono">201 ms</td><td class="mono">      &quot;bytes&quot;: 233429 |     } |   } | }</td></tr><tr><td class="mono">check_public_bundle</td><td><span class="badge b-ok">PASS</span></td><td class="mono">128 ms</td><td class="mono">Public bundle gate: PASS (files=33, assets=3.37MB, forbidden=0, secrets=0, placeholders=0, phase2_client_modules=12)</td></tr><tr><td class="mono">test_yahoo_proxy</td><td><span class="badge b-ok">PASS</span></td><td class="mono">454 ms</td><td class="mono"># cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 408.101891</td></tr><tr><td class="mono">test_telegram_validation</td><td><span class="badge b-ok">PASS</span></td><td class="mono">166 ms</td><td class="mono"># cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 124.140293</td></tr><tr><td class="mono">test_paper</td><td><span class="badge b-ok">PASS</span></td><td class="mono">3737 ms</td><td class="mono"># cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 3692.642464</td></tr><tr><td class="mono">test_intraday</td><td><span class="badge b-ok">PASS</span></td><td class="mono">134 ms</td><td class="mono"># cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 91.449402</td></tr><tr><td class="mono">test_production_reliability_js</td><td><span class="badge b-ok">PASS</span></td><td class="mono">97 ms</td><td class="mono">All T1 production reliability JS regression checks passed (24/24 groups).</td></tr><tr><td class="mono">test_upgrade_sw_polish</td><td><span class="badge b-ok">PASS</span></td><td class="mono">1917 ms</td><td class="mono"># duration_ms 92.659365 | All upgrade suite unit tests passed. | Terminal sync visibility and status checks passed | Service worke</td></tr><tr><td class="mono">test_production_reliability_py</td><td><span class="badge b-ok">PASS</span></td><td class="mono">440 ms</td><td class="mono">---------------------------------------------------------------------- | Ran 9 tests in 0.165s |  | OK</td></tr><tr><td class="mono">test_fetch_live_yahoo</td><td><span class="badge b-ok">PASS</span></td><td class="mono">280 ms</td><td class="mono">---------------------------------------------------------------------- | Ran 11 tests in 0.005s |  | OK</td></tr><tr><td class="mono">test_nse_health</td><td><span class="badge b-ok">PASS</span></td><td class="mono">1334 ms</td><td class="mono">---------------------------------------------------------------------- | Ran 8 tests in 1.086s |  | OK</td></tr><tr><td class="mono">test_production_data_audit</td><td><span class="badge b-ok">PASS</span></td><td class="mono">239 ms</td><td class="mono">---------------------------------------------------------------------- | Ran 2 tests in 0.004s |  | OK</td></tr><tr><td class="mono">test_radar_sources</td><td><span class="badge b-ok">PASS</span></td><td class="mono">282 ms</td><td class="mono">Research API metadata unavailable TimeoutError | Listing filters, revision fallback, and nse_health v5.0 offline contract passed.</td></tr><tr><td class="mono">paper_probe_readonly</td><td><span class="badge b-ok">PASS</span></td><td class="mono">1334 ms</td><td class="mono">Published dates 2027-01-01 2027-01-01 2027-01-01 | Validation { swing: &#x27;Filtered simulation&#x27;, alpha: &#x27;Next-open simulation&#x27; }</td></tr></tbody></table></div>
+
+<h2>4. Live Production Health Snapshot (<code>node scripts/health_check.mjs --live</code>)</h2>
+<div class="card"><table><thead><tr><th>Check</th><th>Status</th><th>HTTP</th><th>Latency</th><th>Session</th><th>Age</th><th>Notes</th></tr></thead><tbody><tr><td class="mono">radar</td><td><span class="badge b-ok">OK</span></td><td class="mono">200</td><td class="mono">106 ms</td><td class="mono">2027-01-01</td><td class="mono">4.05h</td><td>symbols=1863 adj=partial</td></tr><tr><td class="mono">swinglab</td><td><span class="badge b-ok">OK</span></td><td class="mono">200</td><td class="mono">55 ms</td><td class="mono">2027-01-01</td><td class="mono">4.03h</td><td></td></tr><tr><td class="mono">daily_picks</td><td><span class="badge b-ok">OK</span></td><td class="mono">200</td><td class="mono">56 ms</td><td class="mono">2027-01-01</td><td class="mono">4h</td><td></td></tr><tr><td class="mono">data_quality</td><td><span class="badge b-warn">DEGRADED</span></td><td class="mono">200</td><td class="mono">100 ms</td><td class="mono">—</td><td class="mono">—h</td><td>healthy=6 partial=13 stale=0 unavail=0 live_quotes=False intraday=False</td></tr><tr><td class="mono">nse_health</td><td><span class="badge b-ok">OK</span></td><td class="mono">200</td><td class="mono">109 ms</td><td class="mono">2027-01-01</td><td class="mono">4.07h</td><td>v5.0 sessions=507</td></tr><tr><td class="mono">live_quotes</td><td><span class="badge b-warn">DEGRADED</span></td><td class="mono">200</td><td class="mono">53 ms</td><td class="mono">2026-12-28</td><td class="mono">119.66h</td><td>quotes=1856 (delayed=3-5)</td></tr><tr><td class="mono">intraday</td><td><span class="badge b-warn">DEGRADED</span></td><td class="mono">200</td><td class="mono">106 ms</td><td class="mono">2026-12-31</td><td class="mono">37.31h</td><td>rows=175/224</td></tr><tr><td class="mono">yahoo_proxy</td><td><span class="badge b-bad">FAIL</span></td><td class="mono">400</td><td class="mono">97 ms</td><td class="mono">—</td><td class="mono">—h</td><td>Bad request</td></tr></tbody></table></div>
+
+<h2>5. Obsolete Tests Resolved &amp; Formally Retired</h2>
+<div class="card"><ul>
+  <li><strong><code>scripts/test_radar_sources.py</code> — Resolved (PASS):</strong> Preserved 100% of <code>research.listings()</code> &amp; <code>research.revision()</code> assertions; replaced retired pre-v5.0 <code>nse_health.archive_hashes()</code> mock with strict v5.0 offline-contract checks (no <code>urllib</code> or <code>archive_hashes</code> exported).</li>
+  <li><strong><code>scripts/test_nse_ingest.py</code> — Formally Retired:</strong> Moved via <code>git mv</code> to <code>scripts/retired/test_nse_ingest.py</code> with <code>scripts/retired/README.md</code> documenting retirement under <code>FIX-23</code>. Active retirement contract tested by <code>test_production_reliability.py::test_nse_ingest_raises_clear_retirement_error</code>.</li>
+  <li><strong><code>scripts/test_phd_brsr_dataset.cjs</code> — Fixture-gated:</strong> Requires external BRSR JSON path passed by <code>nse-pages.yml</code>; left intact and unweakened.</li>
+  <li><strong><code>scripts/test_eod.py</code>:</strong> Uses <code>sys.executable</code>; note <code>test_terminal_ui.py</code> had one transient iframe timing flake when run concurrently with <code>pip install</code>, then passed <code>390</code> (191 controls) and <code>1440</code> (205 controls) cleanly standalone.</li>
+</ul></div>
+
+<h2>6. Isolated Telegram Pipeline Proof (Zero Live Sends)</h2>
+<div class="card">
+  <p style="margin-top:0">Validated full encrypted bare-Git roundtrip + process restart + confirmed <code>PAPER BUY</code> delivered with <code>1200×940</code> 1D PNG <strong>even after an intraday <code>TRIGGER</code> timed out (<code>'unknown'</code>)</strong>, plus intraday <code>sendMediaGroup</code> album (2 × <code>1200×800</code> PNG) and stale expiry rejection at <code>09:40 IST</code>. <strong>Live Telegram calls: 0.</strong></p>
+  <div class="grid-2">
+    <figure><img src="evidence/v3/telegram/sample_daily_buy.png" alt="Sample daily BUY PNG"><figcaption>sample_daily_buy.png · 1200×940 · 59,091 bytes · sendPhoto (protect_content=true)</figcaption></figure>
+    <figure><img src="evidence/v3/telegram/sample_intraday_screen.png" alt="Sample intraday screen PNG"><figcaption>sample_intraday_screen.png · 1200×800 · 46,857 bytes · sendMediaGroup (stale rejected at 09:40)</figcaption></figure>
+  </div>
+</div>
+
+<h2>7. Private-Backend Burn-Down Inventory (<code>check_public_bundle.mjs</code>)</h2>
+<div class="card">
+  <p style="margin-top:0">Zero forbidden source files, zero secrets, and zero unexpanded SW placeholders exist in <code>_site/</code>. Below are the <strong>12 direct module banners</strong> (+ sliced <code>forward_matches.js</code> inside <code>insights_ui.js</code>) scheduled to move to private CI under <a href="T1-PRIVATE-BACKEND-MIGRATION-PLAN.md" style="color:var(--accent)">T1-PRIVATE-BACKEND-MIGRATION-PLAN.md</a>.</p>
+  <table><thead><tr><th>Module</th><th>Current Public Bundle</th><th>Target</th></tr></thead><tbody><tr><td class="mono">aplus_screener.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">intelligence_engine.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">core/indicators.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">regime_engine.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">market_health_engine.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">red_flags.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">false_breakout_engine.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">lab_costs.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">entry_monitor.js</td><td class="mono">assets/app-core.ce1a870fc5.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">genesis_2x.js</td><td class="mono">assets/chunk-discovery.e58f5096b2.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">intraday_engine.js</td><td class="mono">assets/chunk-intraday.8fde782d9a.js</td><td>Move to private CI output JSON (Phase 2)</td></tr><tr><td class="mono">swing_lab_engine.js</td><td class="mono">assets/chunk-quant.3c070944fa.js</td><td>Move to private CI output JSON (Phase 2)</td></tr></tbody></table>
+</div>
+
+<h2>8. Remaining External Blockers (Require Owner Auth / Decision)</h2>
+<div class="card"><ul>
+  <li><strong>Deploy <code>workers/yahoo-proxy/worker.js</code></strong> to Cloudflare Dashboard (replaces legacy HTTP 400 Worker) and optionally enable the free <code>scheduled()</code> Cron Trigger with scoped <code>GH_DISPATCH_TOKEN</code>.</li>
+  <li><strong>Authorize push &amp; draft PR</strong> for <code>engineering/production-reliability</code> → <code>main</code> (see <code>T1-RELEASE-CHECKLIST.md</code>).</li>
+  <li><strong><code>edge-history.yml</code> missing <code>2022-03-07</code> bhavcopy:</strong> Supply verified exchange archive CSV or approve research-agent handling as unavailable (never fabricate).</li>
+  <li><strong>Phase 2 two-repo migration &amp; screener parity decisions:</strong> Review <code>T1-PRIVATE-BACKEND-MIGRATION-PLAN.md</code> and <code>T1-SCREENER-PARITY-REPORT.md</code> §9.</li>
+</ul></div>
+
+<footer>Generated automatically from verified V3 evidence in <code>evidence/v3/</code>. No strategy thresholds, frozen registries, holdouts, or PR #97 research artifacts were modified.</footer>
+</div></body></html>

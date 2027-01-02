@@ -503,7 +503,7 @@
     const trapFlags = [];
     const hardBlockFlags = [];
     const setupKey = String(base.setup || '').toUpperCase();
-    const isRejectedLane = ['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR'].includes(setupKey);
+    const isRejectedLane = ['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR', 'FAILED_BD_REVERSAL'].includes(setupKey);
     if (resultsBlackout) {
       const m = `Results in ${resultsSoon.days}d (${resultsSoon.date})`;
       trapFlags.push(m); hardBlockFlags.push(m);

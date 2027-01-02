@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T1 Operational Monitoring Dashboard</title>
+<style>
+  :root{--bg:#0b1020;--panel:#121a30;--border:#24304f;--text:#e6ecf8;--muted:#93a4c7;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--info:#38bdf8}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  .wrap{max-width:1180px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:20px;border-bottom:1px solid var(--border);padding-bottom:16px}
+  h1{margin:0;font-size:22px;letter-spacing:-.02em}
+  h2{margin:0 0 12px;font-size:15px;color:#cbd5f5;text-transform:uppercase;letter-spacing:.05em}
+  .sub{color:var(--muted);font-size:12px;margin-top:4px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:20px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px}
+  .kpi{font-size:24px;font-weight:700;margin:4px 0}
+  .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px;overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;text-transform:uppercase}
+  .pill.ok{background:rgba(34,197,94,.16);color:#4ade80;border:1px solid rgba(34,197,94,.35)}
+  .pill.warn{background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(245,158,11,.35)}
+  .pill.bad{background:rgba(239,68,68,.16);color:#f87171;border:1px solid rgba(239,68,68,.35)}
+  footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  @media (max-width:600px){body{padding:12px}.kpi{font-size:20px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>T1 Operational Monitoring Dashboard</h1>
+      <div class="sub">Release: <span class="mono">engineering/production-reliability (V4 RC)</span> · Generated: <span class="mono">2027-01-02T09:45:30.632Z</span> · Standalone (no AI session required)</div>
+    </div>
+    <div><span class="pill bad">CRITICAL</span></div>
+  </header>
+
+  <section class="grid">
+    <div class="card"><div class="lbl">Overall Status</div><div class="kpi">CRITICAL</div><div class="sub">1 critical · 3 high</div></div>
+    <div class="card"><div class="lbl">Release Gate</div><div class="kpi">14/14</div><div class="sub">All checks passing</div></div>
+    <div class="card"><div class="lbl">Active Incidents</div><div class="kpi">7</div><div class="sub">0 emitted · 7 deduped</div></div>
+    <div class="card"><div class="lbl">Telegram Delivery</div><div class="kpi">MOCK ONLY</div><div class="sub">Live test awaits owner approval</div></div>
+    <div class="card"><div class="lbl">2022-03-07 Archive</div><div class="kpi">VERIFIED</div><div class="sub">1,653 EQ symbols · 0 mismatches</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Active Incidents &amp; Deduplication (6h Window)</h2>
+    <table><thead><tr><th>Severity</th><th>Component</th><th>Summary</th><th>Alert Action</th></tr></thead><tbody>
+    <tr>
+      <td><span class="pill warn">WARN</span></td>
+      <td class="mono">data_quality</td>
+      <td>HTTP 200</td>
+      <td class="mono">DEDUPED</td>
+    </tr>
+    <tr>
+      <td><span class="pill bad">HIGH</span></td>
+      <td class="mono">live_quotes</td>
+      <td>HTTP 200 · age=5.2d (124h)</td>
+      <td class="mono">DEDUPED</td>
+    </tr>
+    <tr>
+      <td><span class="pill bad">HIGH</span></td>
+      <td class="mono">intraday</td>
+      <td>HTTP 200 · age=42.0h</td>
+      <td class="mono">DEDUPED</td>
+    </tr>
+    <tr>
+      <td><span class="pill bad">CRITICAL</span></td>
+      <td class="mono">yahoo_proxy</td>
+      <td>HTTP 400 · Bad request</td>
+      <td class="mono">DEDUPED</td>
+    </tr>
+    <tr>
+      <td><span class="pill bad">HIGH</span></td>
+      <td class="mono">session-sync</td>
+      <td>intraday (2026-12-31) lags radar (2027-01-01)</td>
+      <td class="mono">DEDUPED</td>
+    </tr>
+    <tr>
+      <td><span class="pill warn">INFO</span></td>
+      <td class="mono">historical-archive</td>
+      <td>Official NSE bhavcopy 2022-03-07 recovered &amp; parity-verified (1653 EQ syms, 0 mismatches; pending research workspace ingest)</td>
+      <td class="mono">DEDUPED</td>
+    </tr>
+    <tr>
+      <td><span class="pill warn">INFO</span></td>
+      <td class="mono">telegram</td>
+      <td>Isolated mock tests pass; controlled live delivery test awaits owner approval</td>
+      <td class="mono">DEDUPED</td>
+    </tr></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>Live Endpoint &amp; Data Freshness Checks</h2>
+    <table><thead><tr><th>Check</th><th>Status</th><th>Age / Latency</th><th>Detail</th></tr></thead><tbody>
+    <tr>
+      <td><strong>radar</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">7m</td>
+      <td>HTTP 200 · session 2027-01-01 · 86ms · 1863 syms</td>
+    </tr>
+    <tr>
+      <td><strong>swinglab</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">6m</td>
+      <td>HTTP 200 · session 2027-01-01 · 55ms</td>
+    </tr>
+    <tr>
+      <td><strong>daily_picks</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">4m</td>
+      <td>HTTP 200 · session 2027-01-01 · 55ms</td>
+    </tr>
+    <tr>
+      <td><strong>data_quality</strong></td>
+      <td><span class="pill warn">degraded</span></td>
+      <td class="mono">152ms</td>
+      <td>HTTP 200 · 152ms</td>
+    </tr>
+    <tr>
+      <td><strong>nse_health</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">8m</td>
+      <td>HTTP 200 · session 2027-01-01 · 92ms</td>
+    </tr>
+    <tr>
+      <td><strong>live_quotes</strong></td>
+      <td><span class="pill warn">degraded</span></td>
+      <td class="mono">5.2d (124h)</td>
+      <td>HTTP 200 · 56ms</td>
+    </tr>
+    <tr>
+      <td><strong>intraday</strong></td>
+      <td><span class="pill warn">degraded</span></td>
+      <td class="mono">42.0h</td>
+      <td>HTTP 200 · 301ms</td>
+    </tr>
+    <tr>
+      <td><strong>yahoo_proxy</strong></td>
+      <td><span class="pill bad">fail</span></td>
+      <td class="mono">147ms</td>
+      <td>HTTP 400 · 147ms</td>
+    </tr></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>Release Gate Checks</h2>
+    <table><thead><tr><th>Step</th><th>Status</th><th>Duration</th></tr></thead><tbody>
+    <tr>
+      <td class="mono">build_eod</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">127 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">check_public_bundle</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">94 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_yahoo_proxy</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">459 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_telegram_validation</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">165 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_paper</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">3431 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_intraday</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">122 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_production_reliability_js</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">80 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_upgrade_sw_polish</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">1599 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_production_reliability_py</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">402 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_fetch_live_yahoo</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">244 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_nse_health</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">1188 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_production_data_audit</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">217 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">test_radar_sources</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">275 ms</td>
+    </tr>
+    <tr>
+      <td class="mono">paper_probe_readonly</td>
+      <td><span class="pill ok">PASS</span></td>
+      <td class="mono">1463 ms</td>
+    </tr></tbody></table>
+  </section>
+
+  <footer>
+    <span>Machine-readable feed: <span class="mono">ops_health_summary.json</span> · Incident state: <span class="mono">ops_incident_state.json</span></span>
+    <span>Never labels delayed data as real-time · Zero credentials stored</span>
+  </footer>
+</div>
+</body>
+</html>

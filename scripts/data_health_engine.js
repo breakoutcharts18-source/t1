@@ -53,7 +53,8 @@
   }
 
   function expectedEodSession(now = new Date(), calendar = null) {
-    if (typeof calendar?.expected === 'function') return calendar.expected(now);
+    const cal = calendar || (typeof globalThis !== 'undefined' ? globalThis.Swing : null);
+    if (typeof cal?.expected === 'function') return cal.expected(now);
     const ist = toIstDate(now);
     const isTradingDay = sessionCalendar(null);
     // Regular NSE close settles after ~16:00 IST; before that expect prior trading session.

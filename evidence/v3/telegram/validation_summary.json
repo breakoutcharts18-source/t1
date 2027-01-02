@@ -1,0 +1,27 @@
+{
+  "isolatedMockOnly": true,
+  "liveTelegramCalls": 0,
+  "checks": {
+    "dailyBuyAfterUnknownTrigger": {
+      "passed": true,
+      "method": "sendPhoto",
+      "pngBytes": 59091,
+      "dims": "1200x940",
+      "counts": {
+        "sent": 1,
+        "queued": 0,
+        "unknown": 1,
+        "rejected": 0,
+        "historyOnly": 0
+      }
+    },
+    "intradayScreenAlbum": {
+      "passed": true,
+      "method": "sendMediaGroup",
+      "photos": 2,
+      "pngBytes": 46857,
+      "dims": "1200x800",
+      "staleRejectedAt940": true
+    }
+  }
+}

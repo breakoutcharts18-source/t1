@@ -132,7 +132,7 @@ const TradeStudy=(()=>{
   }
   // Check a whole-market gap only within the verified calendar. Never
   // infer a holiday from the disappearance of all of a provider's candles.
-  function calendarGap(universe,asOf,isSession,covered=d=>d.startsWith('2026-')){
+  function calendarGap(universe,asOf,isSession,covered=d=>d.startsWith('2026-')||d.startsWith('2027-')){
     const available=new Set();
     for(const {bars} of universe)for(const b of bars)if(b[0]<=asOf)available.add(b[0]);
     const floor=[...available].sort().slice(-405)[0];

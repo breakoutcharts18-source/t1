@@ -1431,13 +1431,13 @@
         <div>
           <div class="bc-eyebrow">Corporate Intelligence</div>
           <h1>Research &amp; Filings Hub</h1>
-          <p class="bc-sub">Consolidated company fundamentals (${mcCount > 0 ? `${mcCount.toLocaleString('en-IN')} ratios` : 'loading ratios…'}), annual EPS (${annualEpsBySym.size.toLocaleString('en-IN')}), shareholding &amp; pledge, ${dealsAll.length.toLocaleString('en-IN')} bulk/block deals, ${events.length.toLocaleString('en-IN')} exchange announcements across ${companiesCount.toLocaleString('en-IN')} companies, and ${summaryCount.toLocaleString('en-IN')} readable AI concall summaries.</p>
+          <p class="bc-sub">Consolidated company fundamentals (${mcCount > 0 ? `${mcCount.toLocaleString('en-IN')} ratios` : 'loading ratios…'}), annual EPS (${annualEpsBySym.size.toLocaleString('en-IN')}), shareholding &amp; pledge, ${dealsAll.length.toLocaleString('en-IN')} bulk/block deals, ${events.length.toLocaleString('en-IN')} exchange announcements across ${companiesCount.toLocaleString('en-IN')} companies, and ${summaryCount.toLocaleString('en-IN')} published external concall summary links.</p>
         </div>
       </div>
 
       <div class="bc-kpis">
         <div class="bc-kpi"><small>Announcements &amp; Universe</small><strong>${events.length.toLocaleString('en-IN')}</strong><span>${companiesCount.toLocaleString('en-IN')} filing cos${masterCount ? ` · ${masterCount.toLocaleString('en-IN')} master` : ''}</span></div>
-        <div class="bc-kpi"><small>Concalls &amp; AI Summaries</small><strong style="color:var(--bc-info)">${summaryCount.toLocaleString('en-IN')}</strong><span>${indexedCalls.toLocaleString('en-IN')} indexed · ${callCount.toLocaleString('en-IN')} call notices</span></div>
+        <div class="bc-kpi"><small>Concalls &amp; Summaries</small><strong style="color:var(--bc-info)">${summaryCount.toLocaleString('en-IN')}</strong><span>${indexedCalls.toLocaleString('en-IN')} indexed · ${callCount.toLocaleString('en-IN')} call notices</span></div>
         <div class="bc-kpi"><small>Deals &amp; Pledge Watch</small><strong>${dealsAll.length.toLocaleString('en-IN')}</strong><span>NSE bulk/block · ${pledgeCount.toLocaleString('en-IN')} pledged cos</span></div>
         <div class="bc-kpi"><small>Catalysts &amp; Annual EPS</small><strong class="bc-pos">${orderWins.toLocaleString('en-IN')} / ${capex.toLocaleString('en-IN')}</strong><span>Orders / Capex · ${annualEpsBySym.size.toLocaleString('en-IN')} EPS pairs</span></div>
       </div>

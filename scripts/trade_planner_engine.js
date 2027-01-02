@@ -237,7 +237,8 @@
     if (roomInR !== null && roomInR < 1.5) reasonsToAvoid.push(`Limited room to nearby overhead resistance (₹${nearestResistance}, only ${roomInR}R)`);
     if (ea?.highSeverityCount > 0) reasonsToAvoid.push(`${ea.highSeverityCount} high-severity earnings/governance warning(s)`);
     if (/Weak|High risk/i.test(marketRegimeLabel)) reasonsToAvoid.push(`Unfavourable market regime (${marketRegimeLabel})`);
-    if (portfolioSuitability?.status === 'UNSUITABLE') reasonsToAvoid.push(`Portfolio conflict: ${portfolioSuitability.reasons?.join('; ')}`);
+    const suitStatus = portfolioSuitability?.portfolioSuitability ?? portfolioSuitability?.status ?? null;
+    if (suitStatus === 'UNSUITABLE') reasonsToAvoid.push(`Portfolio conflict: ${portfolioSuitability.reasons?.join('; ')}`);
 
     // 7-Dimension Trade Quality Panel
     const qualityPanel = {
@@ -247,7 +248,7 @@
       liquidity: avgTurnCr === null ? 'Unavailable' : avgTurnCr >= 20 ? `Liquid (₹${avgTurnCr} Cr/day)` : avgTurnCr >= 5 ? `Acceptable (₹${avgTurnCr} Cr/day)` : `Thin (₹${avgTurnCr} Cr/day)`,
       eventRisk: upcomingResults ? `ELEVATED (${upcomingResults.date})` : upcomingEvents.length ? `${upcomingEvents.length} non-results filing(s) next 14D` : 'Clear (no results scheduled next 14D in feed)',
       marketConditions: marketRegimeLabel,
-      portfolioSuitability: portfolioSuitability?.status || (qty > 0 ? 'Fits current budget' : 'Size constrained / review heat'),
+      portfolioSuitability: suitStatus || (qty > 0 ? 'Fits current budget' : 'Size constrained / review heat'),
     };
 
     return {

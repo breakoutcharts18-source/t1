@@ -55,9 +55,9 @@
 
     const price = valueOf(meta.regularMarketPrice ?? meta.price ?? meta.lastPrice ?? quote.price);
     const previousClose = valueOf(
-      meta.chartPreviousClose ??
-        meta.previousClose ??
+      meta.previousClose ??
         meta.regularMarketPreviousClose ??
+        meta.chartPreviousClose ??
         quote.previousClose,
     );
     if (!Number.isFinite(price) || price <= 0) throw Error('Worker response has no valid market price');

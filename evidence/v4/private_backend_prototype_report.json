@@ -1,0 +1,107 @@
+{
+  "schema": "t1-private-backend-prototype-report-v1",
+  "generatedAt": "2027-01-02T09:43:24.596Z",
+  "inputDir": "/tmp/t1-v4-stage/eod",
+  "outDir": "/tmp/t1-v4-private-proto",
+  "totalSourceBytes": 5484121,
+  "totalProjectedBytes": 409747,
+  "overallReductionPct": 92.5,
+  "allParityOk": true,
+  "zeroProjectedLeaks": true,
+  "gatePassed": true,
+  "artifacts": [
+    {
+      "name": "radar",
+      "sourceBytes": 2541342,
+      "projectedBytes": 350765,
+      "reductionPct": 86.2,
+      "sourceLeakCount": 10236,
+      "sourceLeakSample": [
+        "seed",
+        "pull",
+        "three",
+        "coil",
+        "dryRatio",
+        "squeeze"
+      ],
+      "projectedLeakCount": 0,
+      "projectedLeaks": [],
+      "parityOk": true,
+      "parity": {
+        "symbolCountMatch": true,
+        "latestMatch": true,
+        "versionMatch": true,
+        "sourceRows": 1863,
+        "projectedRows": 1863
+      },
+      "sha256": "79377183cc277457aeac356f4f8f7f6cb2f57785dbbc960c6e24847f25463a4e"
+    },
+    {
+      "name": "swinglab",
+      "sourceBytes": 2877625,
+      "projectedBytes": 57027,
+      "reductionPct": 98,
+      "sourceLeakCount": 5,
+      "sourceLeakSample": [
+        "profiles",
+        "funnel",
+        "lossBreakdown",
+        "earlyFailComparison",
+        "comboCurves"
+      ],
+      "projectedLeakCount": 0,
+      "projectedLeaks": [],
+      "parityOk": true,
+      "parity": {
+        "formingCountMatch": true,
+        "signalCountMatch": true,
+        "leaderboardCountMatch": true,
+        "openTradesCountMatch": true,
+        "latestMatch": true
+      },
+      "sha256": "a05c74f6fa97cbbab75da6b62c7f0efddb81358f95deb6723ef5ef9682f49577"
+    },
+    {
+      "name": "market-health",
+      "sourceBytes": 9132,
+      "projectedBytes": 1032,
+      "reductionPct": 88.7,
+      "sourceLeakCount": 12,
+      "sourceLeakSample": [
+        "weight",
+        "contribution",
+        "methodology",
+        "weights",
+        "minimumAvailableWeight",
+        "Share of sectors with average balanced RS",
+        "Leading sectors count 1.0",
+        "postureBands"
+      ],
+      "projectedLeakCount": 0,
+      "projectedLeaks": [],
+      "parityOk": true,
+      "parity": {
+        "scoreMatch": true,
+        "postureMatch": true,
+        "latestMatch": true
+      },
+      "sha256": "f1d90643236ac847052084bf79186f228532ccca9ac2d97723a6a6c14c7a23d6"
+    },
+    {
+      "name": "daily_picks",
+      "sourceBytes": 56022,
+      "projectedBytes": 923,
+      "reductionPct": 98.4,
+      "sourceLeakCount": 0,
+      "sourceLeakSample": [],
+      "projectedLeakCount": 0,
+      "projectedLeaks": [],
+      "parityOk": true,
+      "parity": {
+        "sessionMatch": true,
+        "emergingCountMatch": true
+      },
+      "sha256": "21e170c07f126d7353846543e041bd81fc31158ddf8695f42e1fef00b8223633"
+    }
+  ]
+}

@@ -17,6 +17,9 @@ if(!htmlPath||!inputPath||!outPath) throw Error('Usage: node scripts/build_eod.m
 const {calc:coreCalc}=require('./core/indicators.js');
 const intraday=require('./intraday_engine.js');
 const calendar=require('../data/sebi-rules.json');
+const calYears=Object.fromEntries(Object.entries(calendar).filter(([k,v])=>k.startsWith('trading_holidays_')&&Array.isArray(v)).map(([k,v])=>[k.slice(-4),v]));
+const calSpecial=(calendar.special_trading_sessions||[]).filter(x=>x&&x.date&&x.is_regular_session===true).map(x=>x.date);
+Swing.setCalendar({years:calYears,special:calSpecial});
 const compute=(symbol,rows)=>coreCalc(symbol,rows,{mode:'actual',referenceMaster:{},instrumentMaster:{}});
 const input=JSON.parse(fs.readFileSync(inputPath,'utf8'));
 assert(input.format==='breakouts-eod-v1'&&typeof input.adjusted==='boolean','Canonical format/adjustment required');

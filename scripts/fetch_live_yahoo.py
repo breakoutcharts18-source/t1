@@ -70,8 +70,8 @@ def _nse_calendar_sets() -> tuple[set[str], set[str]]:
         for s in (rules.get("special_trading_sessions") or []):
             if isinstance(s, dict) and s.get("is_regular_session") and s.get("date"):
                 specials.add(str(s["date"])[:10])
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"WARN: failed to load NSE calendar ({rules_path}): {type(exc).__name__}: {exc}; falling back to Mon-Fri.\n")
     _CAL_CACHE = (holidays, specials)
     return _CAL_CACHE
 
@@ -209,8 +209,19 @@ def load_symbols(
         data = json.loads(Path(radar_file).read_text(encoding="utf-8"))
     else:
         req = urllib.request.Request(radar_url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                last_exc = None
+                break
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, json.JSONDecodeError, OSError) as exc:
+                last_exc = exc
+                if attempt == 0:
+                    time.sleep(0.8)
+        if last_exc is not None:
+            raise last_exc
 
     seen: set[str] = set()
     ordered: list[str] = []
@@ -616,7 +627,8 @@ def merge_snapshots(
     out: dict[str, Any] = {
         "schema": SCHEMA,
         "source": "yahoo-spark",
-        "delayedMinutes": "3-5",
+        "delayedMinutes": "delayed",
+        "delayCaveat": "Delayed Yahoo Finance Spark feed; GitHub Actions cron sweeps are best-effort and may lag substantially.",
         "outcome": outcome,
         "lastAttemptAt": now_iso,
         "lastObservationAt": last_obs_at,
@@ -665,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only-if-market-hours", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--skip-regime-context", action="store_true")
+    parser.add_argument("--fail-on-provider-error", action="store_true", help="Exit 1 when outcome is provider_failed even if a prior snapshot exists.")
     args = parser.parse_args(argv)
 
     now_utc = datetime.now(timezone.utc)
@@ -838,6 +851,9 @@ def main(argv: list[str] | None = None) -> int:
         f"indices={len(snapshot['indices'])}, dropped={len(dropped)}, "
         f"failedBatches={failed_batches}/{len(batches)}, session={snapshot['sessionDate']}, regimeContext={ctx_note}"
     )
+    if args.fail_on_provider_error and snapshot["outcome"] == "provider_failed":
+        sys.stderr.write("ERROR: provider_failed (--fail-on-provider-error enabled); prior snapshot preserved.\n")
+        return 1
     return 0
 
 

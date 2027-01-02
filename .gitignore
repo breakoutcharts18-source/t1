@@ -18,3 +18,13 @@ spill/
 
 # Private Swing desk exports
 t1-private*.json
+
+# Local secrets & CI scratch artifacts
+.env
+.env.*
+*.pem
+*.key
+settings.json
+secrets.json
+_review/
+_sources/

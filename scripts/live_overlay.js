@@ -157,7 +157,7 @@
       publishedAt: snapshot?.fetchedAt || '',
       receivedAt: snapshot?.receivedAt || '',
       delayed: true,
-      delayMinutes: snapshot?.delayedMinutes || '15',
+      delayMinutes: snapshot?.delayedMinutes || 'delayed',
       source: snapshot?.source || '',
       ageMin,
       isIndex,
@@ -310,7 +310,7 @@
       snapshot = {
         ...snapshot,
         source: isNewerMeta || (nextIsWorker && snapshot.source !== 'cloudflare-yahoo-spark') ? (patch.source || snapshot.source) : snapshot.source,
-        delayedMinutes: patch.delayedMinutes || snapshot.delayedMinutes || '3-5',
+        delayedMinutes: patch.delayedMinutes || snapshot.delayedMinutes || 'delayed',
         fetchedAt: isNewerMeta ? (patch.fetchedAt || snapshot.fetchedAt) : snapshot.fetchedAt,
         receivedAt: isNewerMeta ? receivedAt : (snapshot.receivedAt || receivedAt),
         lastAttemptAt: receivedAt,
@@ -457,7 +457,7 @@
       }
     }
 
-    lastStatus = snapshot ? 'ok' : lastError ? 'error' : 'waiting';
+    lastStatus = snapshot ? (lastError ? 'stale' : 'ok') : lastError ? 'error' : 'waiting';
     if (!gotAny && !snapshot && lastError) lastOutcome = 'provider_failed';
     emitAndUpdate();
     })().finally(() => { refreshPromise = null; });

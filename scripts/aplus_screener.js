@@ -104,7 +104,7 @@
     const past20 = obv[Math.max(0, obv.length - 21)];
     const maxObv63 = Math.max(...obv.slice(-Math.min(63, obv.length), -1));
     const maxPrice63 = maxHigh(bars, Math.max(0, endIdx - 63), endIdx - 1);
-    const nearHigh63 = finite(maxObv63) && currObv >= maxObv63 * 0.995;
+    const nearHigh63 = finite(maxObv63) && currObv >= maxObv63 - Math.abs(maxObv63) * 0.005;
     const newHighBeforePrice = finite(maxObv63) && currObv > maxObv63 && finite(maxPrice63) && bars[endIdx][4] < maxPrice63;
     const avgVol = mean(bars.slice(Math.max(0, endIdx - 20), endIdx).map(b => b[5]));
     const normSlope = avgVol > 0 ? round((currObv - past20) / (avgVol * 20), 2) : null;
@@ -891,7 +891,8 @@
       riskReasons.push(`Results event risk in ${upcomingResultsDays}d (−5)`);
     }
     const rfLevel = redFlags?.level || 'CLEAN';
-    if (rfLevel === 'CRITICAL' || rfLevel === 'HIGH') {
+    const rfSevere = rfLevel === 'CRITICAL' || rfLevel === 'HIGH' || rfLevel === 'ELEVATED';
+    if (rfSevere) {
       riskPts = Math.max(0, riskPts - 12);
       riskReasons.push(`Governance/Financial Red Flag (${rfLevel}) (−12)`);
     }
@@ -927,7 +928,7 @@
     if (cfg.require50Above200 && !sma50Above200) failReasons.push('50 SMA not above 200 SMA');
     if (!finite(near52Pct) || near52Pct < -cfg.maxOffHighPct) failReasons.push(`More than ${cfg.maxOffHighPct}% off 52W High`);
     if (finite(adr) && adr > cfg.maxAdrPct) failReasons.push(`ADR ${round(adr, 1)}% > ${cfg.maxAdrPct}%`);
-    if (rfLevel === 'CRITICAL' || rfLevel === 'HIGH') failReasons.push(`Material governance/risk warning (${rfLevel})`);
+    if (rfSevere) failReasons.push(`Material governance/risk warning (${rfLevel})`);
     if (tech.failed) failReasons.push('Confirmed setup failure');
 
     const aplusEligible = failReasons.length === 0;
@@ -948,12 +949,15 @@
       const upBar = pre && typeof pre.upBar === 'boolean'
         ? pre.upBar
         : (Array.isArray(bars) && bars.length >= 2 ? bars.at(-1)[4] > bars.at(-2)[4] : (tech.change ?? 0) > 0);
-      if (abovePct <= 3.0 && volOk && upBar) {
+      const ext50Pct = finite(s50) && s50 > 0 ? ((close / s50 - 1) * 100) : null;
+      if (abovePct > 3.0 || (ext50Pct !== null && ext50Pct > 18)) {
+        stage = 'EXTENDED';
+        stageNote = abovePct > 3.0
+          ? `+${round(abovePct, 1)}% past pivot (beyond +3% entry ceiling)`
+          : `+${round(ext50Pct, 1)}% above 50-DMA (beyond +18% extension ceiling)`;
+      } else if (abovePct <= 3.0 && volOk && upBar) {
         stage = 'CONFIRMED BREAKOUT';
         stageNote = `Closed +${round(abovePct, 2)}% above completed pivot ₹${pivot} on ${rvol}× prior 20D avg vol`;
-      } else if (abovePct > 3.0 || (finite(s50) && ((close / s50 - 1) * 100) > 18)) {
-        stage = 'EXTENDED';
-        stageNote = `+${round(abovePct, 1)}% past pivot (beyond +3% entry ceiling)`;
       } else {
         // Above pivot <= 3% without 1.5x vol confirmation -> Review / Watch
         stage = base.pattern === 'Breakout Retest' ? 'RETEST' : 'REVIEW';

@@ -67,8 +67,10 @@
     const turn = n >= 20 ? mean(slice(20).map(x => x[4] * x[5])) / 1e7 : NaN;
     const s20 = ma(20), s50 = ma(50), s200 = ma(200);
     const old200 = n >= 220 ? mean(a.slice(-220, -20).map(x => x[4])) : NaN;
-    const vol = n >= 55 ? mean(slice(5).map(x => x[5])) / mean(a.slice(-55, -5).map(x => x[5])) : NaN;
-    const rvol = n >= 21 ? c[5] / mean(a.slice(-21, -1).map(x => x[5])) : NaN;
+    const volDen = n >= 55 ? mean(a.slice(-55, -5).map(x => x[5])) : NaN;
+    const vol = n >= 55 && finite(volDen) && volDen > 0 ? mean(slice(5).map(x => x[5])) / volDen : NaN;
+    const rvolDen = n >= 21 ? mean(a.slice(-21, -1).map(x => x[5])) : NaN;
+    const rvol = n >= 21 && finite(rvolDen) && rvolDen > 0 ? c[5] / rvolDen : NaN;
     const r1 = rng(a.slice(-30, -20));
     const r2 = rng(a.slice(-20, -10));
     const r3 = rng(slice(10));

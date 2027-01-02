@@ -129,9 +129,12 @@ const Swing = (() => {
     return {state,eligible:eligible.length,history,today,delta,delta50:change(today.p50,prev?.p50),stats,held,cross,
       groups:[...industries.values()].filter(g=>g.n>=3).sort((a,b)=>b.h/b.n-a.h/a.n||b.leaders-a.leaders||b.n-a.n)};
   }
-  // NSE CMTR71775, special sessions 72349 and 76941. Other years use a labelled weekday estimate.
-  const holidays=new Set('01-15 01-26 03-03 03-26 03-31 04-03 04-14 05-01 05-28 06-26 09-14 10-02 10-20 11-10 11-24 12-25'.split(' ').map(s=>'2026-'+s));
-  const special=new Set(['2026-02-01','2026-11-08']),years=new Set(['2026']);
+  // NSE CMTR71775 (2026), special sessions 72349 & 76941; NSE/CMTR/78111 & BSE 20261222-8 (2027). Other years use a labelled weekday estimate.
+  const holidays=new Set([
+    ...'01-15 01-26 03-03 03-26 03-31 04-03 04-14 05-01 05-28 06-26 09-14 10-02 10-20 11-10 11-24 12-25'.split(' ').map(s=>'2026-'+s),
+    ...'01-26 03-10 03-22 03-26 04-14 04-15 04-19 05-17 06-16 10-29'.split(' ').map(s=>'2027-'+s),
+  ]);
+  const special=new Set(['2026-02-01','2026-11-08']),years=new Set(['2026','2027']);
   function setCalendar(doc){
     for(const [year,closed] of Object.entries(doc?.years||{})){
       if(!/^20[2-9]\d$/.test(year)||!Array.isArray(closed)||closed.length<8||closed.length>30||

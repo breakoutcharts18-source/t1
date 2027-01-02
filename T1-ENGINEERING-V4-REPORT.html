@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T1 Engineering V4 Report — Release Candidate & Operational Readiness</title>
+<style>
+  :root{--bg:#0a0f1d;--card:#121a2f;--line:#223052;--fg:#e8eefc;--muted:#93a5ca;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--accent:#38bdf8}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+  .wrap{max-width:1240px;margin:0 auto}
+  header{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:22px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-end}
+  h1{margin:0;font-size:26px;letter-spacing:-.02em}
+  h2{margin:0 0 12px;font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:#c7d5f8}
+  .meta{color:var(--muted);font-size:12px;margin-top:6px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:12px;margin-bottom:22px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .kpi .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .kpi .val{font-size:24px;font-weight:700;margin:4px 0}
+  .kpi .sub{font-size:12px;color:var(--muted)}
+  section.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:18px;overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .muted{color:var(--muted);font-size:12px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+  .pill.ok{background:rgba(34,197,94,.16);color:#4ade80;border:1px solid rgba(34,197,94,.35)}
+  .pill.warn{background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(245,158,11,.35)}
+  .pill.bad{background:rgba(239,68,68,.16);color:#f87171;border:1px solid rgba(239,68,68,.35)}
+  .callout{border-left:3px solid var(--accent);padding:10px 14px;background:rgba(56,189,248,.07);border-radius:0 8px 8px 0;margin:10px 0}
+  .callout.warn{border-left-color:var(--warn);background:rgba(245,158,11,.08)}
+  .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+  figure{margin:0;background:#0d1426;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:8px 10px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+  ul{margin:8px 0;padding-left:20px}
+  li{margin:4px 0}
+  @media(max-width:640px){body{padding:12px}.kpi .val{font-size:20px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>T1 Engineering V4 Report</h1>
+      <div class="meta">Branch: <span class="mono">engineering/production-reliability</span> · Base: <span class="mono">origin/main (a95845b)</span> · Snapshot: <span class="mono">2027-01-02T09:43:51.674Z</span> · Local RC (NOT pushed/merged/deployed)</div>
+    </div>
+    <div><span class="pill ok">RELEASE GATE 14/14</span></div>
+  </header>
+
+  <div class="grid">
+    <div class="kpi"><div class="lbl">Release Gate</div><div class="val">14/14</div><div class="sub">Zero weakened tests</div></div>
+    <div class="kpi"><div class="lbl">Browser Matrix</div><div class="val">42/42</div><div class="sub">Peak DOM: 6289 (V3: 7,905)</div></div>
+    <div class="kpi"><div class="lbl">Swing Lab DOM</div><div class="val">6145 → 4159</div><div class="sub">−1986 nodes (lazy drawers + top-20)</div></div>
+    <div class="kpi"><div class="lbl">Backend Prototype</div><div class="val">−92.5%</div><div class="sub">5,484,121 → 409,747 B · 0 leaks</div></div>
+    <div class="kpi"><div class="lbl">Public Bundle Secrets</div><div class="val">0</div><div class="sub">12 proprietary JS modules remain</div></div>
+    <div class="kpi"><div class="lbl">2022-03-07 Archive</div><div class="val">1653 EQ</div><div class="sub">0 IN/OUT mismatches (proof only)</div></div>
+  </div>
+
+  <section class="panel">
+    <h2>1. Proven Root Causes &amp; Honest Status</h2>
+    <div class="callout warn"><strong>Live Actions Scheduling Defect Proven (start_lag = 0s):</strong> GitHub's <span class="mono">schedule</span> emitter omits ~93% of UTC morning (<span class="mono">03:45–10:30Z</span>) slots. <span class="mono">live-quotes.yml</span> (32 req/day) fired only 2×/day post-close; <span class="mono">intraday.yml</span> (~75 req/day) fired 2–3×/day after 11:49Z. Meanwhile <span class="mono">eod-auto-sync.yml</span> run <span class="mono">53268067807</span> on <span class="mono">main</span> still silently failed with <span class="mono">JSONDecodeError</span> because <span class="mono">FIX-01</span> is unmerged.</div>
+    <div class="callout"><strong>Strict Honesty Disclosures:</strong> Telegram checks are <strong>mock-only</strong> (<span class="mono">liveTelegramCalls: 0</span>); Cloudflare Worker replacement is tested locally (4/4 PASS) but <strong>not yet deployed</strong> (live proxy still HTTP 400); Yahoo Windows Chrome UA behavior is an empirical observation, not a permanent guarantee; <span class="mono">localStorage</span> remains 2.91 MB until public-radar projection ships (drops to ~0.71 MB).</div>
+    <ul>
+      <li><strong>Protected research untouched:</strong> <span class="mono">git diff --name-only origin/main..HEAD -- alpha/ studies/ validation/ research/ data/ T1-CONTROL* T1-RESEARCH*</span> is empty. PR #97 (<span class="mono">research/phase01-local</span>) untouched.</li>
+      <li><strong>Open PR overlap flagged:</strong> PR #70 and PR #76 overlap <span class="mono">nse-pages.yml</span> / <span class="mono">eod_client.js</span> — reconcile before merging.</li>
+      <li><strong>AME-03 Integration Contract:</strong> <span class="mono">T1-AME-INTEGRATION-CONTRACT.json</span> v1.0.0 defines 12 versioned schemas + provider-independent market data interface + strictly <span class="mono">EXPERIMENTAL_UNCERTIFICATED</span> staging fixtures.</li>
+      <li><strong>Ops Dashboard Dedupe Verified:</strong> Run 1 emitted 7 incidents; immediate Run 2 suppressed all 7 (<span class="mono">emit=0, deduped=7</span>) via 6h cooldown state.</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>2. Live Production Health Snapshot (2027-01-02T09:43:51.674Z)</h2>
+    <table><thead><tr><th>Endpoint</th><th>Status</th><th>HTTP</th><th>Latest Session</th><th>Age</th><th>Latency</th></tr></thead><tbody>
+  <tr><td class="mono"><strong>radar</strong></td><td><span class="pill ok">OK</span></td><td class="mono">HTTP 200</td><td class="mono">2027-01-01</td><td class="mono">0.11h</td><td class="mono">86 ms</td></tr>
+  <tr><td class="mono"><strong>swinglab</strong></td><td><span class="pill ok">OK</span></td><td class="mono">HTTP 200</td><td class="mono">2027-01-01</td><td class="mono">0.10h</td><td class="mono">55 ms</td></tr>
+  <tr><td class="mono"><strong>daily_picks</strong></td><td><span class="pill ok">OK</span></td><td class="mono">HTTP 200</td><td class="mono">2027-01-01</td><td class="mono">0.06h</td><td class="mono">55 ms</td></tr>
+  <tr><td class="mono"><strong>data_quality</strong></td><td><span class="pill warn">DEGRADED</span></td><td class="mono">HTTP 200</td><td class="mono">—</td><td class="mono">—</td><td class="mono">152 ms</td></tr>
+  <tr><td class="mono"><strong>nse_health</strong></td><td><span class="pill ok">OK</span></td><td class="mono">HTTP 200</td><td class="mono">2027-01-01</td><td class="mono">0.13h</td><td class="mono">92 ms</td></tr>
+  <tr><td class="mono"><strong>live_quotes</strong></td><td><span class="pill warn">DEGRADED</span></td><td class="mono">HTTP 200</td><td class="mono">—</td><td class="mono">124.36h</td><td class="mono">56 ms</td></tr>
+  <tr><td class="mono"><strong>intraday</strong></td><td><span class="pill warn">DEGRADED</span></td><td class="mono">HTTP 200</td><td class="mono">—</td><td class="mono">42.01h</td><td class="mono">301 ms</td></tr>
+  <tr><td class="mono"><strong>yahoo_proxy</strong></td><td><span class="pill bad">FAIL</span></td><td class="mono">HTTP 400</td><td class="mono">—</td><td class="mono">—</td><td class="mono">147 ms</td></tr></tbody></table>
+    <p class="muted" style="margin-top:8px"><strong>Lag warnings:</strong> intraday (2026-12-31) lags radar (2027-01-01)</p>
+  </section>
+
+  <section class="panel">
+    <h2>3. Automated Release Gate (14/14)</h2>
+    <table><thead><tr><th>Step</th><th>Status</th><th>Duration</th><th>Summary</th></tr></thead><tbody>
+  <tr><td class="mono">build_eod</td><td><span class="pill ok">PASS</span></td><td class="mono">127 ms</td><td class="muted">      &quot;bytes&quot;: 234159 |     } |   } | }</td></tr>
+  <tr><td class="mono">check_public_bundle</td><td><span class="pill ok">PASS</span></td><td class="mono">94 ms</td><td class="muted">Public bundle gate: PASS (files=33, assets=3.37MB, forbidden=0, secrets=0, placeholders=0, phase2_client_modules=12)</td></tr>
+  <tr><td class="mono">test_yahoo_proxy</td><td><span class="pill ok">PASS</span></td><td class="mono">459 ms</td><td class="muted"># cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 419.607115</td></tr>
+  <tr><td class="mono">test_telegram_validation</td><td><span class="pill ok">PASS</span></td><td class="mono">165 ms</td><td class="muted"># cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 126.137542</td></tr>
+  <tr><td class="mono">test_paper</td><td><span class="pill ok">PASS</span></td><td class="mono">3431 ms</td><td class="muted"># cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 3391.608798</td></tr>
+  <tr><td class="mono">test_intraday</td><td><span class="pill ok">PASS</span></td><td class="mono">122 ms</td><td class="muted"># cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 81.072309</td></tr>
+  <tr><td class="mono">test_production_reliability_js</td><td><span class="pill ok">PASS</span></td><td class="mono">80 ms</td><td class="muted">All T1 production reliability JS regression checks passed (24/24 groups).</td></tr>
+  <tr><td class="mono">test_upgrade_sw_polish</td><td><span class="pill ok">PASS</span></td><td class="mono">1599 ms</td><td class="muted"># duration_ms 68.972092 | All upgrade suite unit tests passed. | Terminal sync visibility and status checks passed | Service worker precache checks passed.</td></tr>
+  <tr><td class="mono">test_production_reliability_py</td><td><span class="pill ok">PASS</span></td><td class="mono">402 ms</td><td class="muted">---------------------------------------------------------------------- | Ran 9 tests in 0.148s |  | OK</td></tr>
+  <tr><td class="mono">test_fetch_live_yahoo</td><td><span class="pill ok">PASS</span></td><td class="mono">244 ms</td><td class="muted">---------------------------------------------------------------------- | Ran 11 tests in 0.004s |  | OK</td></tr>
+  <tr><td class="mono">test_nse_health</td><td><span class="pill ok">PASS</span></td><td class="mono">1188 ms</td><td class="muted">---------------------------------------------------------------------- | Ran 8 tests in 0.967s |  | OK</td></tr>
+  <tr><td class="mono">test_production_data_audit</td><td><span class="pill ok">PASS</span></td><td class="mono">217 ms</td><td class="muted">---------------------------------------------------------------------- | Ran 2 tests in 0.003s |  | OK</td></tr>
+  <tr><td class="mono">test_radar_sources</td><td><span class="pill ok">PASS</span></td><td class="mono">275 ms</td><td class="muted">Research API metadata unavailable TimeoutError | Listing filters, revision fallback, and nse_health v5.0 offline contract passed.</td></tr>
+  <tr><td class="mono">paper_probe_readonly</td><td><span class="pill ok">PASS</span></td><td class="mono">1463 ms</td><td class="muted">Published dates 2027-01-01 2027-01-01 2027-01-01 | Validation { swing: 'Filtered simulation', alpha: 'Next-open simulation' }</td></tr></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>4. Isolated Private-Backend Projection Prototype</h2>
+    <table><thead><tr><th>Artifact</th><th>Source Size</th><th>Projected Size</th><th>Reduction</th><th>Leak Hits (Src → Proj)</th><th>Parity</th></tr></thead><tbody>
+  <tr><td class="mono"><strong>radar</strong></td><td class="mono">2,541,342 B</td><td class="mono">350,765 B</td><td class="mono">-86.2%</td><td class="mono">10236 → <strong>0</strong></td><td><span class="pill ok">PARITY OK</span></td></tr>
+  <tr><td class="mono"><strong>swinglab</strong></td><td class="mono">2,877,625 B</td><td class="mono">57,027 B</td><td class="mono">-98%</td><td class="mono">5 → <strong>0</strong></td><td><span class="pill ok">PARITY OK</span></td></tr>
+  <tr><td class="mono"><strong>market-health</strong></td><td class="mono">9,132 B</td><td class="mono">1,032 B</td><td class="mono">-88.7%</td><td class="mono">12 → <strong>0</strong></td><td><span class="pill ok">PARITY OK</span></td></tr>
+  <tr><td class="mono"><strong>daily_picks</strong></td><td class="mono">56,022 B</td><td class="mono">923 B</td><td class="mono">-98.4%</td><td class="mono">0 → <strong>0</strong></td><td><span class="pill ok">PARITY OK</span></td></tr></tbody></table>
+    <p class="muted" style="margin-top:8px">Notable V4 finding: live <span class="mono">market-health.json</span> directly exposes composite weights (<span class="mono">0.6 / 0.2 / 0.2</span>), contributions, posture bands, and methodology prose; <span class="mono">radar.json</span> exposes 10,236 raw feature fields.</p>
+  </section>
+
+  <section class="panel">
+    <h2>5. Full Staging Browser Matrix (42/42)</h2>
+    <table><thead><tr><th>Route</th><th>Desktop</th><th>DOM</th><th>Ovf</th><th>Mobile</th><th>DOM</th><th>Ovf</th><th>Dock Gap</th></tr></thead><tbody><tr>
+    <td class="mono"><strong>today</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">3144</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">3144</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>radar</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4196</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4196</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>swinglab</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4583</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4583</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>alpha</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4644</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4644</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>3bo</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4644</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4644</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>intraday</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2434</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2434</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>portfolio</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2836</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2836</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>alerts</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4026</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4026</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>briefing</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2746</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2746</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>compare</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">3090</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">3090</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>genesis</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">3792</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">3792</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>groups</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">6289</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">6289</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>sectors</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">5188</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">5188</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>flows</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4949</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">4949</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>smartmoney</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">3909</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">3909</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>hub</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">6129</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">6129</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>events</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">5432</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">5432</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>datahealth</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2624</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2624</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>watchlist</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2384</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2384</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>brokers</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2606</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2606</td><td class="mono">0px</td><td class="mono">—</td>
+  </tr><tr>
+    <td class="mono"><strong>scan</strong></td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2844</td><td class="mono">0px</td>
+    <td><span class="pill ok">PASS</span></td><td class="mono">2844</td><td class="mono">0px</td><td class="mono">6</td>
+  </tr></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>6. Visual Verification Screenshots</h2>
+    <div class="shots">
+  <figure><img src="./evidence/v4/screenshots_full/desktop_swinglab.png" alt="Desktop Swing Lab (V4 Optimized)" loading="lazy"><figcaption>Desktop Swing Lab (V4 Optimized)</figcaption></figure>
+  <figure><img src="./evidence/v4/screenshots_full/mobile_swinglab.png" alt="Mobile Swing Lab (V4 Optimized)" loading="lazy"><figcaption>Mobile Swing Lab (V4 Optimized)</figcaption></figure>
+  <figure><img src="./evidence/v4/screenshots_full/mobile_scan.png" alt="Mobile Scan (Dock Clearance)" loading="lazy"><figcaption>Mobile Scan (Dock Clearance)</figcaption></figure>
+  <figure><img src="./evidence/v4/screenshots_full/ops_dashboard_desktop.png" alt="Standalone Ops Dashboard" loading="lazy"><figcaption>Standalone Ops Dashboard</figcaption></figure>
+  <figure><img src="./evidence/v3/telegram/sample_daily_buy.png" alt="Isolated Telegram Daily BUY Mock" loading="lazy"><figcaption>Isolated Telegram Daily BUY Mock</figcaption></figure>
+  <figure><img src="./evidence/v3/telegram/sample_intraday_screen.png" alt="Isolated Telegram Intraday Album Mock" loading="lazy"><figcaption>Isolated Telegram Intraday Album Mock</figcaption></figure></div>
+  </section>
+
+  <section class="panel">
+    <h2>7. Approvals Required Before Any External Action</h2>
+    <ul>
+      <li>Push <span class="mono">engineering/production-reliability</span> and open draft PR (description ready in <span class="mono">T1-PRODUCTION-RELEASE-CANDIDATE.md</span>)</li>
+      <li>Check GitHub Actions <span class="mono">action_required</span> gate on <span class="mono">nse-pages.yml</span> push runs (<span class="mono">53189708972</span>, <span class="mono">53185332248</span>)</li>
+      <li>Deploy <span class="mono">workers/yahoo-proxy/worker.js</span> to Cloudflare (<span class="mono">T1-CLOUDFLARE-DEPLOYMENT-GUIDE.md</span>)</li>
+      <li>Approve optional Cloudflare Cron Trigger secret <span class="mono">GH_DISPATCH_TOKEN</span> (Actions R/W only)</li>
+      <li>Approve controlled live Telegram test (<span class="mono">T1-TELEGRAM-LIVE-VALIDATION-PLAN.md</span>)</li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>

@@ -22,11 +22,23 @@ const INDEX_LABELS = {
   '^INDIAVIX': 'INDIA VIX',
   '^BSESN': 'SENSEX',
 };
+// Official NSE cash-equity holidays synced with data/sebi-rules.json (2026 & 2027).
+const NSE_HOLIDAYS = new Set([
+  '2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03', '2026-04-14', '2026-05-01',
+  '2026-05-28', '2026-06-26', '2026-08-15', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
+  '2027-01-26', '2027-03-10', '2027-03-22', '2027-03-26', '2027-04-14', '2027-04-15', '2027-04-19', '2027-05-17', '2027-06-16', '2027-10-29',
+]);
+const NSE_SPECIAL_REGULAR = new Set(['2026-02-01']);
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 function isNseCashOpen(nowMs = Date.now()) {
   const ist = new Date(nowMs + 5.5 * 3600 * 1000);
-  const day = ist.getUTCDay();
-  if (day === 0 || day === 6) return false;
+  const dateStr = ist.toISOString().slice(0, 10);
+  const isSpecial = NSE_SPECIAL_REGULAR.has(dateStr);
+  if (!isSpecial) {
+    const day = ist.getUTCDay();
+    if (day === 0 || day === 6 || NSE_HOLIDAYS.has(dateStr)) return false;
+  }
   const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
   return mins >= 9 * 60 + 15 && mins <= 15 * 60 + 30;
 }
@@ -35,6 +47,7 @@ function corsHeaders(request) {
   const origin = request.headers.get('Origin') || '';
   const headers = {
     Vary: 'Origin',
+    'X-Content-Type-Options': 'nosniff',
     'Access-Control-Allow-Methods': 'GET, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
   };
@@ -58,28 +71,41 @@ function jsonResp(body, status, request, maxAge = 0) {
 function normalizeSymbol(raw) {
   const clean = String(raw || '').trim().toUpperCase();
   if (!clean || clean.startsWith('DEMO-') || !SYMBOL_RE.test(clean)) return '';
-  if (clean.startsWith('^') || /\.(NS|BO)$/.test(clean)) return clean;
+  if (INDEX_LABELS[clean]) return clean;
+  if (clean.startsWith('^')) return ''; // Restrict indices to approved Indian benchmarks only.
+  if (/\.(NS|BO)$/.test(clean)) return clean;
   return `${clean}.NS`;
 }
 
 async function fetchYahooJson(paths) {
   let lastStatus = 502;
   let lastErr = 'Upstream request failed';
-  for (const url of paths) {
+  const t0 = Date.now();
+  for (let i = 0; i < paths.length; i++) {
+    const url = paths[i];
     try {
       const resp = await fetch(url, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
         cf: { cacheTtl: 0 },
         signal: AbortSignal.timeout(5000),
       });
-      if (resp.ok) return { ok: true, data: await resp.json() };
+      if (resp.ok) {
+        return {
+          ok: true,
+          data: await resp.json(),
+          latencyMs: Date.now() - t0,
+          upstreamHost: new URL(url).hostname,
+        };
+      }
       lastStatus = resp.status;
       lastErr = `Yahoo HTTP ${resp.status}`;
-    } catch (err) {
-      lastErr = err && err.message ? err.message : String(err);
+      if (!RETRY_STATUSES.has(resp.status)) break;
+    } catch {
+      lastErr = 'Upstream timeout or network error';
     }
+    if (i + 1 < paths.length) await new Promise(r => setTimeout(r, 150));
   }
-  return { ok: false, status: lastStatus, error: lastErr };
+  return { ok: false, status: lastStatus, error: lastErr, latencyMs: Date.now() - t0 };
 }
 
 function finiteNum(val) {
@@ -89,16 +115,23 @@ function finiteNum(val) {
   return Number.isFinite(n) ? n : null;
 }
 
-function parseSparkChunk(payload, indices, quotes) {
+function parseSparkChunk(payload, indices, quotes, stats) {
   const results = payload?.spark?.result || [];
+  const maxFutureSec = Math.floor(Date.now() / 1000) + 60;
   for (const entry of results) {
     const meta = entry?.response?.[0]?.meta;
     const rawSym = String(entry?.symbol || meta?.symbol || '').toUpperCase();
     if (!meta || !rawSym) continue;
     const price = finiteNum(meta.regularMarketPrice);
     if (price === null || price <= 0) continue;
+    const ts = finiteNum(meta.regularMarketTime);
+    if (ts !== null && ts > maxFutureSec) {
+      if (stats) stats.droppedFuture += 1;
+      continue;
+    }
     const prevRaw = finiteNum(meta.previousClose);
-    const prev = prevRaw !== null && prevRaw > 0 ? prevRaw : finiteNum(meta.chartPreviousClose);
+    const chartPrevRaw = finiteNum(meta.chartPreviousClose);
+    const prev = prevRaw !== null && prevRaw > 0 ? prevRaw : (chartPrevRaw !== null && chartPrevRaw > 0 ? chartPrevRaw : null);
     let chg = finiteNum(meta.regularMarketChangePercent);
     if (chg === null && prev !== null && prev > 0) chg = ((price / prev) - 1) * 100;
     const digits = rawSym === '^INDIAVIX' ? 3 : 2;
@@ -106,7 +139,6 @@ function parseSparkChunk(payload, indices, quotes) {
     const hi = finiteNum(meta.regularMarketDayHigh);
     const lo = finiteNum(meta.regularMarketDayLow);
     const vol = finiteNum(meta.regularMarketVolume);
-    const ts = finiteNum(meta.regularMarketTime);
     const rec = [
       round(price),
       round(prev),
@@ -131,7 +163,7 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
     if (origin && !ALLOWED_ORIGIN_RE.test(origin)) {
-      return new Response('Forbidden origin', { status: 403, headers: { Vary: 'Origin' } });
+      return new Response('Forbidden origin', { status: 403, headers: { Vary: 'Origin', 'X-Content-Type-Options': 'nosniff' } });
     }
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
@@ -143,11 +175,11 @@ export default {
     const url = new URL(request.url);
     const marketOpen = isNseCashOpen();
     const cache = caches.default;
-    let cacheKey = new Request(url.toString(), { method: 'GET' });
+    let cacheKey;
 
     if (url.pathname === '/health') {
       return jsonResp(
-        { ok: true, service: 'breakoutcharts-yahoo-proxy', marketOpen, now: new Date().toISOString() },
+        { ok: true, service: 'breakoutcharts-yahoo-proxy', marketOpen, freshnessMode: 'delayed', now: new Date().toISOString() },
         200,
         request,
         30,
@@ -162,7 +194,7 @@ export default {
         .filter(Boolean);
       const unique = [...new Set(rawList)].sort().slice(0, 40);
       if (!unique.length) {
-        return jsonResp({ error: 'Provide ?symbols=RELIANCE.NS,TCS.NS (max 40)' }, 400, request);
+        return jsonResp({ error: 'Provide ?symbols=RELIANCE.NS,TCS.NS (max 40 NSE/BSE equities or approved indices)' }, 400, request);
       }
 
       const canonUrl = new URL(url.origin + url.pathname);
@@ -178,8 +210,11 @@ export default {
         return res;
       }
 
+      const reqStart = Date.now();
       const indices = {};
       const quotes = {};
+      const stats = { droppedFuture: 0 };
+      const upstreamHosts = [];
       let failedChunks = 0;
       for (let i = 0; i < unique.length; i += 20) {
         const chunk = unique.slice(i, i + 20);
@@ -188,17 +223,33 @@ export default {
           `https://query2.finance.yahoo.com/v7/finance/spark?symbols=${encoded}&range=1d&interval=5m`,
           `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encoded}&range=1d&interval=5m`,
         ]);
-        if (res.ok) parseSparkChunk(res.data, indices, quotes);
-        else failedChunks += 1;
+        if (res.ok) {
+          upstreamHosts.push(res.upstreamHost);
+          parseSparkChunk(res.data, indices, quotes, stats);
+        } else {
+          failedChunks += 1;
+        }
       }
       if (!Object.keys(indices).length && !Object.keys(quotes).length) {
-        return jsonResp({ error: 'Yahoo Spark unavailable', failedChunks }, 502, request);
+        const errRes = jsonResp(
+          { error: 'Yahoo Spark unavailable', failedChunks, droppedFutureCount: stats.droppedFuture, latencyMs: Date.now() - reqStart },
+          502,
+          request,
+          30,
+        );
+        ctx.waitUntil(cache.put(cacheKey, errRes.clone()));
+        return errRes;
       }
       const payload = {
         schema: 't1-live-quotes-v1',
         source: 'cloudflare-yahoo-spark',
-        delayedMinutes: '3-5',
+        delayedMinutes: 'delayed',
+        freshness: marketOpen ? 'delayed' : 'eod',
+        delayCaveat: 'Delayed Yahoo Finance Spark feed; not real-time.',
         fetchedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        latencyMs: Date.now() - reqStart,
+        upstreamHosts: [...new Set(upstreamHosts)],
+        droppedFutureCount: stats.droppedFuture,
         marketOpen,
         requestedCount: unique.length,
         updatedCount: Object.keys(indices).length + Object.keys(quotes).length,
@@ -207,13 +258,13 @@ export default {
         indices,
         quotes,
       };
-      const responseTtl = failedChunks > 0 ? 0 : ttl;
+      const responseTtl = failedChunks > 0 ? 30 : ttl;
       const response = jsonResp(payload, 200, request, responseTtl);
-      if (responseTtl > 0) ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      ctx.waitUntil(cache.put(cacheKey, response.clone()));
       return response;
     }
 
-    // Legacy single-symbol endpoint: /?symbol=RELIANCE.NS
+    // Legacy single-symbol endpoint: /?symbol=RELIANCE.NS (canonicalized cache key)
     const sym = normalizeSymbol(url.searchParams.get('symbol') || '');
     if (!sym) {
       return jsonResp(
@@ -222,6 +273,9 @@ export default {
         request,
       );
     }
+    const canonSingle = new URL(url.origin + '/');
+    canonSingle.searchParams.set('symbol', sym);
+    cacheKey = new Request(canonSingle.toString(), { method: 'GET' });
     const ttl = marketOpen ? 120 : 1800;
     const hit = await cache.match(cacheKey);
     if (hit) {
@@ -237,10 +291,77 @@ export default {
       `https://query1.finance.yahoo.com/v8/finance/chart/${encodedSym}?interval=5m&range=1d`,
     ]);
     if (!res.ok) {
-      return jsonResp({ error: res.error }, res.status >= 400 ? res.status : 502, request);
+      const errStatus = res.status >= 400 ? res.status : 502;
+      const negTtl = errStatus === 404 ? 60 : 20;
+      const errRes = jsonResp({ error: res.error, latencyMs: res.latencyMs }, errStatus, request, negTtl);
+      ctx.waitUntil(cache.put(cacheKey, errRes.clone()));
+      return errRes;
     }
     const response = jsonResp(res.data, 200, request, ttl);
+    response.headers.set('X-Upstream-Latency-Ms', String(res.latencyMs));
+    response.headers.set('X-Upstream-Host', res.upstreamHost);
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
     return response;
+  },
+
+  // Optional free-tier Cron Trigger handler to bypass GitHub Actions schedule omissions.
+  // Safe no-op unless the owner sets secret GH_DISPATCH_TOKEN (fine-grained PAT: Actions R/W on repo only).
+  async scheduled(event, env, ctx) {
+    const token = env && typeof env.GH_DISPATCH_TOKEN === 'string' ? env.GH_DISPATCH_TOKEN.trim() : '';
+    if (!token) return;
+    const repo = env.GH_REPO || 'breakoutcharts18-source/t1';
+    const ref = env.GH_REF || 'main';
+    const nowMs = Number.isFinite(event?.scheduledTime) ? event.scheduledTime : Date.now();
+    const ist = new Date(nowMs + 5.5 * 3600 * 1000);
+    const dateStr = ist.toISOString().slice(0, 10);
+    const isSpecial = NSE_SPECIAL_REGULAR.has(dateStr);
+    const day = ist.getUTCDay();
+    if (!isSpecial && (day === 0 || day === 6 || NSE_HOLIDAYS.has(dateStr))) return;
+    const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    const targets = [];
+    if (mins >= 9 * 60 + 15 && mins <= 15 * 60 + 45) {
+      if (mins % 15 === 0) targets.push('live-quotes.yml');
+      if (mins % 10 === 0) targets.push('intraday.yml');
+    } else if (mins >= 16 * 60 + 15 && mins <= 23 * 60 + 30 && mins % 30 === 0) {
+      targets.push('eod-auto-sync.yml');
+    }
+    if (!targets.length) return;
+    const slotKey = Math.floor(mins / 5);
+    const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'breakoutcharts-yahoo-proxy-cron',
+      'Content-Type': 'application/json',
+    };
+    const jobs = targets.map(async wf => {
+      const dedupeReq = cache ? new Request(`https://cron-dedupe.internal/${wf}/${dateStr}/${slotKey}`, { method: 'GET' }) : null;
+      if (dedupeReq) {
+        const seen = await cache.match(dedupeReq);
+        if (seen) return; // Duplicate cron retry inside same 5-minute slot suppressed.
+      }
+      let dispatched = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const resp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ ref }),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (resp.ok || (resp.status >= 400 && !RETRY_STATUSES.has(resp.status))) {
+            dispatched = resp.ok;
+            break;
+          }
+        } catch { /* Never throw out of scheduled() and leak headers */ }
+        if (attempt === 0) await new Promise(r => setTimeout(r, 150));
+      }
+      if (dispatched && dedupeReq) {
+        await cache.put(dedupeReq, new Response('1', { status: 200, headers: { 'Cache-Control': 'public, max-age=300' } }));
+      }
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(Promise.all(jobs));
+    else await Promise.all(jobs);
   },
 };

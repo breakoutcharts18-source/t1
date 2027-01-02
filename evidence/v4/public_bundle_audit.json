@@ -1,0 +1,62 @@
+{
+  "schema": "t1-public-bundle-audit-v1",
+  "checkedAt": "2027-01-02T09:44:42.738Z",
+  "siteDir": "/tmp/t1-v4-stage-after",
+  "fileCount": 40,
+  "assetBytes": 3369739,
+  "dataBytes": 17828016,
+  "forbiddenHits": [],
+  "secretHits": [],
+  "placeholderHits": [],
+  "phase2ProprietaryModulesInClientJs": [
+    {
+      "module": "aplus_screener.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "intelligence_engine.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "core/indicators.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "regime_engine.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "market_health_engine.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "red_flags.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "false_breakout_engine.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "lab_costs.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "entry_monitor.js",
+      "bundle": "assets/app-core.d2089523c4.js"
+    },
+    {
+      "module": "genesis_2x.js",
+      "bundle": "assets/chunk-discovery.e58f5096b2.js"
+    },
+    {
+      "module": "intraday_engine.js",
+      "bundle": "assets/chunk-intraday.8fde782d9a.js"
+    },
+    {
+      "module": "swing_lab_engine.js",
+      "bundle": "assets/chunk-quant.249016087e.js"
+    }
+  ],
+  "gatePassed": true
+}

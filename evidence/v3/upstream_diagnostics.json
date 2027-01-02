@@ -1,0 +1,22 @@
+{
+  "schema": "t1-upstream-diagnostics-v1",
+  "checkedAt": "2027-01-02T05:00:00Z",
+  "dayOfWeek": "Saturday (NSE closed; next session 2027-01-04)",
+  "probes": [
+    {"endpoint": "yahoo_proxy.breakoutcharts18.workers.dev/health", "http": 400, "body": "Bad request", "rootCause": "Legacy Worker still deployed; workers/yahoo-proxy/worker.js not yet pushed to Cloudflare."},
+    {"endpoint": "yahoo_proxy.breakoutcharts18.workers.dev/spark?symbols=^NSEI,RELIANCE.NS", "http": 400, "body": "Bad request", "rootCause": "Same legacy deployed Worker."},
+    {"endpoint": "query2.finance.yahoo.com/v8/finance/chart/RELIANCE.NS (X11 Linux UA)", "http": 429, "body": "Too Many Requests", "rootCause": "scripts/intraday_feed.cjs used X11 UA; Yahoo throttled it."},
+    {"endpoint": "query2.finance.yahoo.com/v8/finance/chart/RELIANCE.NS (Windows Chrome UA)", "http": 200, "bytes": 29334, "fixApplied": "Aligned scripts/intraday_feed.cjs UA with fetch_live_yahoo.py and worker.js; re-probe succeeded (1876 1m bars, session 2027-01-01)."},
+    {"endpoint": "query1.finance.yahoo.com/v8/finance/chart/RELIANCE.NS (Windows Chrome UA)", "http": 200, "bytes": 29334, "status": "Healthy"},
+    {"endpoint": "scripts/fetch_live_yahoo.py --limit 10 (dry run)", "outcome": "published", "quotes": "15/15 (5 indices + 10 equities)", "delayedMinutes": "delayed", "sessionDate": "2027-01-01", "rootCauseOfStaleLiveData": "GitHub Actions cron starvation during 03:45-10:00 UTC, NOT Yahoo blocking Spark."},
+    {"endpoint": "Groww delayed cash chart (via intraday_feed.cjs --probe)", "candles": 377, "columns": 6, "status": "Healthy"},
+    {"endpoint": "charting.nseindia.com symbolsDynamic RELIANCE EQ", "http": 200, "status": "Healthy (intraday OHLC empty on Saturday as expected)"},
+    {"endpoint": "SandeepMandhan/ekdost-nse-data bhav/index.json", "http": 200, "latest": "2027-01-01", "sessions": 507, "status": "Healthy"},
+    {"endpoint": "nsearchives.nseindia.com sec_bhavdata_full_01012027.csv", "http": 200, "status": "Healthy"}
+  ],
+  "frontendTrace": {
+    "eod_client.js": "Reads eod/radar.json (2.54MB, 2027-01-01); V2 relabeled mirror honestly to 'Public EOD mirror'.",
+    "live_overlay.js": "Reads live-data/live-quotes.json (stale 119.66h -> renders STALE badge honestly, never LIVE). V2 removed hardcoded '3-5'/'15' fallback.",
+    "intraday_view.js": "Reads intraday-data/intraday.json (2026-12-31, lags 2027-01-01 EOD -> renders dated historical session honestly)."
+  }
+}

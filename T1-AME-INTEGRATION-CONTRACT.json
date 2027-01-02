@@ -1,0 +1,500 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contractName": "T1-AME-INTEGRATION-CONTRACT",
+  "contractVersion": "1.0.0",
+  "status": "STAGING_CONTRACT_ONLY",
+  "createdAt": "2027-01-02T09:42:00Z",
+  "constitutionRef": "AME-03 Constitution V1.1 (managed exclusively by separate quantitative research workspace)",
+  "compatibility": {
+    "backwardCompatibleWith": [
+      "radar.json schema=1",
+      "swinglab.json schema",
+      "daily_picks.json",
+      "market-health.json",
+      "entry_monitor.js",
+      "paper-data ledger"
+    ],
+    "breakingChangesAllowedWithoutMajorBump": false,
+    "consumedHoldoutPolicy": "2024-2026 holdout is consumed and must never be reopened for tuning or parameter selection."
+  },
+  "enums": {
+    "DataFreshness": [
+      "verified_realtime",
+      "delayed",
+      "eod",
+      "stale",
+      "unavailable"
+    ],
+    "CertificationStatus": [
+      "EXPERIMENTAL_UNCERTIFICATED",
+      "SHADOW_TESTING",
+      "INDEPENDENTLY_VALIDATED",
+      "REJECTED",
+      "RETIRED"
+    ],
+    "ResearchConfidence": [
+      "LOW",
+      "MODERATE",
+      "HIGH",
+      "INSUFFICIENT_EVIDENCE"
+    ],
+    "ExecutionSide": [
+      "BUY",
+      "SELL",
+      "TRIM",
+      "PYRAMID_ADD"
+    ],
+    "SignalLifecycle": [
+      "WATCH",
+      "SETUP_FORMING",
+      "TRIGGER_CANDIDATE",
+      "CONFIRMED_ENTRY",
+      "RETEST_WATCH",
+      "ACTIVE_POSITION",
+      "PARTIAL_BOOKED",
+      "EXITED",
+      "INVALIDATED",
+      "EXPIRED"
+    ]
+  },
+  "marketDataProviderInterface": {
+    "interfaceVersion": "1.0.0",
+    "description": "Provider-independent market data abstraction so AME-03 and T1 modules never couple directly to Yahoo, Groww, NSE archives, or Cloudflare Workers.",
+    "methods": {
+      "fetchQuotes": {
+        "input": { "symbols": "string[] (NSE uppercase symbols, max 50/batch)", "sessionDate": "YYYY-MM-DD" },
+        "output": {
+          "provider": "string",
+          "fetchedAtUtc": "ISO-8601",
+          "freshness": "DataFreshness",
+          "delayMinutes": "number | null",
+          "quotes": [
+            {
+              "symbol": "string",
+              "price": "number > 0",
+              "previousClose": "number > 0 | null",
+              "volume": "number >= 0 | null",
+              "exchangeTimestampUtc": "ISO-8601 | null",
+              "ingestionTimestampUtc": "ISO-8601",
+              "freshness": "DataFreshness",
+              "rejectedReason": "string | null"
+            }
+          ]
+        }
+      },
+      "fetchBars": {
+        "input": { "symbol": "string", "interval": "1m | 5m | 15m | 1d", "sessionStart": "YYYY-MM-DD", "sessionEnd": "YYYY-MM-DD", "adjusted": "boolean" },
+        "output": {
+          "provider": "string",
+          "adjusted": "boolean",
+          "freshness": "DataFreshness",
+          "bars": [
+            {
+              "tsUtc": "ISO-8601",
+              "sessionDate": "YYYY-MM-DD",
+              "open": "number",
+              "high": "number",
+              "low": "number",
+              "close": "number",
+              "volume": "number"
+            }
+          ],
+          "validation": {
+            "duplicatesDropped": "integer",
+            "outOfSessionDropped": "integer",
+            "futureBarsDropped": "integer",
+            "nullBarsDropped": "integer"
+          }
+        }
+      },
+      "getCalendar": {
+        "input": { "year": "integer" },
+        "output": {
+          "exchange": "NSE",
+          "timezone": "Asia/Kolkata",
+          "holidays": "YYYY-MM-DD[]",
+          "specialSessions": "[{ date: YYYY-MM-DD, openIst: HH:MM, closeIst: HH:MM, label: string }]"
+        }
+      },
+      "getHealth": {
+        "input": {},
+        "output": {
+          "provider": "string",
+          "status": "HEALTHY | DEGRADED | DOWN",
+          "httpStatus": "integer | null",
+          "latencyMs": "number | null",
+          "lastSuccessUtc": "ISO-8601 | null",
+          "rateLimitObserved": "boolean",
+          "freshness": "DataFreshness"
+        }
+      }
+    }
+  },
+  "schemas": {
+    "candidateSignal": {
+      "version": "1.0.0",
+      "required": ["signalId", "strategyId", "strategyVersion", "symbol", "sessionDate", "lifecycle", "pivotPrice", "structuralStop", "dataFreshness", "certificationStatus", "isFixture"],
+      "properties": {
+        "signalId": "string (deterministic hash of strategyId+symbol+sessionDate+lifecycle)",
+        "strategyId": "string",
+        "strategyVersion": "semver string",
+        "symbol": "string (NSE EQ symbol)",
+        "sessionDate": "YYYY-MM-DD",
+        "lifecycle": "SignalLifecycle",
+        "pivotPrice": "number > 0",
+        "maxEntryPrice": "number > 0 | null",
+        "structuralStop": "number > 0",
+        "targetPrice": "number > 0 | null",
+        "volumeRequiredRatio": "number | null",
+        "expiryDate": "YYYY-MM-DD | null",
+        "dataFreshness": "DataFreshness",
+        "provider": "string",
+        "exchangeTimestampUtc": "ISO-8601 | null",
+        "ingestionTimestampUtc": "ISO-8601",
+        "researchConfidence": "ResearchConfidence",
+        "certificationStatus": "CertificationStatus",
+        "isFixture": "boolean"
+      }
+    },
+    "compositeRanking": {
+      "version": "1.0.0",
+      "required": ["rankingId", "asOfSession", "rank", "symbol", "compositeScore", "scaleMin", "scaleMax", "certificationStatus", "isFixture"],
+      "properties": {
+        "rankingId": "string",
+        "asOfSession": "YYYY-MM-DD",
+        "rank": "integer >= 1",
+        "symbol": "string",
+        "compositeScore": "number",
+        "scaleMin": "number",
+        "scaleMax": "number",
+        "regimeAdjusted": "boolean",
+        "missingComponents": "string[]",
+        "researchConfidence": "ResearchConfidence",
+        "certificationStatus": "CertificationStatus",
+        "publicNote": "string (no private weight leakage)",
+        "isFixture": "boolean"
+      }
+    },
+    "structuralStop": {
+      "version": "1.0.0",
+      "required": ["stopId", "symbol", "sessionDate", "stopPrice", "basis", "initialRiskPct", "isFixture"],
+      "properties": {
+        "stopId": "string",
+        "symbol": "string",
+        "sessionDate": "YYYY-MM-DD",
+        "stopPrice": "number > 0",
+        "basis": "SWING_LOW | BASE_LOW | ATR_BAND | EMA_TRAIL | GAP_FILL",
+        "initialRiskPct": "number > 0",
+        "invalidatedOnCloseOnly": "boolean",
+        "isFixture": "boolean"
+      }
+    },
+    "retestCondition": {
+      "version": "1.0.0",
+      "required": ["retestId", "signalId", "symbol", "pivotZoneLow", "pivotZoneHigh", "windowSessions", "status", "isFixture"],
+      "properties": {
+        "retestId": "string",
+        "signalId": "string",
+        "symbol": "string",
+        "pivotZoneLow": "number > 0",
+        "pivotZoneHigh": "number > 0",
+        "maxPullbackVolumeRatio": "number | null",
+        "windowSessions": "integer >= 1",
+        "expiryDate": "YYYY-MM-DD",
+        "status": "PENDING | SATISFIED | VIOLATED | EXPIRED",
+        "isFixture": "boolean"
+      }
+    },
+    "partialBookingEvent": {
+      "version": "1.0.0",
+      "required": ["eventId", "positionId", "symbol", "sessionDate", "fractionToTrim", "triggerReason", "rMultiple", "isFixture"],
+      "properties": {
+        "eventId": "string",
+        "positionId": "string",
+        "symbol": "string",
+        "sessionDate": "YYYY-MM-DD",
+        "fractionToTrim": "number in (0, 1)",
+        "referencePrice": "number > 0",
+        "rMultiple": "number",
+        "triggerReason": "string",
+        "moveStopToBreakeven": "boolean",
+        "publicSafe": "boolean (never exposes private share quantities or rupee P&L)",
+        "isFixture": "boolean"
+      }
+    },
+    "pyramidEvent": {
+      "version": "1.0.0",
+      "required": ["eventId", "positionId", "symbol", "sessionDate", "addTrancheNumber", "triggerPrice", "updatedPortfolioStop", "isFixture"],
+      "properties": {
+        "eventId": "string",
+        "positionId": "string",
+        "symbol": "string",
+        "sessionDate": "YYYY-MM-DD",
+        "addTrancheNumber": "integer >= 1",
+        "triggerPrice": "number > 0",
+        "maxAddPctOfBase": "number > 0",
+        "updatedPortfolioStop": "number > 0",
+        "riskIncreaseAllowed": "boolean",
+        "isFixture": "boolean"
+      }
+    },
+    "emaStopUpdate": {
+      "version": "1.0.0",
+      "required": ["eventId", "positionId", "symbol", "sessionDate", "emaPeriod", "previousStop", "newStop", "monotonicRaiseOnly", "isFixture"],
+      "properties": {
+        "eventId": "string",
+        "positionId": "string",
+        "symbol": "string",
+        "sessionDate": "YYYY-MM-DD",
+        "emaPeriod": "integer > 0",
+        "emaValue": "number > 0",
+        "previousStop": "number > 0",
+        "newStop": "number > 0",
+        "monotonicRaiseOnly": "boolean (must be true for long trailing stops)",
+        "isFixture": "boolean"
+      }
+    },
+    "portfolioRiskState": {
+      "version": "1.0.0",
+      "required": ["asOfSession", "regimeLabel", "exposureMode", "openSlotCount", "maxSlots", "newEntriesAllowed", "dataFreshness", "isFixture"],
+      "properties": {
+        "asOfSession": "YYYY-MM-DD",
+        "regimeLabel": "BULL | NEUTRAL | DEFENSIVE | RISK_OFF | UNKNOWN",
+        "exposureMode": "FULL | REDUCED | SELECTIVE | CASH",
+        "openSlotCount": "integer >= 0",
+        "maxSlots": "integer >= 0",
+        "slotsFree": "integer >= 0",
+        "heatPctOfLimit": "number in [0, 200] (public normalized percentage only, no capital INR)",
+        "newEntriesAllowed": "boolean",
+        "haltReason": "string | null",
+        "dataFreshness": "DataFreshness",
+        "isFixture": "boolean"
+      }
+    },
+    "paperExecutionEvent": {
+      "version": "1.0.0",
+      "required": ["eventId", "signalId", "strategyId", "symbol", "side", "sessionDate", "executionPrice", "executionBasis", "publicSafe", "isFixture"],
+      "properties": {
+        "eventId": "string (idempotent key; confirmed BUY never suppressed by prior TRIGGER alert)",
+        "signalId": "string",
+        "strategyId": "string",
+        "symbol": "string",
+        "side": "ExecutionSide",
+        "sessionDate": "YYYY-MM-DD",
+        "executionPrice": "number > 0",
+        "executionBasis": "NEXT_OPEN | INTRADAY_TRIGGER_PAPER | EOD_CLOSE | STOP_FILL",
+        "stopAtEntry": "number > 0 | null",
+        "targetAtEntry": "number > 0 | null",
+        "publicSafe": "boolean (must strip qty, capital, balance, private P&L before Telegram/public publish)",
+        "telegramReceiptId": "string | null",
+        "certificationStatus": "CertificationStatus",
+        "isFixture": "boolean"
+      }
+    },
+    "dataFreshnessEnvelope": {
+      "version": "1.0.0",
+      "required": ["freshness", "provider", "expectedSessionDate", "actualSessionDate", "ingestionTimestampUtc", "isStale"],
+      "properties": {
+        "freshness": "DataFreshness",
+        "provider": "string",
+        "expectedSessionDate": "YYYY-MM-DD",
+        "actualSessionDate": "YYYY-MM-DD | null",
+        "exchangeTimestampUtc": "ISO-8601 | null",
+        "ingestionTimestampUtc": "ISO-8601",
+        "ageMinutes": "number | null",
+        "isStale": "boolean",
+        "caveat": "string | null"
+      }
+    },
+    "researchConfidenceAssessment": {
+      "version": "1.0.0",
+      "required": ["strategyId", "confidence", "sampleSizeClosed", "holdoutStatus", "certificationStatus", "isFixture"],
+      "properties": {
+        "strategyId": "string",
+        "confidence": "ResearchConfidence",
+        "sampleSizeClosed": "integer >= 0",
+        "distinctSignalDates": "integer >= 0",
+        "holdoutStatus": "UNTOUCHED | CONSUMED_DO_NOT_REUSE | NOT_APPLICABLE",
+        "multipleTestingAdjusted": "boolean",
+        "certificationStatus": "CertificationStatus",
+        "caveats": "string[]",
+        "isFixture": "boolean"
+      }
+    },
+    "strategyCertificationRecord": {
+      "version": "1.0.0",
+      "required": ["strategyId", "strategyVersion", "status", "allowPublicSignals", "allowLiveTelegram", "displayBadge", "isFixture"],
+      "properties": {
+        "strategyId": "string",
+        "strategyVersion": "semver string",
+        "status": "CertificationStatus",
+        "certifiedBy": "string | null",
+        "certifiedAtUtc": "ISO-8601 | null",
+        "allowPublicSignals": "boolean",
+        "allowLiveTelegram": "boolean",
+        "displayBadge": "string",
+        "isFixture": "boolean"
+      }
+    }
+  },
+  "stagingFixtures": {
+    "warning": "STAGING FIXTURES ONLY — NOT GENUINE TRADING SIGNALS. Do not ingest into production, Telegram, or paper-data.",
+    "candidateSignal": {
+      "signalId": "fixture-ame03-cand-001",
+      "strategyId": "AME03_STAGING_FIXTURE",
+      "strategyVersion": "0.0.0-fixture",
+      "symbol": "EXAMPLECO",
+      "sessionDate": "2027-01-01",
+      "lifecycle": "TRIGGER_CANDIDATE",
+      "pivotPrice": 1000.0,
+      "maxEntryPrice": 1030.0,
+      "structuralStop": 940.0,
+      "targetPrice": 1180.0,
+      "volumeRequiredRatio": 1.5,
+      "expiryDate": "2027-01-08",
+      "dataFreshness": "delayed",
+      "provider": "fixture-mock",
+      "exchangeTimestampUtc": "2027-01-01T10:09:30Z",
+      "ingestionTimestampUtc": "2027-01-02T09:42:00Z",
+      "researchConfidence": "INSUFFICIENT_EVIDENCE",
+      "certificationStatus": "EXPERIMENTAL_UNCERTIFICATED",
+      "isFixture": true
+    },
+    "compositeRanking": {
+      "rankingId": "fixture-rank-2027-01-01",
+      "asOfSession": "2027-01-01",
+      "rank": 1,
+      "symbol": "EXAMPLECO",
+      "compositeScore": 72.5,
+      "scaleMin": 0,
+      "scaleMax": 100,
+      "regimeAdjusted": true,
+      "missingComponents": [],
+      "researchConfidence": "INSUFFICIENT_EVIDENCE",
+      "certificationStatus": "EXPERIMENTAL_UNCERTIFICATED",
+      "publicNote": "Fixture ranking — weights omitted by contract.",
+      "isFixture": true
+    },
+    "structuralStop": {
+      "stopId": "fixture-stop-001",
+      "symbol": "EXAMPLECO",
+      "sessionDate": "2027-01-01",
+      "stopPrice": 940.0,
+      "basis": "BASE_LOW",
+      "initialRiskPct": 6.0,
+      "invalidatedOnCloseOnly": true,
+      "isFixture": true
+    },
+    "retestCondition": {
+      "retestId": "fixture-retest-001",
+      "signalId": "fixture-ame03-cand-001",
+      "symbol": "EXAMPLECO",
+      "pivotZoneLow": 990.0,
+      "pivotZoneHigh": 1005.0,
+      "maxPullbackVolumeRatio": 0.8,
+      "windowSessions": 5,
+      "expiryDate": "2027-01-08",
+      "status": "PENDING",
+      "isFixture": true
+    },
+    "partialBookingEvent": {
+      "eventId": "fixture-trim-001",
+      "positionId": "fixture-pos-001",
+      "symbol": "EXAMPLECO",
+      "sessionDate": "2027-01-01",
+      "fractionToTrim": 0.33,
+      "referencePrice": 1120.0,
+      "rMultiple": 2.0,
+      "triggerReason": "FIXTURE_TARGET_2R",
+      "moveStopToBreakeven": true,
+      "publicSafe": true,
+      "isFixture": true
+    },
+    "pyramidEvent": {
+      "eventId": "fixture-pyr-001",
+      "positionId": "fixture-pos-001",
+      "symbol": "EXAMPLECO",
+      "sessionDate": "2027-01-01",
+      "addTrancheNumber": 1,
+      "triggerPrice": 1080.0,
+      "maxAddPctOfBase": 50.0,
+      "updatedPortfolioStop": 1010.0,
+      "riskIncreaseAllowed": false,
+      "isFixture": true
+    },
+    "emaStopUpdate": {
+      "eventId": "fixture-ema-001",
+      "positionId": "fixture-pos-001",
+      "symbol": "EXAMPLECO",
+      "sessionDate": "2027-01-01",
+      "emaPeriod": 20,
+      "emaValue": 1035.0,
+      "previousStop": 1010.0,
+      "newStop": 1035.0,
+      "monotonicRaiseOnly": true,
+      "isFixture": true
+    },
+    "portfolioRiskState": {
+      "asOfSession": "2027-01-01",
+      "regimeLabel": "NEUTRAL",
+      "exposureMode": "SELECTIVE",
+      "openSlotCount": 0,
+      "maxSlots": 10,
+      "slotsFree": 10,
+      "heatPctOfLimit": 0,
+      "newEntriesAllowed": false,
+      "haltReason": "FIXTURE_NOT_LIVE",
+      "dataFreshness": "eod",
+      "isFixture": true
+    },
+    "paperExecutionEvent": {
+      "eventId": "fixture-exec-001",
+      "signalId": "fixture-ame03-cand-001",
+      "strategyId": "AME03_STAGING_FIXTURE",
+      "symbol": "EXAMPLECO",
+      "side": "BUY",
+      "sessionDate": "2027-01-01",
+      "executionPrice": 1005.0,
+      "executionBasis": "NEXT_OPEN",
+      "stopAtEntry": 940.0,
+      "targetAtEntry": 1180.0,
+      "publicSafe": true,
+      "telegramReceiptId": null,
+      "certificationStatus": "EXPERIMENTAL_UNCERTIFICATED",
+      "isFixture": true
+    },
+    "dataFreshnessEnvelope": {
+      "freshness": "delayed",
+      "provider": "yahoo-chart-v8",
+      "expectedSessionDate": "2027-01-01",
+      "actualSessionDate": "2027-01-01",
+      "exchangeTimestampUtc": "2027-01-01T10:09:30Z",
+      "ingestionTimestampUtc": "2027-01-02T09:42:00Z",
+      "ageMinutes": 1412.5,
+      "isStale": true,
+      "caveat": "Delayed feed; session already closed. Never label as real-time."
+    },
+    "researchConfidenceAssessment": {
+      "strategyId": "AME03_STAGING_FIXTURE",
+      "confidence": "INSUFFICIENT_EVIDENCE",
+      "sampleSizeClosed": 0,
+      "distinctSignalDates": 0,
+      "holdoutStatus": "CONSUMED_DO_NOT_REUSE",
+      "multipleTestingAdjusted": false,
+      "certificationStatus": "EXPERIMENTAL_UNCERTIFICATED",
+      "caveats": ["Staging contract fixture only — zero validated trades."],
+      "isFixture": true
+    },
+    "strategyCertificationRecord": {
+      "strategyId": "AME03_STAGING_FIXTURE",
+      "strategyVersion": "0.0.0-fixture",
+      "status": "EXPERIMENTAL_UNCERTIFICATED",
+      "certifiedBy": null,
+      "certifiedAtUtc": null,
+      "allowPublicSignals": false,
+      "allowLiveTelegram": false,
+      "displayBadge": "EXPERIMENTAL · UNCERTIFIED FIXTURE",
+      "isFixture": true
+    }
+  }
+}

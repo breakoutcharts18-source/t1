@@ -1,0 +1,29 @@
+{
+  "session": "2022-03-07",
+  "status": "RECOVERABLE_FROM_OFFICIAL_ARCHIVE",
+  "source_url": "https://archives.nseindia.com/products/content/sec_bhavdata_full_07032022.csv",
+  "alt_url": "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_07032022.csv",
+  "bytes": 226424,
+  "sha256": "75b647e9381c4aeba7302ee71ea00c025f39806a1e85a9e8f1ace614616a9d93",
+  "date1_values": [
+    "07-Mar-2022"
+  ],
+  "eq_symbols": 1653,
+  "reconciliation_in_vs_2022_03_04": {
+    "date1_04": [
+      "04-Mar-2022"
+    ],
+    "shared": 1647,
+    "prev_close_exact_match": 1647,
+    "mismatched": 0
+  },
+  "reconciliation_out_vs_2022_03_08": {
+    "date1_08": [
+      "08-Mar-2022"
+    ],
+    "shared": 1651,
+    "prev_close_exact_match": 1651,
+    "mismatched": 0
+  },
+  "note": "Official archive file NOT committed to repo and studies/prepare.py NOT modified (owner/research workspace must pin or ingest per policy)."
+}

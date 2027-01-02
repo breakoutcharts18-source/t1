@@ -28,14 +28,16 @@
   const MAX_LOG = 100;
   const MAX_EVENTS = 1000;
 
-  // Documented major NSE cash-equity holidays (2025-2027) for weekday session counting; weekends always excluded.
+  // Official NSE cash-equity holidays (2025-2027) synced with data/sebi-rules.json (NSE/CMTR/78111 & BSE 20261222-8); weekends always excluded.
   const NSE_HOLIDAYS_DEFAULT = new Set([
     '2025-01-26', '2025-02-26', '2025-03-14', '2025-03-31', '2025-04-10', '2025-04-14', '2025-04-18',
     '2025-05-01', '2025-08-15', '2025-08-27', '2025-10-02', '2025-10-21', '2025-10-22', '2025-11-05', '2025-12-25',
-    '2026-01-26', '2026-03-03', '2026-03-26', '2026-04-03', '2026-04-14', '2026-05-01', '2026-05-28',
-    '2026-06-26', '2026-08-15', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
-    '2027-01-26', '2027-03-22', '2027-03-26', '2027-04-14', '2027-05-01', '2027-08-15', '2027-10-02', '2027-12-25',
+    '2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03', '2026-04-14', '2026-05-01',
+    '2026-05-28', '2026-06-26', '2026-08-15', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
+    '2027-01-26', '2027-03-10', '2027-03-22', '2027-03-26', '2027-04-14', '2027-04-15', '2027-04-19', '2027-05-17', '2027-06-16', '2027-10-29',
   ]);
+
+  const NSE_SPECIAL_REGULAR = new Set(['2026-02-01']);
 
   function nseTradingDaysBetween(startDate, endDate, holidaySet = NSE_HOLIDAYS_DEFAULT) {
     if (!startDate || !endDate || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return 0;
@@ -46,9 +48,9 @@
     const endMs = Date.parse(endDate + 'T00:00:00Z');
     while (cur.getTime() < endMs) {
       cur.setUTCDate(cur.getUTCDate() + 1);
-      const dow = cur.getUTCDay();
-      if (dow === 0 || dow === 6) continue;
       const iso = cur.toISOString().slice(0, 10);
+      const dow = cur.getUTCDay();
+      if (!NSE_SPECIAL_REGULAR.has(iso) && (dow === 0 || dow === 6)) continue;
       if (!h.has(iso)) count++;
     }
     return count;
@@ -114,7 +116,7 @@
     const isTradingDay = d => {
       if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
       const dow = new Date(Date.parse(d + 'T00:00:00Z')).getUTCDay();
-      return dow !== 0 && dow !== 6 && !holidays.has(d);
+      return (NSE_SPECIAL_REGULAR.has(d) || (dow !== 0 && dow !== 6)) && !holidays.has(d);
     };
     const newEvents = [];
 
@@ -321,7 +323,7 @@
   };
 
   const ALPHA_EXIT_PLAN = 'Swing evidence: hold ~20 sessions or exit on daily close below SMA20 (plus initial structural stop). Avoid tight 2R caps.';
-  const SWING_VCP_ENTRY_RULE = '10D range <3.6×ATR, ≥92% of 52W high, breaks 10D high on >1.3× 50D avg volume. Backtest fills next-day open.';
+  const SWING_VCP_ENTRY_RULE = '10D range <3.5×ATR and ≤10%, ≥92% of 52W high, breaks 10D high on >1.3× 50D avg volume (CLV ≥0.55, rising 200 DMA). Backtest fills next-day open.';
   const SWING_VCP_EXIT_RULE = 'Default VCP sim: 3R target or 40 sessions (or stop hit / gap-through open).';
 
   const finite = v => v !== null && v !== undefined && typeof v !== 'boolean' && String(v).trim() !== '' && Number.isFinite(Number(v));
@@ -478,11 +480,13 @@
     if (opts.requireSession !== false) {
       const holidays = opts.holidays instanceof Set ? opts.holidays : NSE_HOLIDAYS_DEFAULT;
       const nowParts = msIstParts(nowMs);
-      const qOpen = parts.dow !== 0 && parts.dow !== 6 && !holidays.has(parts.day)
+      const qIsTrading = NSE_SPECIAL_REGULAR.has(parts.day) || (parts.dow !== 0 && parts.dow !== 6);
+      const nowIsTrading = !!(nowParts && (NSE_SPECIAL_REGULAR.has(nowParts.day) || (nowParts.dow !== 0 && nowParts.dow !== 6)));
+      const qOpen = qIsTrading && !holidays.has(parts.day)
         && parts.minutesIst >= FEED_FRESHNESS_RULES.nseOpenMinIst && parts.minutesIst <= FEED_FRESHNESS_RULES.nseCloseMinIst;
-      const nowOpen = nowParts && nowParts.dow !== 0 && nowParts.dow !== 6 && !holidays.has(nowParts.day)
+      const nowOpen = nowIsTrading && !holidays.has(nowParts.day)
         && nowParts.minutesIst >= FEED_FRESHNESS_RULES.nseOpenMinIst && nowParts.minutesIst <= FEED_FRESHNESS_RULES.nseCloseMinIst;
-      if (parts.dow === 0 || parts.dow === 6 || holidays.has(parts.day)) {
+      if (!qIsTrading || holidays.has(parts.day)) {
         return { eligible: false, canDisplay: true, canFill: false, badgeLabel: 'Closed', reason: 'non_trading_day', ageMs, ageMin, delayed: quote.delayed !== false, staleWarning: true, istDay: parts.day, tsIst };
       }
       if (!qOpen) {
@@ -1252,7 +1256,7 @@
       }
       if (!candidateBar) {
         const latestSeen = sessionDate || sigDate;
-        const waited = nseTradingDaysBetween(sigDate, latestSeen);
+        const waited = nseTradingDaysBetween(sigDate, latestSeen, opts.holidays);
         if (waited >= (pend.expirySessions || expirySessions)) {
           addSkipped({
             symbol: pend.symbol,
@@ -1270,7 +1274,8 @@
       const fillDate = String(candidateBar[0]);
       const tradable = Costs?.isTradableBar ? Costs.isTradableBar(Number(candidateBar[1]), Number(candidateBar[2]), Number(candidateBar[3]), Number(candidateBar[4]), Number(candidateBar[5])) : (candidateBar[1] > 0 && candidateBar[5] > 0);
       if (!tradable) {
-        const waited = nseTradingDaysBetween(sigDate, fillDate);
+        const latestSeen = sessionDate && sessionDate > fillDate ? sessionDate : fillDate;
+        const waited = nseTradingDaysBetween(sigDate, latestSeen, opts.holidays);
         if (waited >= (pend.expirySessions || expirySessions)) {
           addSkipped({
             symbol: pend.symbol,
@@ -1278,7 +1283,7 @@
             entryDate: sigDate,
             decision: 'EXPIRED',
             state: 'EXPIRED',
-            reason: `Untradable session(s) — expired on ${fillDate}`,
+            reason: `Untradable session(s) — expired on ${latestSeen}`,
           });
         } else {
           stillPending.push({ ...pend, unresolvedReason: 'LOCKED_OR_UNTRADABLE_BAR' });
@@ -1379,7 +1384,7 @@
     }
     ledger.pending = stillPending;
 
-    const ALPHA_REJECTED_LANES = new Set(['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR']);
+    const ALPHA_REJECTED_LANES = new Set(['EARLY_LEADER', 'PULLBACK20', 'INSIDE_BAR', 'FAILED_BD_REVERSAL']);
     const brainCtx = opts.brainCtx || null;
     const decisionFn = typeof opts.decisionFn === 'function' ? opts.decisionFn : null;
     const brainLoaded = !brainCtx || brainCtx.loaded !== false;
@@ -1676,7 +1681,8 @@
       // Track peak & trail stop to breakeven (+0.4% cost buffer) once +1.5R is reached
       const initStop = num(pos.initStop ?? pos.initialStop ?? pos.stop);
       let activeStop = num(pos.stop);
-      let peakPx = Math.max(num(pos.peakPx) ?? pos.entry, curPx ?? pos.entry);
+      const eodHigh = eod && (!eod.date || eod.date >= pos.entryDate) && finite(eod.high) ? Number(eod.high) : null;
+      let peakPx = Math.max(num(pos.peakPx) ?? pos.entry, curPx ?? pos.entry, eodHigh ?? pos.entry);
       let beArmed = !!pos.beArmed;
       if (initStop > 0 && initStop < pos.entry && peakPx >= pos.entry + 1.5 * (pos.entry - initStop)) {
         const beStop = round2(pos.entry * 1.004);
@@ -1696,7 +1702,7 @@
       let exitReason = '';
       let exitPx = null;
       let exitDate = curDate || sessionDate;
-      if (inv && sessionDate && sessionDate >= pos.entryDate) {
+      if (inv && sessionDate && sessionDate >= pos.entryDate && (!inv.date || inv.date >= pos.entryDate)) {
         exitReason = 'Failed BO / Invalidated';
         exitPx = num(inv.close) ?? curPx ?? pos.entry;
         exitDate = sessionDate;
@@ -2021,6 +2027,9 @@
         pendingOrders: swingPending,
         capacityRejections: swingCapRej,
         open: swingOpen,
+        filteredOpenCount: Array.isArray(swingPayload?.portFiltered?.openPositions)
+          ? swingPayload.portFiltered.openPositions.length
+          : (finite(swingPayload?.simOpenCount) ? Number(swingPayload.simOpenCount) : null),
         closed: swingClosed,
         capacitySnapshot: swingCapSnap,
         stats: summarize(swingOpen, swingClosed),
@@ -2660,6 +2669,15 @@
     });
   }
 
+  const lazyDrawerBuilders = new Map();
+  function setLazyDrawer(key, builder) {
+    if (lazyDrawerBuilders.size >= 64 && !lazyDrawerBuilders.has(key)) {
+      const oldest = lazyDrawerBuilders.keys().next().value;
+      if (oldest !== undefined) lazyDrawerBuilders.delete(oldest);
+    }
+    lazyDrawerBuilders.set(key, builder);
+  }
+
   function renderPreTradePanel(lab, queue, opts = {}) {
     if (!queue) return '';
     const isAlpha = lab === 'ALPHA';
@@ -2809,6 +2827,17 @@
     const existing = Array.isArray(queue.existingPositions) ? queue.existingPositions : [];
     const rawCount = Number(queue.rawBacktestOpenCount || 0);
 
+    const panelId = opts.id || (isAlpha ? 'alphaPreTrade' : 'swingPreTrade');
+    const renderLazyDetails = (slot, summaryText, items, renderItem, isOpen = false) => {
+      if (!items.length) return '';
+      if (isOpen) {
+        return `<details class="alpha-failures" style="margin-top:6px" open><summary>${esc(summaryText)}</summary><div class="em-pt-list" style="margin-top:6px">${items.map(renderItem).join('')}</div></details>`;
+      }
+      const key = `${panelId}:${slot}`;
+      setLazyDrawer(key, () => items.map(renderItem).join(''));
+      return `<details class="alpha-failures" style="margin-top:6px" data-em-lazy-key="${esc(key)}"><summary>${esc(summaryText)}</summary><div class="em-pt-list" style="margin-top:6px" data-em-lazy-body></div></details>`;
+    };
+
     const slotMeta = queue.slotsFree !== null && queue.maxSlots !== null
       ? `Free slots: ${queue.slotsFree}/${queue.maxSlots}`
       : (queue.simOpenCount === null ? `Raw open signals: ${queue.openCount} (sim slot count unavailable)` : `Slots: ${queue.openCount}/${queue.maxSlots ?? '—'}`);
@@ -2816,7 +2845,7 @@
       ? `Prior close ${queue.asOf || '—'} · Regime: ${regDisplay} (${capLimitTxt} cap) · ${slotMeta}`
       : `Prior close ${queue.asOf || '—'} · Market filter: ${queue.mktUpKnown === false ? 'DATA UNAVAILABLE' : (queue.mktUpNow === false ? 'Below 200 DMA' : 'Above 200 DMA')} · ${slotMeta}`;
 
-    return `<section class="bc-panel em-pt-panel" id="${esc(opts.id || (isAlpha ? 'alphaPreTrade' : 'swingPreTrade'))}">
+    return `<section class="bc-panel em-pt-panel" id="${esc(panelId)}">
       <div class="bc-panel-head">
         <div>
           <div class="bc-eyebrow">BEFORE TRADE · 5-SECTION OPPORTUNITY CLASSIFICATION · ${esc(metaBits)}</div>
@@ -2834,20 +2863,19 @@
         <div class="em-pt-head"><h3>🔵 Qualified — Waiting for Capacity <span class="bc-pill ${waitingCap.length ? 'warn' : ''}">${waitingCap.length}</span></h3><span class="muted" style="font-size:10.5px">${waitConfirmed.length} confirmed · ${waitUntriggered.length} untriggered</span></div>
         ${waitingCap.length ? `
           ${waitConfirmed.length ? `<div class="opp-subhead">Confirmed Breakouts Waiting for Capacity (${waitConfirmed.length})</div><div class="em-pt-list">${waitConfirmed.map(renderWaitingCard).join('')}</div>` : ''}
-          ${waitUntriggered.length ? `<div class="opp-subhead">Untriggered Clean Setups Waiting for Capacity (${waitUntriggered.length})</div><div class="em-pt-list">${waitUntriggered.slice(0, 18).map(renderWaitingCard).join('')}</div>${waitUntriggered.length > 18 ? `<details class="alpha-failures" style="margin-top:6px"><summary>Show remaining ${waitUntriggered.length - 18} untriggered setups waiting for capacity</summary><div class="em-pt-list" style="margin-top:6px">${waitUntriggered.slice(18).map(renderWaitingCard).join('')}</div></details>` : ''}` : ''}
+          ${waitUntriggered.length ? `<div class="opp-subhead">Untriggered Clean Setups Waiting for Capacity (${waitUntriggered.length})</div><div class="em-pt-list">${waitUntriggered.slice(0, 18).map(renderWaitingCard).join('')}</div>${renderLazyDetails('waitUntriggered', `Show remaining ${waitUntriggered.length - 18} untriggered setups waiting for capacity`, waitUntriggered.slice(18), renderWaitingCard, false)}` : ''}
         ` : `<div class="bc-note info" style="margin:6px 0">No clean candidates currently waiting on portfolio capacity.</div>`}
       </div>
 
       <div class="em-pt-group opp-sec-watch">
         <div class="em-pt-head"><h3>🟡 High-Quality Watchlist <span class="bc-pill ${watchlist.length ? 'info' : ''}">${watchlist.length}</span></h3><span class="muted" style="font-size:10.5px">Ranked by experimental 7-factor score (independent of capacity)</span></div>
-        ${watchlist.length ? `<div class="em-pt-list">${watchlist.slice(0, 12).map(renderWatchCard).join('')}</div>${watchlist.length > 12 ? `<details class="alpha-failures" style="margin-top:6px"><summary>Show remaining ${watchlist.length - 12} watchlist candidates</summary><div class="em-pt-list" style="margin-top:6px">${watchlist.slice(12).map(renderWatchCard).join('')}</div></details>` : ''}` : `<div class="bc-note info" style="margin:6px 0">No clean untriggered setups currently in watchlist.</div>`}
+        ${watchlist.length ? `<div class="em-pt-list">${watchlist.slice(0, 12).map(renderWatchCard).join('')}</div>${renderLazyDetails('watchlist', `Show remaining ${watchlist.length - 12} watchlist candidates`, watchlist.slice(12), renderWatchCard, false)}` : `<div class="bc-note info" style="margin:6px 0">No clean untriggered setups currently in watchlist.</div>`}
       </div>
 
       <div class="em-pt-group opp-sec-rejected">
-        <details class="alpha-failures"${rejected.length && rejected.length <= 6 ? ' open' : ''}>
-          <summary>🔴 Rejected — Stock-Level Risk (${rejected.length})</summary>
-          ${rejected.length ? `<div class="em-pt-list" style="margin-top:8px">${rejected.map(r => renderSimpleCard(r, 'neg')).join('')}</div>` : `<div class="bc-note info" style="margin:6px 0">No candidates rejected for stock-level risk.</div>`}
-        </details>
+        ${rejected.length
+          ? renderLazyDetails('rejected', `🔴 Rejected — Stock-Level Risk (${rejected.length})`, rejected, r => renderSimpleCard(r, 'neg'), rejected.length <= 6)
+          : `<details class="alpha-failures"><summary>🔴 Rejected — Stock-Level Risk (0)</summary><div class="bc-note info" style="margin:6px 0">No candidates rejected for stock-level risk.</div></details>`}
       </div>
 
       <div class="em-pt-group opp-sec-existing">
@@ -3357,6 +3385,25 @@
         if (!sym) return;
         if (onOpenStock) onOpenStock(sym);
         else root.BC?.openStock?.(sym, { targetRoute: 'hub', originRoute: root.BCHub?.current?.() || 'alpha', originTitle: 'Entry Monitor' });
+      });
+    });
+    host.querySelectorAll('[data-em-lazy-key]').forEach(det => {
+      det.addEventListener('toggle', () => {
+        if (!det.open) return;
+        const body = det.querySelector('[data-em-lazy-body]');
+        if (!body || body.dataset.loaded === '1') return;
+        const builder = lazyDrawerBuilders.get(det.dataset.emLazyKey || '');
+        if (!builder) return;
+        body.innerHTML = builder();
+        body.dataset.loaded = '1';
+        body.addEventListener('click', ev => {
+          const btn = ev.target?.closest?.('[data-slsym], [data-alpha-stock]');
+          if (!btn) return;
+          const sym = btn.dataset.slsym || btn.dataset.alphaStock;
+          if (!sym) return;
+          if (onOpenStock) onOpenStock(sym);
+          else root.BC?.openStock?.(sym, { targetRoute: 'hub', originRoute: root.BCHub?.current?.() || 'alpha', originTitle: 'Entry Monitor' });
+        });
       });
     });
   }

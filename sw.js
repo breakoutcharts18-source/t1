@@ -10,6 +10,8 @@ const DYNAMIC_PREFIXES = [
   '/eod/',
   '/data/',
   '/nse-health.json',
+  '/research-health.json',
+  '/alpha/reports/',
 ];
 
 function isAssetFile(pathname) {
@@ -60,20 +62,21 @@ self.addEventListener('fetch', event => {
 
   // Navigation requests: network-first with timeout so a fresh deploy updates index.html immediately, fallback to cached shell.
   if (req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/')) {
+    const isShellRoute = url.pathname.endsWith('/index.html') || url.pathname.endsWith('/');
     event.respondWith((async () => {
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
       try {
         const opts = controller ? { cache: 'no-cache', signal: controller.signal } : { cache: 'no-cache' };
         const res = await fetch(req, opts);
-        if (res.ok && !res.redirected) {
+        if (isShellRoute && res.ok && !res.redirected) {
           const cache = await caches.open(CACHE_NAME);
           cache.put('./index.html', res.clone()).catch(() => {});
         }
         return res;
       } catch {
         const cache = await caches.open(CACHE_NAME);
-        return (await cache.match('./index.html')) || Response.error();
+        return (isShellRoute && await cache.match('./index.html')) || Response.error();
       } finally {
         if (timer !== null) clearTimeout(timer);
       }
@@ -87,9 +90,13 @@ self.addEventListener('fetch', event => {
       const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(req, { ignoreSearch: false });
       if (cached) return cached;
-      const res = await fetch(req);
-      if (res.ok && !res.redirected) cache.put(req, res.clone()).catch(() => {});
-      return res;
+      try {
+        const res = await fetch(req);
+        if (res.ok && !res.redirected) cache.put(req, res.clone()).catch(() => {});
+        return res;
+      } catch {
+        return Response.error();
+      }
     })());
     return;
   }

@@ -6,7 +6,7 @@
 
   function read(snap, host, route, render) {
     if (snap.isDemo || !snap.latest) return { message: 'Waiting for NSE end-of-day data…' };
-    const version = typeof remoteSnapshot !== 'undefined' ? remoteSnapshot?.version : '';
+    const version = snap?.version || (typeof remoteSnapshot !== 'undefined' ? remoteSnapshot?.version : '');
     const key = [snap.latest, version].join('|');
     if (key !== cache?.key) {
       const entry = cache = { key, message: 'Loading 3BO matches…' };
