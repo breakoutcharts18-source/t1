@@ -1,0 +1,53 @@
+{
+  "checkedAt": "2027-01-02T11:08:41.609Z",
+  "workflows": [
+    {
+      "workflow": "live-quotes.yml",
+      "expectedPerDay": "27/trading day",
+      "actualLast24h": 0,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-01 10:55Z"
+    },
+    {
+      "workflow": "intraday.yml",
+      "expectedPerDay": "76/trading day",
+      "actualLast24h": 18,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-02 10:48Z"
+    },
+    {
+      "workflow": "eod-auto-sync.yml",
+      "expectedPerDay": "15/trading day",
+      "actualLast24h": 5,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-02 10:19Z"
+    },
+    {
+      "workflow": "paper.yml",
+      "expectedPerDay": "3/trading day",
+      "actualLast24h": 24,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-02 10:48Z"
+    },
+    {
+      "workflow": "ops-monitor.yml",
+      "expectedPerDay": "3/trading day",
+      "actualLast24h": 1,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-02 10:28Z"
+    },
+    {
+      "workflow": "nse-pages.yml",
+      "expectedPerDay": "2/trading day",
+      "actualLast24h": 21,
+      "status": "ok",
+      "lastConclusion": "in_progress",
+      "lastAt": "2027-01-02 11:04Z"
+    }
+  ]
+}

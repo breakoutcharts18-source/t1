@@ -1,0 +1,29 @@
+{
+  "prNumber": 102,
+  "branch": "engineering/v5.4-autonomous-ops",
+  "headCommit": "d9f18b0d822539d8703d79837322704f7930193c",
+  "mergeCommit": "d839f0763cc8e28fa37920b89278193340352c33",
+  "mergedAt": "2027-01-02T11:04:23Z",
+  "independentAudit": {
+    "secretPatternHits": 0,
+    "protectedFileHits": 0,
+    "xssEscaping": "verified"
+  },
+  "ciRun": {
+    "runId": 53286210067,
+    "conclusion": "SUCCESS"
+  },
+  "mainDeployRun": {
+    "runId": 53288424997,
+    "conclusion": "SUCCESS",
+    "completedAt": "2027-01-02T11:10:49Z"
+  },
+  "liveSiteHttp": 200,
+  "worker6432b567Http": 200,
+  "worker6432b567Status": "untouched",
+  "pr97Research": "untouched",
+  "ameEnabled": false,
+  "publicThinActive": false,
+  "telegramOpTestMessageId": 5858,
+  "telegramRetriggered": false
+}

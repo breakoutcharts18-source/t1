@@ -1,0 +1,91 @@
+{
+  "schema": "t1-ops-incident-state-v2",
+  "updatedAt": "2027-01-02T11:08:41.877Z",
+  "cooldownHours": 6,
+  "incidents": {
+    "market:closed": {
+      "key": "market:closed",
+      "category": "MARKET_CLOSED",
+      "severity": "INFO",
+      "component": "nse-session",
+      "summary": "Weekend (Sat)",
+      "recovery": "No action needed; next session opens 2027-01-04 09:15 IST (next NSE session)",
+      "observedAt": "2027-01-02T11:08:41.877Z",
+      "firstSeenAt": "2027-01-02T11:08:41.841Z",
+      "lastSeenAt": "2027-01-02T11:08:41.877Z",
+      "lastNotifiedMs": 1798888121841,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "health:data_quality": {
+      "key": "health:data_quality",
+      "category": "STALE_DATA",
+      "severity": "HIGH",
+      "component": "data_quality",
+      "summary": "HTTP 200",
+      "recovery": "Resolves automatically once live_quotes & intraday refresh during NSE hours",
+      "observedAt": "2027-01-02T11:08:41.877Z",
+      "firstSeenAt": "2027-01-02T11:08:41.841Z",
+      "lastSeenAt": "2027-01-02T11:08:41.877Z",
+      "lastNotifiedMs": 1798888121841,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "health:live_quotes": {
+      "key": "health:live_quotes",
+      "category": "STALE_DATA",
+      "severity": "HIGH",
+      "component": "live_quotes",
+      "summary": "HTTP 200 · session=2026-12-28 · age=5.2d (126h)",
+      "recovery": "Deploy separate t1-cron-dispatch Worker to cure GitHub UTC morning schedule omissions",
+      "observedAt": "2027-01-02T11:08:41.877Z",
+      "firstSeenAt": "2027-01-02T11:08:41.841Z",
+      "lastSeenAt": "2027-01-02T11:08:41.877Z",
+      "lastNotifiedMs": 1798888121841,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "screening:fo-corp-action-excl": {
+      "key": "screening:fo-corp-action-excl",
+      "category": "INCOMPLETE_SCREENING",
+      "severity": "INFO",
+      "component": "corp-action-guard",
+      "summary": "49 of 224 F&O stocks excluded from intraday-levels.json (593 unresolved corp-action events)",
+      "recovery": "Keep fail-closed guard active; resolve pending corporate actions in separate data task",
+      "observedAt": "2027-01-02T11:08:41.877Z",
+      "firstSeenAt": "2027-01-02T11:08:41.841Z",
+      "lastSeenAt": "2027-01-02T11:08:41.877Z",
+      "lastNotifiedMs": 1798888121841,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "lag:intraday (2026-12-31) lags radar (2027-01-01)": {
+      "key": "lag:intraday (2026-12-31) lags radar (2027-01-01)",
+      "category": "STALE_DATA",
+      "severity": "HIGH",
+      "component": "session-sync",
+      "summary": "intraday (2026-12-31) lags radar (2027-01-01)",
+      "recovery": "Await next NSE session or trigger workflow_dispatch",
+      "observedAt": "2027-01-02T11:08:41.877Z",
+      "firstSeenAt": "2027-01-02T11:08:41.841Z",
+      "lastSeenAt": "2027-01-02T11:08:41.877Z",
+      "lastNotifiedMs": 1798888121841,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "archive:2022-03-07-pending": {
+      "key": "archive:2022-03-07-pending",
+      "category": "INCOMPLETE_SCREENING",
+      "severity": "INFO",
+      "component": "historical-archive",
+      "summary": "2022-03-07 recovered (1653 EQ syms, 0 mismatches)",
+      "recovery": "Handoff manifest to separate research workspace",
+      "observedAt": "2027-01-02T11:08:41.877Z",
+      "firstSeenAt": "2027-01-02T11:08:41.841Z",
+      "lastSeenAt": "2027-01-02T11:08:41.877Z",
+      "lastNotifiedMs": 1798888121841,
+      "occurrences": 2,
+      "resolvedAt": null
+    }
+  }
+}
