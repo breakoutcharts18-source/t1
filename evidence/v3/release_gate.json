@@ -1,0 +1,108 @@
+{
+  "schema": "t1-release-gate-v1",
+  "checkedAt": "2027-01-02T05:01:44.226Z",
+  "python": "python3",
+  "passed": 14,
+  "failed": 0,
+  "gatePassed": true,
+  "steps": [
+    {
+      "name": "build_eod",
+      "ok": true,
+      "exit": 0,
+      "ms": 201,
+      "summary": "      \"bytes\": 233429 |     } |   } | }"
+    },
+    {
+      "name": "check_public_bundle",
+      "ok": true,
+      "exit": 0,
+      "ms": 128,
+      "summary": "Public bundle gate: PASS (files=33, assets=3.37MB, forbidden=0, secrets=0, placeholders=0, phase2_client_modules=12)"
+    },
+    {
+      "name": "test_yahoo_proxy",
+      "ok": true,
+      "exit": 0,
+      "ms": 454,
+      "summary": "# cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 408.101891"
+    },
+    {
+      "name": "test_telegram_validation",
+      "ok": true,
+      "exit": 0,
+      "ms": 166,
+      "summary": "# cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 124.140293"
+    },
+    {
+      "name": "test_paper",
+      "ok": true,
+      "exit": 0,
+      "ms": 3737,
+      "summary": "# cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 3692.642464"
+    },
+    {
+      "name": "test_intraday",
+      "ok": true,
+      "exit": 0,
+      "ms": 134,
+      "summary": "# cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 91.449402"
+    },
+    {
+      "name": "test_production_reliability_js",
+      "ok": true,
+      "exit": 0,
+      "ms": 97,
+      "summary": "All T1 production reliability JS regression checks passed (24/24 groups)."
+    },
+    {
+      "name": "test_upgrade_sw_polish",
+      "ok": true,
+      "exit": 0,
+      "ms": 1917,
+      "summary": "# duration_ms 92.659365 | All upgrade suite unit tests passed. | Terminal sync visibility and status checks passed | Service worker precache checks passed."
+    },
+    {
+      "name": "test_production_reliability_py",
+      "ok": true,
+      "exit": 0,
+      "ms": 440,
+      "summary": "---------------------------------------------------------------------- | Ran 9 tests in 0.165s |  | OK"
+    },
+    {
+      "name": "test_fetch_live_yahoo",
+      "ok": true,
+      "exit": 0,
+      "ms": 280,
+      "summary": "---------------------------------------------------------------------- | Ran 11 tests in 0.005s |  | OK"
+    },
+    {
+      "name": "test_nse_health",
+      "ok": true,
+      "exit": 0,
+      "ms": 1334,
+      "summary": "---------------------------------------------------------------------- | Ran 8 tests in 1.086s |  | OK"
+    },
+    {
+      "name": "test_production_data_audit",
+      "ok": true,
+      "exit": 0,
+      "ms": 239,
+      "summary": "---------------------------------------------------------------------- | Ran 2 tests in 0.004s |  | OK"
+    },
+    {
+      "name": "test_radar_sources",
+      "ok": true,
+      "exit": 0,
+      "ms": 282,
+      "summary": "Research API metadata unavailable TimeoutError | Listing filters, revision fallback, and nse_health v5.0 offline contract passed."
+    },
+    {
+      "name": "paper_probe_readonly",
+      "ok": true,
+      "exit": 0,
+      "ms": 1334,
+      "summary": "Published dates 2027-01-01 2027-01-01 2027-01-01 | Validation { swing: 'Filtered simulation', alpha: 'Next-open simulation' }"
+    }
+  ]
+}
