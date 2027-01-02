@@ -194,7 +194,7 @@ async function reportIncident(env, summary) {
 
 export async function runTick(nowMs, env) {
   const enabledFlag = String(env?.DISPATCH_ENABLED ?? 'true').toLowerCase() !== 'false';
-  const dryRun = String(env?.DISPATCH_DRY_RUN ?? 'false').toLowerCase() === 'true';
+  const dryRun = String(env?.DISPATCH_DRY_RUN ?? 'true').toLowerCase() !== 'false';
   const token = typeof env?.GH_DISPATCH_TOKEN === 'string' ? env.GH_DISPATCH_TOKEN.trim() : '';
   if (!enabledFlag) return { skipped: true, reason: 'EMERGENCY_DISABLED', results: [] };
   if (!token) return { skipped: true, reason: 'MISSING_TOKEN', results: [] };
@@ -288,7 +288,7 @@ export default {
         version: 'v5.5',
         separateFromDailyWorker: '6432b567 untouched',
         enabled: String(env?.DISPATCH_ENABLED ?? 'true').toLowerCase() !== 'false',
-        dryRun: String(env?.DISPATCH_DRY_RUN ?? 'false').toLowerCase() === 'true',
+        dryRun: String(env?.DISPATCH_DRY_RUN ?? 'true').toLowerCase() !== 'false',
         tokenConfigured: Boolean(typeof env?.GH_DISPATCH_TOKEN === 'string' && env.GH_DISPATCH_TOKEN.trim()),
         webhookConfigured: isSafeWebhookUrl(env?.INCIDENT_WEBHOOK_URL),
         tradingDayToday: isTradingDay(dateStr, ist.getUTCDay()),

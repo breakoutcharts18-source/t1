@@ -70,18 +70,26 @@ test('5m intraday cadence, dry-run mode, slot dedupe, and active-run overlap gua
       }
       return Response.json({ workflow_runs: [{ id: 11, status: 'completed', conclusion: 'success', created_at: new Date(t - 600000).toISOString() }] });
     };
-    // Dry-run validates without dispatching
+    // Unset and empty DISPATCH_DRY_RUN default to dry-run (fail-safe: 0 POSTs)
+    const drUnset = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat' });
+    assert.equal(drUnset.dryRun, true);
+    assert.equal(posts, 0);
+    assert.equal(drUnset.results.find(r => r.workflow === 'intraday.yml').action, 'dry_run');
+    const drEmpty = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat', DISPATCH_DRY_RUN: '' });
+    assert.equal(drEmpty.dryRun, true);
+    assert.equal(posts, 0);
+    // Explicit DISPATCH_DRY_RUN='true' validates without dispatching
     const dr = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat', DISPATCH_DRY_RUN: 'true' });
     assert.equal(posts, 0);
     assert.equal(dr.results.find(r => r.workflow === 'intraday.yml').action, 'dry_run');
 
-    // Live tick dispatches intraday, skips live-quotes on overlap
-    const r1 = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat' });
+    // Explicit DISPATCH_DRY_RUN='false' dispatches intraday, skips live-quotes on overlap
+    const r1 = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat', DISPATCH_DRY_RUN: 'false' });
     assert.equal(r1.results.find(r => r.workflow === 'live-quotes.yml').reason, 'ACTIVE_RUN_OVERLAP');
     assert.equal(r1.results.find(r => r.workflow === 'intraday.yml').action, 'dispatched');
     const postsAfter1 = posts;
     // Duplicate tick in same 5-min slot is deduped
-    const r2 = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat' });
+    const r2 = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat', DISPATCH_DRY_RUN: 'false' });
     assert.equal(r2.results.find(r => r.workflow === 'intraday.yml').reason, 'SLOT_DEDUPED');
     assert.equal(posts, postsAfter1);
   } finally {
@@ -101,7 +109,7 @@ test('Recent-run cooldown prevents back-to-back dispatches after a manual run', 
       if (init?.method === 'POST') { posts++; return new Response(null, { status: 204 }); }
       return Response.json({ workflow_runs: [{ id: 99, status: 'completed', conclusion: 'success', created_at: new Date(t - 90000).toISOString() }] }); // 1.5m ago
     };
-    const r = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat' });
+    const r = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat', DISPATCH_DRY_RUN: 'false' });
     assert.equal(r.results.find(x => x.workflow === 'intraday.yml').reason, 'RECENT_RUN_COOLDOWN');
     assert.equal(r.results.find(x => x.workflow === 'live-quotes.yml').reason, 'RECENT_RUN_COOLDOWN');
     assert.equal(posts, 0);
@@ -127,7 +135,7 @@ test('Bounded 1-retry on 503, missed-run recovery, and 401 CHECK_RUNS_FAILED web
       }
       return Response.json({ workflow_runs: [{ id: 1, status: 'completed', conclusion: 'success', created_at: new Date(t - 40 * 60000).toISOString() }] });
     };
-    const r = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat' });
+    const r = await runTick(t, { GH_DISPATCH_TOKEN: 'mock-pat', DISPATCH_DRY_RUN: 'false' });
     const lq = r.results.find(x => x.workflow === 'live-quotes.yml');
     assert.equal(lq.action, 'dispatched');
     assert.equal(lq.reason, 'MISSED_RUN_RECOVERY');
@@ -165,6 +173,7 @@ test('/status endpoint leaks zero tokens and reports 114 ticks/day (0.114% free 
   const json = JSON.parse(txt);
   assert.equal(json.tokenConfigured, true);
   assert.equal(json.webhookConfigured, true);
+  assert.equal(json.dryRun, true);
   assert.equal(json.version, 'v5.5');
   assert.equal(json.separateFromDailyWorker, '6432b567 untouched');
   const postRes = await worker.fetch(new Request('https://t1-cron-dispatch.workers.dev/status', { method: 'POST' }), {});

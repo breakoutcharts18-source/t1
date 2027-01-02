@@ -5,8 +5,8 @@ compatibility_date = "2025-12-01"
 [vars]
 # Set to "false" in Cloudflare Dashboard to emergency-halt all workflow dispatches immediately.
 DISPATCH_ENABLED = "true"
-# Set to "true" during initial smoke verification to validate token & rules without firing workflows.
-DISPATCH_DRY_RUN = "false"
+# Keep "true" until PAT & dry-run verification pass; set to "false" ONLY to enable live dispatches.
+DISPATCH_DRY_RUN = "true"
 GH_REPO = "breakoutcharts18-source/t1"
 GH_REF = "main"
 
