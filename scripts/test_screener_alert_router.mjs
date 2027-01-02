@@ -21,6 +21,9 @@ test('V6.2 normalizes 3BO, 3BO Pro, and Three Patti Pro with zero fabricated sto
   const b3p = normalizeThreeBoSignals([{ sym: 'SMALL1', entry: 200, stop: 185, stage: 'BREAKOUT' }], { sessionDate: DAY, isPro: true, mode: 'live' });
   assert.equal(b3p[0].screenerId, '3BO_PRO');
   assert.equal(b3p[0].stopRef, 185);
+  const b3Auto = normalizeThreeBoSignals([{ symbol: 'AUTO1', close: 310, pivot: 300, pro: true }], { sessionDate: DAY, mode: 'live' });
+  assert.equal(b3Auto[0].screenerId, '3BO_PRO');
+  assert.equal(b3Auto[0].stopRef, null);
 
   const tp = normalizeThreePattiSignals([{ symbol: 'LEADER1', pivot: 880, stop_ref: 900 }], { sessionDate: DAY, mode: 'live' });
   assert.equal(tp[0].stopRef, null); // invalid stop >= entry dropped cleanly!

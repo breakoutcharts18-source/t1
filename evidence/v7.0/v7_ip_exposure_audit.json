@@ -1,0 +1,75 @@
+{
+  "schema": "t1-v7-ip-exposure-audit-v1",
+  "checkedAt": "2027-01-02",
+  "publicRepoTrackedFiles": 702,
+  "publicRemoteBranches": 2,
+  "headCommitCount": 76,
+  "proprietarySourceFilesInPublicRepo": [
+    "alpha/daily_picker.py",
+    "alpha/three_patti.py",
+    "scripts/aplus_screener.js",
+    "scripts/entry_monitor.js",
+    "scripts/false_breakout_engine.js",
+    "scripts/genesis_2x.js",
+    "scripts/intelligence_engine.js",
+    "scripts/intraday_engine.js",
+    "scripts/lab_brain.js",
+    "scripts/lab_costs.js",
+    "scripts/market_health_engine.js",
+    "scripts/red_flags.js",
+    "scripts/regime_engine.js",
+    "scripts/swing_lab_engine.js",
+    "scripts/test_entry_monitor.cjs",
+    "scripts/test_lab_brain.cjs",
+    "scripts/test_lab_costs.cjs",
+    "scripts/test_lab_costs_parity.py",
+    "scripts/test_market_health_engine.cjs",
+    "scripts/test_regime_engine.cjs",
+    "scripts/test_three_bo.cjs",
+    "scripts/three_bo.cjs"
+  ],
+  "proprietarySourceFilesCount": 22,
+  "liveHtmlDebugGlobals": [
+    "__BC_CHUNKS",
+    "__BC_DISABLE_YAHOO_QUOTES",
+    "__bcBuildVersion"
+  ],
+  "generatedJsonRestrictedKeyHits": {
+    "eod/radar.json": [],
+    "eod/swinglab.json": [
+      "comboCurves",
+      "earlyFailComparison",
+      "lossBreakdown"
+    ],
+    "eod/market-health.json": [
+      "methodology",
+      "postureBands",
+      "weights"
+    ],
+    "data/daily_picks.json": [],
+    "data/data-quality.json": []
+  },
+  "sensitivePathProbes": [
+    {
+      "path": "assets/app-core.map",
+      "http": 404
+    },
+    {
+      "path": "app-core.js.map",
+      "http": 404
+    },
+    {
+      "path": "robots.txt",
+      "http": 404
+    },
+    {
+      "path": ".env",
+      "http": 404
+    },
+    {
+      "path": "secrets.json",
+      "http": 404
+    }
+  ],
+  "honestVerdict": "SECRETS_CLEAN_BUT_STRATEGY_LOGIC_PUBLIC \u2014 Moving JS out of Pages alone does not protect source in public Git history; requires two-repo migration + owner approval."
+}

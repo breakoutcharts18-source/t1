@@ -1,0 +1,42 @@
+{
+  "stressTest": {
+    "name": "1700_stocks_x_375_bars_637500_1m_bars",
+    "cpuWallMs": 412.1,
+    "heapDeltaMB": 6.28,
+    "batchesTotal": 85,
+    "batchesOk": 84,
+    "batchesFailed": 1,
+    "evaluated": 1680,
+    "coveragePct": 98.82,
+    "providersUsed": {
+      "yahoo-mock": 980,
+      "groww-mock": 700
+    },
+    "shardCountForCloudflare": 3,
+    "truncated": false,
+    "mode": "weekend_simulation"
+  },
+  "activeEqUniverseBreakdown": {
+    "upstoxActiveNseEq": 2856,
+    "inLiveQuotes": 1853,
+    "outsideEodOrLiveQuotes": 1003,
+    "gapBreakdown": {
+      "etf_index_fund_in_eq": 42,
+      "regular_eq_missing_from_eod_or_new_listing": 961
+    },
+    "eodRadarCount": 1863,
+    "eodEligible": 1706,
+    "eodExcludedCorpAction": 157,
+    "validIntradayLevels2027_01_04": 1700,
+    "eligibleMissingPriorMonthWeekBars": 6,
+    "nonFoCashEqReady": 1525
+  },
+  "chartPngBugFix": {
+    "file": "scripts/paper/screen_chart.py",
+    "bug": "PIL.ImageDraw.rounded_rectangle ValueError on 50-bar daily charts (17.3px width < 18px radius span)",
+    "impact": "Live 50-bar Swing/Alpha BUY/SELL Telegram alerts degraded silently to text-only",
+    "regressionTest": "scripts/test_screen_chart_render.mjs",
+    "status": "FIXED_AND_STAGING_VERIFIED"
+  },
+  "notePublicBranches": "Local single-branch checkout showed 2 remote refs; earlier authenticated GitHub audit counted 96 public branches \u2014 historical exposure still exists until private-repo migration."
+}
