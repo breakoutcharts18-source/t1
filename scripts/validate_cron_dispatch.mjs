@@ -59,11 +59,16 @@ async function main() {
     assert.equal(txt.includes('hooks.example.com/s'), false);
     const j = JSON.parse(txt);
     assert.equal(j.separateFromDailyWorker, '6432b567 untouched');
-    assert.equal(j.version, 'v5.5');
+    assert.equal(j.version, 'v5.6');
+    assert.equal(j.authProbeConfigured, false);
   });
-  await check('7. POST/PUT rejected (405) on read-only Worker surface', async () => {
+  await check('7. POST/PUT rejected (405) & /auth-check fails closed (503/401)', async () => {
     const r = await worker.fetch(new Request('https://t1-cron-dispatch.workers.dev/', { method: 'POST' }), {});
     assert.equal(r.status, 405);
+    const p1 = await worker.fetch(new Request('https://t1-cron-dispatch.workers.dev/auth-check'), {});
+    assert.equal(p1.status, 503);
+    const p2 = await worker.fetch(new Request('https://t1-cron-dispatch.workers.dev/auth-check'), { AUTH_PROBE_KEY: 'probe-secret', GH_DISPATCH_TOKEN: 'gh-secret' });
+    assert.equal(p2.status, 401);
   });
   await check('8. wrangler.toml keeps triggers commented until PAT configured', () => {
     const toml = fs.readFileSync('workers/t1-cron-dispatch/wrangler.toml', 'utf8');

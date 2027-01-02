@@ -10,14 +10,15 @@ DISPATCH_DRY_RUN = "true"
 GH_REPO = "breakoutcharts18-source/t1"
 GH_REF = "main"
 
-# Secrets to configure via Dashboard or `npx wrangler secret put GH_DISPATCH_TOKEN`:
+# Secrets to configure via Dashboard or `npx wrangler secret put <NAME>`:
 #   GH_DISPATCH_TOKEN     (required) Fine-grained PAT: Actions R/W on breakoutcharts18-source/t1 ONLY (90d expiry)
+#   AUTH_PROBE_KEY        (optional) Dedicated random secret (>= 16 chars) for read-only GET /auth-check (X-Auth-Probe-Key)
 #   INCIDENT_WEBHOOK_URL  (optional) Public HTTPS webhook for repeated dispatch/auth failure alerts
 
 # Uncomment triggers ONLY after configuring GH_DISPATCH_TOKEN secret:
-# Free-tier usage: 114 ticks/day (~2,508/month, 112 unique timestamps/day) = 0.114% of 100k/day limit.
+# Free-tier usage: 112 unique timestamps/day (~2,464/month) = 0.112% of 100k/day limit.
 # [triggers]
 # crons = [
-#   "*/5 3-10 * * 1-5",   # NSE cash hours (09:15–15:45 IST gated in worker.js; 5m intraday / 15m live-quotes)
-#   "*/30 10-18 * * 1-5", # Post-close EOD watcher (16:15–23:30 IST gated in worker.js)
+#   "*/5 3-10 * * 1-5",     # NSE cash hours (09:15–15:45 IST gated in worker.js; 5m intraday / 15m live-quotes)
+#   "15,45 11-18 * * 1-5",  # Post-close EOD watcher (16:45–00:15 IST; exact 30m alignment for 16:15–23:30 IST rule)
 # ]
