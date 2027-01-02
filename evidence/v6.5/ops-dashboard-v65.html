@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T1 Autonomous Operations Dashboard (V5.5)</title>
+<style>
+  :root{--bg:#0b1020;--panel:#121a30;--border:#24304f;--text:#e6ecf8;--muted:#93a4c7;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  .wrap{max-width:1240px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:20px;border-bottom:1px solid var(--border);padding-bottom:14px}
+  h1{margin:0;font-size:22px} h2{margin:0 0 10px;font-size:14px;color:#cbd5f5;text-transform:uppercase;letter-spacing:.04em}
+  .sub{color:var(--muted);font-size:12px;margin-top:4px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:18px}
+  .card,.panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px}
+  .panel{margin-bottom:16px;overflow-x:auto}
+  .kpi{font-size:19px;font-weight:700;margin:4px 0}
+  .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;text-transform:uppercase}
+  .pill.ok{background:rgba(34,197,94,.16);color:#4ade80;border:1px solid rgba(34,197,94,.35)}
+  .pill.warn{background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(245,158,11,.35)}
+  .pill.bad{background:rgba(239,68,68,.16);color:#f87171;border:1px solid rgba(239,68,68,.35)}
+  footer{color:var(--muted);font-size:11px;margin-top:16px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>T1 Autonomous Operations Dashboard</h1>
+      <div class="sub">Release: <span class="mono">main@391e772+v6.5</span> · Generated: <span class="mono">2027-01-02T15:02:29.837Z</span> · No PC or AI session required</div>
+    </div>
+    <div><span class="pill warn">DEGRADED</span></div>
+  </header>
+  <h2>5-Way Operational Classification</h2>
+  <section class="grid">
+    <div class="card"><div class="lbl">MARKET CLOSED</div><div style="margin:6px 0"><span class="pill warn">MARKET_CLOSED</span></div><div class="sub">Weekend (Sat)</div></div>
+    <div class="card"><div class="lbl">STALE DATA</div><div style="margin:6px 0"><span class="pill warn">DEGRADED</span></div><div class="sub">Prior trading session data missed (market currently closed)</div></div>
+    <div class="card"><div class="lbl">SCHEDULER FAILURE</div><div style="margin:6px 0"><span class="pill ok">OK</span></div><div class="sub">No failed or severely missed scheduled runs detected</div></div>
+    <div class="card"><div class="lbl">INCOMPLETE SCREENING</div><div style="margin:6px 0"><span class="pill warn">PARTIAL_CORP_ACTION</span></div><div class="sub">49 F&amp;O held out (175/224) by corp-action guard · EOD 1706/1863 eligible</div></div>
+    <div class="card"><div class="lbl">ALERT DELIVERY FAILURE</div><div style="margin:6px 0"><span class="pill ok">OK</span></div><div class="sub">No unknown or rejected Telegram receipts</div></div></section>
+  <section class="grid">
+    <div class="card"><div class="lbl">Last EOD Update</div><div class="kpi">2027-01-01</div><div class="sub">Age: 26m · Worker 6432b567: 2027-01-01</div></div>
+    <div class="card"><div class="lbl">Live Quotes / Intraday</div><div class="kpi">2026-12-28 / 2026-12-31</div><div class="sub">5.4d (130h) / 47.3h</div></div>
+    <div class="card"><div class="lbl">Telegram Delivery</div><div class="kpi">LIVE OK (#5858)</div><div class="sub">sent=3 unk=0 rej=0</div></div>
+    <div class="card"><div class="lbl">Alert Latency (Est.)</div><div class="kpi">~3.5m @ 5m</div><div class="sub">Yahoo p50=40s (2026-12-28) · live Mon TBD</div></div>
+    <div class="card"><div class="lbl">Next Scheduled Run</div><div class="kpi" style="font-size:15px">2027-01-04 09:15 IST (next NSE session)</div><div class="sub">NSE 2026–2027 holiday-gated</div></div>
+    <div class="card"><div class="lbl">Active Incidents</div><div class="kpi">6</div><div class="sub">6 emit · 0 deduped</div></div>
+  </section>
+  <section class="panel"><h2>Expected vs Actual Workflow Execution</h2><table><thead><tr><th>Workflow</th><th>Expected/Day</th><th>Actual 24h</th><th>Status</th><th>Last Run</th></tr></thead><tbody>
+    <tr>
+      <td class="mono"><strong>live-quotes.yml</strong></td>
+      <td class="mono">27/trading day</td>
+      <td class="mono">0</td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">success (2027-01-01 10:55Z)</td>
+    </tr>
+    <tr>
+      <td class="mono"><strong>intraday.yml</strong></td>
+      <td class="mono">76/trading day</td>
+      <td class="mono">18</td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">success (2027-01-02 10:48Z)</td>
+    </tr>
+    <tr>
+      <td class="mono"><strong>eod-auto-sync.yml</strong></td>
+      <td class="mono">15/trading day</td>
+      <td class="mono">5</td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">success (2027-01-02 10:19Z)</td>
+    </tr>
+    <tr>
+      <td class="mono"><strong>paper.yml</strong></td>
+      <td class="mono">3/trading day</td>
+      <td class="mono">24</td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">success (2027-01-02 10:48Z)</td>
+    </tr>
+    <tr>
+      <td class="mono"><strong>ops-monitor.yml</strong></td>
+      <td class="mono">3/trading day</td>
+      <td class="mono">1</td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">success (2027-01-02 10:28Z)</td>
+    </tr>
+    <tr>
+      <td class="mono"><strong>nse-pages.yml</strong></td>
+      <td class="mono">2/trading day</td>
+      <td class="mono">21</td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">in_progress (2027-01-02 11:04Z)</td>
+    </tr></tbody></table></section>
+  <section class="panel">
+    <h2>Incidents, Category, Root Cause &amp; Recovery (6h Deduplication)</h2>
+    <table><thead><tr><th>Severity</th><th>Category</th><th>Component</th><th>Reason</th><th>Recovery</th><th>Action</th></tr></thead><tbody>
+    <tr>
+      <td><span class="pill warn">INFO</span></td>
+      <td class="mono">MARKET_CLOSED</td>
+      <td class="mono">nse-session</td>
+      <td>Weekend (Sat)</td>
+      <td>No action needed; next session opens 2027-01-04 09:15 IST (next NSE session)</td>
+      <td class="mono">EMIT</td>
+    </tr>
+    <tr>
+      <td><span class="pill warn">HIGH</span></td>
+      <td class="mono">STALE_DATA</td>
+      <td class="mono">data_quality</td>
+      <td>HTTP 200</td>
+      <td>Resolves automatically once live_quotes &amp; intraday refresh during NSE hours</td>
+      <td class="mono">EMIT</td>
+    </tr>
+    <tr>
+      <td><span class="pill warn">HIGH</span></td>
+      <td class="mono">STALE_DATA</td>
+      <td class="mono">live_quotes</td>
+      <td>HTTP 200 · session=2026-12-28 · age=5.4d (130h)</td>
+      <td>Deploy separate t1-cron-dispatch Worker to cure GitHub UTC morning schedule omissions</td>
+      <td class="mono">EMIT</td>
+    </tr>
+    <tr>
+      <td><span class="pill warn">INFO</span></td>
+      <td class="mono">INCOMPLETE_SCREENING</td>
+      <td class="mono">corp-action-guard</td>
+      <td>49 of 224 F&amp;O stocks excluded from intraday-levels.json (593 unresolved corp-action events)</td>
+      <td>Keep fail-closed guard active; resolve pending corporate actions in separate data task</td>
+      <td class="mono">EMIT</td>
+    </tr>
+    <tr>
+      <td><span class="pill warn">HIGH</span></td>
+      <td class="mono">STALE_DATA</td>
+      <td class="mono">session-sync</td>
+      <td>intraday (2026-12-31) lags radar (2027-01-01)</td>
+      <td>Await next NSE session or trigger workflow_dispatch</td>
+      <td class="mono">EMIT</td>
+    </tr>
+    <tr>
+      <td><span class="pill warn">INFO</span></td>
+      <td class="mono">INCOMPLETE_SCREENING</td>
+      <td class="mono">historical-archive</td>
+      <td>2022-03-07 recovered (1653 EQ syms, 0 mismatches)</td>
+      <td>Handoff manifest to separate research workspace</td>
+      <td class="mono">EMIT</td>
+    </tr></tbody></table>
+  </section>
+  <section class="panel">
+    <h2>Provider Freshness &amp; Endpoint Health</h2>
+    <table><thead><tr><th>Check</th><th>Status</th><th>Age / Latency</th><th>Detail</th></tr></thead><tbody>
+    <tr>
+      <td><strong>radar</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">26m</td>
+      <td>HTTP 200 · 2027-01-01 · 445ms</td>
+    </tr>
+    <tr>
+      <td><strong>swinglab</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">25m</td>
+      <td>HTTP 200 · 2027-01-01 · 334ms</td>
+    </tr>
+    <tr>
+      <td><strong>daily_picks</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">23m</td>
+      <td>HTTP 200 · 2027-01-01 · 228ms</td>
+    </tr>
+    <tr>
+      <td><strong>data_quality</strong></td>
+      <td><span class="pill warn">degraded</span></td>
+      <td class="mono">108ms</td>
+      <td>HTTP 200 · 108ms</td>
+    </tr>
+    <tr>
+      <td><strong>nse_health</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">26m</td>
+      <td>HTTP 200 · 2027-01-01 · 181ms</td>
+    </tr>
+    <tr>
+      <td><strong>live_quotes</strong></td>
+      <td><span class="pill warn">degraded</span></td>
+      <td class="mono">5.4d (130h)</td>
+      <td>HTTP 200 · 2026-12-28 · 63ms</td>
+    </tr>
+    <tr>
+      <td><strong>intraday</strong></td>
+      <td><span class="pill warn">degraded</span></td>
+      <td class="mono">47.3h</td>
+      <td>HTTP 200 · 2026-12-31 · 65ms</td>
+    </tr>
+    <tr>
+      <td><strong>yahoo_proxy_daily</strong></td>
+      <td><span class="pill ok">ok</span></td>
+      <td class="mono">280ms</td>
+      <td>HTTP 200 · 2027-01-01 · 280ms · Daily OHLCV endpoint (does not serve intraday /spark or ^NSEI)</td>
+    </tr>
+    <tr>
+      <td><strong>yahoo_proxy_spark_opt</strong></td>
+      <td><span class="pill warn">info</span></td>
+      <td class="mono">168ms</td>
+      <td>HTTP 400 · 168ms · Optional /spark route not deployed on daily OHLCV Worker 6432b567</td>
+    </tr></tbody></table>
+  </section>
+  <footer>
+    <span>Feed: <span class="mono">ops_health_summary.json (v3)</span> · Dedupe: <span class="mono">ops_incident_state.json</span></span>
+    <span>Delayed data never labelled real-time · Zero credentials stored · Worker 6432b567 untouched</span>
+  </footer>
+</div>
+</body>
+</html>

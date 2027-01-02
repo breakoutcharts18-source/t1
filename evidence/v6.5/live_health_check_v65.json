@@ -1,0 +1,112 @@
+{
+  "schema": "t1-health-check-v1",
+  "checkedAt": "2027-01-02T15:02:29.794Z",
+  "overall": "degraded",
+  "failed": 0,
+  "degraded": 3,
+  "lagWarnings": [
+    "intraday (2026-12-31) lags radar (2027-01-01)"
+  ],
+  "checks": [
+    {
+      "key": "radar",
+      "http": 200,
+      "bytes": 2541342,
+      "latencyMs": 445,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "count": 1863,
+      "version": "32661ccddcef3751a546b9d8",
+      "adjustmentStatus": "partial",
+      "ageHours": 0.43
+    },
+    {
+      "key": "swinglab",
+      "http": 200,
+      "bytes": 2877597,
+      "latencyMs": 334,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "simOpenCount": 9,
+      "ageHours": 0.41
+    },
+    {
+      "key": "daily_picks",
+      "http": 200,
+      "bytes": 223764,
+      "latencyMs": 228,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "dataStatus": "FRESH",
+      "ageHours": 0.38
+    },
+    {
+      "key": "data_quality",
+      "http": 200,
+      "bytes": 15239,
+      "latencyMs": 108,
+      "status": "degraded",
+      "overall": "attention",
+      "healthy": 6,
+      "partial": 13,
+      "stale": 2,
+      "unavailable": 0,
+      "hasLiveQuotes": true,
+      "hasIntraday": true
+    },
+    {
+      "key": "nse_health",
+      "http": 200,
+      "bytes": 2021,
+      "latencyMs": 181,
+      "status": "ok",
+      "diagnosticVersion": "5.0",
+      "latest": "2027-01-01",
+      "sessions": 507,
+      "ageHours": 0.44
+    },
+    {
+      "key": "live_quotes",
+      "http": 200,
+      "bytes": 113694,
+      "latencyMs": 63,
+      "status": "degraded",
+      "sessionDate": "2026-12-28",
+      "delayedMinutes": "3-5",
+      "quotes": 1856,
+      "ageHours": 129.67
+    },
+    {
+      "key": "intraday",
+      "http": 200,
+      "bytes": 73786,
+      "latencyMs": 65,
+      "status": "degraded",
+      "date": "2026-12-31",
+      "rows": 175,
+      "universe": 224,
+      "ageHours": 47.32
+    },
+    {
+      "key": "yahoo_proxy_daily",
+      "http": 200,
+      "bytes": 796,
+      "latencyMs": 280,
+      "status": "ok",
+      "symbolsReturned": 2,
+      "latest": "2027-01-01",
+      "acao": "*",
+      "cacheControl": null,
+      "detail": "Daily OHLCV endpoint (does not serve intraday /spark or ^NSEI)"
+    },
+    {
+      "key": "yahoo_proxy_spark_opt",
+      "url": "https://yahoo-proxy.breakoutcharts18.workers.dev/spark?symbols=^NSEI,RELIANCE.NS",
+      "status": "info",
+      "optional": true,
+      "http": 400,
+      "latencyMs": 168,
+      "detail": "Optional /spark route not deployed on daily OHLCV Worker 6432b567"
+    }
+  ]
+}

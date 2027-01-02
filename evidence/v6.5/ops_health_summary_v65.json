@@ -1,0 +1,296 @@
+{
+  "schema": "t1-ops-health-summary-v3",
+  "generatedAt": "2027-01-02T15:02:29.837Z",
+  "releaseVersion": "main@391e772+v6.5",
+  "overallStatus": "DEGRADED",
+  "marketClock": {
+    "dateStr": "2027-01-02",
+    "istHHMM": "20:32",
+    "dow": 6,
+    "mins": 1232,
+    "isTradingDay": false,
+    "isOpen": false,
+    "reason": "Weekend (Sat)"
+  },
+  "taxonomy": {
+    "MARKET_CLOSED": {
+      "state": "MARKET_CLOSED",
+      "detail": "Weekend (Sat)"
+    },
+    "STALE_DATA": {
+      "state": "DEGRADED",
+      "detail": "Prior trading session data missed (market currently closed)"
+    },
+    "SCHEDULER_FAILURE": {
+      "state": "OK",
+      "detail": "No failed or severely missed scheduled runs detected"
+    },
+    "INCOMPLETE_SCREENING": {
+      "state": "PARTIAL_CORP_ACTION",
+      "detail": "49 F&O held out (175/224) by corp-action guard · EOD 1706/1863 eligible"
+    },
+    "ALERT_DELIVERY_FAILURE": {
+      "state": "OK",
+      "detail": "No unknown or rejected Telegram receipts"
+    }
+  },
+  "nextScheduledExecutionIst": "2027-01-04 09:15 IST (next NSE session)",
+  "lastSuccessfulMarketDataUpdate": {
+    "eodRadar": "2027-01-01 (26m ago)",
+    "liveQuotes": "2026-12-28 (5.4d (130h) ago)",
+    "intraday": "2026-12-31 (47.3h ago)",
+    "worker6432b567Daily": "2027-01-01 (HTTP 200, 280ms)"
+  },
+  "alertLatency": {
+    "yahooSparkHistoricalLagSec": "p10=22s p50=40s p90=435s (n=1,856 on 2026-12-28)",
+    "offSessionDispatchToStartSec": "0s–61s measured (1 outlier push spike 834s on 2026-12-31)",
+    "pipelineEstimate5mCadence": "~3.5m median (40s Yahoo + 150s cadence + 18s runner + 2s chart)",
+    "liveMarketHoursVerified": false
+  },
+  "screeningCoverage": {
+    "checkedAt": "2027-01-02T11:08:41.793Z",
+    "radarCount": 1863,
+    "radarEligibleCount": 1706,
+    "unresolvedCorpActionEvents": 593,
+    "intradayUniverse": 224,
+    "intradayLevels": 175,
+    "intradayRows": 175,
+    "intradaySources": {
+      "Groww delayed": 175
+    }
+  },
+  "workflowExpectations": {
+    "checkedAt": "2027-01-02T11:08:41.609Z",
+    "workflows": [
+      {
+        "workflow": "live-quotes.yml",
+        "expectedPerDay": "27/trading day",
+        "actualLast24h": 0,
+        "status": "ok",
+        "lastConclusion": "success",
+        "lastAt": "2027-01-01 10:55Z"
+      },
+      {
+        "workflow": "intraday.yml",
+        "expectedPerDay": "76/trading day",
+        "actualLast24h": 18,
+        "status": "ok",
+        "lastConclusion": "success",
+        "lastAt": "2027-01-02 10:48Z"
+      },
+      {
+        "workflow": "eod-auto-sync.yml",
+        "expectedPerDay": "15/trading day",
+        "actualLast24h": 5,
+        "status": "ok",
+        "lastConclusion": "success",
+        "lastAt": "2027-01-02 10:19Z"
+      },
+      {
+        "workflow": "paper.yml",
+        "expectedPerDay": "3/trading day",
+        "actualLast24h": 24,
+        "status": "ok",
+        "lastConclusion": "success",
+        "lastAt": "2027-01-02 10:48Z"
+      },
+      {
+        "workflow": "ops-monitor.yml",
+        "expectedPerDay": "3/trading day",
+        "actualLast24h": 1,
+        "status": "ok",
+        "lastConclusion": "success",
+        "lastAt": "2027-01-02 10:28Z"
+      },
+      {
+        "workflow": "nse-pages.yml",
+        "expectedPerDay": "2/trading day",
+        "actualLast24h": 21,
+        "status": "ok",
+        "lastConclusion": "in_progress",
+        "lastAt": "2027-01-02 11:04Z"
+      }
+    ]
+  },
+  "metrics": {
+    "releaseGatePassed": true,
+    "releaseGateScore": "14/14",
+    "healthOverall": "degraded",
+    "activeIncidentCount": 6,
+    "notificationsEmitted": 6,
+    "notificationsSuppressedByDedupe": 0,
+    "resolvedSinceLastRun": 0
+  },
+  "checks": [
+    {
+      "key": "radar",
+      "http": 200,
+      "bytes": 2541342,
+      "latencyMs": 445,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "count": 1863,
+      "version": "32661ccddcef3751a546b9d8",
+      "adjustmentStatus": "partial",
+      "ageHours": 0.43
+    },
+    {
+      "key": "swinglab",
+      "http": 200,
+      "bytes": 2877597,
+      "latencyMs": 334,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "simOpenCount": 9,
+      "ageHours": 0.41
+    },
+    {
+      "key": "daily_picks",
+      "http": 200,
+      "bytes": 223764,
+      "latencyMs": 228,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "dataStatus": "FRESH",
+      "ageHours": 0.38
+    },
+    {
+      "key": "data_quality",
+      "http": 200,
+      "bytes": 15239,
+      "latencyMs": 108,
+      "status": "degraded",
+      "overall": "attention",
+      "healthy": 6,
+      "partial": 13,
+      "stale": 2,
+      "unavailable": 0,
+      "hasLiveQuotes": true,
+      "hasIntraday": true
+    },
+    {
+      "key": "nse_health",
+      "http": 200,
+      "bytes": 2021,
+      "latencyMs": 181,
+      "status": "ok",
+      "diagnosticVersion": "5.0",
+      "latest": "2027-01-01",
+      "sessions": 507,
+      "ageHours": 0.44
+    },
+    {
+      "key": "live_quotes",
+      "http": 200,
+      "bytes": 113694,
+      "latencyMs": 63,
+      "status": "degraded",
+      "sessionDate": "2026-12-28",
+      "delayedMinutes": "3-5",
+      "quotes": 1856,
+      "ageHours": 129.67
+    },
+    {
+      "key": "intraday",
+      "http": 200,
+      "bytes": 73786,
+      "latencyMs": 65,
+      "status": "degraded",
+      "date": "2026-12-31",
+      "rows": 175,
+      "universe": 224,
+      "ageHours": 47.32
+    },
+    {
+      "key": "yahoo_proxy_daily",
+      "http": 200,
+      "bytes": 796,
+      "latencyMs": 280,
+      "status": "ok",
+      "symbolsReturned": 2,
+      "latest": "2027-01-01",
+      "acao": "*",
+      "cacheControl": null,
+      "detail": "Daily OHLCV endpoint (does not serve intraday /spark or ^NSEI)"
+    },
+    {
+      "key": "yahoo_proxy_spark_opt",
+      "url": "https://yahoo-proxy.breakoutcharts18.workers.dev/spark?symbols=^NSEI,RELIANCE.NS",
+      "status": "info",
+      "optional": true,
+      "http": 400,
+      "latencyMs": 168,
+      "detail": "Optional /spark route not deployed on daily OHLCV Worker 6432b567"
+    }
+  ],
+  "lagWarnings": [
+    "intraday (2026-12-31) lags radar (2027-01-01)"
+  ],
+  "incidents": [
+    {
+      "key": "market:closed",
+      "category": "MARKET_CLOSED",
+      "severity": "INFO",
+      "component": "nse-session",
+      "summary": "Weekend (Sat)",
+      "recovery": "No action needed; next session opens 2027-01-04 09:15 IST (next NSE session)",
+      "observedAt": "2027-01-02T15:02:29.837Z"
+    },
+    {
+      "key": "health:data_quality",
+      "category": "STALE_DATA",
+      "severity": "HIGH",
+      "component": "data_quality",
+      "summary": "HTTP 200",
+      "recovery": "Resolves automatically once live_quotes & intraday refresh during NSE hours",
+      "observedAt": "2027-01-02T15:02:29.837Z"
+    },
+    {
+      "key": "health:live_quotes",
+      "category": "STALE_DATA",
+      "severity": "HIGH",
+      "component": "live_quotes",
+      "summary": "HTTP 200 · session=2026-12-28 · age=5.4d (130h)",
+      "recovery": "Deploy separate t1-cron-dispatch Worker to cure GitHub UTC morning schedule omissions",
+      "observedAt": "2027-01-02T15:02:29.837Z"
+    },
+    {
+      "key": "screening:fo-corp-action-excl",
+      "category": "INCOMPLETE_SCREENING",
+      "severity": "INFO",
+      "component": "corp-action-guard",
+      "summary": "49 of 224 F&O stocks excluded from intraday-levels.json (593 unresolved corp-action events)",
+      "recovery": "Keep fail-closed guard active; resolve pending corporate actions in separate data task",
+      "observedAt": "2027-01-02T15:02:29.837Z"
+    },
+    {
+      "key": "lag:intraday (2026-12-31) lags radar (2027-01-01)",
+      "category": "STALE_DATA",
+      "severity": "HIGH",
+      "component": "session-sync",
+      "summary": "intraday (2026-12-31) lags radar (2027-01-01)",
+      "recovery": "Await next NSE session or trigger workflow_dispatch",
+      "observedAt": "2027-01-02T15:02:29.837Z"
+    },
+    {
+      "key": "archive:2022-03-07-pending",
+      "category": "INCOMPLETE_SCREENING",
+      "severity": "INFO",
+      "component": "historical-archive",
+      "summary": "2022-03-07 recovered (1653 EQ syms, 0 mismatches)",
+      "recovery": "Handoff manifest to separate research workspace",
+      "observedAt": "2027-01-02T15:02:29.837Z"
+    }
+  ],
+  "telegramStatus": {
+    "label": "LIVE OK (#5858)",
+    "detail": "sent=3 unk=0 rej=0",
+    "liveOpTestMessageId": 5858,
+    "deliveryCounts": {
+      "sent": 3,
+      "queued": 0,
+      "unknown": 0,
+      "rejected": 0
+    }
+  }
+}

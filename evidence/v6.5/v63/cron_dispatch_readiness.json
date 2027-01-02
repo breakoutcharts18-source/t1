@@ -1,0 +1,48 @@
+{
+  "schema": "t1-cron-dispatch-readiness-v1",
+  "checkedAt": "2027-01-02T15:01:48.161Z",
+  "passed": 10,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "1. Calendar 1:1 parity with data/sebi-rules.json",
+      "ok": true
+    },
+    {
+      "name": "2. IST scheduling & 5m intraday cadence",
+      "ok": true
+    },
+    {
+      "name": "3. Emergency kill switch & missing token fail-closed",
+      "ok": true
+    },
+    {
+      "name": "4. Repo/ref allowlist & SSRF webhook guard",
+      "ok": true
+    },
+    {
+      "name": "5. Free-tier budget (ticks, subrequests, API quota)",
+      "ok": true
+    },
+    {
+      "name": "6. /status exposes zero secrets & confirms 6432b567 untouched",
+      "ok": true
+    },
+    {
+      "name": "7. POST/PUT rejected (405) on read-only Worker surface",
+      "ok": true
+    },
+    {
+      "name": "8. wrangler.toml keeps triggers commented until PAT configured",
+      "ok": true
+    },
+    {
+      "name": "9. Token expiry & rotation documented (90d -> 2027-04-02)",
+      "ok": true
+    },
+    {
+      "name": "10. Existing yahoo-proxy Worker directory untouched",
+      "ok": true
+    }
+  ]
+}
