@@ -2669,6 +2669,15 @@
     });
   }
 
+  const lazyDrawerBuilders = new Map();
+  function setLazyDrawer(key, builder) {
+    if (lazyDrawerBuilders.size >= 64 && !lazyDrawerBuilders.has(key)) {
+      const oldest = lazyDrawerBuilders.keys().next().value;
+      if (oldest !== undefined) lazyDrawerBuilders.delete(oldest);
+    }
+    lazyDrawerBuilders.set(key, builder);
+  }
+
   function renderPreTradePanel(lab, queue, opts = {}) {
     if (!queue) return '';
     const isAlpha = lab === 'ALPHA';
@@ -2818,6 +2827,17 @@
     const existing = Array.isArray(queue.existingPositions) ? queue.existingPositions : [];
     const rawCount = Number(queue.rawBacktestOpenCount || 0);
 
+    const panelId = opts.id || (isAlpha ? 'alphaPreTrade' : 'swingPreTrade');
+    const renderLazyDetails = (slot, summaryText, items, renderItem, isOpen = false) => {
+      if (!items.length) return '';
+      if (isOpen) {
+        return `<details class="alpha-failures" style="margin-top:6px" open><summary>${esc(summaryText)}</summary><div class="em-pt-list" style="margin-top:6px">${items.map(renderItem).join('')}</div></details>`;
+      }
+      const key = `${panelId}:${slot}`;
+      setLazyDrawer(key, () => items.map(renderItem).join(''));
+      return `<details class="alpha-failures" style="margin-top:6px" data-em-lazy-key="${esc(key)}"><summary>${esc(summaryText)}</summary><div class="em-pt-list" style="margin-top:6px" data-em-lazy-body></div></details>`;
+    };
+
     const slotMeta = queue.slotsFree !== null && queue.maxSlots !== null
       ? `Free slots: ${queue.slotsFree}/${queue.maxSlots}`
       : (queue.simOpenCount === null ? `Raw open signals: ${queue.openCount} (sim slot count unavailable)` : `Slots: ${queue.openCount}/${queue.maxSlots ?? '—'}`);
@@ -2825,7 +2845,7 @@
       ? `Prior close ${queue.asOf || '—'} · Regime: ${regDisplay} (${capLimitTxt} cap) · ${slotMeta}`
       : `Prior close ${queue.asOf || '—'} · Market filter: ${queue.mktUpKnown === false ? 'DATA UNAVAILABLE' : (queue.mktUpNow === false ? 'Below 200 DMA' : 'Above 200 DMA')} · ${slotMeta}`;
 
-    return `<section class="bc-panel em-pt-panel" id="${esc(opts.id || (isAlpha ? 'alphaPreTrade' : 'swingPreTrade'))}">
+    return `<section class="bc-panel em-pt-panel" id="${esc(panelId)}">
       <div class="bc-panel-head">
         <div>
           <div class="bc-eyebrow">BEFORE TRADE · 5-SECTION OPPORTUNITY CLASSIFICATION · ${esc(metaBits)}</div>
@@ -2843,20 +2863,19 @@
         <div class="em-pt-head"><h3>🔵 Qualified — Waiting for Capacity <span class="bc-pill ${waitingCap.length ? 'warn' : ''}">${waitingCap.length}</span></h3><span class="muted" style="font-size:10.5px">${waitConfirmed.length} confirmed · ${waitUntriggered.length} untriggered</span></div>
         ${waitingCap.length ? `
           ${waitConfirmed.length ? `<div class="opp-subhead">Confirmed Breakouts Waiting for Capacity (${waitConfirmed.length})</div><div class="em-pt-list">${waitConfirmed.map(renderWaitingCard).join('')}</div>` : ''}
-          ${waitUntriggered.length ? `<div class="opp-subhead">Untriggered Clean Setups Waiting for Capacity (${waitUntriggered.length})</div><div class="em-pt-list">${waitUntriggered.slice(0, 18).map(renderWaitingCard).join('')}</div>${waitUntriggered.length > 18 ? `<details class="alpha-failures" style="margin-top:6px"><summary>Show remaining ${waitUntriggered.length - 18} untriggered setups waiting for capacity</summary><div class="em-pt-list" style="margin-top:6px">${waitUntriggered.slice(18).map(renderWaitingCard).join('')}</div></details>` : ''}` : ''}
+          ${waitUntriggered.length ? `<div class="opp-subhead">Untriggered Clean Setups Waiting for Capacity (${waitUntriggered.length})</div><div class="em-pt-list">${waitUntriggered.slice(0, 18).map(renderWaitingCard).join('')}</div>${renderLazyDetails('waitUntriggered', `Show remaining ${waitUntriggered.length - 18} untriggered setups waiting for capacity`, waitUntriggered.slice(18), renderWaitingCard, false)}` : ''}
         ` : `<div class="bc-note info" style="margin:6px 0">No clean candidates currently waiting on portfolio capacity.</div>`}
       </div>
 
       <div class="em-pt-group opp-sec-watch">
         <div class="em-pt-head"><h3>🟡 High-Quality Watchlist <span class="bc-pill ${watchlist.length ? 'info' : ''}">${watchlist.length}</span></h3><span class="muted" style="font-size:10.5px">Ranked by experimental 7-factor score (independent of capacity)</span></div>
-        ${watchlist.length ? `<div class="em-pt-list">${watchlist.slice(0, 12).map(renderWatchCard).join('')}</div>${watchlist.length > 12 ? `<details class="alpha-failures" style="margin-top:6px"><summary>Show remaining ${watchlist.length - 12} watchlist candidates</summary><div class="em-pt-list" style="margin-top:6px">${watchlist.slice(12).map(renderWatchCard).join('')}</div></details>` : ''}` : `<div class="bc-note info" style="margin:6px 0">No clean untriggered setups currently in watchlist.</div>`}
+        ${watchlist.length ? `<div class="em-pt-list">${watchlist.slice(0, 12).map(renderWatchCard).join('')}</div>${renderLazyDetails('watchlist', `Show remaining ${watchlist.length - 12} watchlist candidates`, watchlist.slice(12), renderWatchCard, false)}` : `<div class="bc-note info" style="margin:6px 0">No clean untriggered setups currently in watchlist.</div>`}
       </div>
 
       <div class="em-pt-group opp-sec-rejected">
-        <details class="alpha-failures"${rejected.length && rejected.length <= 6 ? ' open' : ''}>
-          <summary>🔴 Rejected — Stock-Level Risk (${rejected.length})</summary>
-          ${rejected.length ? `<div class="em-pt-list" style="margin-top:8px">${rejected.map(r => renderSimpleCard(r, 'neg')).join('')}</div>` : `<div class="bc-note info" style="margin:6px 0">No candidates rejected for stock-level risk.</div>`}
-        </details>
+        ${rejected.length
+          ? renderLazyDetails('rejected', `🔴 Rejected — Stock-Level Risk (${rejected.length})`, rejected, r => renderSimpleCard(r, 'neg'), rejected.length <= 6)
+          : `<details class="alpha-failures"><summary>🔴 Rejected — Stock-Level Risk (0)</summary><div class="bc-note info" style="margin:6px 0">No candidates rejected for stock-level risk.</div></details>`}
       </div>
 
       <div class="em-pt-group opp-sec-existing">
@@ -3366,6 +3385,25 @@
         if (!sym) return;
         if (onOpenStock) onOpenStock(sym);
         else root.BC?.openStock?.(sym, { targetRoute: 'hub', originRoute: root.BCHub?.current?.() || 'alpha', originTitle: 'Entry Monitor' });
+      });
+    });
+    host.querySelectorAll('[data-em-lazy-key]').forEach(det => {
+      det.addEventListener('toggle', () => {
+        if (!det.open) return;
+        const body = det.querySelector('[data-em-lazy-body]');
+        if (!body || body.dataset.loaded === '1') return;
+        const builder = lazyDrawerBuilders.get(det.dataset.emLazyKey || '');
+        if (!builder) return;
+        body.innerHTML = builder();
+        body.dataset.loaded = '1';
+        body.addEventListener('click', ev => {
+          const btn = ev.target?.closest?.('[data-slsym], [data-alpha-stock]');
+          if (!btn) return;
+          const sym = btn.dataset.slsym || btn.dataset.alphaStock;
+          if (!sym) return;
+          if (onOpenStock) onOpenStock(sym);
+          else root.BC?.openStock?.(sym, { targetRoute: 'hub', originRoute: root.BCHub?.current?.() || 'alpha', originTitle: 'Entry Monitor' });
+        });
       });
     });
   }

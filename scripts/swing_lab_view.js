@@ -19,6 +19,7 @@
     modalExit: 'rr3_40',
     modalList: [],
     modalListLabel: '',
+    showAllBoard: false,
   };
   let _cache = { key: '', res: null };
   let _srv = { data: null, version: '', loading: false, failed: false };
@@ -736,7 +737,7 @@
                 <th>Gate</th>
                 <th>Years</th>
               </tr></thead>
-              <tbody>${filteredBoard.slice(0, 60).map(r => {
+              <tbody>${filteredBoard.slice(0, state.showAllBoard ? 60 : 20).map(r => {
                 const desc = stratMetaByKey.get(r.stratKey)?.desc || '';
                 const vSt = r.validationStatus || (r.working ? 'Shadow test' : 'Insufficient evidence');
                 const vCls = vSt === 'Ready for review' || vSt === 'Shadow test' ? 'pos' : (vSt === 'Rejected' ? 'neg' : 'warn');
@@ -761,6 +762,7 @@
               }).join('')}</tbody>
             </table>
           </div>
+          ${filteredBoard.length > 20 ? `<div style="padding:8px 10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="muted" style="font-size:11px">Showing ${Math.min(state.showAllBoard ? 60 : 20, filteredBoard.length)} of ${filteredBoard.length} strategy combinations</span><button type="button" class="bc-btn sm" data-sl-board-toggle>${state.showAllBoard ? 'Show top 20' : `Show top ${Math.min(60, filteredBoard.length)}`}</button></div>` : ''}
         </section>
         ${modalHTML}
       </div>`;
@@ -771,6 +773,7 @@
         render(host);
       });
       host.querySelectorAll('[data-slkind]').forEach(b => b.onclick = () => { state.kindFilter = b.dataset.slkind; render(host); });
+      host.querySelector('[data-sl-board-toggle]')?.addEventListener('click', () => { state.showAllBoard = !state.showAllBoard; render(host); });
       host.querySelectorAll('[data-slsort]').forEach(th => th.onclick = () => {
         const k = th.dataset.slsort;
         if (state.sortKey === k) state.sortDir *= -1; else { state.sortKey = k; state.sortDir = k === 'stratName' ? 1 : -1; }
