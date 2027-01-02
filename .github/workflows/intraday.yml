@@ -93,7 +93,8 @@ jobs:
           fi
           node scripts/intraday_feed.cjs "$RUNNER_TEMP/intraday.json" "$RUNNER_TEMP/prior.json" "$RUNNER_TEMP/screens.json"
           if [[ -s "$RUNNER_TEMP/screens.json" ]]; then echo 'matches=true' >> "$GITHUB_OUTPUT"; fi
-          if [[ ! -s "$RUNNER_TEMP/intraday.json" ]]; then exit 0; fi
+          if [[ ! -s "$RUNNER_TEMP/intraday.json" ]]; then echo 'market_open=false' >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo 'market_open=true' >> "$GITHUB_OUTPUT"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           blob=$(git hash-object -w "$RUNNER_TEMP/intraday.json")
@@ -107,6 +108,7 @@ jobs:
           T1_PAPER_KEY: ${{ secrets.T1_PAPER_KEY }}
           T1_PAPER_BOT_TOKEN: ${{ secrets.T1_PAPER_BOT_TOKEN }}
       - name: Deliver live Alpha and Swing entry-trigger observations
+        if: steps.scan.outputs.market_open == 'true' || github.event_name == 'workflow_dispatch'
         run: node scripts/paper/run.mjs --triggers
         env:
           T1_PAPER_KEY: ${{ secrets.T1_PAPER_KEY }}
