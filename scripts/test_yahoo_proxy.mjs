@@ -135,21 +135,62 @@ test('/spark handles query2->query1 429 failover, prefers previousClose, sets ho
   assert.equal(errCalls, 2, 'Should try query2+query1 once, then serve negative cache hit');
 });
 
-test('scheduled() is a no-op without GH_DISPATCH_TOKEN and respects IST calendar windows when configured', async () => {
+test('scheduled() is a no-op without GH_DISPATCH_TOKEN, deduplicates retries, retries 503 once, and respects IST windows', async () => {
+  installMockCaches();
   const calls = [];
-  globalThis.fetch = async (url, init) => { calls.push({url: String(url), method: init?.method, auth: !!init?.headers?.Authorization}); return new Response(null, {status: 204}); };
+  let failOnce = true;
+  globalThis.fetch = async (url, init) => {
+    calls.push({url: String(url), method: init?.method, auth: !!init?.headers?.Authorization});
+    if (failOnce && String(url).includes('live-quotes.yml')) {
+      failOnce = false;
+      return new Response('temporary', {status: 503});
+    }
+    return new Response(null, {status: 204});
+  };
   // No token -> no calls
   await worker.scheduled({scheduledTime: RealDate.parse('2027-01-04T04:00:00Z')}, {}, ctx());
   assert.equal(calls.length, 0);
   // Holiday -> no calls
   await worker.scheduled({scheduledTime: RealDate.parse('2027-01-26T04:00:00Z')}, {GH_DISPATCH_TOKEN: 'mock-pat'}, ctx());
   assert.equal(calls.length, 0);
-  // Monday 09:30 IST (04:00Z, 570 min -> divisible by 15 and 10) -> dispatches live-quotes + intraday
-  await worker.scheduled({scheduledTime: RealDate.parse('2027-01-04T04:00:00Z')}, {GH_DISPATCH_TOKEN: 'mock-pat'}, ctx());
-  assert.deepEqual(calls.map(x => x.url.split('/').at(-2)).sort(), ['intraday.yml', 'live-quotes.yml']);
+  // Monday 09:30 IST (04:00Z, 570 min -> divisible by 15 and 10) -> live-quotes (retried once after 503) + intraday
+  const c1 = ctx();
+  await worker.scheduled({scheduledTime: RealDate.parse('2027-01-04T04:00:00Z')}, {GH_DISPATCH_TOKEN: 'mock-pat'}, c1);
+  await c1.flush();
+  assert.equal(calls.length, 3, 'Expected 2 calls for live-quotes (503 retry) + 1 for intraday');
   assert.ok(calls.every(x => x.method === 'POST' && x.auth));
+  // Duplicate cron tick in same 5-minute window -> suppressed completely
+  const c2 = ctx();
+  await worker.scheduled({scheduledTime: RealDate.parse('2027-01-04T04:00:00Z')}, {GH_DISPATCH_TOKEN: 'mock-pat'}, c2);
+  await c2.flush();
+  assert.equal(calls.length, 3, 'Duplicate cron fire inside same 5-min slot must be suppressed');
   // Post-close 17:00 IST (11:30Z -> 1020 min, divisible by 30) -> dispatches eod-auto-sync.yml
   calls.length = 0;
-  await worker.scheduled({scheduledTime: RealDate.parse('2027-01-04T11:30:00Z')}, {GH_DISPATCH_TOKEN: 'mock-pat'}, ctx());
+  const c3 = ctx();
+  await worker.scheduled({scheduledTime: RealDate.parse('2027-01-04T11:30:00Z')}, {GH_DISPATCH_TOKEN: 'mock-pat'}, c3);
+  await c3.flush();
   assert.deepEqual(calls.map(x => x.url.split('/').at(-2)), ['eod-auto-sync.yml']);
+});
+
+test('/spark drops future-dated quotes and reports latencyMs and droppedFutureCount', async () => {
+  installMockCaches();
+  const futureSec = Math.floor(RealDate.now() / 1000) + 3600;
+  const nowSec = Math.floor(RealDate.now() / 1000) - 900;
+  globalThis.fetch = async () => Response.json({
+    spark: {
+      result: [
+        {symbol: 'GOOD.NS', response: [{meta: {regularMarketPrice: 500, previousClose: 495, regularMarketTime: nowSec}}]},
+        {symbol: 'FUTURE.NS', response: [{meta: {regularMarketPrice: 999, previousClose: 990, regularMarketTime: futureSec}}]},
+      ],
+    },
+  });
+  const c = ctx();
+  const r = await worker.fetch(new Request('https://proxy.example/spark?symbols=GOOD.NS,FUTURE.NS'), {}, c);
+  await c.flush();
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(typeof j.latencyMs, 'number');
+  assert.equal(j.droppedFutureCount, 1);
+  assert.ok(j.quotes.GOOD);
+  assert.equal(j.quotes.FUTURE, undefined);
 });

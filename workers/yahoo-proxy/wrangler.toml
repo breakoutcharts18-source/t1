@@ -1,3 +1,11 @@
 name = "yahoo-proxy"
 main = "worker.js"
 compatibility_date = "2025-12-01"
+
+# Uncomment ONLY after configuring encrypted secret GH_DISPATCH_TOKEN
+# (fine-grained GitHub PAT: Actions Read/Write on breakoutcharts18-source/t1 only).
+# [triggers]
+# crons = [
+#   "*/5 3-10 * * 1-5",   # NSE market hours (09:15-15:45 IST gated inside worker.js)
+#   "*/30 10-18 * * 1-5", # Post-close EOD watcher (16:15-23:30 IST gated inside worker.js)
+# ]

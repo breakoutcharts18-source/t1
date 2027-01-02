@@ -80,6 +80,7 @@ function normalizeSymbol(raw) {
 async function fetchYahooJson(paths) {
   let lastStatus = 502;
   let lastErr = 'Upstream request failed';
+  const t0 = Date.now();
   for (let i = 0; i < paths.length; i++) {
     const url = paths[i];
     try {
@@ -88,7 +89,14 @@ async function fetchYahooJson(paths) {
         cf: { cacheTtl: 0 },
         signal: AbortSignal.timeout(5000),
       });
-      if (resp.ok) return { ok: true, data: await resp.json() };
+      if (resp.ok) {
+        return {
+          ok: true,
+          data: await resp.json(),
+          latencyMs: Date.now() - t0,
+          upstreamHost: new URL(url).hostname,
+        };
+      }
       lastStatus = resp.status;
       lastErr = `Yahoo HTTP ${resp.status}`;
       if (!RETRY_STATUSES.has(resp.status)) break;
@@ -97,7 +105,7 @@ async function fetchYahooJson(paths) {
     }
     if (i + 1 < paths.length) await new Promise(r => setTimeout(r, 150));
   }
-  return { ok: false, status: lastStatus, error: lastErr };
+  return { ok: false, status: lastStatus, error: lastErr, latencyMs: Date.now() - t0 };
 }
 
 function finiteNum(val) {
@@ -107,14 +115,20 @@ function finiteNum(val) {
   return Number.isFinite(n) ? n : null;
 }
 
-function parseSparkChunk(payload, indices, quotes) {
+function parseSparkChunk(payload, indices, quotes, stats) {
   const results = payload?.spark?.result || [];
+  const maxFutureSec = Math.floor(Date.now() / 1000) + 60;
   for (const entry of results) {
     const meta = entry?.response?.[0]?.meta;
     const rawSym = String(entry?.symbol || meta?.symbol || '').toUpperCase();
     if (!meta || !rawSym) continue;
     const price = finiteNum(meta.regularMarketPrice);
     if (price === null || price <= 0) continue;
+    const ts = finiteNum(meta.regularMarketTime);
+    if (ts !== null && ts > maxFutureSec) {
+      if (stats) stats.droppedFuture += 1;
+      continue;
+    }
     const prevRaw = finiteNum(meta.previousClose);
     const chartPrevRaw = finiteNum(meta.chartPreviousClose);
     const prev = prevRaw !== null && prevRaw > 0 ? prevRaw : (chartPrevRaw !== null && chartPrevRaw > 0 ? chartPrevRaw : null);
@@ -125,7 +139,6 @@ function parseSparkChunk(payload, indices, quotes) {
     const hi = finiteNum(meta.regularMarketDayHigh);
     const lo = finiteNum(meta.regularMarketDayLow);
     const vol = finiteNum(meta.regularMarketVolume);
-    const ts = finiteNum(meta.regularMarketTime);
     const rec = [
       round(price),
       round(prev),
@@ -166,7 +179,7 @@ export default {
 
     if (url.pathname === '/health') {
       return jsonResp(
-        { ok: true, service: 'breakoutcharts-yahoo-proxy', marketOpen, now: new Date().toISOString() },
+        { ok: true, service: 'breakoutcharts-yahoo-proxy', marketOpen, freshnessMode: 'delayed', now: new Date().toISOString() },
         200,
         request,
         30,
@@ -197,8 +210,11 @@ export default {
         return res;
       }
 
+      const reqStart = Date.now();
       const indices = {};
       const quotes = {};
+      const stats = { droppedFuture: 0 };
+      const upstreamHosts = [];
       let failedChunks = 0;
       for (let i = 0; i < unique.length; i += 20) {
         const chunk = unique.slice(i, i + 20);
@@ -207,11 +223,20 @@ export default {
           `https://query2.finance.yahoo.com/v7/finance/spark?symbols=${encoded}&range=1d&interval=5m`,
           `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encoded}&range=1d&interval=5m`,
         ]);
-        if (res.ok) parseSparkChunk(res.data, indices, quotes);
-        else failedChunks += 1;
+        if (res.ok) {
+          upstreamHosts.push(res.upstreamHost);
+          parseSparkChunk(res.data, indices, quotes, stats);
+        } else {
+          failedChunks += 1;
+        }
       }
       if (!Object.keys(indices).length && !Object.keys(quotes).length) {
-        const errRes = jsonResp({ error: 'Yahoo Spark unavailable', failedChunks }, 502, request, 30);
+        const errRes = jsonResp(
+          { error: 'Yahoo Spark unavailable', failedChunks, droppedFutureCount: stats.droppedFuture, latencyMs: Date.now() - reqStart },
+          502,
+          request,
+          30,
+        );
         ctx.waitUntil(cache.put(cacheKey, errRes.clone()));
         return errRes;
       }
@@ -219,8 +244,12 @@ export default {
         schema: 't1-live-quotes-v1',
         source: 'cloudflare-yahoo-spark',
         delayedMinutes: 'delayed',
+        freshness: marketOpen ? 'delayed' : 'eod',
         delayCaveat: 'Delayed Yahoo Finance Spark feed; not real-time.',
         fetchedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        latencyMs: Date.now() - reqStart,
+        upstreamHosts: [...new Set(upstreamHosts)],
+        droppedFutureCount: stats.droppedFuture,
         marketOpen,
         requestedCount: unique.length,
         updatedCount: Object.keys(indices).length + Object.keys(quotes).length,
@@ -264,16 +293,18 @@ export default {
     if (!res.ok) {
       const errStatus = res.status >= 400 ? res.status : 502;
       const negTtl = errStatus === 404 ? 60 : 20;
-      const errRes = jsonResp({ error: res.error }, errStatus, request, negTtl);
+      const errRes = jsonResp({ error: res.error, latencyMs: res.latencyMs }, errStatus, request, negTtl);
       ctx.waitUntil(cache.put(cacheKey, errRes.clone()));
       return errRes;
     }
     const response = jsonResp(res.data, 200, request, ttl);
+    response.headers.set('X-Upstream-Latency-Ms', String(res.latencyMs));
+    response.headers.set('X-Upstream-Host', res.upstreamHost);
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
     return response;
   },
 
-  // Optional free-tier Cron Trigger handler to bypass GitHub Actions schedule starvation.
+  // Optional free-tier Cron Trigger handler to bypass GitHub Actions schedule omissions.
   // Safe no-op unless the owner sets secret GH_DISPATCH_TOKEN (fine-grained PAT: Actions R/W on repo only).
   async scheduled(event, env, ctx) {
     const token = env && typeof env.GH_DISPATCH_TOKEN === 'string' ? env.GH_DISPATCH_TOKEN.trim() : '';
@@ -295,6 +326,8 @@ export default {
       targets.push('eod-auto-sync.yml');
     }
     if (!targets.length) return;
+    const slotKey = Math.floor(mins / 5);
+    const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
     const headers = {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
@@ -303,14 +336,30 @@ export default {
       'Content-Type': 'application/json',
     };
     const jobs = targets.map(async wf => {
-      try {
-        await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ ref }),
-          signal: AbortSignal.timeout(8000),
-        });
-      } catch { /* Never throw out of scheduled() and leak headers */ }
+      const dedupeReq = cache ? new Request(`https://cron-dedupe.internal/${wf}/${dateStr}/${slotKey}`, { method: 'GET' }) : null;
+      if (dedupeReq) {
+        const seen = await cache.match(dedupeReq);
+        if (seen) return; // Duplicate cron retry inside same 5-minute slot suppressed.
+      }
+      let dispatched = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const resp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ ref }),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (resp.ok || (resp.status >= 400 && !RETRY_STATUSES.has(resp.status))) {
+            dispatched = resp.ok;
+            break;
+          }
+        } catch { /* Never throw out of scheduled() and leak headers */ }
+        if (attempt === 0) await new Promise(r => setTimeout(r, 150));
+      }
+      if (dispatched && dedupeReq) {
+        await cache.put(dedupeReq, new Response('1', { status: 200, headers: { 'Cache-Control': 'public, max-age=300' } }));
+      }
     });
     if (ctx?.waitUntil) ctx.waitUntil(Promise.all(jobs));
     else await Promise.all(jobs);

@@ -114,6 +114,7 @@ jobs:
           node --check scripts/intelligent_alerts.js
           node scripts/test_platform_edge.cjs
           node scripts/test_eod_client_sync_level.cjs
+          node scripts/test_eod_client_manifest.cjs
           node scripts/test_research_deck.cjs
           node scripts/test_chart_snapshot.cjs
           node scripts/test_fii_flows.cjs
