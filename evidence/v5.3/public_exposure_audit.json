@@ -1,0 +1,190 @@
+{
+  "checkedAt": "2027-01-02T10:26:48.162Z",
+  "repoVisibility": "PUBLIC (breakoutcharts18-source/t1)",
+  "gitHistoryRewritten": false,
+  "visibilityChanged": false,
+  "proprietarySourceFilesTracked": 15,
+  "proprietaryFiles": [
+    {
+      "path": "scripts/aplus_screener.js",
+      "bytes": 63559,
+      "commitsTouching": 4
+    },
+    {
+      "path": "scripts/intelligence_engine.js",
+      "bytes": 46631,
+      "commitsTouching": 2
+    },
+    {
+      "path": "scripts/core/indicators.js",
+      "bytes": 14930,
+      "commitsTouching": 2
+    },
+    {
+      "path": "scripts/regime_engine.js",
+      "bytes": 11915,
+      "commitsTouching": 3
+    },
+    {
+      "path": "scripts/market_health_engine.js",
+      "bytes": 6634,
+      "commitsTouching": 2
+    },
+    {
+      "path": "scripts/red_flags.js",
+      "bytes": 11437,
+      "commitsTouching": 3
+    },
+    {
+      "path": "scripts/false_breakout_engine.js",
+      "bytes": 16865,
+      "commitsTouching": 1
+    },
+    {
+      "path": "scripts/lab_costs.js",
+      "bytes": 20454,
+      "commitsTouching": 2
+    },
+    {
+      "path": "scripts/entry_monitor.js",
+      "bytes": 174689,
+      "commitsTouching": 14
+    },
+    {
+      "path": "scripts/genesis_2x.js",
+      "bytes": 58561,
+      "commitsTouching": 4
+    },
+    {
+      "path": "scripts/intraday_engine.js",
+      "bytes": 8763,
+      "commitsTouching": 1
+    },
+    {
+      "path": "scripts/swing_lab_engine.js",
+      "bytes": 56760,
+      "commitsTouching": 8
+    },
+    {
+      "path": "scripts/forward_matches.js",
+      "bytes": 4069,
+      "commitsTouching": 1
+    },
+    {
+      "path": "alpha/daily_picker.py",
+      "bytes": 82760,
+      "commitsTouching": 5
+    },
+    {
+      "path": "alpha/three_patti.py",
+      "bytes": 9832,
+      "commitsTouching": 2
+    }
+  ],
+  "publicBranches": [
+    "refs/heads/audit/corporate-action-diagnostics",
+    "refs/heads/chore/full-matrix-classification-diagnostics",
+    "refs/heads/codex/t1-daily-paper-charts",
+    "refs/heads/codex/t1-first-run-recovery",
+    "refs/heads/codex/t1-intraday-chart-alerts",
+    "refs/heads/codex/t1-notification-check-1cd8ef85",
+    "refs/heads/codex/t1-owner-group-alerts",
+    "refs/heads/codex/t1-paper-telegram",
+    "refs/heads/codex/t1-single-telegram-channel",
+    "refs/heads/consolidate-single-terminal",
+    "refs/heads/data/concall-processing-capacity",
+    "refs/heads/data/fii-dii-historical-backfill",
+    "refs/heads/engineering/production-reliability",
+    "refs/heads/engineering/v5.2-ops-activation",
+    "refs/heads/feat/brsr-esg-disclosures",
+    "refs/heads/feat/complete-historical-universe-phases",
+    "refs/heads/feat/groups-matrix-and-scan-coverage",
+    "refs/heads/feat/groups-matrix-scan-integration",
+    "refs/heads/feat/groups-rrg-matrix-parity",
+    "refs/heads/feat/groups-rrg-matrix-parity-main",
+    "refs/heads/feat/historical-disclosure-source-links",
+    "refs/heads/feat/historical-symbol-history-backfill",
+    "refs/heads/feat/historical-universe-archive-phase1",
+    "refs/heads/feat/historical-universe-consumer-guard",
+    "refs/heads/feat/india-advanced-scan-engine",
+    "refs/heads/feat/market-health-exposure",
+    "refs/heads/feat/market-health-exposure-main",
+    "refs/heads/feat/market-health-exposure-main2",
+    "refs/heads/feat/mit-smc-enrichment",
+    "refs/heads/feat/nse-security-master-stock-universe",
+    "refs/heads/feat/pit-symbol-span-coverage",
+    "refs/heads/feat/production-data-quality-audit",
+    "refs/heads/feat/published-github-concall-summaries",
+    "refs/heads/feat/scan-fundamental-depth",
+    "refs/heads/feat/stock-screener-daily-sync-monitor",
+    "refs/heads/feat/stock-screener-data-integration",
+    "refs/heads/feat/stock-screener-feature-parity",
+    "refs/heads/feature/intraday-pivot-scans",
+    "refs/heads/feature/my-screens",
+    "refs/heads/feature/t1-swing-desk",
+    "refs/heads/fix/asset-universe-exclusion-count-audit",
+    "refs/heads/fix/bse-api-browser-headers",
+    "refs/heads/fix/bse-deal-adapter-runtime",
+    "refs/heads/fix/bse-official-deals-api",
+    "refs/heads/fix/bse-response-schema-diagnostics",
+    "refs/heads/fix/bse-scrip-code-date-schema",
+    "refs/heads/fix/checkout-adjusted-eod-history",
+    "refs/heads/fix/compact-india-scan-snapshot",
+    "refs/heads/fix/compact-scan-publication",
+    "refs/heads/fix/compact-scan-snapshot-size",
+    "refs/heads/fix/eod-unresolved-exclusion-audit",
+    "refs/heads/fix/final-research-retention",
+    "refs/heads/fix/full-concall-transcript-ingestion",
+    "refs/heads/fix/market-sync-progress-live-quotes",
+    "refs/heads/fix/mobile-more-workspace-access",
+    "refs/heads/fix/mobile-sync-visual-polish",
+    "refs/heads/fix/nse-listing-master-session-prime",
+    "refs/heads/fix/nse-mii-iso-header-parser",
+    "refs/heads/fix/nse-mii-official-download-origin",
+    "refs/heads/fix/nse-prime-and-scan-budget",
+    "refs/heads/fix/nse-prime-and-scan-budget-v2",
+    "refs/heads/fix/nse-security-master-dot-in-host",
+    "refs/heads/fix/nse-security-master-host-validation",
+    "refs/heads/fix/official-eod-daily-picks-and-live-freshness",
+    "refs/heads/fix/official-eod-picks-live-freshness-clean",
+    "refs/heads/fix/research-cache-and-github-source-refresh",
+    "refs/heads/fix/research-refresh-complete",
+    "refs/heads/fix/research-refresh-final",
+    "refs/heads/fix/scan-json-budget",
+    "refs/heads/fix/scan-snapshot-size",
+    "refs/heads/fix/scan-snapshot-size-budget",
+    "refs/heads/fix/session-dated-security-master",
+    "refs/heads/fix/sync-manifest-provenance-contract",
+    "refs/heads/fix/sync-mobile-progress-performance",
+    "refs/heads/fix/sync-progress-cancelled-state",
+    "refs/heads/fix/sync-publication-freshness",
+    "refs/heads/fix/sync-ui-performance-audit",
+    "refs/heads/fix/t1-screener-data-integrity",
+    "refs/heads/fix/universe-history-download-command",
+    "refs/heads/fix/v2-root-entrypoint-order",
+    "refs/heads/intraday-data",
+    "refs/heads/live-data",
+    "refs/heads/main",
+    "refs/heads/paper-data",
+    "refs/heads/perf/lazy-company-data-startup",
+    "refs/heads/perf/lazy-company-data-startup-rebased",
+    "refs/heads/perf/lazy-local-history-and-versioned-assets",
+    "refs/heads/qa/suite-snapshot-integrity-audit",
+    "refs/heads/rebuild/phase-0-audit",
+    "refs/heads/research/phase01-local",
+    "refs/heads/revamp/minimal-navigation",
+    "refs/heads/skydive/ops-repair-20270101",
+    "refs/heads/ui-rebuild-v2",
+    "refs/heads/ui/minimal-company-dossier-scanner",
+    "refs/heads/ui/minimal-markets-groups-alerts",
+    "refs/heads/ui/minimal-research-flows-hub"
+  ],
+  "liveJsonExposure": {
+    "radarRawFeatureKeys": "10,236 occurrences (seed,pull,three,coil,dryRatio,squeeze)",
+    "marketHealthFormulaLeak": "weights (0.6/0.2/0.2), contribution, postureBands, methodology prose",
+    "swinglabResearchLeak": "profiles, funnel, lossBreakdown, earlyFailComparison, comboCurves"
+  },
+  "trackedSecretHits": 0,
+  "trackedSecretSample": [],
+  "recommendation": "Keep repo history intact; migrate proprietary engines + raw computation to separate private repo (t1-private) and serve sanitized public-*.json projections to Pages (--mode public-thin) after full-route UI parity."
+}

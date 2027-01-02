@@ -174,7 +174,7 @@ export function deliverySummary(state) {
   return counts;
 }
 
-export async function checkChannel(state,bot,save,now,{screensOnly=false,history,render=renderCharts}={}) {
+export async function checkChannel(state,bot,save,now,{screensOnly=false,verifyOnly=false,history,render=renderCharts}={}) {
   const t=state.telegram;
   verified.delete(t);
   migrate(state);
@@ -228,6 +228,6 @@ export async function checkChannel(state,bot,save,now,{screensOnly=false,history
   delete t.channelCheck;
   verified.set(t,chat.id);
   await save(state);
-  await deliver(state,bot,save,now,{screensOnly,history,render});
-  return activeChannel(state,bot)?.welcome==='sent';
+  if (!verifyOnly) await deliver(state,bot,save,now,{screensOnly,history,render});
+  return verifyOnly ? !!activeChannel(state,bot) : activeChannel(state,bot)?.welcome==='sent';
 }

@@ -1,0 +1,79 @@
+{
+  "schema": "t1-ops-incident-state-v1",
+  "updatedAt": "2027-01-02T10:33:20.626Z",
+  "cooldownHours": 6,
+  "incidents": {
+    "health:data_quality": {
+      "key": "health:data_quality",
+      "severity": "WARN",
+      "component": "data_quality",
+      "summary": "HTTP 200",
+      "observedAt": "2027-01-02T10:33:20.626Z",
+      "firstSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastNotifiedMs": 1798886000626,
+      "occurrences": 1,
+      "resolvedAt": null
+    },
+    "health:live_quotes": {
+      "key": "health:live_quotes",
+      "severity": "HIGH",
+      "component": "live_quotes",
+      "summary": "HTTP 200 · age=5.2d (125h)",
+      "observedAt": "2027-01-02T10:33:20.626Z",
+      "firstSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastNotifiedMs": 1798886000626,
+      "occurrences": 1,
+      "resolvedAt": null
+    },
+    "health:intraday": {
+      "key": "health:intraday",
+      "severity": "HIGH",
+      "component": "intraday",
+      "summary": "HTTP 200 · age=42.8h",
+      "observedAt": "2027-01-02T10:33:20.626Z",
+      "firstSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastNotifiedMs": 1798886000626,
+      "occurrences": 1,
+      "resolvedAt": null
+    },
+    "lag:intraday (2026-12-31) lags radar (2027-01-01)": {
+      "key": "lag:intraday (2026-12-31) lags radar (2027-01-01)",
+      "severity": "HIGH",
+      "component": "session-sync",
+      "summary": "intraday (2026-12-31) lags radar (2027-01-01)",
+      "observedAt": "2027-01-02T10:33:20.626Z",
+      "firstSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastNotifiedMs": 1798886000626,
+      "occurrences": 1,
+      "resolvedAt": null
+    },
+    "archive:2022-03-07-pending-research-ingest": {
+      "key": "archive:2022-03-07-pending-research-ingest",
+      "severity": "INFO",
+      "component": "historical-archive",
+      "summary": "Official NSE bhavcopy 2022-03-07 recovered & parity-verified (1653 EQ syms, 0 mismatches; pending research workspace ingest)",
+      "observedAt": "2027-01-02T10:33:20.626Z",
+      "firstSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastNotifiedMs": 1798886000626,
+      "occurrences": 1,
+      "resolvedAt": null
+    },
+    "telegram:live-validation-pending": {
+      "key": "telegram:live-validation-pending",
+      "severity": "INFO",
+      "component": "telegram",
+      "summary": "Isolated mock tests pass; controlled live delivery test awaits owner approval",
+      "observedAt": "2027-01-02T10:33:20.626Z",
+      "firstSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastSeenAt": "2027-01-02T10:33:20.626Z",
+      "lastNotifiedMs": 1798886000626,
+      "occurrences": 1,
+      "resolvedAt": null
+    }
+  }
+}

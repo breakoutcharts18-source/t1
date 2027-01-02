@@ -1,0 +1,39 @@
+{
+  "checkedAt": "2027-01-02T10:29:42.022Z",
+  "mainHead": "369858b55996d9fc0ca367379bff30515f76536c",
+  "telegramOpTest": {
+    "runId": 53284692310,
+    "status": "completed",
+    "conclusion": "success",
+    "messageId": 5858,
+    "note": "Delivered to existing pinned public channel; run.mjs printed ok=false because res.ok was absent even though message_id=5858 returned (fixed in V5.3 commit)."
+  },
+  "opsMonitor": {
+    "runId": 53284694448,
+    "status": "completed",
+    "conclusion": "success",
+    "artifact": "t1-ops-dashboard-53284694448",
+    "overall": "CRITICAL",
+    "activeIncidents": 7,
+    "emit": 7,
+    "deduped": 0
+  },
+  "intradayTriggerLive": {
+    "runId": 53282949150,
+    "status": "completed",
+    "conclusion": "success",
+    "deliveryCounts": {
+      "sent": 3,
+      "queued": 0,
+      "unknown": 0,
+      "rejected": 0
+    }
+  },
+  "eodAutoSyncFix01Live": {
+    "runId": 53283801248,
+    "status": "completed",
+    "conclusion": "success",
+    "expected": "2027-01-01",
+    "published": "2027-01-01"
+  }
+}
