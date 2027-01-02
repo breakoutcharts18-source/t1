@@ -1,0 +1,72 @@
+{
+  "schema": "t1-ops-incident-state-v1",
+  "updatedAt": "2027-01-02T10:36:37.209Z",
+  "cooldownHours": 6,
+  "incidents": {
+    "health:data_quality": {
+      "key": "health:data_quality",
+      "severity": "WARN",
+      "component": "data_quality",
+      "summary": "HTTP 200",
+      "recovery": "Resolves automatically once live_quotes & intraday refresh during NSE hours",
+      "observedAt": "2027-01-02T10:36:37.209Z",
+      "firstSeenAt": "2027-01-02T10:36:37.173Z",
+      "lastSeenAt": "2027-01-02T10:36:37.209Z",
+      "lastNotifiedMs": 1798886197173,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "health:live_quotes": {
+      "key": "health:live_quotes",
+      "severity": "HIGH",
+      "component": "live_quotes",
+      "summary": "HTTP 200 · session=2026-12-28 · age=5.2d (125h)",
+      "recovery": "Deploy separate t1-cron-dispatch Worker to cure GitHub morning schedule omissions",
+      "observedAt": "2027-01-02T10:36:37.209Z",
+      "firstSeenAt": "2027-01-02T10:36:37.173Z",
+      "lastSeenAt": "2027-01-02T10:36:37.209Z",
+      "lastNotifiedMs": 1798886197173,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "health:intraday": {
+      "key": "health:intraday",
+      "severity": "HIGH",
+      "component": "intraday",
+      "summary": "HTTP 200 · session=2026-12-31 · age=42.8h",
+      "recovery": "Deploy separate t1-cron-dispatch Worker to cure GitHub morning schedule omissions",
+      "observedAt": "2027-01-02T10:36:37.209Z",
+      "firstSeenAt": "2027-01-02T10:36:37.173Z",
+      "lastSeenAt": "2027-01-02T10:36:37.209Z",
+      "lastNotifiedMs": 1798886197173,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "lag:intraday (2026-12-31) lags radar (2027-01-01)": {
+      "key": "lag:intraday (2026-12-31) lags radar (2027-01-01)",
+      "severity": "HIGH",
+      "component": "session-sync",
+      "summary": "intraday (2026-12-31) lags radar (2027-01-01)",
+      "recovery": "Await next NSE session or trigger workflow_dispatch",
+      "observedAt": "2027-01-02T10:36:37.209Z",
+      "firstSeenAt": "2027-01-02T10:36:37.173Z",
+      "lastSeenAt": "2027-01-02T10:36:37.209Z",
+      "lastNotifiedMs": 1798886197173,
+      "occurrences": 2,
+      "resolvedAt": null
+    },
+    "archive:2022-03-07-pending": {
+      "key": "archive:2022-03-07-pending",
+      "severity": "INFO",
+      "component": "historical-archive",
+      "summary": "2022-03-07 recovered (1653 EQ syms, 0 mismatches)",
+      "recovery": "Handoff manifest to separate research workspace",
+      "observedAt": "2027-01-02T10:36:37.209Z",
+      "firstSeenAt": "2027-01-02T10:36:37.173Z",
+      "lastSeenAt": "2027-01-02T10:36:37.209Z",
+      "lastNotifiedMs": 1798886197173,
+      "occurrences": 2,
+      "resolvedAt": null
+    }
+  }
+}
