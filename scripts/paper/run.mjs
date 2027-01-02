@@ -86,7 +86,7 @@ async function run() {
   }
   if (process.argv[2]==='--op-test') {
     help='Operational Telegram smoke test could not finish.';
-    if (!(await checkChannel(state,bot,persist,Date.now(),{screensOnly:true}))) {
+    if (!(await checkChannel(state,bot,persist,Date.now(),{verifyOnly:true}))) {
       console.log('Channel verification did not pass; no op-test sent.');
       return;
     }
@@ -98,11 +98,13 @@ async function run() {
     }
     const text='[T1 OPERATIONAL TEST — NOT A TRADING SIGNAL]\nAlert pipeline check completed.\nNo trade recommendation, quantity, balance, P&L, or strategy rules included.';
     const res=await bot.post('sendMessage',{chat_id:dest.chat,protect_content:true,text,link_preview_options:{is_disabled:true}});
-    if (res?.ok) {
+    const msgId=res?.result?.message_id ?? res?.message_id;
+    const delivered=Boolean(res?.ok || Number.isSafeInteger(msgId));
+    if (delivered) {
       state.lastOpTestAt=new Date(Date.now()).toISOString();
       await persist(state);
     }
-    console.log(`Operational test dispatched: ok=${Boolean(res?.ok)} messageId=${res?.result?.message_id ?? 'none'}`);
+    console.log(`Operational test dispatched: ok=${delivered} messageId=${msgId ?? 'none'}`);
     return;
   }
   help = 'Telegram setup could not finish. Check your dedicated bot and retry.';

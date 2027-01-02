@@ -58,6 +58,41 @@ test('private projection server enforces CORS, timing-safe auth, ETag 304, and n
     const authOk = await fetch(`${base}/internal/reload`, { method: 'POST', headers: { Authorization: 'Bearer unit-test-secret-token' } });
     assert.equal(authOk.status, 200);
     assert.equal((await authOk.json()).ok, true);
+
+    // Atomic reload failure recovery: corrupt JSON must preserve prior valid cache
+    fs.writeFileSync(path.join(dir, 'public-radar.json'), '{CORRUPT_JSON');
+    const badReload = await fetch(`${base}/internal/reload`, { method: 'POST', headers: { Authorization: 'Bearer unit-test-secret-token' } });
+    assert.equal(badReload.status, 500);
+    const stillGood = await fetch(`${base}/api/v1/radar`);
+    assert.equal(stillGood.status, 200);
+    assert.equal((await stillGood.json()).metrics[0].symbol, 'RELIANCE');
+
+    // Restricted-key leak must fail reload and preserve prior valid cache
+    fs.writeFileSync(path.join(dir, 'public-radar.json'), JSON.stringify({ latest: '2027-01-01', weights: { x: 1 } }));
+    const leakReload = await fetch(`${base}/internal/reload`, { method: 'POST', headers: { Authorization: 'Bearer unit-test-secret-token' } });
+    assert.equal(leakReload.status, 500);
+    const stillGood2 = await fetch(`${base}/api/v1/radar`);
+    assert.equal(stillGood2.status, 200);
+    assert.equal((await stillGood2.json()).metrics[0].symbol, 'RELIANCE');
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('private projection server enforces per-IP rate limiting with 429 Retry-After', async () => {
+  const dir = makeTempProjections();
+  const { server } = createProjectionServer({ projectionDir: dir, authToken: 't', rateLimitPerMin: 3 });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+    const limited = await fetch(`${base}/health`);
+    assert.equal(limited.status, 429);
+    assert.ok(Number(limited.headers.get('retry-after')) >= 1);
   } finally {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -164,3 +164,26 @@ test('429 rate-limit retries cleanly after retry_after without losing daily char
   assert.equal(state.events[0].channelDelivery, 'sent');
   assert.equal(state.events[0].channelFormat, '1D chart');
 });
+
+test('verifyOnly operational check never triggers queued welcome or queued trading alerts', async () => {
+  const state = makeLinkedState(d1);
+  state.telegram.channel.welcome = 'queued';
+  state.events.push({id: 'ALPHA|OP|2026-12-28|BUY', lab: 'ALPHA', symbol: 'OP', day: d2, side: 'BUY', price: 102, stop: 95, chartVersion: ver, channelDelivery: 'queued'});
+  const {bot, sent} = makeBot(state, []);
+  const ok = await checkChannel(state, bot, async () => {}, ist(d2), {verifyOnly: true});
+  assert.equal(ok, true);
+  assert.equal(sent.length, 0, 'verifyOnly must not invoke sendMessage/sendPhoto');
+  assert.equal(state.telegram.channel.welcome, 'queued');
+  assert.equal(state.events[0].channelDelivery, 'queued');
+});
+
+test('Weekend and holiday trigger checks emit zero alerts even with fresh-looking quotes', () => {
+  const state = makeLinkedState('2027-01-01');
+  const picks = {session_date: '2027-01-01', data_status: 'FRESH', high_confluence: [{symbol: 'TCS', pivot: 100, stop: 95}]};
+  const swing = {lastDate: '2027-01-01', signals: [{sym: 'INFY', trigger: 100, stop: 95}]};
+  const quotes = {TCS: [101, 100, 1, 102, 99, 10000, Math.floor(Date.parse('2027-01-02T05:00:00Z') / 1000)]};
+  // Saturday 2027-01-02 and Republic Day 2027-01-26
+  assert.deepEqual(observeTriggers(state, {picks, swing, quotes}, Date.parse('2027-01-02T05:00:00Z')), []);
+  assert.deepEqual(observeTriggers(state, {picks, swing, quotes}, Date.parse('2027-01-26T05:00:00Z')), []);
+});
+
