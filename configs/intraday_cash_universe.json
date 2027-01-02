@@ -1,0 +1,48 @@
+{
+  "schema": "t1-intraday-cash-universe-config-v1",
+  "enabled": false,
+  "status": "DISABLED_PENDING_OWNER_APPROVAL",
+  "note": "Expands intraday cash-equity scanning beyond the 224 F&O-derived universe to eligible NSE EQ mid-cap and small-cap stocks using identical unchanged screener rules. Kept disabled so current F&O production semantics remain unchanged until owner approval.",
+  "preserveExistingFoUniverse": true,
+  "excludeCorporateActionHolds": true,
+  "verifiedBaseline2027_01_04": {
+    "activeNseEqSeries": 2856,
+    "eodRadarCount": 1863,
+    "eodEligible": 1706,
+    "validIntradayLevels": 1700,
+    "foUniverse": 224,
+    "foEligible": 175,
+    "foExcluded": 49,
+    "nonFoCashEqWithValidLevels": 1525
+  },
+  "adaptiveTiers": [
+    {
+      "tier": "tier1_fo_and_leaders",
+      "description": "Eligible F&O stocks + active ALPHA/Swing candidates",
+      "maxSymbols": 250,
+      "intervalMin": 5,
+      "sparkBatchesOf20": 13,
+      "estSweepSec": 3.0,
+      "fitsCloudflare50Subrequests": true
+    },
+    {
+      "tier": "tier2_midcap_smallcap_liquid",
+      "description": "Non-F&O NSE EQ cash equities with valid intraday-levels.json and verified adjustment status (top liquid mid/small caps)",
+      "maxSymbols": 750,
+      "intervalMin": 5,
+      "sparkBatchesOf20": 38,
+      "estSweepSec": 8.8,
+      "fitsCloudflare50Subrequests": true
+    },
+    {
+      "tier": "tier3_full_eligible_cash",
+      "description": "All 1,700 eligible NSE EQ cash equities (requires GitHub Actions runner; exceeds Cloudflare Workers 50 subrequest/invocation free limit!)",
+      "maxSymbols": 1700,
+      "intervalMin": 10,
+      "sparkBatchesOf20": 85,
+      "estSweepSec": 19.6,
+      "fitsCloudflare50Subrequests": false
+    }
+  ],
+  "cloudflareFreeTierLimitsCaveat": "Cloudflare Workers Free Tier enforces 50 subrequests per invocation and 10ms CPU time. Scanning 1,700–2,000 equities (85–100 Yahoo Spark batches) MUST run on GitHub Actions or be sharded across multiple Worker invocations — low cron tick counts alone do NOT guarantee free-tier feasibility."
+}

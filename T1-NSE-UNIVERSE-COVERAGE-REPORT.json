@@ -1,0 +1,537 @@
+{
+  "schema": "t1-nse-universe-coverage-v1",
+  "generatedAt": "2027-01-02T11:20:06.943871+00:00",
+  "targetSession": "2027-01-04",
+  "upstoxTotalInstruments": 82384,
+  "activeNseEqSeriesCount": 2856,
+  "eodRadar": {
+    "latest": "2027-01-01",
+    "count": 1863,
+    "eligibleCount": 1706,
+    "excludedCount": 157,
+    "unresolvedSymbolsCount": 475,
+    "unresolvedEvents": 593,
+    "eventsReceived": 1427,
+    "eventsApplied": 67,
+    "adjustmentStatus": "partial"
+  },
+  "intradayLevelsReady2027_01_04": {
+    "totalSymbolsWithValidLevels": 1700,
+    "foUniverse": 224,
+    "foEligible": 175,
+    "foExcluded": 49,
+    "nonFoCashEqAlreadyWithValidLevels": 1525,
+    "nonFoCashEqWithLiveQuotes": 1634
+  },
+  "liveQuotesSnapshot": {
+    "sessionDate": "2026-12-28",
+    "requestedCount": 1862,
+    "updatedCount": 1861,
+    "totalCount": 1861
+  },
+  "intradaySnapshot": {
+    "date": "2026-12-31",
+    "universe": 224,
+    "levels": 175,
+    "rowsEvaluated": 175,
+    "bullTriggered": 1,
+    "bearTriggered": 4,
+    "waveTriggered": 2
+  },
+  "swingLab": {
+    "lastDate": "2027-01-01",
+    "signals": 3,
+    "forming": 45,
+    "simOpenCount": 9
+  },
+  "alphaLab": {
+    "sessionDate": "2027-01-01",
+    "dataStatus": "FRESH",
+    "highConfluence": 3,
+    "technicalAlpha": 5,
+    "emergingBeforeBreakout": 8
+  },
+  "foExclusionSummaryByReason": {
+    "unresolved_corporate_action": 47,
+    "missing_live_and_eod": 2
+  },
+  "foExclusionsDetailed": [
+    {
+      "symbol": "ABB",
+      "isin": "INE117A01022",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "APARINDS",
+      "isin": "INE372A01015",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "ASIANPAINT",
+      "isin": "INE021A01026",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "BAJFINANCE",
+      "isin": "INE296A01032",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "BLUESTARCO",
+      "isin": "INE472A01039",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "BPCL",
+      "isin": "INE029A01011",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "BRITANNIA",
+      "isin": "INE216A01030",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "CGPOWER",
+      "isin": "INE067A01029",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "CONCOR",
+      "isin": "INE111A01025",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "COROMANDEL",
+      "isin": "INE169A01031",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "CUB",
+      "isin": "INE491A01021",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "DABUR",
+      "isin": "INE016A01026",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "DIVISLAB",
+      "isin": "INE361B01024",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "DRREDDY",
+      "isin": "INE089A01031",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "GLENMARK",
+      "isin": "INE935A01035",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "GMRAIRPORT",
+      "isin": "INE776C01039",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "GODREJCP",
+      "isin": "INE102D01028",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "GVT&D",
+      "isin": "INE200A01026",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "HBLENGINE",
+      "isin": "INE292B01021",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "HINDPETRO",
+      "isin": "INE094A01015",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "ICICIBANK",
+      "isin": "INE090A01021",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "ICICILIFE",
+      "isin": "INE726G01019",
+      "inRadarExcluded": false,
+      "inRadarUnresolved": false,
+      "inLiveQuotes": false,
+      "reason": "missing_live_and_eod"
+    },
+    {
+      "symbol": "INDHOTEL",
+      "isin": "INE053A01029",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "INFY",
+      "isin": "INE009A01021",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "JINDALSTEL",
+      "isin": "INE749A01030",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "KEI",
+      "isin": "INE878B01027",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "LTM",
+      "isin": "INE214T01019",
+      "inRadarExcluded": false,
+      "inRadarUnresolved": false,
+      "inLiveQuotes": false,
+      "reason": "missing_live_and_eod"
+    },
+    {
+      "symbol": "M&M",
+      "isin": "INE101A01026",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "MANAPPURAM",
+      "isin": "INE522D01027",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "MARICO",
+      "isin": "INE196A01026",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "MFSL",
+      "isin": "INE180A01020",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "MOTHERSON",
+      "isin": "INE775A01035",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "MOTILALOFS",
+      "isin": "INE338I01027",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "NATIONALUM",
+      "isin": "INE139A01034",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "NAUKRI",
+      "isin": "INE663F01032",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "NMDC",
+      "isin": "INE584A01023",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "NTPC",
+      "isin": "INE733E01010",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "ONGC",
+      "isin": "INE213A01029",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "PHOENIXLTD",
+      "isin": "INE211B01039",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "SBIN",
+      "isin": "INE062A01020",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "SIEMENS",
+      "isin": "INE003A01024",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "SUZLON",
+      "isin": "INE040H01021",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "TCS",
+      "isin": "INE467B01029",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "TECHM",
+      "isin": "INE669C01036",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "TITAN",
+      "isin": "INE280A01028",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "TVSMOTOR",
+      "isin": "INE494B01023",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "UNOMINDA",
+      "isin": "INE405E01023",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "VOLTAS",
+      "isin": "INE226A01021",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    },
+    {
+      "symbol": "WIPRO",
+      "isin": "INE075A01022",
+      "inRadarExcluded": true,
+      "inRadarUnresolved": true,
+      "inLiveQuotes": true,
+      "reason": "unresolved_corporate_action"
+    }
+  ],
+  "capacityEstimates": {
+    "250": {
+      "symbols": 250,
+      "sparkBatchesOf20": 13,
+      "bytesPerSweep1mMB": 2.02,
+      "bytesPerSweep5mMB": 0.69,
+      "estTimeYahooSpark5mSec": 3.0,
+      "estTimeYahooSpark1mSec": 3.4,
+      "dailyRuns5m": 75,
+      "dailyRuns3m": 125,
+      "dailyRuns1m": 375,
+      "estBandwidthPerDay5mMB": 51.7,
+      "estRequestsPerDay5m": 975,
+      "estRequestsPerDay1m": 4875,
+      "fitsCloudflareFree100k": true
+    },
+    "500": {
+      "symbols": 500,
+      "sparkBatchesOf20": 25,
+      "bytesPerSweep1mMB": 3.88,
+      "bytesPerSweep5mMB": 1.32,
+      "estTimeYahooSpark5mSec": 5.8,
+      "estTimeYahooSpark1mSec": 6.5,
+      "dailyRuns5m": 75,
+      "dailyRuns3m": 125,
+      "dailyRuns1m": 375,
+      "estBandwidthPerDay5mMB": 99.4,
+      "estRequestsPerDay5m": 1875,
+      "estRequestsPerDay1m": 9375,
+      "fitsCloudflareFree100k": true
+    },
+    "1000": {
+      "symbols": 1000,
+      "sparkBatchesOf20": 50,
+      "bytesPerSweep1mMB": 7.75,
+      "bytesPerSweep5mMB": 2.65,
+      "estTimeYahooSpark5mSec": 11.5,
+      "estTimeYahooSpark1mSec": 13.1,
+      "dailyRuns5m": 75,
+      "dailyRuns3m": 125,
+      "dailyRuns1m": 375,
+      "estBandwidthPerDay5mMB": 198.8,
+      "estRequestsPerDay5m": 3750,
+      "estRequestsPerDay1m": 18750,
+      "fitsCloudflareFree100k": true
+    },
+    "2000": {
+      "symbols": 2000,
+      "sparkBatchesOf20": 100,
+      "bytesPerSweep1mMB": 15.5,
+      "bytesPerSweep5mMB": 5.3,
+      "estTimeYahooSpark5mSec": 23.1,
+      "estTimeYahooSpark1mSec": 26.1,
+      "dailyRuns5m": 75,
+      "dailyRuns3m": 125,
+      "dailyRuns1m": 375,
+      "estBandwidthPerDay5mMB": 397.5,
+      "estRequestsPerDay5m": 7500,
+      "estRequestsPerDay1m": 37500,
+      "fitsCloudflareFree100k": true
+    },
+    "1700": {
+      "symbols": 1700,
+      "sparkBatchesOf20": 85,
+      "bytesPerSweep1mMB": 13.18,
+      "bytesPerSweep5mMB": 4.5,
+      "estTimeYahooSpark5mSec": 19.6,
+      "estTimeYahooSpark1mSec": 22.2,
+      "dailyRuns5m": 75,
+      "dailyRuns3m": 125,
+      "dailyRuns1m": 375,
+      "estBandwidthPerDay5mMB": 337.9,
+      "estRequestsPerDay5m": 6375,
+      "estRequestsPerDay1m": 31875,
+      "fitsCloudflareFree100k": true
+    }
+  },
+  "relatedRepoFiles": {
+    "corpActionFiles": [
+      "scripts/__pycache__/build_corporate_action_review.cpython-312.pyc",
+      "scripts/build_corporate_action_review.py",
+      "scripts/test_build_corporate_action_review.py"
+    ],
+    "adjFiles": []
+  }
+}

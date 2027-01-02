@@ -1,0 +1,13 @@
+{
+  "schema": "t1-public-bundle-audit-v1",
+  "checkedAt": "2027-01-02T14:26:31.553Z",
+  "siteDir": "/tmp/t1_site_thin_csp",
+  "fileCount": 15,
+  "assetBytes": 302971,
+  "dataBytes": 0,
+  "forbiddenHits": [],
+  "secretHits": [],
+  "placeholderHits": [],
+  "phase2ProprietaryModulesInClientJs": [],
+  "gatePassed": true
+}

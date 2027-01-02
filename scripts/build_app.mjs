@@ -160,6 +160,8 @@ function buildSite({ outDir, mode }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://breakoutcharts18-source.github.io https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'">
 <title>Breakout Charts T1 — Public Thin Terminal</title>
 <link rel="stylesheet" href="${cssRel}">
 <style>
@@ -209,6 +211,9 @@ function buildSite({ outDir, mode }) {
 </body>
 </html>`;
     fs.writeFileSync(path.join(outDir, 'index.html'), html);
+    if (fs.existsSync(path.join(ROOT, 'fonts'))) {
+      fs.cpSync(path.join(ROOT, 'fonts'), path.join(outDir, 'fonts'), { recursive: true });
+    }
     const nojekyll = path.join(outDir, '.nojekyll');
     if (!fs.existsSync(nojekyll)) fs.writeFileSync(nojekyll, '');
     return {
@@ -234,6 +239,7 @@ function buildSite({ outDir, mode }) {
     : ['scripts/eod_client.js'];
 
   const coreEntries = [
+    'scripts/core/fetch_dedupe.js',
     'scripts/core/indicators.js',
     'scripts/core/storage.js',
     'scripts/core/nse_diag.js',
