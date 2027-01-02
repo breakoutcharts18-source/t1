@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: t1-ops-monitor
@@ -28,6 +29,7 @@ jobs:
             scripts/health_check.mjs
             scripts/generate_ops_dashboard.mjs
             evidence/v4/bhavcopy_2022_03_07_recovery_proof.json
+            evidence/v5.3/live_ops_receipts.json
 
       - uses: actions/setup-node@v7
         with:
@@ -42,12 +44,34 @@ jobs:
             t1-ops-incident-state-
 
       - name: Run live health check and build standalone ops dashboard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           mkdir -p /tmp/t1-ops
           HEALTH_RC=0
           node scripts/health_check.mjs --live --json /tmp/t1-ops/live_health_check.json || HEALTH_RC=$?
+          node -e "
+            const { execSync } = require('node:child_process');
+            const fs = require('node:fs');
+            const repo = process.env.REPO;
+            const cutoff = Date.now() - 24 * 3600 * 1000;
+            const specs = [['live-quotes.yml',27],['intraday.yml',38],['eod-auto-sync.yml',15],['paper.yml',3],['ops-monitor.yml',3],['nse-pages.yml',2]];
+            const workflows = specs.map(([wf, exp]) => {
+              try {
+                const runs = JSON.parse(execSync('gh run list -R ' + repo + ' --workflow ' + wf + ' --limit 30 --json databaseId,status,conclusion,createdAt', { encoding: 'utf8' }));
+                const last24 = runs.filter(r => Date.parse(r.createdAt) >= cutoff).length;
+                const last = runs[0] || {};
+                return { workflow: wf, expectedPerDay: exp + '/trading day', actualLast24h: last24, status: last.conclusion === 'failure' ? 'bad' : 'ok', lastConclusion: last.conclusion || last.status || 'none', lastAt: (last.createdAt || '').slice(0,16).replace('T',' ') + 'Z' };
+              } catch {
+                return { workflow: wf, expectedPerDay: exp + '/trading day', actualLast24h: '?', status: 'warn', lastConclusion: 'unavailable', lastAt: '' };
+              }
+            });
+            fs.writeFileSync('/tmp/t1-ops/workflow_runs.json', JSON.stringify({ checkedAt: new Date().toISOString(), workflows }, null, 2));
+          "
           node scripts/generate_ops_dashboard.mjs \
             --health /tmp/t1-ops/live_health_check.json \
+            --runs /tmp/t1-ops/workflow_runs.json \
             --state /tmp/t1-ops/ops_incident_state.json \
             --summary-out /tmp/t1-ops/ops_health_summary.json \
             --html-out /tmp/t1-ops/ops-dashboard.html \
@@ -57,12 +81,13 @@ jobs:
             const s = JSON.parse(fs.readFileSync('/tmp/t1-ops/ops_health_summary.json','utf8'));
             const lines = [
               '## T1 Operational Health — ' + s.overallStatus,
-              '- Checked: \`' + s.generatedAt + '\`',
+              '- Checked: \`' + s.generatedAt + '\` · Next NSE execution: **' + s.nextScheduledExecutionIst + '**',
+              '- Telegram: **' + s.telegramStatus.label + '** (' + s.telegramStatus.detail + ')',
               '- Active incidents: **' + s.metrics.activeIncidentCount + '** (new/emitted: ' + s.metrics.notificationsEmitted + ', deduped: ' + s.metrics.notificationsSuppressedByDedupe + ', resolved: ' + s.metrics.resolvedSinceLastRun + ')',
               '',
               '| Check | Status | Age / Latency | Detail |',
               '|---|---|---|---|',
-              ...s.checks.map(c => '| \`' + c.key + '\` | **' + c.status.toUpperCase() + '** | ' + (c.ageHours != null ? c.ageHours.toFixed(2)+'h' : (c.latencyMs+'ms')) + ' | HTTP ' + c.http + (c.latest ? ' · ' + c.latest : '') + ' |'),
+              ...s.checks.map(c => '| \`' + c.key + '\` | **' + c.status.toUpperCase() + '** | ' + (c.ageHours != null ? c.ageHours.toFixed(2)+'h' : (c.latencyMs+'ms')) + ' | HTTP ' + c.http + (c.latest || c.date || c.sessionDate ? ' · ' + (c.latest || c.date || c.sessionDate) : '') + ' |'),
             ];
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
             if (s.overallStatus !== 'HEALTHY') {

@@ -1,0 +1,20 @@
+name = "t1-cron-dispatch"
+main = "worker.js"
+compatibility_date = "2025-12-01"
+
+[vars]
+# Set to "false" in Cloudflare Dashboard to emergency-halt all workflow dispatches immediately.
+DISPATCH_ENABLED = "true"
+GH_REPO = "breakoutcharts18-source/t1"
+GH_REF = "main"
+
+# Secrets to configure via Dashboard or `npx wrangler secret put GH_DISPATCH_TOKEN`:
+#   GH_DISPATCH_TOKEN     (required) Fine-grained PAT: Actions R/W on breakoutcharts18-source/t1 ONLY (90d expiry)
+#   INCIDENT_WEBHOOK_URL  (optional) HTTPS webhook for repeated dispatch failure alerts
+
+# Uncomment triggers ONLY after configuring GH_DISPATCH_TOKEN secret:
+# [triggers]
+# crons = [
+#   "*/5 3-10 * * 1-5",   # NSE cash hours (09:15–15:45 IST gated in worker.js)
+#   "*/30 10-18 * * 1-5", # Post-close EOD watcher (16:15–23:30 IST gated in worker.js)
+# ]

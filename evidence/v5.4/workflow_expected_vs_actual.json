@@ -1,0 +1,54 @@
+{
+  "checkedAt": "2027-01-02T10:36:37.136Z",
+  "note": "Today is Saturday (NSE closed); weekday expectation shown for Mon 2027-01-04",
+  "workflows": [
+    {
+      "workflow": "live-quotes.yml",
+      "expectedPerDay": "27 (trading day)",
+      "actualLast24h": 1,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-01 10:55Z"
+    },
+    {
+      "workflow": "intraday.yml",
+      "expectedPerDay": "38 (trading day)",
+      "actualLast24h": 17,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-02 10:34Z"
+    },
+    {
+      "workflow": "eod-auto-sync.yml",
+      "expectedPerDay": "15 (trading day)",
+      "actualLast24h": 5,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-02 10:19Z"
+    },
+    {
+      "workflow": "paper.yml",
+      "expectedPerDay": "3 (trading day)",
+      "actualLast24h": 23,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-02 10:34Z"
+    },
+    {
+      "workflow": "ops-monitor.yml",
+      "expectedPerDay": "3 (trading day)",
+      "actualLast24h": 1,
+      "status": "ok",
+      "lastConclusion": "success",
+      "lastAt": "2027-01-02 10:28Z"
+    },
+    {
+      "workflow": "nse-pages.yml",
+      "expectedPerDay": "2 (trading day)",
+      "actualLast24h": 18,
+      "status": "ok",
+      "lastConclusion": "in_progress",
+      "lastAt": "2027-01-02 10:33Z"
+    }
+  ]
+}

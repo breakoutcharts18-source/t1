@@ -1,0 +1,32 @@
+{
+  "prNumber": 101,
+  "branch": "engineering/v5.3-hardening",
+  "headCommit": "a54b94c1ee505e3e562c53f8dbdc30ce5cbb8e8b",
+  "mergeCommit": "76cb3fc2d8e865884893236b3fc6dbf5990c0832",
+  "mergedAt": "2027-01-02T10:41:31Z",
+  "ciChecks": {
+    "nse_pages_test": {
+      "runId": 53285275192,
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-02T10:40:17Z"
+    },
+    "paper_verify": {
+      "runId": 53285275167,
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-02T10:35:00Z"
+    },
+    "paper_track": {
+      "runId": 53285275167,
+      "conclusion": "SKIPPED"
+    }
+  },
+  "triggeredMainRuns": {
+    "nse_pages_push": 53286070892,
+    "paper_push": 53286070960
+  },
+  "existingCloudflareWorker6432b567": "untouched",
+  "pr97Research": "untouched",
+  "ameEnabled": false,
+  "publicThinActive": false,
+  "telegramOpTestMessageId": 5858
+}
