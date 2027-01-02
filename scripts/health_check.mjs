@@ -10,6 +10,7 @@ const failDegraded = args.includes('--fail-on-degraded');
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : '';
 const maxEodAgeH = args.includes('--max-eod-age-hours') ? Number(args[args.indexOf('--max-eod-age-hours') + 1]) : 96;
 
+const sevenDaysAgoSec = Math.floor((Date.now() - 7 * 86400 * 1000) / 1000);
 const ENDPOINTS = [
   {key: 'radar', url: 'https://breakoutcharts18-source.github.io/t1/eod/radar.json', maxBytes: 12_000_000},
   {key: 'swinglab', url: 'https://breakoutcharts18-source.github.io/t1/eod/swinglab.json', maxBytes: 12_000_000},
@@ -18,7 +19,8 @@ const ENDPOINTS = [
   {key: 'nse_health', url: 'https://breakoutcharts18-source.github.io/t1/nse-health.json', maxBytes: 500_000},
   {key: 'live_quotes', url: 'https://raw.githubusercontent.com/breakoutcharts18-source/t1/live-data/live-quotes.json', maxBytes: 4_000_000},
   {key: 'intraday', url: 'https://raw.githubusercontent.com/breakoutcharts18-source/t1/intraday-data/intraday.json', maxBytes: 4_000_000},
-  {key: 'yahoo_proxy', url: 'https://yahoo-proxy.breakoutcharts18.workers.dev/health', maxBytes: 50_000},
+  {key: 'yahoo_proxy_daily', url: `https://yahoo-proxy.breakoutcharts18.workers.dev/?symbols=RELIANCE,TCS&from=${sevenDaysAgoSec}`, maxBytes: 250_000},
+  {key: 'yahoo_proxy_spark_opt', url: 'https://yahoo-proxy.breakoutcharts18.workers.dev/spark?symbols=^NSEI,RELIANCE.NS', maxBytes: 50_000, optional: true},
 ];
 
 const ageHours = iso => {
@@ -32,7 +34,12 @@ async function fetchCheck(ep) {
     const res = await fetch(ep.url, {headers: {'User-Agent': 'T1-HealthCheck/1.0'}, signal: AbortSignal.timeout(15000)});
     const latencyMs = Date.now() - t0;
     const text = await res.text();
-    if (!res.ok) return {key: ep.key, url: ep.url, status: 'fail', http: res.status, latencyMs, detail: text.slice(0, 120)};
+    if (!res.ok) {
+      if (ep.optional) {
+        return {key: ep.key, url: ep.url, status: 'info', optional: true, http: res.status, latencyMs, detail: 'Optional /spark route not deployed on daily OHLCV Worker 6432b567'};
+      }
+      return {key: ep.key, url: ep.url, status: 'fail', http: res.status, latencyMs, detail: text.slice(0, 120)};
+    }
     if (text.length > ep.maxBytes) return {key: ep.key, url: ep.url, status: 'fail', http: res.status, latencyMs, detail: `oversize ${text.length}B`};
     const d = JSON.parse(text);
     const out = {key: ep.key, http: res.status, bytes: text.length, latencyMs, status: 'ok'};
@@ -77,13 +84,23 @@ async function fetchCheck(ep) {
       out.universe = d.universe;
       out.ageHours = ageHours(d.fetchedAt);
       if (!d.date || (out.ageHours !== null && out.ageHours > 24)) out.status = 'degraded';
-    } else if (ep.key === 'yahoo_proxy') {
-      out.ok = d.ok;
-      out.marketOpen = d.marketOpen;
-      if (d.ok !== true) out.status = 'fail';
+    } else if (ep.key === 'yahoo_proxy_daily') {
+      const results = Array.isArray(d.results) ? d.results : [];
+      const rowDates = results.flatMap(r => (Array.isArray(r.rows) ? r.rows.map(row => row[0]) : [])).filter(Boolean).sort();
+      out.symbolsReturned = results.length;
+      out.latest = rowDates.at(-1) || null;
+      out.acao = res.headers.get('access-control-allow-origin') || null;
+      out.cacheControl = res.headers.get('cache-control') || null;
+      out.detail = 'Daily OHLCV endpoint (does not serve intraday /spark or ^NSEI)';
+      if (results.length < 1 || !out.latest) out.status = 'fail';
+    } else if (ep.key === 'yahoo_proxy_spark_opt') {
+      out.optional = true;
+      out.updatedCount = d.updatedCount ?? null;
+      if (!d.quotes && !d.indices) out.status = 'info';
     }
     return out;
   } catch (err) {
+    if (ep.optional) return {key: ep.key, url: ep.url, status: 'info', optional: true, latencyMs: Date.now() - t0, detail: err.message};
     return {key: ep.key, url: ep.url, status: 'fail', latencyMs: Date.now() - t0, detail: err.message};
   }
 }

@@ -1,0 +1,210 @@
+{
+  "schema": "t1-ops-health-summary-v1",
+  "generatedAt": "2027-01-02T10:33:20.626Z",
+  "releaseVersion": "engineering/production-reliability (V4 RC)",
+  "overallStatus": "DEGRADED",
+  "dataSources": {
+    "healthSnapshot": "corrected_health_check.json",
+    "releaseGate": "release_gate.json",
+    "bhavcopyProof": "bhavcopy_2022_03_07_recovery_proof.json",
+    "telegramSummary": null
+  },
+  "metrics": {
+    "releaseGatePassed": true,
+    "releaseGateScore": "14/14",
+    "healthOverall": "degraded",
+    "activeIncidentCount": 6,
+    "notificationsEmitted": 6,
+    "notificationsSuppressedByDedupe": 0,
+    "resolvedSinceLastRun": 0
+  },
+  "checks": [
+    {
+      "key": "radar",
+      "http": 200,
+      "bytes": 2541342,
+      "latencyMs": 191,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "count": 1863,
+      "version": "32661ccddcef3751a546b9d8",
+      "adjustmentStatus": "partial",
+      "ageHours": 0.43
+    },
+    {
+      "key": "swinglab",
+      "http": 200,
+      "bytes": 2877597,
+      "latencyMs": 59,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "simOpenCount": 9,
+      "ageHours": 0.42
+    },
+    {
+      "key": "daily_picks",
+      "http": 200,
+      "bytes": 223764,
+      "latencyMs": 128,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "dataStatus": "FRESH",
+      "ageHours": 0.39
+    },
+    {
+      "key": "data_quality",
+      "http": 200,
+      "bytes": 15238,
+      "latencyMs": 94,
+      "status": "degraded",
+      "overall": "attention",
+      "healthy": 6,
+      "partial": 13,
+      "stale": 2,
+      "unavailable": 0,
+      "hasLiveQuotes": true,
+      "hasIntraday": true
+    },
+    {
+      "key": "nse_health",
+      "http": 200,
+      "bytes": 2021,
+      "latencyMs": 127,
+      "status": "ok",
+      "diagnosticVersion": "5.0",
+      "latest": "2027-01-01",
+      "sessions": 507,
+      "ageHours": 0.45
+    },
+    {
+      "key": "live_quotes",
+      "http": 200,
+      "bytes": 113694,
+      "latencyMs": 76,
+      "status": "degraded",
+      "sessionDate": "2026-12-28",
+      "delayedMinutes": "3-5",
+      "quotes": 1856,
+      "ageHours": 125.18
+    },
+    {
+      "key": "intraday",
+      "http": 200,
+      "bytes": 73786,
+      "latencyMs": 123,
+      "status": "degraded",
+      "date": "2026-12-31",
+      "rows": 175,
+      "universe": 224,
+      "ageHours": 42.84
+    },
+    {
+      "key": "yahoo_proxy_daily",
+      "http": 200,
+      "bytes": 796,
+      "latencyMs": 176,
+      "status": "ok",
+      "symbolsReturned": 2,
+      "latest": "2027-01-01",
+      "acao": "*",
+      "cacheControl": null,
+      "detail": "Daily OHLCV endpoint (does not serve intraday /spark or ^NSEI)"
+    },
+    {
+      "key": "yahoo_proxy_spark_opt",
+      "url": "https://yahoo-proxy.breakoutcharts18.workers.dev/spark?symbols=^NSEI,RELIANCE.NS",
+      "status": "info",
+      "optional": true,
+      "http": 400,
+      "latencyMs": 123,
+      "detail": "Optional /spark route not deployed on daily OHLCV Worker 6432b567"
+    }
+  ],
+  "lagWarnings": [
+    "intraday (2026-12-31) lags radar (2027-01-01)"
+  ],
+  "rawHealth": {
+    "checkedAt": "2027-01-02T10:33:18.408Z",
+    "overall": "degraded",
+    "failed": 0,
+    "degraded": 3
+  },
+  "incidents": [
+    {
+      "key": "health:data_quality",
+      "severity": "WARN",
+      "component": "data_quality",
+      "summary": "HTTP 200",
+      "observedAt": "2027-01-02T10:33:20.626Z"
+    },
+    {
+      "key": "health:live_quotes",
+      "severity": "HIGH",
+      "component": "live_quotes",
+      "summary": "HTTP 200 · age=5.2d (125h)",
+      "observedAt": "2027-01-02T10:33:20.626Z"
+    },
+    {
+      "key": "health:intraday",
+      "severity": "HIGH",
+      "component": "intraday",
+      "summary": "HTTP 200 · age=42.8h",
+      "observedAt": "2027-01-02T10:33:20.626Z"
+    },
+    {
+      "key": "lag:intraday (2026-12-31) lags radar (2027-01-01)",
+      "severity": "HIGH",
+      "component": "session-sync",
+      "summary": "intraday (2026-12-31) lags radar (2027-01-01)",
+      "observedAt": "2027-01-02T10:33:20.626Z"
+    },
+    {
+      "key": "archive:2022-03-07-pending-research-ingest",
+      "severity": "INFO",
+      "component": "historical-archive",
+      "summary": "Official NSE bhavcopy 2022-03-07 recovered & parity-verified (1653 EQ syms, 0 mismatches; pending research workspace ingest)",
+      "observedAt": "2027-01-02T10:33:20.626Z"
+    },
+    {
+      "key": "telegram:live-validation-pending",
+      "severity": "INFO",
+      "component": "telegram",
+      "summary": "Isolated mock tests pass; controlled live delivery test awaits owner approval",
+      "observedAt": "2027-01-02T10:33:20.626Z"
+    }
+  ],
+  "telegramStatus": {
+    "mode": "isolated_mock_only",
+    "liveDeliveryVerified": false,
+    "note": "No experimental messages sent to production channel."
+  },
+  "bhavcopy2022_03_07": {
+    "session": "2022-03-07",
+    "status": "RECOVERABLE_FROM_OFFICIAL_ARCHIVE",
+    "source_url": "https://archives.nseindia.com/products/content/sec_bhavdata_full_07032022.csv",
+    "alt_url": "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_07032022.csv",
+    "bytes": 226424,
+    "sha256": "75b647e9381c4aeba7302ee71ea00c025f39806a1e85a9e8f1ace614616a9d93",
+    "date1_values": [
+      "07-Mar-2022"
+    ],
+    "eq_symbols": 1653,
+    "reconciliation_in_vs_2022_03_04": {
+      "date1_04": [
+        "04-Mar-2022"
+      ],
+      "shared": 1647,
+      "prev_close_exact_match": 1647,
+      "mismatched": 0
+    },
+    "reconciliation_out_vs_2022_03_08": {
+      "date1_08": [
+        "08-Mar-2022"
+      ],
+      "shared": 1651,
+      "prev_close_exact_match": 1651,
+      "mismatched": 0
+    },
+    "note": "Official archive file NOT committed to repo and studies/prepare.py NOT modified (owner/research workspace must pin or ingest per policy)."
+  }
+}

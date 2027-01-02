@@ -264,11 +264,62 @@ export default {
       return response;
     }
 
+    // Backward-compatible daily OHLCV endpoint matching deployed Worker 6432b567:
+    // GET /?symbols=RELIANCE,TCS&from=1798416000 -> {"results":[{"s":"RELIANCE","rows":[["YYYY-MM-DD",o,h,l,c,v],...]}]}
+    if (url.pathname === '/' && url.searchParams.has('symbols') && url.searchParams.has('from')) {
+      const fromSec = Number(url.searchParams.get('from'));
+      if (!Number.isFinite(fromSec) || fromSec < 0) {
+        return jsonResp({ error: 'Invalid ?from=<unix_seconds> parameter' }, 400, request);
+      }
+      const dailyList = [...new Set(
+        (url.searchParams.get('symbols') || '').split(',').map(normalizeSymbol).filter(Boolean).filter(s => !s.startsWith('^'))
+      )].sort().slice(0, 20);
+      if (!dailyList.length) {
+        return jsonResp({ error: 'Provide equity ?symbols=RELIANCE,TCS&from=<unix_seconds>' }, 400, request);
+      }
+      const toSec = Math.floor(Date.now() / 1000) + 86400;
+      const canonDaily = new URL(url.origin + '/');
+      canonDaily.searchParams.set('symbols', dailyList.join(','));
+      canonDaily.searchParams.set('from', String(Math.floor(fromSec)));
+      cacheKey = new Request(canonDaily.toString(), { method: 'GET' });
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        const res = new Response(hit.body, hit);
+        const ch = corsHeaders(request);
+        for (const [k, v] of Object.entries(ch)) res.headers.set(k, v);
+        res.headers.set('X-Cache', 'HIT');
+        return res;
+      }
+      const results = [];
+      for (const s of dailyList) {
+        const enc = encodeURIComponent(s);
+        const r = await fetchYahooJson([
+          `https://query2.finance.yahoo.com/v8/finance/chart/${enc}?interval=1d&period1=${Math.floor(fromSec)}&period2=${toSec}`,
+          `https://query1.finance.yahoo.com/v8/finance/chart/${enc}?interval=1d&period1=${Math.floor(fromSec)}&period2=${toSec}`,
+        ]);
+        if (!r.ok) continue;
+        const chartRes = r.data?.chart?.result?.[0];
+        const tsArr = chartRes?.timestamp || [];
+        const q = chartRes?.indicators?.quote?.[0] || {};
+        const rows = [];
+        for (let i = 0; i < tsArr.length; i++) {
+          const o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i], v = q.volume?.[i];
+          if (!Number.isFinite(c) || c <= 0 || !Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l)) continue;
+          const d = new Date((tsArr[i] + 5.5 * 3600) * 1000).toISOString().slice(0, 10);
+          rows.push([d, o, h, l, c, Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0]);
+        }
+        results.push({ s: s.replace(/\.(NS|BO)$/, ''), rows });
+      }
+      const dailyResp = jsonResp({ results }, 200, request, marketOpen ? 300 : 1800);
+      ctx.waitUntil(cache.put(cacheKey, dailyResp.clone()));
+      return dailyResp;
+    }
+
     // Legacy single-symbol endpoint: /?symbol=RELIANCE.NS (canonicalized cache key)
     const sym = normalizeSymbol(url.searchParams.get('symbol') || '');
     if (!sym) {
       return jsonResp(
-        { error: 'Use /?symbol=RELIANCE.NS, /spark?symbols=^NSEI,RELIANCE.NS, or /health' },
+        { error: 'Use /?symbols=RELIANCE,TCS&from=<unix>, /?symbol=RELIANCE.NS, /spark?symbols=^NSEI,RELIANCE.NS, or /health' },
         400,
         request,
       );

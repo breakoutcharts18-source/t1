@@ -44,8 +44,9 @@ async function main() {
   const day = ist.getUTCDay();
   const inCashSession = day >= 1 && day <= 5 && istHHMM >= '09:15' && istHHMM <= '15:30';
 
-  const [proxyHealth, proxySpark, liveQ, intra, radar, dq] = await Promise.all([
-    fetchTimed('https://yahoo-proxy.breakoutcharts18.workers.dev/health'),
+  const fromSec = Math.floor((now.getTime() - 7 * 86400 * 1000) / 1000);
+  const [proxyDaily, proxySparkOpt, liveQ, intra, radar, dq] = await Promise.all([
+    fetchTimed(`https://yahoo-proxy.breakoutcharts18.workers.dev/?symbols=RELIANCE,TCS&from=${fromSec}`),
     fetchTimed('https://yahoo-proxy.breakoutcharts18.workers.dev/spark?symbols=^NSEI,RELIANCE.NS'),
     fetchTimed('https://raw.githubusercontent.com/breakoutcharts18-source/t1/live-data/live-quotes.json'),
     fetchTimed('https://raw.githubusercontent.com/breakoutcharts18-source/t1/intraday-data/intraday.json'),
@@ -54,11 +55,12 @@ async function main() {
   ]);
 
   const parseJson = (r) => { try { return r.ok ? JSON.parse(r.text) : null; } catch { return null; } };
+  const pdJson = parseJson(proxyDaily);
   const lqJson = parseJson(liveQ);
   const inJson = parseJson(intra);
   const rdJson = parseJson(radar);
   const dqJson = parseJson(dq);
-  const psJson = parseJson(proxySpark);
+  const psJson = parseJson(proxySparkOpt);
 
   const ageMin = (iso) => (iso && Number.isFinite(Date.parse(iso)) ? Number(((now.getTime() - Date.parse(iso)) / 60000).toFixed(1)) : null);
 
@@ -71,9 +73,12 @@ async function main() {
   const inRuns = getRuns('intraday.yml', 6);
   const ppRuns = getRuns('paper.yml', 6);
 
+  const pdResults = Array.isArray(pdJson?.results) ? pdJson.results : [];
+  const pdLatest = pdResults.flatMap((r) => (Array.isArray(r.rows) ? r.rows.map((x) => x[0]) : [])).filter(Boolean).sort().at(-1) || null;
+
   const checks = {
-    proxyHealth200: { pass: proxyHealth.http === 200, http: proxyHealth.http, latencyMs: proxyHealth.latencyMs },
-    proxySpark200: { pass: proxySpark.http === 200 && Boolean(psJson?.quotes || psJson?.indices), http: proxySpark.http, latencyMs: proxySpark.latencyMs, droppedFutureCount: psJson?.droppedFutureCount ?? null },
+    proxyDailyOhlcv200: { pass: proxyDaily.http === 200 && pdResults.length >= 2, http: proxyDaily.http, latencyMs: proxyDaily.latencyMs, symbolsReturned: pdResults.length, latest: pdLatest, note: 'Daily OHLCV Worker 6432b567 contract' },
+    proxySparkOptional: { pass: proxySparkOpt.http === 200 ? Boolean(psJson?.quotes || psJson?.indices) : null, http: proxySparkOpt.http, latencyMs: proxySparkOpt.latencyMs, note: 'Optional edge /spark (not implemented on daily OHLCV Worker 6432b567)' },
     liveQuotesFresh: { pass: inCashSession ? (liveAgeMin !== null && liveAgeMin <= 30) : null, sessionDate: lqJson?.sessionDate || lqJson?.date || null, lastObservationAt: liveObsIso, ageMin: liveAgeMin, totalCount: lqJson?.totalCount ?? null },
     intradayFresh: { pass: inCashSession ? (intraAgeMin !== null && intraAgeMin <= 20) : null, date: inJson?.date || null, fetchedAt: intraObsIso, ageMin: intraAgeMin },
     radarCurrent: { pass: Boolean(rdJson?.latest), latest: rdJson?.latest || null, count: rdJson?.count ?? null, latencyMs: radar.latencyMs },
@@ -99,7 +104,7 @@ async function main() {
 
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(out, null, 2), 'utf8');
-  console.log(`MONDAY_VERIFY (${out.mode}): proxy=${proxyHealth.http}/${proxySpark.http} liveAgeMin=${liveAgeMin} intraAgeMin=${intraAgeMin} radar=${rdJson?.latest} dqStale=${dqJson?.stale} -> ${OUT}`);
+  console.log(`MONDAY_VERIFY (${out.mode}): proxyDaily=${proxyDaily.http}(latest=${pdLatest}) sparkOpt=${proxySparkOpt.http} liveAgeMin=${liveAgeMin} intraAgeMin=${intraAgeMin} radar=${rdJson?.latest} dqStale=${dqJson?.stale} -> ${OUT}`);
 }
 
 main();

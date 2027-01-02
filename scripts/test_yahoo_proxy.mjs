@@ -194,3 +194,29 @@ test('/spark drops future-dated quotes and reports latencyMs and droppedFutureCo
   assert.ok(j.quotes.GOOD);
   assert.equal(j.quotes.FUTURE, undefined);
 });
+
+test('Backward-compatible /?symbols=RELIANCE,TCS&from=<unix> matches Worker 6432b567 daily OHLCV contract', async () => {
+  installMockCaches();
+  globalThis.fetch = async url => {
+    const sym = String(url).includes('TCS') ? 'TCS' : 'RELIANCE';
+    return Response.json({
+      chart: {
+        result: [{
+          timestamp: [1798775100],
+          indicators: { quote: [{ open: [sym === 'TCS' ? 4000 : 1230], high: [sym === 'TCS' ? 4050 : 1240], low: [sym === 'TCS' ? 3990 : 1225], close: [sym === 'TCS' ? 4040 : 1235], volume: [100000] }] },
+        }],
+      },
+    });
+  };
+  const c = ctx();
+  const r = await worker.fetch(new Request('https://proxy.example/?symbols=RELIANCE,TCS&from=1798416000'), {}, c);
+  await c.flush();
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.results.length, 2);
+  assert.equal(j.results[0].s, 'RELIANCE');
+  assert.equal(j.results[0].rows[0].length, 6);
+  assert.match(j.results[0].rows[0][0], /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(j.results[1].s, 'TCS');
+});
+

@@ -1,0 +1,165 @@
+{
+  "schema": "t1-monday-live-scorecard-v1",
+  "checkedAtUtc": "2027-01-02T10:33:18.450Z",
+  "checkedAtIst": "2027-01-02 16:03 IST",
+  "inCashSession": false,
+  "mode": "OFF_SESSION_DRY_RUN",
+  "honestNote": "Off-session dry run only — freshness pass/fail fields are null until Monday 09:15-15:30 IST.",
+  "checks": {
+    "proxyDailyOhlcv200": {
+      "pass": true,
+      "http": 200,
+      "latencyMs": 191,
+      "symbolsReturned": 2,
+      "latest": "2027-01-01",
+      "note": "Daily OHLCV Worker 6432b567 contract"
+    },
+    "proxySparkOptional": {
+      "pass": null,
+      "http": 400,
+      "latencyMs": 86,
+      "note": "Optional edge /spark (not implemented on daily OHLCV Worker 6432b567)"
+    },
+    "liveQuotesFresh": {
+      "pass": null,
+      "sessionDate": "2026-12-28",
+      "lastObservationAt": "2026-12-28T05:22:15Z",
+      "ageMin": 7511.1,
+      "totalCount": 1861
+    },
+    "intradayFresh": {
+      "pass": null,
+      "date": "2026-12-31",
+      "fetchedAt": "2026-12-31T15:43:08.133Z",
+      "ageMin": 2570.2
+    },
+    "radarCurrent": {
+      "pass": true,
+      "latest": "2027-01-01",
+      "count": 1863,
+      "latencyMs": 100
+    },
+    "dataQualityHonest": {
+      "pass": true,
+      "overallStatus": "attention",
+      "stale": 2,
+      "healthy": 6
+    },
+    "workflowCadence": {
+      "liveQuotesLast6": [
+        {
+          "id": 53128462921,
+          "event": "schedule",
+          "conclusion": "success",
+          "at": "2027-01-01T10:55:06Z"
+        },
+        {
+          "id": 53015450646,
+          "event": "schedule",
+          "conclusion": "success",
+          "at": "2026-12-31T18:16:59Z"
+        },
+        {
+          "id": 52949438530,
+          "event": "schedule",
+          "conclusion": "success",
+          "at": "2026-12-31T10:37:47Z"
+        },
+        {
+          "id": 52808191663,
+          "event": "schedule",
+          "conclusion": "success",
+          "at": "2026-12-30T18:00:14Z"
+        },
+        {
+          "id": 52732015910,
+          "event": "schedule",
+          "conclusion": "success",
+          "at": "2026-12-30T10:35:04Z"
+        },
+        {
+          "id": 52584384881,
+          "event": "schedule",
+          "conclusion": "success",
+          "at": "2026-12-29T18:20:06Z"
+        }
+      ],
+      "intradayLast6": [
+        {
+          "id": 53284014875,
+          "event": "pull_request",
+          "conclusion": "success",
+          "at": "2027-01-02T10:21:50Z"
+        },
+        {
+          "id": 53282949150,
+          "event": "workflow_run",
+          "conclusion": "success",
+          "at": "2027-01-02T10:11:44Z"
+        },
+        {
+          "id": 53281604138,
+          "event": "pull_request",
+          "conclusion": "success",
+          "at": "2027-01-02T09:59:14Z"
+        },
+        {
+          "id": 53281537604,
+          "event": "pull_request",
+          "conclusion": "success",
+          "at": "2027-01-02T09:58:32Z"
+        },
+        {
+          "id": 53279846865,
+          "event": "workflow_run",
+          "conclusion": "success",
+          "at": "2027-01-02T09:41:42Z"
+        },
+        {
+          "id": 53226842702,
+          "event": "workflow_run",
+          "conclusion": "success",
+          "at": "2027-01-02T01:03:26Z"
+        }
+      ],
+      "paperLast6": [
+        {
+          "id": 53284868447,
+          "event": "pull_request",
+          "conclusion": "success",
+          "at": "2027-01-02T10:30:08Z"
+        },
+        {
+          "id": 53284692310,
+          "event": "workflow_dispatch",
+          "conclusion": "success",
+          "at": "2027-01-02T10:28:23Z"
+        },
+        {
+          "id": 53284674074,
+          "event": "push",
+          "conclusion": "success",
+          "at": "2027-01-02T10:28:11Z"
+        },
+        {
+          "id": 53284014870,
+          "event": "pull_request",
+          "conclusion": "success",
+          "at": "2027-01-02T10:21:50Z"
+        },
+        {
+          "id": 53282949136,
+          "event": "workflow_run",
+          "conclusion": "success",
+          "at": "2027-01-02T10:11:44Z"
+        },
+        {
+          "id": 53282247544,
+          "event": "push",
+          "conclusion": "success",
+          "at": "2027-01-02T10:05:13Z"
+        }
+      ]
+    }
+  }
+}
