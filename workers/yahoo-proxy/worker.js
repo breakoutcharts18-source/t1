@@ -272,4 +272,47 @@ export default {
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
     return response;
   },
+
+  // Optional free-tier Cron Trigger handler to bypass GitHub Actions schedule starvation.
+  // Safe no-op unless the owner sets secret GH_DISPATCH_TOKEN (fine-grained PAT: Actions R/W on repo only).
+  async scheduled(event, env, ctx) {
+    const token = env && typeof env.GH_DISPATCH_TOKEN === 'string' ? env.GH_DISPATCH_TOKEN.trim() : '';
+    if (!token) return;
+    const repo = env.GH_REPO || 'breakoutcharts18-source/t1';
+    const ref = env.GH_REF || 'main';
+    const nowMs = Number.isFinite(event?.scheduledTime) ? event.scheduledTime : Date.now();
+    const ist = new Date(nowMs + 5.5 * 3600 * 1000);
+    const dateStr = ist.toISOString().slice(0, 10);
+    const isSpecial = NSE_SPECIAL_REGULAR.has(dateStr);
+    const day = ist.getUTCDay();
+    if (!isSpecial && (day === 0 || day === 6 || NSE_HOLIDAYS.has(dateStr))) return;
+    const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    const targets = [];
+    if (mins >= 9 * 60 + 15 && mins <= 15 * 60 + 45) {
+      if (mins % 15 === 0) targets.push('live-quotes.yml');
+      if (mins % 10 === 0) targets.push('intraday.yml');
+    } else if (mins >= 16 * 60 + 15 && mins <= 23 * 60 + 30 && mins % 30 === 0) {
+      targets.push('eod-auto-sync.yml');
+    }
+    if (!targets.length) return;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'breakoutcharts-yahoo-proxy-cron',
+      'Content-Type': 'application/json',
+    };
+    const jobs = targets.map(async wf => {
+      try {
+        await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ ref }),
+          signal: AbortSignal.timeout(8000),
+        });
+      } catch { /* Never throw out of scheduled() and leak headers */ }
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(Promise.all(jobs));
+    else await Promise.all(jobs);
+  },
 };
