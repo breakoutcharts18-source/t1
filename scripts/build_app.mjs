@@ -36,8 +36,8 @@ function parseArgs(argv) {
       outDir = arg;
     }
   }
-  if (!['eod', 'personal'].includes(mode)) {
-    throw new Error(`Invalid --mode "${mode}" (expected eod or personal)`);
+  if (!['eod', 'personal', 'public-thin'].includes(mode)) {
+    throw new Error(`Invalid --mode "${mode}" (expected eod, personal, or public-thin)`);
   }
   return { outDir: path.resolve(ROOT, outDir), mode };
 }
@@ -146,6 +146,81 @@ function buildSite({ outDir, mode }) {
   const cssHash = shortHash(cssSource);
   const cssRel = `./assets/app.${cssHash}.css`;
   fs.writeFileSync(path.join(outDir, 'assets', `app.${cssHash}.css`), cssSource);
+
+  // 1b. Thin public read-only bundle (0 proprietary strategy modules; consumes sanitized backend projections)
+  if (mode === 'public-thin') {
+    const adapterJs = concatJs(['scripts/core/public_projection_adapter.js'], 'public-thin-adapter.js');
+    const adapterHash = shortHash(adapterJs);
+    const adapterRel = `./assets/public-thin.${adapterHash}.js`;
+    fs.writeFileSync(path.join(outDir, 'assets', `public-thin.${adapterHash}.js`), adapterJs);
+
+    const buildVersion = shortHash([cssHash, adapterHash, mode].join('|'));
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Breakout Charts T1 — Public Thin Terminal</title>
+<link rel="stylesheet" href="${cssRel}">
+<style>
+  body{padding:18px;max-width:1180px;margin:0 auto}
+  .pt-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .pt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:16px}
+  .pt-card{border:1px solid var(--line,#273142);border-radius:10px;padding:12px;background:var(--panel,#111827)}
+  .pt-table{width:100%;border-collapse:collapse;font-size:13px}
+  .pt-table th,.pt-table td{padding:7px 9px;border-bottom:1px solid var(--line,#273142);text-align:left}
+</style>
+</head>
+<body>
+  <div class="pt-bar">
+    <div><h1 style="margin:0;font-size:20px">Breakout Charts T1 · Thin Read-Only Mode</h1><div id="ptMeta" style="font-size:12px;opacity:.75">Loading sanitized server projections…</div></div>
+    <button type="button" id="ptRefresh" class="bc-btn sm">↻ Refresh</button>
+  </div>
+  <div class="pt-grid" id="ptKpis"></div>
+  <section class="pt-card" style="margin-bottom:14px"><h2 style="margin:0 0 8px;font-size:14px">Swing Lab Signals (Sanitized)</h2><div style="overflow-x:auto"><table class="pt-table"><thead><tr><th>Symbol</th><th>Sector</th><th>Close</th><th>Trigger</th><th>Stop</th><th>Target</th></tr></thead><tbody id="ptSignals"></tbody></table></div></section>
+  <section class="pt-card"><h2 style="margin:0 0 8px;font-size:14px">Market Radar (Top 30 Sample)</h2><div style="overflow-x:auto"><table class="pt-table"><thead><tr><th>Symbol</th><th>Close</th><th>Date</th><th>Tags</th></tr></thead><tbody id="ptRadar"></tbody></table></div></section>
+  <script>window.__bcBuildVersion=${JSON.stringify(buildVersion)};window.__T1_PROJECTION_BASE=window.__T1_PROJECTION_BASE||'./projections';</script>
+  <script src="${adapterRel}"></script>
+  <script>
+  (async function(){
+    const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    const base = window.__T1_PROJECTION_BASE;
+    async function load() {
+      const [radar, swing, health] = await Promise.all([
+        window.T1PublicProjection.fetchProjection('radar', base + '/public-radar.json', { defaultFreshness: 'eod' }),
+        window.T1PublicProjection.fetchProjection('swinglab', base + '/public-swinglab.json', { defaultFreshness: 'eod' }),
+        window.T1PublicProjection.fetchProjection('market-health', base + '/public-market-health.json', { defaultFreshness: 'eod' }),
+      ]);
+      const rd = radar.data || {}, sw = swing.data || {}, mh = health.data || {};
+      document.getElementById('ptMeta').textContent = 'Session: ' + (rd.latest || sw.latest || '—') + ' · Freshness: ' + radar.freshness + ' · Zero proprietary JS in client bundle';
+      document.getElementById('ptKpis').innerHTML = [
+        ['Market Health', (mh.healthScore ?? '—') + ' (' + (mh.exposurePosture || '—') + ')'],
+        ['Radar Symbols', rd.count ?? '—'],
+        ['Swing Signals', (sw.signals || []).length],
+        ['Forming Setups', (sw.forming || []).length],
+      ].map(([l,v]) => '<div class="pt-card"><div style="font-size:11px;opacity:.7;text-transform:uppercase">' + esc(l) + '</div><div style="font-size:22px;font-weight:700">' + esc(v) + '</div></div>').join('');
+      document.getElementById('ptSignals').innerHTML = (sw.signals || []).slice(0, 30).map(x => '<tr><td><strong>' + esc(x.sym) + '</strong></td><td>' + esc(x.sector || '—') + '</td><td>' + esc(x.close) + '</td><td>' + esc(x.trigger) + '</td><td>' + esc(x.stop) + '</td><td>' + esc(x.target) + '</td></tr>').join('') || '<tr><td colspan="6">No sanitized signals available.</td></tr>';
+      document.getElementById('ptRadar').innerHTML = (rd.metrics || []).filter(m => !m.excluded).slice(0, 30).map(m => '<tr><td><strong>' + esc(m.symbol) + '</strong></td><td>' + esc(m.close) + '</td><td>' + esc(m.date) + '</td><td>' + esc((m.setupTags || []).join(', ') || '—') + '</td></tr>').join('') || '<tr><td colspan="4">No sanitized radar rows available.</td></tr>';
+    }
+    document.getElementById('ptRefresh').addEventListener('click', load);
+    await load();
+  })();
+  </script>
+</body>
+</html>`;
+    fs.writeFileSync(path.join(outDir, 'index.html'), html);
+    const nojekyll = path.join(outDir, '.nojekyll');
+    if (!fs.existsSync(nojekyll)) fs.writeFileSync(nojekyll, '');
+    return {
+      outDir,
+      mode,
+      buildVersion,
+      htmlBytes: Buffer.byteLength(html),
+      css: { file: cssRel, bytes: Buffer.byteLength(cssSource) },
+      core: { file: adapterRel, bytes: Buffer.byteLength(adapterJs) },
+      chunks: {},
+    };
+  }
 
   // 2. Core JS bundle
   const syncScripts = mode === 'personal'
