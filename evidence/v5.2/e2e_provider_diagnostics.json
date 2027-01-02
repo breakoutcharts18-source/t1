@@ -1,0 +1,83 @@
+{
+  "checkedAt": "2027-01-02T10:19:59.303Z",
+  "marketState": "CLOSED_SATURDAY_2027_01_02",
+  "results": [
+    {
+      "name": "yahoo_proxy_health",
+      "http": 400,
+      "latencyMs": 162,
+      "bytes": 11,
+      "sample": "Bad request"
+    },
+    {
+      "name": "yahoo_proxy_spark",
+      "http": 400,
+      "latencyMs": 110,
+      "bytes": 11,
+      "sample": "Bad request"
+    },
+    {
+      "name": "yahoo_spark_direct",
+      "http": 200,
+      "latencyMs": 140,
+      "bytes": 8067,
+      "sample": "{\"spark\":{\"result\":[{\"symbol\":\"^NSEI\",\"response\":[{\"meta\":{\"currency\":\"INR\",\"symbol\":\"^NSEI\",\"exchangeName\":\"NSI\",\"isCME"
+    },
+    {
+      "name": "yahoo_chart_1m",
+      "http": 200,
+      "latencyMs": 175,
+      "bytes": 145422,
+      "sample": "{\"chart\":{\"result\":[{\"meta\":{\"currency\":\"INR\",\"symbol\":\"RELIANCE.NS\",\"exchangeName\":\"NSI\",\"isCMEFuture\":false,\"fullExcha"
+    },
+    {
+      "name": "groww_chart_1m",
+      "http": 200,
+      "latencyMs": 434,
+      "bytes": 18487,
+      "sample": "{\"candles\":[[1798775100,1222.9,1224.0,1220.2,1222.6,59801],[1798775160,1222.4,1224.0,1222.0,1224.0,81284],[1798775220,12"
+    },
+    {
+      "name": "nse_archive_2027_01_01",
+      "http": 200,
+      "latencyMs": 509,
+      "bytes": 401882,
+      "sample": "SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE, AVG_PRICE, TTL_TRD_QNTY, "
+    },
+    {
+      "name": "ekdost_mirror_index",
+      "http": 200,
+      "latencyMs": 266,
+      "bytes": 7584,
+      "sample": "{ \"dates\": [ \"2024-12-13\", \"2024-12-16\", \"2024-12-17\", \"2024-12-18\", \"2024-12-19\", \"2024-12-20\", \"2024-12-23\", \"2024-12-"
+    },
+    {
+      "name": "pages_radar_json",
+      "http": 200,
+      "latencyMs": 261,
+      "bytes": 2541342,
+      "sample": "{\"schema\":1,\"version\":\"32661ccddcef3751a546b9d8\",\"source\":\"SandeepMandhan/ekdost-nse-data published GitHub mirror (NSE f"
+    },
+    {
+      "name": "pages_data_quality",
+      "http": 200,
+      "latencyMs": 186,
+      "bytes": 15238,
+      "sample": "{\"schema\":\"t1-production-data-quality-v1\",\"checked_at_utc\":\"2027-01-02T10:10:12.505363+00:00\",\"overall_status\":\"attentio"
+    },
+    {
+      "name": "raw_live_quotes",
+      "http": 200,
+      "latencyMs": 236,
+      "bytes": 113694,
+      "sample": "{\"schema\":\"t1-live-quotes-v1\",\"source\":\"yahoo-spark\",\"delayedMinutes\":\"3-5\",\"fetchedAt\":\"2026-12-28T05:22:15Z\",\"marketOp"
+    },
+    {
+      "name": "raw_intraday",
+      "http": 200,
+      "latencyMs": 202,
+      "bytes": 73786,
+      "sample": "{\"schema\":\"t1-intraday-v1\",\"date\":\"2026-12-31\",\"version\":\"2a2e3411a9f7dcace23a7996\",\"previous\":\"2026-12-30\",\"month\":\"202"
+    }
+  ]
+}

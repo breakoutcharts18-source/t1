@@ -1,0 +1,83 @@
+name: T1 autonomous ops monitor
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mon-Fri IST: 09:45 IST (04:15Z), 15:45 IST (10:15Z), 19:00 IST (13:30Z)
+    # Zero secrets required; runs independently of any AI conversation.
+    - cron: '15 4,10 * * 1-5'
+    - cron: '30 13 * * 1-5'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t1-ops-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/health_check.mjs
+            scripts/generate_ops_dashboard.mjs
+            evidence/v4/bhavcopy_2022_03_07_recovery_proof.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Restore incident deduplication state
+        uses: actions/cache@v4
+        with:
+          path: /tmp/t1-ops/ops_incident_state.json
+          key: t1-ops-incident-state-${{ github.run_id }}
+          restore-keys: |
+            t1-ops-incident-state-
+
+      - name: Run live health check and build standalone ops dashboard
+        run: |
+          mkdir -p /tmp/t1-ops
+          HEALTH_RC=0
+          node scripts/health_check.mjs --live --json /tmp/t1-ops/live_health_check.json || HEALTH_RC=$?
+          node scripts/generate_ops_dashboard.mjs \
+            --health /tmp/t1-ops/live_health_check.json \
+            --state /tmp/t1-ops/ops_incident_state.json \
+            --summary-out /tmp/t1-ops/ops_health_summary.json \
+            --html-out /tmp/t1-ops/ops-dashboard.html \
+            --version "main@${GITHUB_SHA::7}"
+          node -e "
+            const fs = require('node:fs');
+            const s = JSON.parse(fs.readFileSync('/tmp/t1-ops/ops_health_summary.json','utf8'));
+            const lines = [
+              '## T1 Operational Health — ' + s.overallStatus,
+              '- Checked: \`' + s.generatedAt + '\`',
+              '- Active incidents: **' + s.metrics.activeIncidentCount + '** (new/emitted: ' + s.metrics.notificationsEmitted + ', deduped: ' + s.metrics.notificationsSuppressedByDedupe + ', resolved: ' + s.metrics.resolvedSinceLastRun + ')',
+              '',
+              '| Check | Status | Age / Latency | Detail |',
+              '|---|---|---|---|',
+              ...s.checks.map(c => '| \`' + c.key + '\` | **' + c.status.toUpperCase() + '** | ' + (c.ageHours != null ? c.ageHours.toFixed(2)+'h' : (c.latencyMs+'ms')) + ' | HTTP ' + c.http + (c.latest ? ' · ' + c.latest : '') + ' |'),
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+            if (s.overallStatus !== 'HEALTHY') {
+              console.log('::warning title=T1 Ops Monitor (' + s.overallStatus + ')::' + s.metrics.activeIncidentCount + ' active incident(s); inspect ops-dashboard artifact.');
+            }
+          "
+          echo "health_rc=$HEALTH_RC" >> "$GITHUB_OUTPUT"
+
+      - name: Upload ops dashboard and summary artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t1-ops-dashboard-${{ github.run_id }}
+          retention-days: 14
+          path: |
+            /tmp/t1-ops/ops-dashboard.html
+            /tmp/t1-ops/ops_health_summary.json
+            /tmp/t1-ops/live_health_check.json

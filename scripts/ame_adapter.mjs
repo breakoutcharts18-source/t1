@@ -111,3 +111,100 @@ export function adaptCandidateForT1(candidate, opts = {}) {
     },
   };
 }
+
+function gateCommon(schemaName, payload, opts = {}) {
+  const enabled = opts.enabled === true || process.env.AME_ENABLED === 'true';
+  const mode = opts.mode || 'production';
+  if (!enabled) return { ok: false, reason: 'AME_DISABLED' };
+  const check = validateEnvelope(schemaName, payload);
+  if (!check.ok) return { ok: false, reason: 'SCHEMA_INVALID', errors: check.errors };
+  if (mode === 'production') {
+    if (payload.isFixture === true) return { ok: false, reason: 'FIXTURE_BLOCKED_IN_PRODUCTION' };
+    if ('certificationStatus' in payload && payload.certificationStatus !== 'INDEPENDENTLY_VALIDATED') {
+      return { ok: false, reason: `UNCERTIFIED_STATUS:${payload.certificationStatus}` };
+    }
+    if (payload.dataFreshness === 'stale' || payload.dataFreshness === 'unavailable') {
+      return { ok: false, reason: `FRESHNESS_BLOCKED:${payload.dataFreshness}` };
+    }
+  }
+  return { ok: true };
+}
+
+export function adaptRankingForT1(ranking, opts = {}) {
+  const g = gateCommon('compositeRanking', ranking, opts);
+  if (!g.ok) return { accepted: false, reason: g.reason, errors: g.errors, record: null };
+  return {
+    accepted: true,
+    reason: 'OK',
+    record: {
+      source: 'AME-03',
+      symbol: ranking.symbol,
+      asOfSession: ranking.asOfSession,
+      rank: ranking.rank,
+      compositeScore: ranking.compositeScore,
+      certificationStatus: ranking.certificationStatus,
+      isFixture: ranking.isFixture === true,
+    },
+  };
+}
+
+export function adaptRiskStateForT1(risk, opts = {}) {
+  const g = gateCommon('portfolioRiskState', risk, opts);
+  if (!g.ok) return { accepted: false, reason: g.reason, errors: g.errors, record: null };
+  return {
+    accepted: true,
+    reason: 'OK',
+    record: {
+      source: 'AME-03',
+      asOfSession: risk.asOfSession,
+      regimeLabel: risk.regimeLabel,
+      exposureMode: risk.exposureMode,
+      slotsFree: Math.max(0, Number(risk.maxSlots || 0) - Number(risk.openSlotCount || 0)),
+      newEntriesAllowed: Boolean(risk.newEntriesAllowed),
+      dataFreshness: risk.dataFreshness,
+      isFixture: risk.isFixture === true,
+    },
+  };
+}
+
+export function adaptPaperEventForT1(ev, opts = {}) {
+  const g = gateCommon('paperExecutionEvent', ev, opts);
+  if (!g.ok) return { accepted: false, reason: g.reason, errors: g.errors, record: null };
+  // Enforce public-safe projection: never pass qty, capital, balance, or private P&L.
+  return {
+    accepted: true,
+    reason: 'OK',
+    record: {
+      source: 'AME-03',
+      eventId: ev.eventId,
+      symbol: ev.symbol,
+      side: ev.side,
+      sessionDate: ev.sessionDate,
+      executionPrice: ev.executionPrice,
+      stopAtEntry: ev.stopAtEntry ?? null,
+      targetAtEntry: ev.targetAtEntry ?? null,
+      publicSafe: true,
+      certificationStatus: ev.certificationStatus,
+      isFixture: ev.isFixture === true,
+    },
+  };
+}
+
+export function adaptStopUpdateForT1(upd, opts = {}) {
+  const g = gateCommon('emaStopUpdate', upd, opts);
+  if (!g.ok) return { accepted: false, reason: g.reason, errors: g.errors, record: null };
+  return {
+    accepted: true,
+    reason: 'OK',
+    record: {
+      source: 'AME-03',
+      eventId: upd.eventId,
+      symbol: upd.symbol,
+      sessionDate: upd.sessionDate,
+      previousStop: upd.previousStop,
+      newStop: upd.newStop,
+      monotonicRaiseOnly: upd.monotonicRaiseOnly === true,
+      isFixture: upd.isFixture === true,
+    },
+  };
+}

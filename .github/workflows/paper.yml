@@ -1,6 +1,12 @@
 name: T1 private paper trades
 on:
   workflow_dispatch:
+    inputs:
+      op_test:
+        description: 'Send one clearly labelled operational test notice (no trade signal/private info)'
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -96,7 +102,12 @@ jobs:
             sudo apt-get -y -qq install --no-install-recommends python3-pil fonts-dejavu-core
           }
       - name: Check paper portfolios and deliver confirmed changes
-        run: node scripts/paper/run.mjs
+        run: |
+          if [[ "${{ inputs.op_test }}" == "true" ]]; then
+            node scripts/paper/run.mjs --op-test
+          else
+            node scripts/paper/run.mjs
+          fi
         env:
           T1_PAPER_KEY: ${{ secrets.T1_PAPER_KEY }}
           T1_PAPER_BOT_TOKEN: ${{ secrets.T1_PAPER_BOT_TOKEN }}

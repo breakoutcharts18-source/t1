@@ -1,0 +1,46 @@
+{
+  "schema": "t1-projection-parity-v1",
+  "checkedAt": "2027-01-02T10:20:50.427Z",
+  "allOk": true,
+  "totalSrcBytes": 5428288,
+  "totalProjBytes": 409000,
+  "rawSavingsPct": 92.5,
+  "totalSrcGzipBytes": 639385,
+  "totalProjGzipBytes": 36515,
+  "gzipSavingsPct": 94.3,
+  "checks": [
+    {
+      "name": "radar",
+      "rowsCompared": 1863,
+      "mismatches": 0,
+      "leakCount": 0,
+      "srcBytes": 2541342,
+      "projBytes": 350765,
+      "srcGzip": 448456,
+      "projGzip": 26846,
+      "ok": true
+    },
+    {
+      "name": "swinglab",
+      "rowsCompared": 167,
+      "mismatches": 0,
+      "leakCount": 0,
+      "srcBytes": 2877625,
+      "projBytes": 57027,
+      "srcGzip": 189296,
+      "projGzip": 9042,
+      "ok": true
+    },
+    {
+      "name": "market-health",
+      "rowsCompared": 3,
+      "mismatches": 0,
+      "leakCount": 0,
+      "srcBytes": 9321,
+      "projBytes": 1208,
+      "srcGzip": 1633,
+      "projGzip": 627,
+      "ok": true
+    }
+  ]
+}

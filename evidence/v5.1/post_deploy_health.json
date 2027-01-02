@@ -1,0 +1,99 @@
+{
+  "schema": "t1-health-check-v1",
+  "checkedAt": "2027-01-02T10:12:03.161Z",
+  "overall": "fail",
+  "failed": 1,
+  "degraded": 3,
+  "lagWarnings": [
+    "intraday (2026-12-31) lags radar (2027-01-01)"
+  ],
+  "checks": [
+    {
+      "key": "radar",
+      "http": 200,
+      "bytes": 2541342,
+      "latencyMs": 354,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "count": 1863,
+      "version": "32661ccddcef3751a546b9d8",
+      "adjustmentStatus": "partial",
+      "ageHours": 0.08
+    },
+    {
+      "key": "swinglab",
+      "http": 200,
+      "bytes": 2877597,
+      "latencyMs": 157,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "simOpenCount": 9,
+      "ageHours": 0.06
+    },
+    {
+      "key": "daily_picks",
+      "http": 200,
+      "bytes": 223764,
+      "latencyMs": 189,
+      "status": "ok",
+      "latest": "2027-01-01",
+      "dataStatus": "FRESH",
+      "ageHours": 0.03
+    },
+    {
+      "key": "data_quality",
+      "http": 200,
+      "bytes": 15238,
+      "latencyMs": 131,
+      "status": "degraded",
+      "overall": "attention",
+      "healthy": 6,
+      "partial": 13,
+      "stale": 2,
+      "unavailable": 0,
+      "hasLiveQuotes": true,
+      "hasIntraday": true
+    },
+    {
+      "key": "nse_health",
+      "http": 200,
+      "bytes": 2021,
+      "latencyMs": 116,
+      "status": "ok",
+      "diagnosticVersion": "5.0",
+      "latest": "2027-01-01",
+      "sessions": 507,
+      "ageHours": 0.1
+    },
+    {
+      "key": "live_quotes",
+      "http": 200,
+      "bytes": 113694,
+      "latencyMs": 76,
+      "status": "degraded",
+      "sessionDate": "2026-12-28",
+      "delayedMinutes": "3-5",
+      "quotes": 1856,
+      "ageHours": 124.83
+    },
+    {
+      "key": "intraday",
+      "http": 200,
+      "bytes": 73786,
+      "latencyMs": 95,
+      "status": "degraded",
+      "date": "2026-12-31",
+      "rows": 175,
+      "universe": 224,
+      "ageHours": 42.48
+    },
+    {
+      "key": "yahoo_proxy",
+      "url": "https://yahoo-proxy.breakoutcharts18.workers.dev/health",
+      "status": "fail",
+      "http": 400,
+      "latencyMs": 123,
+      "detail": "Bad request"
+    }
+  ]
+}
